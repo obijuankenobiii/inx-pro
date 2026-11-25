@@ -42,8 +42,7 @@ bool isBookThumbnailPath(const std::string& path) {
 
 bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, const int x, const int y,
                               const int width, const int height, const ImageDisplayCacheOptions& targetOptions) {
-  if ((targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Library &&
-       targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Widgets) ||
+  if (targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Library ||
       !isBookThumbnailPath(path)) {
     return false;
   }

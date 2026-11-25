@@ -11,6 +11,9 @@ class TextRender {
  public:
   explicit TextRender(GfxRenderer& g) : gfx(g) {}
 
+  void setTranslationEnabled(bool enabled) { translationEnabled_ = enabled; }
+  bool isTranslationEnabled() const { return translationEnabled_; }
+
   int getWidth(int fontId, const char* text, EpdFontFamily::Style style = EpdFontFamily::REGULAR) const;
   /** Measures the source text without applying the active UI translation. */
   int getUntranslatedWidth(int fontId, const char* text,
@@ -65,4 +68,5 @@ class TextRender {
                            EpdFontFamily::Style style, bool gray) const;
   int getStreamingTextWidth(const EpdFontFamily& family, const char* text, EpdFontFamily::Style style) const;
   GfxRenderer& gfx;
+  bool translationEnabled_ = true;
 };

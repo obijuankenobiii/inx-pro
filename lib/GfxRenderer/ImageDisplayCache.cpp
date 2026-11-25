@@ -54,8 +54,7 @@ std::string bookMetadataFolder(const std::string& sourcePath) {
 
 std::string fixedBookCachePath(const std::string& sourcePath, const ImageDisplayCacheOptions& options,
                                const bool combined) {
-  if (options.cacheNamespace != ImageDisplayCacheNamespace::Library &&
-      options.cacheNamespace != ImageDisplayCacheNamespace::Widgets) {
+  if (options.cacheNamespace != ImageDisplayCacheNamespace::Library) {
     return "";
   }
 

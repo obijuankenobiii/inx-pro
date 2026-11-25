@@ -140,6 +140,21 @@ class SemaphoreGuard final {
   SemaphoreHandle_t handle_ = nullptr;
   bool locked_ = false;
 };
+
+class TextTranslationGuard final {
+ public:
+  TextTranslationGuard(TextRender& text, const bool enabled) : text_(text), previous_(text.isTranslationEnabled()) {
+    text_.setTranslationEnabled(enabled);
+  }
+
+  ~TextTranslationGuard() { text_.setTranslationEnabled(previous_); }
+
+  void setEnabled(const bool enabled) { text_.setTranslationEnabled(enabled); }
+
+ private:
+  TextRender& text_;
+  bool previous_;
+};
 }
 
 /**
@@ -315,6 +330,7 @@ bool EpubActivity::buildSection(int spineIndex, const ViewportInfo& info, bool s
     ScreenComponents::drawLoadingPopup(renderer);
   }
 
+  TextTranslationGuard bookTextGuard(renderer.text, false);
   bool success = tempSection->createSectionFile(
       info.fontId, FontManager::getNextFont(info.fontId), FontManager::getMaxFontId(info.fontId), info.lineCompression,
       info.wordSpacing, bookSettings.extraParagraphSpacing, bookSettings.paragraphAlignment, info.width, info.height,
@@ -2849,6 +2865,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
                                   const int orientedMarginRight, const int orientedMarginBottom,
                                   const int orientedMarginLeft) {
   if (!page) return;
+  TextTranslationGuard bookTextGuard(renderer.text, false);
   const int fontId = bookSettings.getReaderFontId();
   FontManager::ensureReaderLayoutFonts(fontId, renderer);
   const int headerFontId = FontManager::getNextFont(fontId);
@@ -2958,6 +2975,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
                       highQuality ? 1 : 0, textAa ? 1 : 0);
   }
 
+  bookTextGuard.setEnabled(true);
   ReadingGuideLines::render(renderer, *page, bookSettings.readingGuideLinesEnabled, orientedMarginTop,
                             orientedMarginRight, orientedMarginBottom, orientedMarginLeft, fontId);
 
@@ -3053,23 +3071,29 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
       if (textBwStored) {
         renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
           renderer.clearScreen(0x00);
+          bookTextGuard.setEnabled(false);
           page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
                        ImageRenderMode::OneBit);
+          bookTextGuard.setEnabled(true);
         });
       }
     }
   } else if (needsTextAntiAliasPass && bwStored && !mediumImageGrayscale) {
     renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
       renderer.clearScreen(0x00);
+      bookTextGuard.setEnabled(false);
       page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
                    ImageRenderMode::OneBit);
+      bookTextGuard.setEnabled(true);
     });
   } else if (mediumImageGrayscale || (needsTextAntiAliasPass && bwStored)) {
     ImageRender::displayGrayscale(renderer, /*quality=*/false, /*preserveText=*/bwStored, [&] {
       renderer.clearScreen(0x00);
       if (needsTextAntiAliasPass && bwStored) {
+        bookTextGuard.setEnabled(false);
         page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
                      ImageRenderMode::OneBit);
+        bookTextGuard.setEnabled(true);
       }
       if (mediumImageGrayscale) {
         page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop, imageMode);
@@ -3093,8 +3117,10 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
   } else {
     if (highQuality && bwStored) {
       renderer.clearScreen();
+      bookTextGuard.setEnabled(false);
       page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
                    ImageRenderMode::OneBit, /*skipOnlyGrayscaleImages=*/true);
+      bookTextGuard.setEnabled(true);
       ReadingGuideLines::render(renderer, *page, bookSettings.readingGuideLinesEnabled, orientedMarginTop,
                                 orientedMarginRight, orientedMarginBottom, orientedMarginLeft, fontId);
       renderStatusBar(orientedMarginRight, orientedMarginBottom, orientedMarginLeft);

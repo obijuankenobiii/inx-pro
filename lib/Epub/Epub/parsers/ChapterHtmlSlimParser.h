@@ -66,6 +66,7 @@ class ChapterHtmlSlimParser {
   int maxFontId;
 
   bool inHeader = false;
+  bool currentDecorativeDivider_ = false;
 
   bool inDropCap = false;
   int dropCapDepth = INT_MAX;
@@ -203,6 +204,8 @@ class ChapterHtmlSlimParser {
   int16_t currentBlockBorderBoxW = 0;
   /** CSS min-height for the current block (px); content is padded out to this if shorter. 0 = none. */
   int currentBlockMinHeightPx = 0;
+  /** CSS line-height override for the current block; 0 means use the reader line height. */
+  int currentBlockLineHeightPx = 0;
   /** Font id override for the current block when its CSS font-size is large (e.g. a big centered title <p>).
    *  -1 = no override (use header/body font as usual). */
   int currentBlockFontId = -1;

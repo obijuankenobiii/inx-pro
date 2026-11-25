@@ -6,7 +6,11 @@
 #include "JpegRender.h"
 
 #include <SDCardManager.h>
+#ifdef SIMULATOR
+#include "../../src/simulator/JPEGDEC.h"
+#else
 #include <JPEGDEC.h>
+#endif
 #include <picojpeg.h>
 #include <toojpeg.h>
 #include <BoardConfig.h>
@@ -26,6 +30,7 @@ static void* stbiTransientRealloc(void* pointer, const size_t bytes) {
 }
 static void stbiTransientFree(void* pointer) { heap_caps_free(pointer); }
 
+#ifndef SIMULATOR
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_GIF
 #define STBI_ONLY_GIF
@@ -43,6 +48,9 @@ static void stbiTransientFree(void* pointer) { heap_caps_free(pointer); }
 #undef STBI_ONLY_GIF
 #undef STBI_ONLY_GIF
 #undef STBI_ONLY_JPEG
+#else
+#include <stb_image.h>
+#endif
 
 #include "BitmapUtil.h"
 #include "StbImageDecode.h"

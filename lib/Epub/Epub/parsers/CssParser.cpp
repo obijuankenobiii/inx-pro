@@ -820,7 +820,7 @@ void CssParser::parse(const std::string& cssContent, const std::string& sourcePa
                       const UsageFilter* usageFilter) {
   uint16_t filteredRules = 0;
 
-  if (cssContent.length() > 50 * 1024) {
+  if (cssContent.length() > 128 * 1024) {
     INX_SERIAL.printf("[CSSP] Skipping large CSS content (%d bytes)\n", (int)cssContent.length());
     return;
   }
@@ -2348,6 +2348,43 @@ float CssParser::getFirstLetterLineHeightEm(const std::string& elementTagLower, 
   return inheritedSize;
 }
 
+float CssParser::getLineHeightEm(const std::string& elementTagLower, const std::string& className,
+                                 const std::string& id, const std::string& styleAttr) const {
+  auto parseLineHeight = [this](std::string raw) -> float {
+    raw = trim(raw);
+    if (raw.empty() || raw == "normal") return 0.0f;
+
+    std::string number;
+    std::string unit;
+    bool foundDigit = false;
+    for (const char ch : raw) {
+      const unsigned char c = static_cast<unsigned char>(ch);
+      if (std::isdigit(c) != 0 || ch == '.' || (ch == '-' && !foundDigit)) {
+        number += ch;
+        foundDigit = true;
+      } else if (foundDigit && (std::isalpha(c) != 0 || ch == '%')) {
+        unit += ch;
+      } else if (!foundDigit && !std::isspace(c)) {
+        break;
+      }
+    }
+    if (number.empty()) return 0.0f;
+    const float value = std::strtof(number.c_str(), nullptr);
+    if (value <= 0.0f) return 0.0f;
+    if (unit.empty() || unit == "em" || unit == "rem") return value;
+    if (unit == "%") return value / 100.0f;
+    if (unit == "px") return value / 16.0f;
+    if (unit == "pt") return (value * 96.0f / 72.0f) / 16.0f;
+    return 0.0f;
+  };
+
+  std::map<std::string, std::string> inlineMap;
+  parseInlineStyle(styleAttr, inlineMap);
+  const auto inlineIt = inlineMap.find("line-height");
+  if (inlineIt != inlineMap.end()) return parseLineHeight(inlineIt->second);
+  return parseLineHeight(getCascadedPropertyValue("line-height", className, id, styleAttr, elementTagLower));
+}
+
 uint8_t CssParser::getFirstLetterTextTone(const std::string& elementTagLower, const std::string& className,
                                           const std::string& id, const std::string& styleAttr) const {
   std::map<std::string, std::string> inlineMap;
@@ -2385,6 +2422,12 @@ uint8_t CssParser::getFirstLetterTextTone(const std::string& elementTagLower, co
     if (value) return toneFromCssColor(*value, 1);
   }
   if (!inlineColor.empty()) return toneFromCssColor(inlineColor, 1);
+
+  const bool explicitDropClass = std::find(classTokens.begin(), classTokens.end(), "drop") != classTokens.end();
+  if (explicitDropClass) {
+    const std::string color = getCascadedPropertyValue("color", className, id, styleAttr, elementTagLower);
+    if (!color.empty()) return toneFromCssColor(color, 1);
+  }
   return 1;
 }
 

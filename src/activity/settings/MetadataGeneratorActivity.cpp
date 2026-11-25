@@ -9,6 +9,7 @@
 
 #include "activity/page/SubPage.h"
 #include "activity/page/components/global/Button.h"
+#include "activity/page/components/global/Toggle.h"
 #include "activity/page/components/widget/BaseCarousel.h"
 #include "activity/settings/ReaderFontSettingsDraw.h"
 #include "state/SystemSetting.h"
@@ -154,7 +155,8 @@ void MetadataGeneratorActivity::workerTaskLoop() {
                                                 [this] { return cancelRequested; });
       });
   if (selectedOptions[0]) {
-    std::snprintf(completionSummary, sizeof(completionSummary), "Thumbnails: %d new, %d existing, %d failed",
+    std::snprintf(completionSummary, sizeof(completionSummary),
+                  LanguageManager::translateText("Thumbnails: %d new, %d existing, %d failed"),
                   thumbnailResult.generated, thumbnailResult.skipped, thumbnailResult.failed);
   }
 
@@ -225,7 +227,9 @@ void MetadataGeneratorActivity::render() {
       }
       drawBookCard(*it);
     }
-    if (cardRow == 0) drawBookCard({"Preparing...", false});
+    if (cardRow == 0) {
+      drawBookCard({LanguageManager::translateText("Preparing..."), false});
+    }
   };
 
   if (state == READY) {
@@ -238,8 +242,12 @@ void MetadataGeneratorActivity::render() {
       const int index = scrollOffset + row;
       const int y = optionListTop + row * kRowHeight;
       const int textY = y + (kRowHeight - renderer.text.getLineHeight(font)) / 2;
-      renderer.text.render(font, 20, textY, LanguageManager::translateText(kOptionLabels[index]), true,
-                           EpdFontFamily::REGULAR);
+      const char* translatedLabel = LanguageManager::translateText(kOptionLabels[index]);
+      const int toggleLeft = screenWidth - 24 - Toggle::width;
+      const int labelMaxWidth = std::max(8, toggleLeft - 20 - 20);
+      const std::string shownLabel = renderer.text.truncate(font, translatedLabel ? translatedLabel : "",
+                                                            labelMaxWidth, EpdFontFamily::REGULAR);
+      renderer.text.render(font, 20, textY, shownLabel.c_str(), true, EpdFontFamily::REGULAR);
       ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenWidth - 24, y, kRowHeight, false,
                                                  selectedOptions[index]);
       if (index + 1 < kOptionCount && row + 1 < optionListRows) {
@@ -264,10 +272,11 @@ void MetadataGeneratorActivity::render() {
     const int bookCardY = barY + barHeight + rowGap;
     char progress[64];
     if (totalCount > 0) {
-      std::snprintf(progress, sizeof(progress), "Processed %d of %d books", static_cast<int>(processedCount),
-                    static_cast<int>(totalCount));
+      std::snprintf(progress, sizeof(progress), LanguageManager::translateText("Processed %d of %d books"),
+                    static_cast<int>(processedCount), static_cast<int>(totalCount));
     } else {
-      std::snprintf(progress, sizeof(progress), "Processed %d books", static_cast<int>(processedCount));
+      std::snprintf(progress, sizeof(progress), LanguageManager::translateText("Processed %d books"),
+                    static_cast<int>(processedCount));
     }
     const int contentLeft = kCardPadding;
     renderer.text.render(font, contentLeft, progressY, progress, true, EpdFontFamily::REGULAR);
@@ -287,14 +296,15 @@ void MetadataGeneratorActivity::render() {
     const int listTop = bookCardY;
     const int listBottom = stopBounds.y - rowGap;
     renderBookCards(listTop, listBottom);
-    Button::render(renderer, actionBounds(renderer), "Stop", true, font);
-    mappedInput.mapLabels("Stop", "", "", "");
+    const char* stopLabel = LanguageManager::translateText("Stop");
+    Button::render(renderer, actionBounds(renderer), stopLabel, true, font);
+    mappedInput.mapLabels(stopLabel, "", "", "");
   } else {
     const bool cancelled = state == CANCELLED;
     if (!cancelled) {
       char completed[64];
-      std::snprintf(completed, sizeof(completed), "Completed %d books, %d failed", static_cast<int>(processedCount),
-                    static_cast<int>(failedBookCount));
+      std::snprintf(completed, sizeof(completed), LanguageManager::translateText("Completed %d books, %d failed"),
+                    static_cast<int>(processedCount), static_cast<int>(failedBookCount));
       const int progressY = contentTop + rowGap;
       const int barY = progressY + lineHeight + rowGap;
       renderer.text.render(font, kCardPadding, progressY, completed, true, EpdFontFamily::REGULAR);
@@ -303,12 +313,15 @@ void MetadataGeneratorActivity::render() {
       renderer.rectangle.fill(kCardPadding + 1, barY + 1, std::max(1, barWidth - 2), barHeight - 2, true);
       renderBookCards(barY + barHeight + rowGap, renderer.getScreenHeight() - rowGap);
     } else {
-      renderer.text.centered(font, contentTop + 106, cancelled ? "Generation stopped" : "Generation failed", true,
-                             EpdFontFamily::BOLD);
+      renderer.text.centered(font, contentTop + 106,
+                             LanguageManager::translateText(cancelled ? "Generation stopped" : "Generation failed"),
+                             true, EpdFontFamily::BOLD);
       char progress[64];
-      std::snprintf(progress, sizeof(progress), "Processed %d books", static_cast<int>(processedCount));
+      std::snprintf(progress, sizeof(progress), LanguageManager::translateText("Processed %d books"),
+                    static_cast<int>(processedCount));
       renderer.text.centered(font, contentTop + 148, progress, true, EpdFontFamily::REGULAR);
-      renderer.text.centered(font, contentTop + 188, "Tap Back to return", true, EpdFontFamily::REGULAR);
+      renderer.text.centered(font, contentTop + 188, LanguageManager::translateText("Tap Back to return"), true,
+                             EpdFontFamily::REGULAR);
     }
     mappedInput.mapLabels("\xC2\xAB Back", "", "", "");
   }
