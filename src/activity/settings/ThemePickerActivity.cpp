@@ -26,6 +26,7 @@
 #include "state/HomeTheme.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/TemperaturePreferences.h"
 
@@ -598,8 +599,8 @@ void ThemePickerActivity::renderList() {
     for (int index = 0; index < fixedOptionCount; ++index) {
       const int y = contentTop + index * kRowHeight;
       renderer.rectangle.fill(0, y, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-      renderer.text.render(font, 20, y + (kRowHeight - renderer.text.getLineHeight(font)) / 2, fixedLabels[index], true,
-                           EpdFontFamily::REGULAR);
+      renderer.text.render(font, 20, y + (kRowHeight - renderer.text.getLineHeight(font)) / 2,
+                           LanguageManager::translateText(fixedLabels[index]), true, EpdFontFamily::REGULAR);
       const bool active = index == 0
                               ? SETTINGS.sleepScreen == SystemSetting::CUSTOM ||
                                     SETTINGS.sleepScreen == SystemSetting::TRANSPARENT
@@ -619,7 +620,7 @@ void ThemePickerActivity::renderList() {
     const HomeTheme::Theme& theme = sleepMode_ ? HomeTheme::sleepAt(i) : HomeTheme::at(i);
     renderer.rectangle.fill(0, y, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
     renderer.text.render(font, 20, y + (kRowHeight - renderer.text.getLineHeight(font)) / 2,
-                         theme.name, true, EpdFontFamily::REGULAR);
+                         LanguageManager::translateText(theme.name), true, EpdFontFamily::REGULAR);
     const bool imageSleepTheme = sleepMode_ &&
                                  (theme.sleepScreenMode == SystemSetting::CUSTOM ||
                                   theme.sleepScreenMode == SystemSetting::COVER ||
@@ -752,8 +753,10 @@ void ThemePickerActivity::renderThemeActionPopup() {
   }
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
-  PopUp::title(renderer, box,
-               sleepFixedOptionPopup_ ? (sleepFixedOption_ == 1 ? "Book Cover" : "Wallpaper") : "Theme");
+  const char* title = sleepFixedOptionPopup_
+                          ? LanguageManager::translateText(sleepFixedOption_ == 1 ? "Book Cover" : "Wallpaper")
+                          : LanguageManager::translateText("Theme");
+  PopUp::title(renderer, box, title);
   PopUp::list(renderer, box, values, themeActionSelected_, 0);
   PopUp::border(renderer, box);
 }
@@ -1150,7 +1153,8 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
       renderer.rectangle.fill(x, y, width, height, false);
       {
         const int labelFont = systemFontId();
-        const char* label = showEmptyAddLabel ? "Add widget +" : "Empty";
+        const char* label = showEmptyAddLabel ? LanguageManager::translateText("Add widget +")
+                                              : LanguageManager::translateText("Empty");
         const int labelWidth = renderer.text.getWidth(labelFont, label);
         const int labelY = y + (height - renderer.text.getLineHeight(labelFont)) / 2;
         renderer.text.render(labelFont, x + std::max(0, (width - labelWidth) / 2), labelY, label, true,
@@ -1194,8 +1198,8 @@ void ThemePickerActivity::renderWidgetPopup() {
 
 
     if (widget != HomeTheme::Widget::Empty) {
-      const std::string label = HomeTheme::widgetLabel(widget);
-      const std::string shown = renderer.text.truncate(font, label.c_str(), box.cellWidth - 16);
+      const char* label = LanguageManager::translateText(HomeTheme::widgetLabel(widget));
+      const std::string shown = renderer.text.truncate(font, label ? label : "", box.cellWidth - 16);
       const int labelY = cellY + box.cellHeight - previewLabelHeight - 7;
       const int labelWidth = renderer.text.getWidth(font, shown.c_str());
       renderer.text.render(font, cellX + (box.cellWidth - labelWidth) / 2, labelY, shown.c_str(), true,

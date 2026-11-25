@@ -28,6 +28,7 @@
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/ScreenComponents.h"
 
 namespace {
@@ -281,13 +282,29 @@ void ReaderPresetsActivity::render() {
         label = "Seamless chapters";
         toggleChecked = READER_SETTINGS.seamlessChapters != 0;
       }
-      renderer.text.render(systemFontId(), 20, textY, label, isSelected ? 0 : 1);
+      const char* translatedLabel = LanguageManager::translateText(label);
+      const int valueRight = screenW - kRowValueRightInset;
+      int labelRight = valueRight;
+      std::string shownValue;
+      if (isToggle) {
+        labelRight = valueRight - Toggle::width;
+      } else {
+        const char* translatedValue = LanguageManager::translateText(value);
+        shownValue = renderer.text.truncate(systemFontId(), translatedValue ? translatedValue : "",
+                                            std::max(8, screenW / 2 - 20), EpdFontFamily::REGULAR);
+        labelRight = valueRight - renderer.text.getWidth(systemFontId(), shownValue.c_str(),
+                                                         EpdFontFamily::REGULAR);
+      }
+      const std::string shownLabel = renderer.text.truncate(
+          systemFontId(), translatedLabel ? translatedLabel : "", std::max(8, labelRight - 20 - 20),
+          EpdFontFamily::REGULAR);
+      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
       if (isToggle) {
         ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenW - kRowValueRightInset, itemY, listItemHeight_,
                                                    isSelected, toggleChecked);
       } else {
-        const int valueW = renderer.text.getWidth(systemFontId(), value);
-        renderer.text.render(systemFontId(), screenW - kRowValueRightInset - valueW, textY, value,
+        const int valueW = renderer.text.getWidth(systemFontId(), shownValue.c_str(), EpdFontFamily::REGULAR);
+        renderer.text.render(systemFontId(), valueRight - valueW, textY, shownValue.c_str(),
                              isSelected ? 0 : 1);
       }
       if (hasNextItem) {
@@ -302,8 +319,11 @@ void ReaderPresetsActivity::render() {
       renderer.rectangle.fill(
           0, itemY, screenW, listItemHeight_,
           isSelected ? static_cast<int>(GfxRenderer::FillTone::Ink) : static_cast<int>(GfxRenderer::FillTone::Paper));
-      const char* label = "Button & Gestures";
-      renderer.text.render(systemFontId(), 20, textY, label, isSelected ? 0 : 1);
+      const char* label = LanguageManager::translateText("Button & Gestures");
+      const std::string shownLabel = renderer.text.truncate(systemFontId(), label ? label : "",
+                                                             std::max(8, screenW - 20 - 20 - 40),
+                                                             EpdFontFamily::REGULAR);
+      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
       renderOpenNavigationIcon(renderer, screenW, itemY, listItemHeight_, isSelected);
       if (hasNextItem) {
         navigationDividerYs.push_back(itemY + listItemHeight_ - 1);
@@ -315,8 +335,11 @@ void ReaderPresetsActivity::render() {
       renderer.rectangle.fill(
           0, itemY, screenW, listItemHeight_,
           isSelected ? static_cast<int>(GfxRenderer::FillTone::Ink) : static_cast<int>(GfxRenderer::FillTone::Paper));
-      const char* label = "Font";
-      renderer.text.render(systemFontId(), 20, textY, label, isSelected ? 0 : 1);
+      const char* label = LanguageManager::translateText("Font");
+      const std::string shownLabel = renderer.text.truncate(systemFontId(), label ? label : "",
+                                                             std::max(8, screenW - 20 - 20 - 40),
+                                                             EpdFontFamily::REGULAR);
+      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
       renderOpenNavigationIcon(renderer, screenW, itemY, listItemHeight_, isSelected);
       if (hasNextItem) {
         navigationDividerYs.push_back(itemY + listItemHeight_ - 1);
@@ -329,16 +352,25 @@ void ReaderPresetsActivity::render() {
         isSelected ? static_cast<int>(GfxRenderer::FillTone::Ink) : static_cast<int>(GfxRenderer::FillTone::Paper));
     const int presetIndex = presetIndexForRow(rowIndex);
     const std::string name = READER_PRESETS.nameOf(presetIndex);
-    renderer.text.render(systemFontId(), 20, textY, name.c_str(), isSelected ? 0 : 1);
+    const int valueRight = screenW - kRowValueRightInset;
+    int labelRight = valueRight - Toggle::width;
+    std::string shownTag;
     if (presetIndex == 0) {
-      const char* tag = "Default";
-      const int tagW = renderer.text.getWidth(systemFontId(), tag);
-      renderer.text.render(systemFontId(), screenW - kRowValueRightInset - tagW, textY, tag,
+      const char* tag = LanguageManager::translateText("Default");
+      shownTag = renderer.text.truncate(systemFontId(), tag ? tag : "", std::max(8, screenW / 3),
+                                        EpdFontFamily::REGULAR);
+      const int tagW = renderer.text.getWidth(systemFontId(), shownTag.c_str(), EpdFontFamily::REGULAR);
+      labelRight = valueRight - tagW;
+      renderer.text.render(systemFontId(), valueRight - tagW, textY, shownTag.c_str(),
                            isSelected ? 0 : 1);
     } else {
       Toggle::render(renderer, screenW - kRowValueRightInset, itemY, listItemHeight_,
                      READER_PRESETS.isPresetDefault(presetIndex), isSelected);
     }
+    const std::string shownName = renderer.text.truncate(systemFontId(), name.c_str(),
+                                                         std::max(8, labelRight - 20 - 20),
+                                                         EpdFontFamily::REGULAR);
+    renderer.text.render(systemFontId(), 20, textY, shownName.c_str(), isSelected ? 0 : 1);
     if (hasNextItem) {
       renderer.line.render(SettingsListLayout::kDividerInset, itemY + listItemHeight_ - 1,
                            screenW - SettingsListLayout::kDividerInset, itemY + listItemHeight_ - 1, true,

@@ -19,6 +19,7 @@
 #include "images/Store.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -172,7 +173,7 @@ void AppsActivity::content() {
   const int titleFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const int screenW = renderer.getScreenWidth();
-  const int maxTextWidth = std::max(1, screenW - kTextX - kSideMargin);
+  const int maxTextWidth = std::max(8, screenW - kTextX - kSideMargin);
   const int itemCount = visibleItemCount();
   const int currentRowHeight = rowHeight();
   const int titleHeight = renderer.text.getLineHeight(titleFont);
@@ -185,8 +186,13 @@ void AppsActivity::content() {
     const int titleY = y + (currentRowHeight - contentHeight) / 2;
     renderer.bitmap.icon(item.icon, kIconX, y + (currentRowHeight - kIconSize) / 2, kIconSize, kIconSize);
 
-    renderer.text.render(titleFont, kTextX, titleY, item.label, true, EpdFontFamily::REGULAR);
-    const std::string subtitle = renderer.text.truncate(subtitleFont, item.subtitle, maxTextWidth);
+    const char* label = LanguageManager::translateText(item.label);
+    const char* subtitleText = LanguageManager::translateText(item.subtitle);
+    const std::string title = renderer.text.truncate(titleFont, label ? label : "", maxTextWidth,
+                                                     EpdFontFamily::REGULAR);
+    renderer.text.render(titleFont, kTextX, titleY, title.c_str(), true, EpdFontFamily::REGULAR);
+    const std::string subtitle = renderer.text.truncate(subtitleFont, subtitleText ? subtitleText : "",
+                                                        maxTextWidth, EpdFontFamily::REGULAR);
     renderer.text.render(subtitleFont, kTextX, titleY + titleHeight + kSubtitleGap, subtitle.c_str(), true,
                          EpdFontFamily::REGULAR);
     if (visible + 1 < itemCount) {

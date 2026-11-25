@@ -15,6 +15,7 @@
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -185,7 +186,8 @@ void QuickActionsSettingsActivity::render() {
   const int total = static_cast<int>(actions.size());
   if (total == 0) {
     const int centerY = bodyTop + (screenH - bodyTop - 80) / 2;
-    renderer.text.centered(systemFontId(), centerY, "No actions available.", true, EpdFontFamily::BOLD);
+    renderer.text.centered(systemFontId(), centerY, LanguageManager::translateText("No actions available."), true,
+                           EpdFontFamily::BOLD);
     const auto hints = mappedInput.mapLabels("\xC2\xAB Back", "", "", "");
     renderer.displayBuffer();
     return;
@@ -209,7 +211,8 @@ void QuickActionsSettingsActivity::render() {
     const bool checked = (READER_SETTINGS.quickActionsMask & (1u << action)) != 0;
     const int font = systemFontId();
     const int titleY = y + (kRowH - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, kSideMargin, titleY, SystemSetting::readerButtonActionLabel(action), true,
+    renderer.text.render(font, kSideMargin, titleY,
+                         LanguageManager::translateText(SystemSetting::readerButtonActionLabel(action)), true,
                          EpdFontFamily::REGULAR);
     ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenW - kValueColumnRight, y, kRowH, false, checked);
     if (i + 1 < endIndex) {

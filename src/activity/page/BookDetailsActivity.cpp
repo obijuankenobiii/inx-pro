@@ -12,6 +12,7 @@
 #include "images/Star.h"
 #include "components/widget/MetadataRating.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 extern void openDictionaryLookupFromDetails(const std::string& word, const std::string& bookPath,
@@ -32,12 +33,30 @@ std::string joinTags(const std::vector<std::string>& tags) {
   return result;
 }
 
+std::string metadataLabel(const std::string& label) {
+  if (label == "PATH") return "Path";
+  if (label == "TITLE") return "Title";
+  if (label == "AUTHOR") return "Author";
+  if (label == "SERIES") return "Series";
+  if (label == "SERIES INDEX") return "Series index";
+  if (label == "RATING") return "Rating";
+  if (label == "PUBLISHER") return "Publisher";
+  if (label == "PUBLICATION DATE") return "Publication date";
+  if (label == "LANGUAGE") return "Language";
+  if (label == "TAGS") return "Tags";
+  if (label == "TITLE SORT") return "Title sort";
+  if (label == "AUTHOR SORT") return "Author sort";
+  if (label == "CALIBRE UUID") return "Calibre UUID";
+  if (label == "CALIBRE TIMESTAMP") return "Calibre timestamp";
+  return label;
+}
+
 }
 
 BookDetailsActivity::BookDetailsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                          std::string bookPath, std::string cachePath,
                                          std::function<void()> onClose)
-    : SubPage("BookDetails", renderer, mappedInput, onClose),
+    : SubPage("View details", renderer, mappedInput, onClose),
       bookPath_(std::move(bookPath)),
       cachePath_(std::move(cachePath)),
       closeCallback_(std::move(onClose)) {}
@@ -284,7 +303,9 @@ void BookDetailsActivity::renderMetadata() const {
     const int labelY = itemY + (kRowHeight - contentHeight) / 2;
     const int valueY = labelY + labelHeight + kSubtitleGap;
     const int valueMaxWidth = screenWidth - kSideMargin * 2;
-    renderer.text.render(labelFont, kSideMargin, labelY, rows_[index].label.c_str(), true, EpdFontFamily::BOLD);
+    const std::string label = metadataLabel(rows_[index].label);
+    renderer.text.render(labelFont, kSideMargin, labelY,
+                         LanguageManager::translateText(label.c_str()), true, EpdFontFamily::BOLD);
     if (rows_[index].label == "RATING") {
       const int stars = metadataRatingStars(rows_[index].value);
       constexpr int starSize = 24;
@@ -314,7 +335,7 @@ void BookDetailsActivity::renderDescription() {
   if (descriptionLines_.empty()) {
     selectedDescriptionWord_ = -1;
     renderer.text.centered(systemFontId(), (kListTop + renderer.getScreenHeight()) / 2,
-                           "No description available");
+                           LanguageManager::translateText("No description available"));
     return;
   }
   const size_t start = descriptionPages_.empty() ? 0 : descriptionPages_[static_cast<size_t>(descriptionPage_)];
@@ -350,13 +371,14 @@ void BookDetailsActivity::renderDescription() {
     renderer.ui.fillSparseInkLatticeInRect(selected.x, selected.y, std::max(1, selected.width),
                                            std::max(3, selected.height), 2);
     const int font = systemFontId();
-    lookupButtonW_ = Button::width(renderer, "Look up", font);
+    const char* lookupLabel = LanguageManager::translateText("Look up");
+    lookupButtonW_ = Button::width(renderer, lookupLabel, font);
     lookupButtonH_ = Button::height;
     const bool hasNextPage = descriptionPage_ + 1 < static_cast<int>(descriptionPages_.size());
     const int rightEdge = renderer.getScreenWidth() - kSideMargin - (hasNextPage ? 30 + 12 : 0);
     lookupButtonX_ = rightEdge - lookupButtonW_;
     lookupButtonY_ = renderer.getScreenHeight() - kBottomMargin - lookupButtonH_;
-    Button::render(renderer, {lookupButtonX_, lookupButtonY_, lookupButtonW_, lookupButtonH_}, "Look up", true,
+    Button::render(renderer, {lookupButtonX_, lookupButtonY_, lookupButtonW_, lookupButtonH_}, lookupLabel, true,
                    font);
   }
   if (descriptionPages_.size() > 1) {

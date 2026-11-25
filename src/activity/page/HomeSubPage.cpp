@@ -32,6 +32,7 @@
 #include "state/ReaderSetting.h"
 #include "state/SavedDictionaryWords.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller);
@@ -764,7 +765,8 @@ void HomeSubPage::content() {
   }
 
   if (rows.empty()) {
-    renderer.text.centered(systemFontId(), (contentTop + renderer.getScreenHeight()) / 2, emptyState(section));
+    renderer.text.centered(systemFontId(), (contentTop + renderer.getScreenHeight()) / 2,
+                           LanguageManager::translateText(emptyState(section)));
     return;
   }
 
@@ -879,7 +881,7 @@ void HomeSubPage::performDictionaryLookup() {
   if (lookupWord_.empty()) {
     lookupDefinition_ = "Nothing to look up.";
   } else if (READER_SETTINGS.dictionaryFolder[0] == '\0') {
-    lookupDefinition_ = "No dictionary selected. Pick one in Settings > Reader > Choose dictionary.";
+    lookupDefinition_ = LanguageManager::translateText("Go to 'Apps' > 'Dictionary' to set the dictionary.");
   } else {
     StarDictLookup dictionary;
     const std::string folder = std::string("/dictionaries/") + READER_SETTINGS.dictionaryFolder;

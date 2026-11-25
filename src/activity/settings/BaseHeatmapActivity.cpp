@@ -10,6 +10,7 @@
 #include "activity/page/components/global/Toggle.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "system/LanguageManager.h"
 
 namespace {
 bool inside(const int x, const int y, const int left, const int top, const int width, const int height) {
@@ -68,7 +69,8 @@ void BaseHeatmapActivity::renderViewPopup() {
 }
 
 void BaseHeatmapActivity::renderLabelColorPopup() {
-  const std::vector<std::string> values = {"Black", "Gray"};
+  const std::vector<std::string> values = {LanguageManager::translateText("Black"),
+                                           LanguageManager::translateText("Gray")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Label color");

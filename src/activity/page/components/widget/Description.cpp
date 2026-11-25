@@ -260,6 +260,10 @@ void Description::render(const int recentIndex, const int x, const int y, const 
   const int textWidth = std::max(1, width - marginX * 2);
   ensureLines(recentIndex, textWidth, descriptionFont, preview);
   int textBottom = content.y + marginTop;
+  int starsStart = 0;
+  int starIconY = 0;
+  int starIconSize = 0;
+  int starGap = 0;
   if (showTitle) {
     const std::string title = renderer_.text.truncate(titleFont, bookTitle(book).c_str(), textWidth,
                                                        EpdFontFamily::BOLD);
@@ -270,22 +274,26 @@ void Description::render(const int recentIndex, const int x, const int y, const 
   const bool showAuthorText = showAuthor && !book.author.empty();
   if (showAuthorText || ratingStars > 0) {
     const int authorY = textBottom + (compact ? 4 : 6);
-    const int iconSize = compact ? 18 : 24;
-    const int starGap = compact ? 1 : 2;
+    int iconSize = compact ? 18 : 24;
+    starGap = compact ? 1 : 2;
     const int authorLineHeight = renderer_.text.getLineHeight(authorFont);
+    if (ratingStars > 0) {
+      const int availableStarWidth = std::max(1, width - marginX * 2 - 2);
+      const int maxIconSize = std::max(1, (availableStarWidth - (ratingStars - 1) * starGap) / ratingStars);
+      iconSize = std::min(iconSize, maxIconSize);
+    }
     const int iconY = authorY + (authorLineHeight - iconSize) / 2;
     const int starsWidth = ratingStars > 0 ? ratingStars * iconSize + (ratingStars - 1) * starGap : 0;
-    const int rightEdge = x + width - marginX;
-    const int starsStart = rightEdge - starsWidth;
+    const int rightEdge = x + width - marginX - 2;
+    starsStart = rightEdge - starsWidth;
     const int authorWidth = std::max(0, (ratingStars > 0 ? starsStart - 8 : rightEdge) - (x + marginX));
     if (showAuthorText && authorWidth > 0) {
       const std::string author = renderer_.text.truncate(authorFont, book.author.c_str(), authorWidth,
                                                           EpdFontFamily::REGULAR);
       renderer_.text.renderGray(authorFont, x + marginX, authorY, author.c_str(), true, EpdFontFamily::REGULAR);
     }
-    for (int star = 0; star < ratingStars; ++star) {
-      renderer_.bitmap.icon(Star, starsStart + star * (iconSize + starGap), iconY, iconSize, iconSize);
-    }
+    starIconY = iconY;
+    starIconSize = iconSize;
     textBottom = authorY + std::max(authorLineHeight, iconSize);
   }
 
@@ -302,6 +310,10 @@ void Description::render(const int recentIndex, const int x, const int y, const 
   }
   const int descriptionHeight = content.y + content.height - bottomPadding - descriptionY;
   if (descriptionHeight <= 0 || lines_.empty()) {
+    for (int star = 0; star < ratingStars; ++star) {
+      renderer_.bitmap.iconScaled(Star, starsStart + star * (starIconSize + starGap), starIconY, 24, 24,
+                                  starIconSize, starIconSize);
+    }
     (void)shadowStyle;
     return;
   }
@@ -321,6 +333,10 @@ void Description::render(const int recentIndex, const int x, const int y, const 
       textX += renderer_.text.getWidth(descriptionFont, shown.c_str(), run.style);
     }
     lineY += lineHeight;
+  }
+  for (int star = 0; star < ratingStars; ++star) {
+    renderer_.bitmap.iconScaled(Star, starsStart + star * (starIconSize + starGap), starIconY, 24, 24,
+                                starIconSize, starIconSize);
   }
   (void)shadowStyle;
 }

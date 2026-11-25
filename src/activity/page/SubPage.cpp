@@ -7,8 +7,12 @@
 
 #include <GfxRenderer.h>
 
+#include <algorithm>
+#include <string>
+
 #include "images/Close.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -25,7 +29,12 @@ int SubPage::header(const GfxRenderer& renderer, const char* name) {
   constexpr int size = navigation::Menu::iconSize;
   const int font = systemFontIdForPointSize(16);
   const int textY = top + (size - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, navigation::Menu::leftMargin, textY, name ? name : "", true,
+  const char* translatedName = LanguageManager::translateText(name ? name : "");
+  const int closeLeft = renderer.getScreenWidth() - 60;
+  const int titleWidth = std::max(8, closeLeft - 20 - navigation::Menu::leftMargin);
+  const std::string shownName = renderer.text.truncate(font, translatedName ? translatedName : "", titleWidth,
+                                                       EpdFontFamily::BOLD);
+  renderer.text.render(font, navigation::Menu::leftMargin, textY, shownName.c_str(), true,
                        EpdFontFamily::BOLD);
   closeIcon(renderer, renderer.getScreenWidth() - 60, top, size);
   return top + size + 20;
@@ -39,10 +48,19 @@ int SubPage::header(const GfxRenderer& renderer, const char* name, const char* m
   constexpr int size = navigation::Menu::iconSize;
   const int titleFont = systemFontIdForPointSize(16);
   const int modeFont = systemFontIdForPointSize(12);
-  const int titleWidth = renderer.text.getWidth(titleFont, name ? name : "", EpdFontFamily::BOLD);
+  const char* translatedName = LanguageManager::translateText(name ? name : "");
+  const int closeLeft = renderer.getScreenWidth() - 60;
+  const int titleMaxWidth = std::max(8, closeLeft - 20 - navigation::Menu::leftMargin);
+  const std::string shownName = renderer.text.truncate(titleFont, translatedName ? translatedName : "",
+                                                       titleMaxWidth, EpdFontFamily::BOLD);
+  const int titleWidth = renderer.text.getWidth(titleFont, shownName.c_str(), EpdFontFamily::BOLD);
   const int modeY = top + (size - renderer.text.getLineHeight(modeFont)) / 2;
-  renderer.text.renderGray(modeFont, navigation::Menu::leftMargin + titleWidth + 10, modeY, mode, true,
-                           EpdFontFamily::BOLD);
+  const char* translatedMode = LanguageManager::translateText(mode);
+  const int modeX = navigation::Menu::leftMargin + titleWidth + 10;
+  const int modeWidth = std::max(8, closeLeft - 20 - modeX);
+  const std::string shownMode = renderer.text.truncate(modeFont, translatedMode ? translatedMode : "", modeWidth,
+                                                       EpdFontFamily::BOLD);
+  renderer.text.renderGray(modeFont, modeX, modeY, shownMode.c_str(), true, EpdFontFamily::BOLD);
   return contentTop;
 }
 

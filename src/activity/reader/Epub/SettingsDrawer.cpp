@@ -18,6 +18,7 @@
 
 #include "../../settings/SettingsListLayout.h"
 #include "../../settings/ReaderFontSettingsDraw.h"
+#include "../../page/components/global/Toggle.h"
 #include "StatusBar.h"
 #include "images/AlignCenter.h"
 #include "images/AlignCss.h"
@@ -45,6 +46,7 @@
 #include "state/SystemSetting.h"
 #include "system/FontManager.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/ScreenComponents.h"
 
 constexpr int LIST_ITEM_HEIGHT = UiLayout::LIST_ITEM_HEIGHT;
@@ -126,10 +128,20 @@ int systemSizedDrawerRowHeight(const GfxRenderer& renderer) {
 
 int settingsValueAreaLeft(const GfxRenderer& renderer, const int drawerX, const int drawerWidth,
                           const int valueColumnRight, const char* label) {
-  constexpr int labelValueGap = 12;
+  constexpr int labelValueGap = 20;
   const int defaultLeft = drawerX + drawerWidth * 40 / 100;
   const int labelRight = drawerX + 23 + renderer.text.getWidth(systemFontId(), label ? label : "");
   return std::min(valueColumnRight - 48, std::max(defaultLeft, labelRight + labelValueGap));
+}
+
+int settingsStepperValueAreaLeft(const GfxRenderer& renderer, const int drawerX, const int drawerWidth,
+                                 const int valueColumnRight, const char* label, const char* value) {
+  constexpr int iconSize = 30;
+  constexpr int gap = 8;
+  const int valueWidth = std::max(1, renderer.text.getWidth(systemFontId(), value ? value : ""));
+  const int controlWidth = iconSize * 2 + gap * 2 + valueWidth;
+  return std::min(settingsValueAreaLeft(renderer, drawerX, drawerWidth, valueColumnRight, label),
+                  valueColumnRight - controlWidth);
 }
 constexpr int kDrawerListBottomPadding = 12;
 
@@ -191,6 +203,17 @@ void drawValueStepper(GfxRenderer& renderer, const char* value, int left, int ri
   renderer.bitmap.icon(LibraryFilterLeft, x, iconY, iconSize, iconSize);
   renderer.text.render(systemFontId(), x + iconSize + gap, textY, shown.c_str(), true, EpdFontFamily::REGULAR);
   renderer.bitmap.icon(LibraryFilterRight, x + iconSize + gap + valueW + gap, iconY, iconSize, iconSize);
+}
+
+int marginEditorValueAreaLeft(const GfxRenderer& renderer, const int controlsLeft, const int drawerX,
+                              const int drawerWidth, const char* value) {
+  constexpr int iconSize = 30;
+  constexpr int gap = 8;
+  const int valueColumnRight = drawerX + drawerWidth - 24;
+  const int valueWidth = renderer.text.getWidth(systemFontId(), value ? value : "", EpdFontFamily::REGULAR);
+  const int stepperWidth = iconSize * 2 + gap * 2 + valueWidth;
+  const int minimumLeft = controlsLeft + drawerWidth * 10 / 100;
+  return std::max(minimumLeft, valueColumnRight - stepperWidth);
 }
 
 void drawJustificationSegments(const GfxRenderer& renderer, int left, int right, int itemY, int itemHeight,
@@ -897,10 +920,14 @@ void SettingsDrawer::drawMarginEditor() {
     const int itemY = startY + i * rowHeight;
     renderer.rectangle.fill(drawerX, itemY, drawerWidth, rowHeight, false);
     const int textY = itemY + (rowHeight - renderer.text.getLineHeight(systemFontId())) / 2;
-    renderer.text.render(systemFontId(), controlsLeft, textY, labels[i], true);
     char value[12];
     snprintf(value, sizeof(value), "%u px", values[i]);
-    const int valueAreaLeft = controlsLeft + drawerWidth * 10 / 100;
+    const int valueAreaLeft = marginEditorValueAreaLeft(renderer, controlsLeft, drawerX, drawerWidth, value);
+    const int labelMaxWidth = std::max(8, valueAreaLeft - controlsLeft - 12);
+    const char* translatedLabel = LanguageManager::translateText(labels[i]);
+    const std::string shownLabel = renderer.text.truncate(systemFontId(), translatedLabel ? translatedLabel : "",
+                                                         labelMaxWidth, EpdFontFamily::REGULAR);
+    renderer.text.render(systemFontId(), controlsLeft, textY, shownLabel.c_str(), true);
     drawValueStepper(renderer, value, valueAreaLeft, drawerX + drawerWidth - 24, itemY, rowHeight);
     renderer.line.render(controlsLeft, itemY + rowHeight - 1, drawerX + drawerWidth, itemY + rowHeight - 1, true,
                          LineRender::Style::Dotted);
@@ -1048,12 +1075,12 @@ bool SettingsDrawer::handleMarginEditorInput(MappedInputManager& input) {
         if (tapX < controlsLeft) {
           return true;
         }
-        const int valueAreaLeft = controlsLeft + drawerWidth * 10 / 100;
         const int valueColumnRight = drawerX + drawerWidth - 24;
         char value[12];
         const uint8_t current[] = {settings.marginTop, settings.marginLeft, settings.marginRight,
                                    settings.marginBottom};
         snprintf(value, sizeof(value), "%u px", current[row]);
+        const int valueAreaLeft = marginEditorValueAreaLeft(renderer, controlsLeft, drawerX, drawerWidth, value);
         constexpr int iconSize = 30;
         constexpr int gap = 8;
         const int valueW = renderer.text.getWidth(systemFontId(), value, EpdFontFamily::REGULAR);
@@ -1321,9 +1348,12 @@ void SettingsDrawer::drawMenuItemRow(int visibleRow, int menuIndex) {
       entry.item == MenuItem::StatusBarFullSeparator) {
     const int textX = drawerX + 15;
     const int textY = itemY + (itemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
-    renderer.text.render(systemFontId(), textX, textY, entry.name, isSelected ? 0 : 1);
+    const char* translatedName = LanguageManager::translateText(entry.name ? entry.name : "");
+    const std::string shownName = renderer.text.truncate(systemFontId(), translatedName ? translatedName : "",
+                                                         std::max(8, drawerWidth - 55), EpdFontFamily::REGULAR);
+    renderer.text.render(systemFontId(), textX, textY, shownName.c_str(), isSelected ? 0 : 1);
 
-    const char* indicator = entry.getValueText(settings);
+    const char* indicator = LanguageManager::translateText(entry.getValueText(settings));
     if (indicator && indicator[0] != '\0') {
       const int indicatorW = renderer.text.getWidth(systemFontId(), indicator);
       renderer.text.render(systemFontId(), drawerX + drawerWidth - indicatorW - 30, textY, indicator,
@@ -1339,30 +1369,43 @@ void SettingsDrawer::drawMenuItemRow(int visibleRow, int menuIndex) {
 
   const int textX = drawerX + 23;
   const int textY = itemY + (itemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
-  renderer.text.render(systemFontId(), textX, textY, entry.name, isSelected ? 0 : 1);
+  const char* translatedName = LanguageManager::translateText(entry.name ? entry.name : "");
+  const char* rawValue = entry.getValueText(settings);
+  const char* translatedValue = LanguageManager::translateText(rawValue ? rawValue : "");
 
   const int valueColumnRight = drawerX + drawerWidth - 24;
-  const int labelValueGap = 12;
-  const int labelRight = textX + renderer.text.getWidth(systemFontId(), entry.name);
-
-
-
-  const int valueAreaLeft = settingsValueAreaLeft(renderer, drawerX, drawerWidth, valueColumnRight, entry.name);
+  const bool checkboxEntry = entry.item == MenuItem::ExtraParagraphSpacing ||
+                             entry.item == MenuItem::ParagraphCssIndent || entry.item == MenuItem::Hyphenation ||
+                             entry.item == MenuItem::BionicReading || entry.item == MenuItem::DarkMode ||
+                             entry.item == MenuItem::AntiAliasing;
+  const bool valueStepper = entry.item == MenuItem::FontSize || entry.item == MenuItem::LineHeight ||
+                            entry.item == MenuItem::TextSpace;
+  const int valueAreaLeft = checkboxEntry
+                                ? valueColumnRight - Toggle::width
+                                : (valueStepper
+                                       ? settingsStepperValueAreaLeft(renderer, drawerX, drawerWidth, valueColumnRight,
+                                                                      translatedName, translatedValue)
+                                       : settingsValueAreaLeft(renderer, drawerX, drawerWidth, valueColumnRight,
+                                                                translatedName));
+  const int labelMaxWidth = std::max(8, valueAreaLeft - 20 - textX);
+  const std::string shownName = renderer.text.truncate(systemFontId(), translatedName ? translatedName : "",
+                                                       labelMaxWidth, EpdFontFamily::REGULAR);
+  renderer.text.render(systemFontId(), textX, textY, shownName.c_str(), isSelected ? 0 : 1);
+  const int labelRight = textX + renderer.text.getWidth(systemFontId(), shownName.c_str(), EpdFontFamily::REGULAR);
   if (entry.item == MenuItem::Margins) {
     constexpr int kIconSize = 30;
     renderer.bitmap.icon(LibraryFilterRight, valueColumnRight - kIconSize, itemY + (itemHeight - kIconSize) / 2, kIconSize,
                          kIconSize);
   } else if (isDropdownItem(entry.item)) {
-    drawSettingsDropdown(renderer, valueAreaLeft, valueColumnRight, itemY, itemHeight, entry.getValueText(settings));
-  } else if (entry.item == MenuItem::FontSize || entry.item == MenuItem::LineHeight ||
-             entry.item == MenuItem::TextSpace) {
-    drawValueStepper(renderer, entry.getValueText(settings), valueAreaLeft, valueColumnRight, itemY, itemHeight);
+    drawSettingsDropdown(renderer, valueAreaLeft, valueColumnRight, itemY, itemHeight, translatedValue);
+  } else if (valueStepper) {
+    drawValueStepper(renderer, translatedValue, valueAreaLeft, valueColumnRight, itemY, itemHeight);
   } else if (entry.item == MenuItem::Alignment) {
     int alignment = settings.paragraphAlignment;
     if (alignment < 0 || alignment > 4) alignment = 0;
     drawJustificationSegments(renderer, valueAreaLeft, valueColumnRight, itemY, itemHeight, alignment);
   } else {
-    bool checkbox = false;
+    bool checkbox = checkboxEntry;
     bool checked = false;
     switch (entry.item) {
       case MenuItem::ExtraParagraphSpacing:
@@ -1398,9 +1441,9 @@ void SettingsDrawer::drawMenuItemRow(int visibleRow, int menuIndex) {
     if (checkbox) {
       ReaderFontSettingsDraw::drawToggleCheckbox(renderer, valueColumnRight, itemY, itemHeight, isSelected, checked);
     } else {
-      const char* val = entry.getValueText(settings);
+      const char* val = translatedValue;
       if (val && val[0] != '\0') {
-        const int maxValueWidth = std::max(1, valueColumnRight - labelRight - labelValueGap);
+        const int maxValueWidth = std::max(8, valueColumnRight - labelRight - 20);
         const std::string shown = renderer.text.truncate(systemFontId(), val, maxValueWidth);
         const int valW = renderer.text.getWidth(systemFontId(), shown.c_str());
         renderer.text.render(systemFontId(), valueColumnRight - valW, textY, shown.c_str(), isSelected ? 0 : 1);
@@ -1991,7 +2034,9 @@ void SettingsDrawer::handleInput(MappedInputManager& input) {
             constexpr int iconSize = 30;
             constexpr int gap = 8;
             const int valueColumnRight = drawerX + drawerWidth - 24;
-            const int valueAreaLeft = settingsValueAreaLeft(renderer, drawerX, drawerWidth, valueColumnRight, entry.name);
+            const char* translatedValue = LanguageManager::translateText(value ? value : "");
+            const int valueAreaLeft = settingsStepperValueAreaLeft(renderer, drawerX, drawerWidth, valueColumnRight,
+                                                                    entry.name, translatedValue);
             const int maxTextWidth = std::max(1, valueColumnRight - valueAreaLeft - iconSize * 2 - gap * 2);
             const std::string shown = renderer.text.truncate(systemFontId(), value ? value : "", maxTextWidth,
                                                               EpdFontFamily::REGULAR);

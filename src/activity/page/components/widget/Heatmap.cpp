@@ -11,6 +11,7 @@
 #include "state/Statistics.h"
 #include "state/ReadingGoal.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 
 namespace {
 
@@ -179,6 +180,7 @@ void Heatmap::renderContent(const int x, const int y, const int width, const int
   uint32_t today = 0;
   const bool rtcAvailable = currentRtcDateKey(today);
   const std::vector<ReadingHistoryEntry>& history = getReadingHistory();
+  const char* goalLabel = LanguageManager::translateText("Goal");
   if (!sample && !rtcAvailable) {
     renderer_.text.render(systemFontId(), x + 12, y + std::max(0, height / 2 - 5), "Heatmap unavailable", true,
                           EpdFontFamily::BOLD);
@@ -336,7 +338,7 @@ void Heatmap::renderContent(const int x, const int y, const int width, const int
         const int rowGap = std::max(0, (summaryBottom - gridTop - groupHeight) / 2);
         const int labelY = gridTop + rowGap;
         const int valueY = labelY + smallLine + 4;
-        renderer_.text.renderGray(smallFont, statsLeft, labelY, "Goal", true, EpdFontFamily::REGULAR);
+        renderer_.text.renderGray(smallFont, statsLeft, labelY, goalLabel, true, EpdFontFamily::REGULAR);
         renderer_.text.renderGray(valueFont, statsLeft, valueY, goalHoursText, true, EpdFontFamily::REGULAR);
         renderer_.text.render(smallFont, statsRight - weekLabelWidth, labelY, "This week", true,
                               EpdFontFamily::REGULAR);
@@ -349,7 +351,7 @@ void Heatmap::renderContent(const int x, const int y, const int width, const int
         const int goalValueY = goalLabelY + smallLine + 4;
         const int weekLabelY = goalValueY + valueLine + groupGap;
         const int weekValueY = weekLabelY + smallLine + 4;
-        renderer_.text.renderGray(smallFont, statsLeft, goalLabelY, "Goal", true, EpdFontFamily::REGULAR);
+        renderer_.text.renderGray(smallFont, statsLeft, goalLabelY, goalLabel, true, EpdFontFamily::REGULAR);
         renderer_.text.renderGray(valueFont, statsLeft, goalValueY, goalHoursText, true, EpdFontFamily::REGULAR);
         renderer_.text.render(smallFont, statsLeft, weekLabelY, "This week", true, EpdFontFamily::REGULAR);
         renderer_.text.render(valueFont, statsLeft, weekValueY, totalHoursText, true, EpdFontFamily::REGULAR);
@@ -357,12 +359,12 @@ void Heatmap::renderContent(const int x, const int y, const int width, const int
       }
       barY = weekValueYForBar + valueLine + (oneByThreeBottomBar ? 25 : 20);
     } else {
-      const int goalLabelWidth = renderer_.text.getWidth(smallFont, "Goal");
+      const int goalLabelWidth = renderer_.text.getWidth(smallFont, goalLabel);
       const int weekLabelWidth = renderer_.text.getWidth(smallFont, "This week");
       const int goalHoursWidth = renderer_.text.getWidth(valueFont, goalHoursText, EpdFontFamily::BOLD);
       const int statsY = gridTop + 4;
       renderer_.text.render(smallFont, statsLeft, statsY, "This week", true, EpdFontFamily::BOLD);
-      renderer_.text.renderGray(smallFont, statsRight - goalLabelWidth, statsY, "Goal", true, EpdFontFamily::BOLD);
+      renderer_.text.renderGray(smallFont, statsRight - goalLabelWidth, statsY, goalLabel, true, EpdFontFamily::BOLD);
       renderer_.text.render(valueFont, statsLeft, statsY + smallLine + 8, totalHoursText, true,
                             EpdFontFamily::BOLD);
       renderer_.text.renderGray(valueFont, statsRight - goalHoursWidth, statsY + smallLine + 8,

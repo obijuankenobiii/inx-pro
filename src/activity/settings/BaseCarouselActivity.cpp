@@ -10,6 +10,7 @@
 #include "activity/page/components/global/PopUp.h"
 #include "activity/page/components/global/Toggle.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -130,7 +131,8 @@ void BaseCarouselActivity::renderStylePopup() {
 }
 
 void BaseCarouselActivity::renderLabelColorPopup() {
-  const std::vector<std::string> values = {"Black", "Gray"};
+  const std::vector<std::string> values = {LanguageManager::translateText("Black"),
+                                           LanguageManager::translateText("Gray")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Label color");
@@ -139,7 +141,9 @@ void BaseCarouselActivity::renderLabelColorPopup() {
 }
 
 void BaseCarouselActivity::renderShadowStylePopup() {
-  const std::vector<std::string> values = {"None", "Black", "Gray"};
+  const std::vector<std::string> values = {LanguageManager::translateText("None"),
+                                           LanguageManager::translateText("Black"),
+                                           LanguageManager::translateText("Gray")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Shadow style");

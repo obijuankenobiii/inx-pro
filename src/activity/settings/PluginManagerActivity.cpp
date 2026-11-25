@@ -17,6 +17,7 @@
 #include "images/Trash.h"
 #include "images/XtcConverter.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -220,14 +221,18 @@ void PluginManagerActivity::render() {
       const int y = top + static_cast<int>(index) * kRowHeight;
       const bool installed = PluginManager::isInstalled(package);
       const int descriptionMaxWidth = std::max(1, iconX - kTextX - 16);
+      const char* translatedName = LanguageManager::translateText(package.name.c_str());
+      const char* translatedDescription = LanguageManager::translateText(package.description.c_str());
       const std::string description = renderer.text.truncate(
-          systemFontIdForPointSize(8), package.description.c_str(), descriptionMaxWidth, EpdFontFamily::REGULAR);
+          systemFontIdForPointSize(8), translatedDescription ? translatedDescription : "", descriptionMaxWidth,
+          EpdFontFamily::REGULAR);
       const int descriptionFont = systemFontIdForPointSize(8);
       const int contentHeight = renderer.text.getLineHeight(font) + 5 + renderer.text.getLineHeight(descriptionFont);
       const int titleY = y + (kRowHeight - contentHeight) / 2;
       const int descriptionY = titleY + renderer.text.getLineHeight(font) + 5;
       renderer.bitmap.icon(packageIcon(package), kLogoX, y + (kRowHeight - kLogoSize) / 2, kLogoSize, kLogoSize);
-      renderer.text.render(font, kTextX, titleY, package.name.c_str(), true, EpdFontFamily::REGULAR);
+      renderer.text.render(font, kTextX, titleY, translatedName ? translatedName : "", true,
+                           EpdFontFamily::REGULAR);
       renderer.text.render(descriptionFont, kTextX, descriptionY, description.c_str(), true,
                            EpdFontFamily::REGULAR);
       renderer.bitmap.icon(installed ? Trash : Download,

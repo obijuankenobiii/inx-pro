@@ -23,6 +23,7 @@
 #include "state/RecentBooks.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller);
@@ -484,7 +485,7 @@ void Home::popup() const {
   } else if (favoritePopupOpen) {
     items = {"Remove favorite"};
   } else {
-    items = {"View details", "Mark as completed", "Remove Recent", "Delete cache"};
+    items = {LanguageManager::translateText("View details"), "Mark as completed", "Remove Recent", "Delete cache"};
   }
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(items.size()));
   PopUp::background(renderer, box);

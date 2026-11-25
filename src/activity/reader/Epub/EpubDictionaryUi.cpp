@@ -21,6 +21,7 @@
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "util/SdIoMutex.h"
 #include "util/StringUtils.h"
@@ -63,8 +64,9 @@ ButtonBounds dictionaryButtonBounds(const GfxRenderer& renderer, const char* lab
 }
 
 std::string dictionaryButtonLabel(const GfxRenderer& renderer) {
-  std::string label = READER_SETTINGS.dictionaryFolder[0] == '\0' ? "Select dictionary"
-                                                                    : READER_SETTINGS.dictionaryFolder;
+  std::string label = READER_SETTINGS.dictionaryFolder[0] == '\0'
+                          ? LanguageManager::translateText("Select dictionary")
+                          : READER_SETTINGS.dictionaryFolder;
   constexpr const char* disclosure = " ‹›";
   const std::string labelWithDisclosure = label + disclosure;
   const ButtonBounds bounds = dictionaryButtonBounds(renderer, labelWithDisclosure.c_str());
@@ -334,7 +336,7 @@ void EpubDictionaryUi::performLookup(EpubActivity& act, const std::string& reque
   if (lookedUpWord_.empty()) {
     currentDefinition_ = "Nothing to look up.";
   } else if (READER_SETTINGS.dictionaryFolder[0] == '\0') {
-    currentDefinition_ = "No dictionary selected. Pick one in Settings > Reader > Choose dictionary.";
+    currentDefinition_ = LanguageManager::translateText("Go to 'Apps' > 'Dictionary' to set the dictionary.");
   } else {
     act.readerLoadingPopup();
     ensureDictionaryOpen();
@@ -504,7 +506,7 @@ void EpubDictionaryUi::handleInput(EpubActivity& act) {
               y < dictionary.y + dictionary.height) {
             scanDictionaries();
             if (dictionaryFolders_.empty()) {
-              act.readerPopup("No dictionaries found");
+              act.readerPopup(LanguageManager::translateText("No dictionaries found."));
             } else {
               dictionaryPickerOpen_ = true;
               dictionaryPickerScroll_ = 0;

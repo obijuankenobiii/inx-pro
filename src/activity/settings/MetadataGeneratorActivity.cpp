@@ -13,6 +13,7 @@
 #include "activity/settings/ReaderFontSettingsDraw.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/UiLayout.h"
 #include "util/MetadataIndex.h"
@@ -237,7 +238,8 @@ void MetadataGeneratorActivity::render() {
       const int index = scrollOffset + row;
       const int y = optionListTop + row * kRowHeight;
       const int textY = y + (kRowHeight - renderer.text.getLineHeight(font)) / 2;
-      renderer.text.render(font, 20, textY, kOptionLabels[index], true, EpdFontFamily::REGULAR);
+      renderer.text.render(font, 20, textY, LanguageManager::translateText(kOptionLabels[index]), true,
+                           EpdFontFamily::REGULAR);
       ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenWidth - 24, y, kRowHeight, false,
                                                  selectedOptions[index]);
       if (index + 1 < kOptionCount && row + 1 < optionListRows) {
@@ -252,8 +254,9 @@ void MetadataGeneratorActivity::render() {
       const int thumbY = optionListTop + scrollOffset * listHeight / kOptionCount;
       renderer.rectangle.fill(screenWidth - 4, thumbY, 2, thumbHeight, true);
     }
-    Button::render(renderer, bounds, "Generate", true, font);
-    mappedInput.mapLabels("\xC2\xAB Back", "Generate", "Up", "Down");
+    const char* generateLabel = LanguageManager::translateText("Generate");
+    Button::render(renderer, bounds, generateLabel, true, font);
+    mappedInput.mapLabels("\xC2\xAB Back", generateLabel, "Up", "Down");
   } else if (state == RUNNING) {
     const ButtonBounds stopBounds = actionBounds(renderer);
     const int progressY = contentTop + rowGap;

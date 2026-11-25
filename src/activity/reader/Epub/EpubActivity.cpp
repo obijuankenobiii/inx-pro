@@ -239,7 +239,7 @@ void EpubActivity::drawPreparingBookScreen() {
   invalidatePreparedPage();
   renderer.clearScreen(0xff);
   renderer.text.centered(systemFontIdForPointSize(12), renderer.getScreenHeight() / 2,
-                         "Preparing book...", true);
+                         LanguageManager::translateText("Preparing book..."), true);
   renderer.displayBuffer();
 }
 
@@ -1240,9 +1240,11 @@ bool EpubActivity::wordSelectionActionBarBounds(const PageWordHit& word, int& x,
     itemWidths->clear();
   }
   for (const std::string& action : actions) {
+    const char* translatedAction = LanguageManager::translateText(action.c_str());
     const int itemWidth = kWordSelectionActionBarVertical
-                              ? renderer.text.getWidth(font, action.c_str()) + kWordSelectionActionBarPadding * 2
-                              : Button::width(renderer, action.c_str(), font);
+                              ? renderer.text.getWidth(font, translatedAction ? translatedAction : "") +
+                                    kWordSelectionActionBarPadding * 2
+                              : Button::width(renderer, translatedAction ? translatedAction : "", font);
     width = vertical ? std::max(width, itemWidth) : width + itemWidth;
     if (itemWidths) {
       itemWidths->push_back(itemWidth);
@@ -1281,9 +1283,10 @@ void EpubActivity::drawWordSelectionActionBar(const PageWordHit& word) {
   if (vertical) {
     for (size_t i = 0; i < actions.size(); ++i) {
       const int rowY = y + static_cast<int>(i) * Button::height;
+      const char* translatedAction = LanguageManager::translateText(actions[i].c_str());
       renderer.text.render(font, x + kWordSelectionActionBarPadding,
                            rowY + (Button::height - textHeight) / 2,
-                           actions[i].c_str(), true,
+                           translatedAction ? translatedAction : "", true,
                            EpdFontFamily::REGULAR);
       if (i + 1 < actions.size()) {
         renderer.line.render(x + 8, rowY + Button::height, x + width - 8, rowY + Button::height, true,
@@ -1295,8 +1298,10 @@ void EpubActivity::drawWordSelectionActionBar(const PageWordHit& word) {
 
   int itemX = x;
   for (size_t i = 0; i < actions.size(); ++i) {
-    const int textWidth = renderer.text.getWidth(font, actions[i].c_str());
-    renderer.text.render(font, itemX + (itemWidths[i] - textWidth) / 2, textY, actions[i].c_str(), true,
+    const char* translatedAction = LanguageManager::translateText(actions[i].c_str());
+    const int textWidth = renderer.text.getWidth(font, translatedAction ? translatedAction : "");
+    renderer.text.render(font, itemX + (itemWidths[i] - textWidth) / 2, textY,
+                         translatedAction ? translatedAction : "", true,
                          EpdFontFamily::REGULAR);
     itemX += itemWidths[i];
     if (i + 1 < actions.size()) {

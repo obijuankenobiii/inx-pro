@@ -41,6 +41,7 @@
 #include "state/RecentBooks.h"
 #include "state/Session.h"
 #include "state/SystemSetting.h"
+#include "system/LanguageManager.h"
 #include "views/Library/Thumb3x2Layout.h"
 #include "views/Library/ThumbLayout.h"
 #include "util/MetadataIndex.h"
@@ -167,10 +168,11 @@ void renderControlTab(const GfxRenderer& renderer, const ControlModalLayout& mod
                       const char* label, const uint8_t* icon, const bool selected) {
   const int font = systemFontId();
   const EpdFontFamily::Style tabFont = EpdFontFamily::REGULAR;
+  const char* translatedLabel = LanguageManager::translateText(label ? label : "");
   const int x = modal.x + modal.width * index / 3;
   const int nextX = modal.x + modal.width * (index + 1) / 3;
   const int width = nextX - x;
-  const int textWidth = renderer.text.getWidth(font, label, tabFont);
+  const int textWidth = renderer.text.getWidth(font, translatedLabel ? translatedLabel : "", tabFont);
   constexpr int iconSize = 24;
   constexpr int iconGap = 11;
   const int contentWidth = iconSize + iconGap + textWidth;
@@ -180,7 +182,7 @@ void renderControlTab(const GfxRenderer& renderer, const ControlModalLayout& mod
   const int iconY = tabCenterY - iconSize / 2;
   renderer.bitmap.iconScaled(icon, contentX, iconY, 40, 40, iconSize, iconSize);
   const int textX = contentX + iconSize + iconGap;
-  renderer.text.render(font, textX, textY, label, true, tabFont);
+  renderer.text.render(font, textX, textY, translatedLabel ? translatedLabel : "", true, tabFont);
   if (selected) {
     const int dividerY = modal.tabY + modal.tabHeight;
     renderer.rectangle.fill(contentX, dividerY - 1, std::max(1, contentWidth), 2, true);
@@ -1091,6 +1093,7 @@ void Library::title() const {
   renderer.bitmap.icon(Hamburger, navigation::Menu::leftMargin, navigation::Menu::topPadding,
                        navigation::Menu::iconSize, navigation::Menu::iconSize);
 
+  const char* seriesLabel = LanguageManager::translateText("Series");
   const char* heading = "Library";
   switch (stateFilter) {
     case StateFilter::Favorites:
@@ -1105,7 +1108,7 @@ void Library::title() const {
     case StateFilter::Metadata:
       heading = metadataKind_ == MetadataIndex::Kind::Authors
                     ? "Authors"
-                    : (metadataKind_ == MetadataIndex::Kind::Tags ? "Tags" : "Series");
+                    : (metadataKind_ == MetadataIndex::Kind::Tags ? "Tags" : seriesLabel);
       break;
     case StateFilter::Plugin:
       heading = pluginMenu_.label.empty() ? "Library" : pluginMenu_.label.c_str();
@@ -1120,7 +1123,9 @@ void Library::title() const {
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
   const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
   const int maxTextWidth = std::max(1, renderer.getScreenWidth() - 80 - textX);
-  const std::string shown = renderer.text.truncate(font, heading, maxTextWidth, EpdFontFamily::BOLD);
+  const char* translatedHeading = LanguageManager::translateText(heading);
+  const std::string shown = renderer.text.truncate(font, translatedHeading ? translatedHeading : "", maxTextWidth,
+                                                   EpdFontFamily::BOLD);
   renderer.text.render(font, textX, textY, shown.c_str(), true, EpdFontFamily::BOLD);
 }
 
@@ -1163,7 +1168,7 @@ void Library::popup() const {
   const std::vector<std::string> actions = folder
                                              ? std::vector<std::string>{"Delete"}
                                              : std::vector<std::string>{
-                                                   "View details",
+                                                   LanguageManager::translateText("View details"),
                                                    isFavorite(book) ? "Remove favorite" : "Mark as favorite",
                                                    "Mark as completed",
                                                    "Delete Book", "Reset"};
@@ -1637,8 +1642,9 @@ bool Library::handleSidebarInput() {
 void Library::drawSidebar() const {
   PluginManager::LibraryMenuLink pluginMenu;
   const bool hasPluginMenu = PluginManager::findLibraryMenuPlugin(pluginMenu);
+  const char* seriesLabel = LanguageManager::translateText("Series");
   const char* labels[9] = {"All books", "Folders", "Favorites", "Reading", "Finished",
-                           "Authors", "Tags", "Series", nullptr};
+                           "Authors", "Tags", seriesLabel, nullptr};
   if (hasPluginMenu) labels[8] = pluginMenu.label.c_str();
   Sidebar::renderFrame(renderer, "Library");
   Sidebar::renderTextList(renderer, labels, hasPluginMenu ? 9 : 8, sidebarScrollOffset_);
@@ -2234,7 +2240,12 @@ void Library::filterPopup() const {
     const bool isCategoryEntry = filterCategory_ == FilterCategory::Categories &&
                                  contentIndex >= 0 && contentIndex < kFilterCategoryCount;
     if (isCategoryEntry) {
-      renderer.text.render(font, drawer.x + horizontalPadding, textY, label, true, EpdFontFamily::REGULAR);
+      const char* translatedLabel = LanguageManager::translateText(label);
+      const std::string shownLabel = renderer.text.truncate(
+          font, translatedLabel ? translatedLabel : "", std::max(8, drawer.width - horizontalPadding * 2 - 60),
+          EpdFontFamily::REGULAR);
+      renderer.text.render(font, drawer.x + horizontalPadding, textY, shownLabel.c_str(), true,
+                           EpdFontFamily::REGULAR);
       constexpr int caretSize = 30;
       const int arrowX = drawer.x + drawer.width - horizontalPadding - caretSize;
       const int arrowY = rowY + (drawer.rowHeight - caretSize) / 2;
@@ -2246,10 +2257,12 @@ void Library::filterPopup() const {
       renderer.bitmap.iconScaled(LibraryFilterRight, arrowX, arrowY, kCaretSourceWidth, kCaretSourceHeight,
                                  caretSize, caretSize);
     } else if (label) {
+      const char* translatedLabel = LanguageManager::translateText(label);
       const ToggleBounds toggle = Toggle::bounds(drawer.x + drawer.width - horizontalPadding, rowY,
                                                  drawer.rowHeight);
       const int maxTextWidth = std::max(1, toggle.x - (drawer.x + horizontalPadding) - 12);
-      const std::string shown = renderer.text.truncate(font, label, maxTextWidth, EpdFontFamily::REGULAR);
+      const std::string shown = renderer.text.truncate(font, translatedLabel ? translatedLabel : "", maxTextWidth,
+                                                       EpdFontFamily::REGULAR);
       renderer.text.render(font, drawer.x + horizontalPadding, textY, shown.c_str(), true,
                            EpdFontFamily::REGULAR);
       if ((filterCategory_ == FilterCategory::Categories && contentIndex == kFilterCategoryCount) ||

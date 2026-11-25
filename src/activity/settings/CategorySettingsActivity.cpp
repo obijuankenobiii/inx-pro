@@ -30,6 +30,7 @@
 #include "LanguageManagerActivity.h"
 #include "TimeSyncActivity.h"
 #include "activity/page/components/global/PopUp.h"
+#include "activity/page/components/global/Toggle.h"
 #include "ReaderFontSettingsDraw.h"
 #include "MetadataGeneratorActivity.h"
 #include "ThemePickerActivity.h"
@@ -40,6 +41,7 @@
 #include "state/SystemSetting.h"
 #include "system/FontManager.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "util/StringUtils.h"
 #include <Utf8.h>
@@ -302,23 +304,43 @@ void CategorySettingsActivity::renderGroupPage() {
     return entry.type == SettingType::SEPARATOR && entry.group == detailGroup && entry.name;
   });
   if (titleEntry != menuItems.end()) title = titleEntry->name;
-  renderer.text.render(titleFont, 20, 20, title, true, EpdFontFamily::BOLD);
+  const char* translatedTitle = LanguageManager::translateText(title ? title : "");
+  const std::string shownTitle = renderer.text.truncate(titleFont, translatedTitle ? translatedTitle : "",
+                                                         std::max(8, pageWidth - 100), EpdFontFamily::BOLD);
+  renderer.text.render(titleFont, 20, 20, shownTitle.c_str(), true, EpdFontFamily::BOLD);
   renderer.bitmap.icon(Close, pageWidth - 60, 20, 40, 40);
 
   for (int i = 0; i < visible && detailScroll + i < static_cast<int>(rows.size()); ++i) {
     const int index = rows[static_cast<size_t>(detailScroll + i)];
     const MenuEntry& entry = menuItems[static_cast<size_t>(index)];
     const int itemY = listTop + i * rowHeight;
+    const int textX = 20;
     const int textY = itemY + (rowHeight - renderer.text.getLineHeight(itemFont)) / 2;
-    renderer.text.render(itemFont, 20, textY, entry.name ? entry.name : "", true, EpdFontFamily::REGULAR);
-    if (entry.type == SettingType::TOGGLE && entry.valuePtr) {
+    const char* translatedName = LanguageManager::translateText(entry.name ? entry.name : "");
+    const char* rawValue = entry.getValueText ? entry.getValueText() : "";
+    const char* translatedValue = LanguageManager::translateText(rawValue ? rawValue : "");
+    const bool useCheckbox = entry.type == SettingType::TOGGLE && entry.valuePtr;
+    const int valueRight = pageWidth - 24;
+    const int controlLeft = useCheckbox ? valueRight - Toggle::width : valueRight;
+    std::string shownValue;
+    int renderedValueLeft = controlLeft;
+    if (!useCheckbox && translatedValue && translatedValue[0] != '\0') {
+      shownValue = renderer.text.truncate(itemFont, translatedValue, std::max(8, pageWidth / 2 - 20),
+                                          EpdFontFamily::REGULAR);
+      renderedValueLeft = valueRight - renderer.text.getWidth(itemFont, shownValue.c_str(),
+                                                               EpdFontFamily::REGULAR);
+    }
+    const int labelMaxWidth = std::max(8, renderedValueLeft - 20 - textX);
+    const std::string shownName = renderer.text.truncate(itemFont, translatedName ? translatedName : "",
+                                                         labelMaxWidth, EpdFontFamily::REGULAR);
+    renderer.text.render(itemFont, textX, textY, shownName.c_str(), true, EpdFontFamily::REGULAR);
+    if (useCheckbox) {
       ReaderFontSettingsDraw::drawToggleCheckbox(renderer, pageWidth - 24, itemY, rowHeight, false,
                                                   SETTINGS.*(entry.valuePtr) != 0);
     } else {
-      const char* value = entry.getValueText ? entry.getValueText() : "";
-      if (value && value[0] != '\0') {
-        const int valueWidth = renderer.text.getWidth(itemFont, value);
-        renderer.text.render(itemFont, pageWidth - valueWidth - 30, textY, value, true,
+      if (!shownValue.empty()) {
+        const int valueWidth = renderer.text.getWidth(itemFont, shownValue.c_str(), EpdFontFamily::REGULAR);
+        renderer.text.render(itemFont, pageWidth - 24 - valueWidth, textY, shownValue.c_str(), true,
                              EpdFontFamily::REGULAR);
       }
     }
@@ -1111,7 +1133,10 @@ void CategorySettingsActivity::renderSelectorOverlay() {
         menuItems[selectorSourceIndex].name) {
       title = menuItems[selectorSourceIndex].name;
     }
-    renderer.text.render(titleFont, 20, 20, title, true, EpdFontFamily::BOLD);
+    const char* translatedTitle = LanguageManager::translateText(title);
+    const std::string shownTitle = renderer.text.truncate(titleFont, translatedTitle ? translatedTitle : "",
+                                                           std::max(8, pageWidth - 100), EpdFontFamily::BOLD);
+    renderer.text.render(titleFont, 20, 20, shownTitle.c_str(), true, EpdFontFamily::BOLD);
     renderer.bitmap.icon(Close, pageWidth - 60, 20, 40, 40);
 
     for (int i = 0; i < rows; ++i) {
@@ -1122,8 +1147,11 @@ void CategorySettingsActivity::renderSelectorOverlay() {
         renderer.rectangle.fill(0, rowY, pageWidth, rowHeight, static_cast<int>(GfxRenderer::FillTone::Ink));
       }
       const int textY = rowY + (rowHeight - renderer.text.getLineHeight(itemFont)) / 2;
-      renderer.text.render(itemFont, 20, textY, selectorOptions[optionIndex].c_str(), !selected,
-                           EpdFontFamily::REGULAR);
+      const char* option = LanguageManager::translateText(selectorOptions[optionIndex].c_str());
+      const std::string shownOption = renderer.text.truncate(itemFont, option ? option : "",
+                                                             std::max(8, pageWidth - 40),
+                                                             EpdFontFamily::REGULAR);
+      renderer.text.render(itemFont, 20, textY, shownOption.c_str(), !selected, EpdFontFamily::REGULAR);
       if (i + 1 < rows) {
         renderer.line.render(SettingsListLayout::kDividerInset, rowY + rowHeight - 1,
                              pageWidth - SettingsListLayout::kDividerInset, rowY + rowHeight - 1, !selected,
@@ -1143,9 +1171,15 @@ void CategorySettingsActivity::renderSelectorOverlay() {
       menuItems[selectorSourceIndex].name) {
     title = menuItems[selectorSourceIndex].name;
   }
-  std::vector<std::string> options = selectorOptions;
+  const char* translatedTitle = LanguageManager::translateText(title);
+  std::vector<std::string> options;
+  options.reserve(selectorOptions.size());
+  for (const std::string& option : selectorOptions) {
+    const char* translatedOption = LanguageManager::translateText(option.c_str());
+    options.emplace_back(translatedOption ? translatedOption : "");
+  }
   PopUp::background(renderer, box);
-  PopUp::title(renderer, box, title);
+  PopUp::title(renderer, box, translatedTitle ? translatedTitle : "");
   PopUp::list(renderer, box, options, selectorSelectedIndex, selectorScrollOffset);
   PopUp::border(renderer, box);
 }
@@ -1197,8 +1231,12 @@ void CategorySettingsActivity::render() {
     if (entry.type == SettingType::SEPARATOR) {
       int textX = 20;
       const int headingFont = systemFontId();
-      const int textY = centeredHeadingY(renderer, headingFont, itemY, itemHeight, entry.name);
-      renderer.text.render(headingFont, textX, textY, entry.name, true);
+      const char* translatedName = LanguageManager::translateText(entry.name ? entry.name : "");
+      const std::string shownName = renderer.text.truncate(headingFont, translatedName ? translatedName : "",
+                                                           std::max(8, pageWidth - textX - 76),
+                                                           EpdFontFamily::REGULAR);
+      const int textY = centeredHeadingY(renderer, headingFont, itemY, itemHeight, shownName.c_str());
+      renderer.text.render(headingFont, textX, textY, shownName.c_str(), true);
 
       constexpr int caretWidth = 32;
       constexpr int caretHeight = 30;
@@ -1216,28 +1254,47 @@ void CategorySettingsActivity::render() {
 
     int textX = entry.group == GroupType::NONE ? 20 : 28;
     int textY = itemY + (itemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
-
-    renderer.text.render(systemFontId(), textX, textY, entry.name, true);
-
+    const char* translatedName = LanguageManager::translateText(entry.name ? entry.name : "");
+    const char* rawValue = entry.getValueText ? entry.getValueText() : "";
+    const char* translatedValue = LanguageManager::translateText(rawValue ? rawValue : "");
     const bool useCheckbox = (entry.type == SettingType::TOGGLE && entry.valuePtr);
+    const bool isFontFamily = entry.type == SettingType::ENUM && entry.name && strcmp(entry.name, "Font Family") == 0;
+    const bool isFontSize = entry.type == SettingType::ENUM && entry.name && strcmp(entry.name, "Font Size") == 0;
+    const int valueRight = pageWidth - 24;
+    int valueLeft = valueRight;
+    int valueFont = systemFontId();
+    std::string shownValue;
+    if (useCheckbox) {
+      valueLeft = valueRight - Toggle::width;
+    } else if (isFontSize) {
+      valueLeft = std::max(textX + 88, pageWidth * 38 / 100);
+    } else if (translatedValue && translatedValue[0] != '\0') {
+      valueFont = isFontFamily ? systemFontIdForPointSize(8) : systemFontId();
+      shownValue = renderer.text.truncate(valueFont, translatedValue, std::max(8, pageWidth / 2 - 20),
+                                           EpdFontFamily::REGULAR);
+      valueLeft = valueRight - renderer.text.getWidth(valueFont, shownValue.c_str(), EpdFontFamily::REGULAR);
+    }
+    const int labelMaxWidth = std::max(8, valueLeft - 20 - textX);
+    const std::string shownName = renderer.text.truncate(systemFontId(), translatedName ? translatedName : "",
+                                                         labelMaxWidth, EpdFontFamily::REGULAR);
+    renderer.text.render(systemFontId(), textX, textY, shownName.c_str(), true);
+
     if (useCheckbox) {
       ReaderFontSettingsDraw::drawToggleCheckbox(renderer, pageWidth - 24, itemY, itemHeight, false,
                                                  SETTINGS.*(entry.valuePtr) != 0);
-    } else if (entry.type == SettingType::ENUM && entry.name && strcmp(entry.name, "Font Family") == 0) {
-      const char* val = entry.getValueText();
-      if (val && val[0] != '\0') {
+    } else if (isFontFamily) {
+      if (!shownValue.empty()) {
         ReaderFontSettingsDraw::drawFontFamilyRowValue(renderer, READER_SETTINGS.fontFamily, pageWidth - 24, itemY,
-                                                       itemHeight, false, val);
+                                                       itemHeight, false, shownValue.c_str());
       }
-    } else if (entry.type == SettingType::ENUM && entry.name && strcmp(entry.name, "Font Size") == 0) {
+    } else if (isFontSize) {
       const int valueAreaLeft = std::max(textX + 88, pageWidth * 38 / 100);
       drawValueStepper(renderer, entry.getValueText(), valueAreaLeft, pageWidth - 24, itemY, itemHeight);
     } else {
-      const char* val = entry.getValueText();
-      if (val && val[0] != '\0') {
-        int valW = renderer.text.getWidth(systemFontId(), val);
+      if (!shownValue.empty()) {
+        const int valW = renderer.text.getWidth(systemFontId(), shownValue.c_str(), EpdFontFamily::REGULAR);
         const int valY = itemY + (itemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
-        renderer.text.render(systemFontId(), pageWidth - valW - 30, valY, val, true);
+        renderer.text.render(systemFontId(), pageWidth - valW - 24, valY, shownValue.c_str(), true);
       }
     }
 

@@ -11,6 +11,7 @@
 #include "state/RecentBooks.h"
 #include "images/LibraryFilterRight.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 
 namespace {
 
@@ -303,10 +304,11 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
 
   char goalText[64];
   if (status.goalMinutes > 0) {
-    std::snprintf(goalText, sizeof(goalText), "of your %u-minute goal",
+    std::snprintf(goalText, sizeof(goalText), LanguageManager::translateText("of your %u-minute goal"),
                   static_cast<unsigned>(status.goalMinutes));
   } else {
-    std::snprintf(goalText, sizeof(goalText), "Set a reading goal in Reader settings  >");
+    std::snprintf(goalText, sizeof(goalText), "%s",
+                  LanguageManager::translateText("Set a reading goal in Reader settings  >"));
   }
 
   if (compact) {
