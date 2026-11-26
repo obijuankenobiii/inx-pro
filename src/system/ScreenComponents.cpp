@@ -17,6 +17,7 @@
 
 #include "state/SystemSetting.h"
 #include "images/Back.h"
+#include "images/ArrowLeft.h"
 #include "images/Battery.h"
 #include "images/Charging.h"
 #include "images/Library.h"
@@ -440,6 +441,7 @@ constexpr int kMenuBatteryRightMargin = 70;
 constexpr int kBottomMenuClockLeftMargin = 20;
 
 bool gBackVisible = false;
+bool gReaderLinkBackVisible = false;
 int gBackX = 0;
 int gBackY = 0;
 int gBackSize = 0;
@@ -455,11 +457,61 @@ void ScreenComponents::drawPageHeaderBackButton(const GfxRenderer& renderer, con
   gBackY = backY;
   gBackSize = kPageHeaderBackIconSize;
   gBackVisible = true;
+  gReaderLinkBackVisible = false;
+}
+
+void ScreenComponents::drawReaderLinkBackButton(const GfxRenderer& renderer) {
+  constexpr int radius = 35;
+  setReaderLinkBackButtonActive(renderer);
+  const int centerX = gBackX + radius;
+  const int centerY = gBackY + radius;
+  INX_SERIAL.printf("[%lu] [EPUB-LINK][BUTTON] render orientation=%d screen=%dx%d center=%d,%d rect=%d,%d %dx%d\n",
+                    millis(), static_cast<int>(renderer.getOrientation()), renderer.getScreenWidth(),
+                    renderer.getScreenHeight(), centerX, centerY, gBackX, gBackY, gBackSize, gBackSize);
+  renderer.circle.render(centerX, centerY, radius, true);
+  renderer.circle.render(centerX, centerY, radius - 2, false);
+  renderer.bitmap.icon(ArrowLeft, centerX - 20, centerY - 20, 40, 40);
+}
+
+void ScreenComponents::setReaderLinkBackButtonActive(const GfxRenderer& renderer) {
+  constexpr int radius = 35;
+  constexpr int rightMargin = 20;
+  constexpr int bottomMargin = 20;
+  const int centerX = renderer.getScreenWidth() - rightMargin - radius;
+  const int centerY = renderer.getScreenHeight() - bottomMargin - radius;
+  gBackX = centerX - radius;
+  gBackY = centerY - radius;
+  gBackSize = radius * 2;
+  gBackVisible = true;
+  gReaderLinkBackVisible = true;
+  INX_SERIAL.printf("[%lu] [EPUB-LINK][BUTTON] hit-register orientation=%d screen=%dx%d rect=%d,%d %dx%d\n",
+                    millis(), static_cast<int>(renderer.getOrientation()), renderer.getScreenWidth(),
+                    renderer.getScreenHeight(), gBackX, gBackY, gBackSize, gBackSize);
 }
 
 bool ScreenComponents::pageHeaderBackButtonVisible() { return gBackVisible; }
 
-void ScreenComponents::resetPageHeaderBackButton() { gBackVisible = false; }
+bool ScreenComponents::readerLinkBackButtonVisible() { return gReaderLinkBackVisible; }
+
+bool ScreenComponents::readerLinkBackButtonHit(const GfxRenderer& renderer, const int x, const int y) {
+  if (!gBackVisible || !gReaderLinkBackVisible) return false;
+  constexpr int radius = 35;
+  constexpr int rightMargin = 20;
+  constexpr int bottomMargin = 20;
+  constexpr int touchPadding = 120;
+  const int centerX = renderer.getScreenWidth() - rightMargin - radius;
+  const int centerY = renderer.getScreenHeight() - bottomMargin - radius;
+  return x >= centerX - radius - touchPadding && x < centerX + radius + touchPadding &&
+         y >= centerY - radius - touchPadding && y < centerY + radius + touchPadding;
+}
+
+void ScreenComponents::resetPageHeaderBackButton() {
+  if (gReaderLinkBackVisible) {
+    INX_SERIAL.printf("[%lu] [EPUB-LINK][BUTTON] reset visible=1\n", millis());
+  }
+  gBackVisible = false;
+  gReaderLinkBackVisible = false;
+}
 
 bool ScreenComponents::pageHeaderBackButtonHit(const int x, const int y) {
   return gBackVisible && x >= gBackX - 16 && x < gBackX + gBackSize + 16 && y >= gBackY - 12 &&

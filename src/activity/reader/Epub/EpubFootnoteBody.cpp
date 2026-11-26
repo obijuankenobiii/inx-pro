@@ -10,8 +10,10 @@
 #include <SDCardManager.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include "EpubActivity.h"
 #include "activity/page/components/global/Button.h"
@@ -29,6 +31,15 @@ constexpr size_t kSearchChunkBytes = 512;
 constexpr size_t kSearchOverlapBytes = 96;
 constexpr size_t kCaptureLeadingBytes = 2048;
 constexpr size_t kCaptureBytes = 4096;
+constexpr size_t kLinkedPageBytes = 32 * 1024;
+
+std::string lowerAscii(const std::string& value) {
+  std::string lower = value;
+  std::transform(lower.begin(), lower.end(), lower.begin(), [](const unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return lower;
+}
 
 }
 
@@ -49,20 +60,23 @@ void EpubFootnoteBody::show(EpubActivity& act, const std::string& footnoteTarget
 
   std::string body;
   if (footnoteTarget.size() < 3 || footnoteTarget[1] != ':') {
-    body = "Invalid footnote reference.";
+    body = "Invalid link reference.";
   } else {
+    const bool linkedPage = footnoteTarget[0] == 'L';
     const std::string encoded = footnoteTarget.substr(2);
     const size_t hashPos = encoded.find('#');
-    if (hashPos == std::string::npos) {
+    if (hashPos == std::string::npos && !linkedPage) {
       body = "Invalid footnote reference.";
     } else {
-      std::string internalPath = encoded.substr(0, hashPos);
-      const std::string fragmentId = encoded.substr(hashPos + 1);
+      std::string internalPath = hashPos == std::string::npos ? encoded : encoded.substr(0, hashPos);
+      const std::string fragmentId = hashPos == std::string::npos ? "" : encoded.substr(hashPos + 1);
       if (internalPath.empty()) {
         internalPath = act.epub->getSpineItem(act.currentSpineIndex).href;
       }
-      const std::string inner = loadFootnoteBodyText(act, internalPath, fragmentId);
-      body = inner.empty() ? "Footnote content not found." : inner;
+      const std::string inner = fragmentId.empty() ? loadLinkedPageBodyText(act, internalPath)
+                                                   : loadFootnoteBodyText(act, internalPath, fragmentId);
+      const char* missing = linkedPage ? "Linked content not found." : "Footnote content not found.";
+      body = inner.empty() ? missing : inner;
     }
   }
 
@@ -184,6 +198,56 @@ std::string EpubFootnoteBody::loadFootnoteBodyText(EpubActivity& act, const std:
   f.close();
   SdMan.remove(tempPath.c_str());
   return result;
+}
+
+std::string EpubFootnoteBody::loadLinkedPageBodyText(EpubActivity& act, const std::string& internalPath) {
+  if (internalPath.empty() || !act.epub) {
+    return "";
+  }
+
+  const std::string tempPath = act.epub->getCachePath() + "/.footnote_extract.tmp";
+  {
+    FsFile tempFile;
+    if (!SdMan.openFileForWrite("FTN", tempPath, tempFile)) {
+      return "";
+    }
+    const bool extracted = act.epub->readItemContentsToStream(internalPath, tempFile, 2048, kLinkedPageBytes);
+    tempFile.flush();
+    tempFile.sync();
+    tempFile.close();
+    if (!extracted) {
+      SdMan.remove(tempPath.c_str());
+      return "";
+    }
+  }
+
+  FsFile f;
+  if (!SdMan.openFileForRead("FTN", tempPath, f)) {
+    SdMan.remove(tempPath.c_str());
+    return "";
+  }
+
+  const size_t size = std::min(static_cast<size_t>(f.size()), kLinkedPageBytes);
+  std::string html(size, '\0');
+  const int read = size > 0 ? f.read(reinterpret_cast<uint8_t*>(&html[0]), size) : 0;
+  f.close();
+  SdMan.remove(tempPath.c_str());
+  if (read <= 0) {
+    return "";
+  }
+  html.resize(static_cast<size_t>(read));
+
+  const std::string lower = lowerAscii(html);
+  const size_t bodyStart = lower.find("<body");
+  if (bodyStart != std::string::npos) {
+    const size_t bodyOpenEnd = lower.find('>', bodyStart);
+    if (bodyOpenEnd != std::string::npos) {
+      const size_t bodyEnd = lower.find("</body", bodyOpenEnd + 1);
+      return html.substr(bodyOpenEnd + 1,
+                         bodyEnd == std::string::npos ? std::string::npos : bodyEnd - (bodyOpenEnd + 1));
+    }
+  }
+  return html;
 }
 
 bool EpubFootnoteBody::nextBodyPage() {

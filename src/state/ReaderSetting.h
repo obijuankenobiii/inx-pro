@@ -58,7 +58,7 @@ class ReaderSetting {
 
   uint8_t orientation = 0;
 
-  uint8_t fontFamily = SystemSetting::MONTSERRAT;
+  uint8_t fontFamily = SystemSetting::LIBRON;
   uint8_t fontSize = SystemSetting::SMALL;
   uint8_t lineHeight = 100;
   uint8_t textSpace = 100;

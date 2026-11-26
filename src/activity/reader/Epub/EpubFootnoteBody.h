@@ -49,6 +49,8 @@ class EpubFootnoteBody {
    * be. Returns "" if the item couldn't be loaded or the id wasn't found. */
   std::string loadFootnoteBodyText(EpubActivity& act, const std::string& internalPath,
                                    const std::string& fragmentId);
+  /** Loads the beginning of an internal linked chapter/page when the link has no fragment. */
+  std::string loadLinkedPageBodyText(EpubActivity& act, const std::string& internalPath);
   /** Actually releases bodyBlocks_/bodyLines_'s heap capacity - see EpubDictionaryUi's
    *  releaseDefinitionMemory() for why .clear() alone isn't enough. */
   void releaseBodyMemory();

@@ -138,60 +138,60 @@ void FontManager::initialize(GfxRenderer& renderer) {
 
   g_maxLoadedFonts = std::max(g_maxLoadedFonts, kPsramResidentFontLimit);
 
-  static EpdFont montserrat8RegularFont(&montserrat_8_regular);
-  static EpdFontFamily montserrat8FontFamily(&montserrat8RegularFont, nullptr, nullptr, nullptr);
+  static EpdFont libron8RegularFont(&libron_8_regular);
+  static EpdFontFamily libron8FontFamily(&libron8RegularFont, nullptr, nullptr, nullptr);
 
-  static EpdFont montserrat10RegularFont(&montserrat_10_regular);
-  static EpdFont montserrat10BoldFont(&montserrat_10_bold);
-  static EpdFont montserrat10ItalicFont(&montserrat_10_italic);
-  static EpdFont montserrat10BoldItalicFont(&montserrat_10_bolditalic);
-  static EpdFontFamily montserrat10FontFamily(&montserrat10RegularFont, &montserrat10BoldFont,
-                                              &montserrat10ItalicFont, &montserrat10BoldItalicFont);
+  static EpdFont libron10RegularFont(&libron_10_regular);
+  static EpdFont libron10BoldFont(&libron_10_bold);
+  static EpdFont libron10ItalicFont(&libron_10_italic);
+  static EpdFont libron10BoldItalicFont(&libron_10_bolditalic);
+  static EpdFontFamily libron10FontFamily(&libron10RegularFont, &libron10BoldFont,
+                                              &libron10ItalicFont, &libron10BoldItalicFont);
 
-  static EpdFont montserrat12RegularFont(&montserrat_12_regular);
-  static EpdFont montserrat12BoldFont(&montserrat_12_bold);
-  static EpdFont montserrat12ItalicFont(&montserrat_12_italic);
-  static EpdFont montserrat12BoldItalicFont(&montserrat_12_bolditalic);
-  static EpdFontFamily montserrat12FontFamily(&montserrat12RegularFont, &montserrat12BoldFont,
-                                              &montserrat12ItalicFont, &montserrat12BoldItalicFont);
+  static EpdFont libron12RegularFont(&libron_12_regular);
+  static EpdFont libron12BoldFont(&libron_12_bold);
+  static EpdFont libron12ItalicFont(&libron_12_italic);
+  static EpdFont libron12BoldItalicFont(&libron_12_bolditalic);
+  static EpdFontFamily libron12FontFamily(&libron12RegularFont, &libron12BoldFont,
+                                              &libron12ItalicFont, &libron12BoldItalicFont);
 
-  static EpdFont montserrat14RegularFont(&montserrat_14_regular);
-  static EpdFont montserrat14BoldFont(&montserrat_14_bold);
-  static EpdFont montserrat14ItalicFont(&montserrat_14_italic);
-  static EpdFont montserrat14BoldItalicFont(&montserrat_14_bolditalic);
-  static EpdFontFamily montserrat14FontFamily(&montserrat14RegularFont, &montserrat14BoldFont,
-                                              &montserrat14ItalicFont, &montserrat14BoldItalicFont);
+  static EpdFont libron14RegularFont(&libron_14_regular);
+  static EpdFont libron14BoldFont(&libron_14_bold);
+  static EpdFont libron14ItalicFont(&libron_14_italic);
+  static EpdFont libron14BoldItalicFont(&libron_14_bolditalic);
+  static EpdFontFamily libron14FontFamily(&libron14RegularFont, &libron14BoldFont,
+                                              &libron14ItalicFont, &libron14BoldItalicFont);
 
-  static EpdFont montserrat16RegularFont(&montserrat_16_regular);
-  static EpdFont montserrat16BoldFont(&montserrat_16_bold);
-  static EpdFont montserrat16ItalicFont(&montserrat_16_italic);
-  static EpdFont montserrat16BoldItalicFont(&montserrat_16_bolditalic);
-  static EpdFontFamily montserrat16FontFamily(&montserrat16RegularFont, &montserrat16BoldFont,
-                                              &montserrat16ItalicFont, &montserrat16BoldItalicFont);
+  static EpdFont libron16RegularFont(&libron_16_regular);
+  static EpdFont libron16BoldFont(&libron_16_bold);
+  static EpdFont libron16ItalicFont(&libron_16_italic);
+  static EpdFont libron16BoldItalicFont(&libron_16_bolditalic);
+  static EpdFontFamily libron16FontFamily(&libron16RegularFont, &libron16BoldFont,
+                                              &libron16ItalicFont, &libron16BoldItalicFont);
 
-  static EpdFont montserrat18RegularFont(&montserrat_18_regular);
-  static EpdFont montserrat18BoldFont(&montserrat_18_bold);
-  static EpdFont montserrat18ItalicFont(&montserrat_18_italic);
-  static EpdFont montserrat18BoldItalicFont(&montserrat_18_bolditalic);
-  static EpdFontFamily montserrat18FontFamily(&montserrat18RegularFont, &montserrat18BoldFont,
-                                              &montserrat18ItalicFont, &montserrat18BoldItalicFont);
+  static EpdFont libron18RegularFont(&libron_18_regular);
+  static EpdFont libron18BoldFont(&libron_18_bold);
+  static EpdFont libron18ItalicFont(&libron_18_italic);
+  static EpdFont libron18BoldItalicFont(&libron_18_bolditalic);
+  static EpdFontFamily libron18FontFamily(&libron18RegularFont, &libron18BoldFont,
+                                              &libron18ItalicFont, &libron18BoldItalicFont);
 
-  static EpdFont montserratClock70RegularFont(&montserrat_clock_70_regular);
-  static EpdFont montserratClock70BoldFont(&montserrat_clock_70_bold);
-  static EpdFontFamily montserratClock70FontFamily(&montserratClock70RegularFont, &montserratClock70BoldFont, nullptr,
+  static EpdFont libronClock70RegularFont(&libron_clock_70_regular);
+  static EpdFont libronClock70BoldFont(&libron_clock_70_bold);
+  static EpdFontFamily libronClock70FontFamily(&libronClock70RegularFont, &libronClock70BoldFont, nullptr,
                                                    nullptr);
 
-  renderer.insertFont(MONTSERRAT_8_FONT_ID, montserrat8FontFamily);
-  renderer.insertFont(MONTSERRAT_10_FONT_ID, montserrat10FontFamily);
-  renderer.insertFont(MONTSERRAT_12_FONT_ID, montserrat12FontFamily);
-  renderer.insertFont(MONTSERRAT_14_FONT_ID, montserrat14FontFamily);
-  renderer.insertFont(MONTSERRAT_16_FONT_ID, montserrat16FontFamily);
-  renderer.insertFont(MONTSERRAT_18_FONT_ID, montserrat18FontFamily);
+  renderer.insertFont(LIBRON_8_FONT_ID, libron8FontFamily);
+  renderer.insertFont(LIBRON_10_FONT_ID, libron10FontFamily);
+  renderer.insertFont(LIBRON_12_FONT_ID, libron12FontFamily);
+  renderer.insertFont(LIBRON_14_FONT_ID, libron14FontFamily);
+  renderer.insertFont(LIBRON_16_FONT_ID, libron16FontFamily);
+  renderer.insertFont(LIBRON_18_FONT_ID, libron18FontFamily);
 
-  renderer.insertFont(MONTSERRAT_CLOCK_70_FONT_ID, montserratClock70FontFamily);
+  renderer.insertFont(LIBRON_CLOCK_70_FONT_ID, libronClock70FontFamily);
   FontPreviews::initialize(renderer);
 
-  INX_SERIAL.println("[FontManager] Initialized (Montserrat + SD streaming)");
+  INX_SERIAL.println("[FontManager] Initialized (Libron + SD streaming)");
 }
 
 /**
@@ -199,17 +199,17 @@ void FontManager::initialize(GfxRenderer& renderer) {
  */
 int FontManager::getNextFont(int currentFontId) {
   switch (currentFontId) {
-    case MONTSERRAT_8_FONT_ID:
-      return MONTSERRAT_10_FONT_ID;
-    case MONTSERRAT_10_FONT_ID:
-      return MONTSERRAT_12_FONT_ID;
-    case MONTSERRAT_12_FONT_ID:
-      return MONTSERRAT_14_FONT_ID;
-    case MONTSERRAT_14_FONT_ID:
-      return MONTSERRAT_16_FONT_ID;
-    case MONTSERRAT_16_FONT_ID:
-    case MONTSERRAT_18_FONT_ID:
-      return MONTSERRAT_18_FONT_ID;
+    case LIBRON_8_FONT_ID:
+      return LIBRON_10_FONT_ID;
+    case LIBRON_10_FONT_ID:
+      return LIBRON_12_FONT_ID;
+    case LIBRON_12_FONT_ID:
+      return LIBRON_14_FONT_ID;
+    case LIBRON_14_FONT_ID:
+      return LIBRON_16_FONT_ID;
+    case LIBRON_16_FONT_ID:
+    case LIBRON_18_FONT_ID:
+      return LIBRON_18_FONT_ID;
     default:
       break;
   }
@@ -674,7 +674,7 @@ void FontManager::prewarmReaderGlyphs(const int bodyFontId, GfxRenderer& rendere
  * @brief Ensures a font is ready for use, loading it if necessary
  */
 bool FontManager::ensureFontReady(int fontId, GfxRenderer& renderer) {
-  if (fontId >= MONTSERRAT_8_FONT_ID && fontId <= MONTSERRAT_18_FONT_ID) {
+  if (fontId >= LIBRON_8_FONT_ID && fontId <= LIBRON_18_FONT_ID) {
     return true;
   }
 
@@ -829,23 +829,23 @@ const FontManager::FontInfo* FontManager::getFontInfo(int fontId) {
   static FontInfo info;
 
   switch (fontId) {
-    case MONTSERRAT_8_FONT_ID:
-      info = {"Montserrat 8", "Montserrat", fontId, 8, true};
+    case LIBRON_8_FONT_ID:
+      info = {"Libron 8", "Libron", fontId, 8, true};
       return &info;
-    case MONTSERRAT_10_FONT_ID:
-      info = {"Montserrat 10", "Montserrat", fontId, 10, true};
+    case LIBRON_10_FONT_ID:
+      info = {"Libron 10", "Libron", fontId, 10, true};
       return &info;
-    case MONTSERRAT_12_FONT_ID:
-      info = {"Montserrat 12", "Montserrat", fontId, 12, true};
+    case LIBRON_12_FONT_ID:
+      info = {"Libron 12", "Libron", fontId, 12, true};
       return &info;
-    case MONTSERRAT_14_FONT_ID:
-      info = {"Montserrat 14", "Montserrat", fontId, 14, true};
+    case LIBRON_14_FONT_ID:
+      info = {"Libron 14", "Libron", fontId, 14, true};
       return &info;
-    case MONTSERRAT_16_FONT_ID:
-      info = {"Montserrat 16", "Montserrat", fontId, 16, true};
+    case LIBRON_16_FONT_ID:
+      info = {"Libron 16", "Libron", fontId, 16, true};
       return &info;
-    case MONTSERRAT_18_FONT_ID:
-      info = {"Montserrat 18", "Montserrat", fontId, 18, true};
+    case LIBRON_18_FONT_ID:
+      info = {"Libron 18", "Libron", fontId, 18, true};
       return &info;
     default:
       for (const auto& entry : g_sdFonts) {
@@ -868,12 +868,12 @@ std::vector<FontManager::FontInfo> FontManager::getAllAvailableFonts() {
 
   std::vector<FontInfo> fonts;
 
-  fonts.push_back({"Montserrat 8", "Montserrat", MONTSERRAT_8_FONT_ID, 8, true});
-  fonts.push_back({"Montserrat 10", "Montserrat", MONTSERRAT_10_FONT_ID, 10, true});
-  fonts.push_back({"Montserrat 12", "Montserrat", MONTSERRAT_12_FONT_ID, 12, true});
-  fonts.push_back({"Montserrat 14", "Montserrat", MONTSERRAT_14_FONT_ID, 14, true});
-  fonts.push_back({"Montserrat 16", "Montserrat", MONTSERRAT_16_FONT_ID, 16, true});
-  fonts.push_back({"Montserrat 18", "Montserrat", MONTSERRAT_18_FONT_ID, 18, true});
+  fonts.push_back({"Libron 8", "Libron", LIBRON_8_FONT_ID, 8, true});
+  fonts.push_back({"Libron 10", "Libron", LIBRON_10_FONT_ID, 10, true});
+  fonts.push_back({"Libron 12", "Libron", LIBRON_12_FONT_ID, 12, true});
+  fonts.push_back({"Libron 14", "Libron", LIBRON_14_FONT_ID, 14, true});
+  fonts.push_back({"Libron 16", "Libron", LIBRON_16_FONT_ID, 16, true});
+  fonts.push_back({"Libron 18", "Libron", LIBRON_18_FONT_ID, 18, true});
 
   for (const auto& entry : g_sdFonts) {
     if (!entry.isLanguage) {
@@ -888,19 +888,19 @@ std::vector<FontManager::FontInfo> FontManager::getAllAvailableFonts() {
  * @brief Gets all fonts belonging to a specific family
  */
 std::vector<FontManager::FontInfo> FontManager::getFontsByFamily(const std::string& family) {
-  if (!g_scannedForFonts && family != "Montserrat") {
+  if (!g_scannedForFonts && family != "Libron") {
     (void)scanSDFonts("/fonts", false);
   }
 
   std::vector<FontInfo> result;
 
-  if (family == "Montserrat") {
-    result.push_back({"Montserrat 8", "Montserrat", MONTSERRAT_8_FONT_ID, 8, true});
-    result.push_back({"Montserrat 10", "Montserrat", MONTSERRAT_10_FONT_ID, 10, true});
-    result.push_back({"Montserrat 12", "Montserrat", MONTSERRAT_12_FONT_ID, 12, true});
-    result.push_back({"Montserrat 14", "Montserrat", MONTSERRAT_14_FONT_ID, 14, true});
-    result.push_back({"Montserrat 16", "Montserrat", MONTSERRAT_16_FONT_ID, 16, true});
-    result.push_back({"Montserrat 18", "Montserrat", MONTSERRAT_18_FONT_ID, 18, true});
+  if (family == "Libron") {
+    result.push_back({"Libron 8", "Libron", LIBRON_8_FONT_ID, 8, true});
+    result.push_back({"Libron 10", "Libron", LIBRON_10_FONT_ID, 10, true});
+    result.push_back({"Libron 12", "Libron", LIBRON_12_FONT_ID, 12, true});
+    result.push_back({"Libron 14", "Libron", LIBRON_14_FONT_ID, 14, true});
+    result.push_back({"Libron 16", "Libron", LIBRON_16_FONT_ID, 16, true});
+    result.push_back({"Libron 18", "Libron", LIBRON_18_FONT_ID, 18, true});
   }
 
   for (const auto& entry : g_sdFonts) {
@@ -922,7 +922,7 @@ std::vector<std::string> FontManager::getAllFamilies() {
   }
 
   std::vector<std::string> families;
-  families.push_back("Montserrat");
+  families.push_back("Libron");
   for (const auto& entry : g_sdFonts) {
     if (!entry.isLanguage && std::find(families.begin(), families.end(), entry.family) == families.end()) {
       families.push_back(entry.family);
@@ -935,7 +935,7 @@ std::vector<std::string> FontManager::getAllFamilies() {
  * @brief Checks if a specific font is loaded
  */
 bool FontManager::isFontLoaded(int fontId) {
-  if (fontId >= MONTSERRAT_8_FONT_ID && fontId <= MONTSERRAT_18_FONT_ID) {
+  if (fontId >= LIBRON_8_FONT_ID && fontId <= LIBRON_18_FONT_ID) {
     return true;
   }
 
@@ -952,7 +952,7 @@ bool FontManager::isFontLoaded(int fontId) {
  */
 void FontManager::printFontStats() {
   INX_SERIAL.println("=== Font Manager Stats ===");
-  INX_SERIAL.printf("Built-in fonts: Montserrat\n");
+  INX_SERIAL.printf("Built-in fonts: Libron\n");
   INX_SERIAL.printf("SD fonts discovered: %d\n", (int)g_sdFonts.size());
 
   int loadedCount = 0;
@@ -975,22 +975,22 @@ void FontManager::printFontStats() {
  * @brief Gets font ID for a specific family and size
  */
 int FontManager::getFontId(const std::string& family, int size) {
-  if (family == "Montserrat") {
+  if (family == "Libron") {
     switch (size) {
       case 8:
-        return MONTSERRAT_8_FONT_ID;
+        return LIBRON_8_FONT_ID;
       case 10:
-        return MONTSERRAT_10_FONT_ID;
+        return LIBRON_10_FONT_ID;
       case 12:
-        return MONTSERRAT_12_FONT_ID;
+        return LIBRON_12_FONT_ID;
       case 14:
-        return MONTSERRAT_14_FONT_ID;
+        return LIBRON_14_FONT_ID;
       case 16:
-        return MONTSERRAT_16_FONT_ID;
+        return LIBRON_16_FONT_ID;
       case 18:
-        return MONTSERRAT_18_FONT_ID;
+        return LIBRON_18_FONT_ID;
       default:
-        return MONTSERRAT_12_FONT_ID;
+        return LIBRON_12_FONT_ID;
     }
   }
   for (const auto& entry : g_sdFonts) {
@@ -999,12 +999,12 @@ int FontManager::getFontId(const std::string& family, int size) {
     }
   }
 
-  return MONTSERRAT_14_FONT_ID;
+  return LIBRON_14_FONT_ID;
 }
 
 int FontManager::getMaxFontId(int currentFontId) {
-  if (currentFontId >= MONTSERRAT_8_FONT_ID && currentFontId <= MONTSERRAT_18_FONT_ID) {
-    return MONTSERRAT_18_FONT_ID;
+  if (currentFontId >= LIBRON_8_FONT_ID && currentFontId <= LIBRON_18_FONT_ID) {
+    return LIBRON_18_FONT_ID;
   }
   for (const auto& entry : g_sdFonts) {
     if (entry.id == currentFontId) {
@@ -1051,7 +1051,7 @@ std::vector<std::string> FontManager::readerFontFamilyEnumLabels() {
     (void)scanSDFonts("/fonts", false);
   }
   std::vector<std::string> out;
-  out.push_back("Montserrat");
+  out.push_back("Libron");
   out.insert(out.end(), g_sdFamiliesSorted.begin(), g_sdFamiliesSorted.end());
   return out;
 }
@@ -1061,13 +1061,13 @@ std::string FontManager::readerFontFamilyLabel(uint8_t slot) {
     (void)scanSDFonts("/fonts", false);
   }
   if (slot == 0) {
-    return "Montserrat";
+    return "Libron";
   }
   const size_t idx = static_cast<size_t>(slot) - 1u;
   if (idx < g_sdFamiliesSorted.size()) {
     return g_sdFamiliesSorted[idx];
   }
-  return "Montserrat";
+  return "Libron";
 }
 
 void FontManager::clampReaderFontFamilySlot(uint8_t& slot) {
@@ -1125,7 +1125,7 @@ uint8_t FontManager::legacyReaderSizeForPointSize(const int pointSize) {
 }
 
 int FontManager::getFontIdNearestPointSize(const std::string& family, int preferredPt) {
-  if (!g_scannedForFonts && family != "Montserrat") {
+  if (!g_scannedForFonts && family != "Libron") {
     (void)scanSDFonts("/fonts", false);
   }
   int smallestGeId = -1;
@@ -1151,7 +1151,7 @@ int FontManager::getFontIdNearestPointSize(const std::string& family, int prefer
     }
   }
   if (!any) {
-    return MONTSERRAT_14_FONT_ID;
+    return LIBRON_14_FONT_ID;
   }
   if (smallestGeId >= 0) {
     return smallestGeId;
@@ -1159,14 +1159,14 @@ int FontManager::getFontIdNearestPointSize(const std::string& family, int prefer
   if (largestLtId >= 0) {
     return largestLtId;
   }
-  return MONTSERRAT_14_FONT_ID;
+  return LIBRON_14_FONT_ID;
 }
 
 int FontManager::getFontIdAtOrBelowPointSize(const std::string& family, const int preferredPt) {
-  if (family == "Montserrat") {
+  if (family == "Libron") {
     static constexpr int kSizes[] = {8, 10, 12, 14, 16, 18};
-    static constexpr int kIds[] = {MONTSERRAT_8_FONT_ID, MONTSERRAT_10_FONT_ID, MONTSERRAT_12_FONT_ID,
-                                    MONTSERRAT_14_FONT_ID, MONTSERRAT_16_FONT_ID, MONTSERRAT_18_FONT_ID};
+    static constexpr int kIds[] = {LIBRON_8_FONT_ID, LIBRON_10_FONT_ID, LIBRON_12_FONT_ID,
+                                    LIBRON_14_FONT_ID, LIBRON_16_FONT_ID, LIBRON_18_FONT_ID};
     int best = 0;
     for (size_t i = 0; i < sizeof(kSizes) / sizeof(kSizes[0]); ++i) {
       if (kSizes[i] <= preferredPt && kSizes[i] >= kSizes[best]) {

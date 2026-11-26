@@ -17,18 +17,18 @@ constexpr const char* MONTHS_SHORT[] = {"",    "Jan", "Feb", "Mar", "Apr", "May"
 int clockSystemFontId() {
   switch (SETTINGS.systemTextSize) {
     case SystemSetting::SYSTEM_TEXT_MEDIUM:
-      return MONTSERRAT_12_FONT_ID;
+      return LIBRON_12_FONT_ID;
     case SystemSetting::SYSTEM_TEXT_LARGE:
-      return MONTSERRAT_14_FONT_ID;
+      return LIBRON_14_FONT_ID;
     case SystemSetting::SYSTEM_TEXT_SMALL:
     default:
-      return MONTSERRAT_10_FONT_ID;
+      return LIBRON_10_FONT_ID;
   }
 }
 
-int timeFont() { return MONTSERRAT_CLOCK_70_FONT_ID; }
-int largeSystemFont() { return MONTSERRAT_18_FONT_ID; }
-int tinyFont() { return MONTSERRAT_8_FONT_ID; }
+int timeFont() { return LIBRON_CLOCK_70_FONT_ID; }
+int largeSystemFont() { return LIBRON_18_FONT_ID; }
+int tinyFont() { return LIBRON_8_FONT_ID; }
 constexpr int CLOCK_VISIBLE_HEIGHT = 106;
 constexpr int CLOCK_GLYPH_TOP = 104;
 constexpr uint8_t COMPACT_TIME_SCALE = 80;
@@ -301,7 +301,7 @@ void renderWeekdaysTime(GfxRenderer& renderer, const ClockRender::DateTimeView& 
   formatTime(dt, timeText, sizeof(timeText));
 
   constexpr int weekdayGap = 12;
-  const int weekdayFont = MONTSERRAT_10_FONT_ID;
+  const int weekdayFont = LIBRON_10_FONT_ID;
   constexpr int weekdayCount = 7;
   const int weekdayLine = renderer.text.getLineHeight(weekdayFont);
   const int visibleTimeHeight = clockVisibleHeight(compact);

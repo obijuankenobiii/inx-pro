@@ -746,7 +746,7 @@ int ReaderSetting::getReaderFontIdForSettingsUi(uint8_t familySlot, uint8_t size
   if (familySlot < SystemSetting::FONT_FAMILY_BUILTIN_COUNT) {
     return getReaderFontIdForFamilyAndSize(familySlot, sizeIndex);
   }
-  return getReaderFontIdForFamilyAndSize(SystemSetting::MONTSERRAT, sizeIndex);
+  return getReaderFontIdForFamilyAndSize(SystemSetting::LIBRON, sizeIndex);
 #endif
 }
 
@@ -779,22 +779,22 @@ int ReaderSetting::getReaderFontIdForFamilyAndSize(uint8_t family, uint8_t size)
   }
 
   switch (family) {
-    case SystemSetting::MONTSERRAT:
+    case SystemSetting::LIBRON:
       switch (size) {
         case SystemSetting::EXTRA_SMALL:
-          return MONTSERRAT_10_FONT_ID;
+          return LIBRON_10_FONT_ID;
         case SystemSetting::SMALL:
-          return MONTSERRAT_12_FONT_ID;
+          return LIBRON_12_FONT_ID;
         case SystemSetting::MEDIUM:
         default:
-          return MONTSERRAT_14_FONT_ID;
+          return LIBRON_14_FONT_ID;
         case SystemSetting::LARGE:
-          return MONTSERRAT_16_FONT_ID;
+          return LIBRON_16_FONT_ID;
         case SystemSetting::EXTRA_LARGE:
-          return MONTSERRAT_18_FONT_ID;
+          return LIBRON_18_FONT_ID;
       }
     default:
-      return getReaderFontIdForFamilyAndSize(SystemSetting::MONTSERRAT, size);
+      return getReaderFontIdForFamilyAndSize(SystemSetting::LIBRON, size);
   }
 #endif
 }

@@ -44,7 +44,7 @@ class FontManager {
 
   /**
    * Reader "Font Family" slot encoding stored in SystemSetting::fontFamily / BookSettings::fontFamily:
-   * 0 = Montserrat, 1+ = SD folder names (sorted),
+   * 0 = Libron, 1+ = SD folder names (sorted),
    * see readerFontFamilyOptionCount().
    */
   static uint32_t readerFontFamilyOptionCount();

@@ -115,6 +115,12 @@ class EpubActivity final : public ActivityWithSubactivity {
   float pendingSpineProgress = 0.0f;
   bool suppressNextSectionLoadProgress_ = false;
   bool suppressBackUntilReleased_ = false;
+  bool internalLinkBackActive_ = false;
+  int internalLinkBackSpineIndex_ = -1;
+  int internalLinkBackPageNumber_ = -1;
+  uint8_t internalLinkBackPagesRemaining_ = 0;
+  int internalLinkBackLastSpineIndex_ = -1;
+  int internalLinkBackLastPageNumber_ = -1;
   int cachedSpineIndex = 0;
   int cachedChapterTotalPageCount = 0;
   bool updateRequired = false;
@@ -273,6 +279,10 @@ class EpubActivity final : public ActivityWithSubactivity {
   void toggleSettingsDrawer();
 
   void jumpToPercent(int percent);
+  bool openInternalLink(const std::string& target);
+  bool handleInternalLinkBackTap();
+  void noteInternalLinkPagePresented();
+  bool restoreInternalLink();
 
   void displayBookTitle();
   void drawPreparingBookScreen();

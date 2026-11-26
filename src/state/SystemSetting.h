@@ -162,7 +162,7 @@ class SystemSetting {
    * @details 0 is the built-in font; 1+ select SD card folders under /fonts (sorted names), see FontManager.
    */
   enum FONT_FAMILY {
-    MONTSERRAT = 0,
+    LIBRON = 0,
     FONT_FAMILY_BUILTIN_COUNT,
     FONT_FAMILY_COUNT = FONT_FAMILY_BUILTIN_COUNT
   };
@@ -377,9 +377,9 @@ class SystemSetting {
   /** Keyboard layout used by text-entry activities. */
   uint8_t keyboardLayout = KEYBOARD_QWERTY;
   /** System UI text size: Small=10pt, Medium=12pt, Large=14pt. */
-  uint8_t systemTextSize = SYSTEM_TEXT_SMALL;
-  /** System UI font family: 0 is Montserrat, 1+ are sorted families under /fonts. */
-  uint8_t systemFontFamily = MONTSERRAT;
+  uint8_t systemTextSize = SYSTEM_TEXT_LARGE;
+  /** System UI font family: 0 is Libron, 1+ are sorted families under /fonts. */
+  uint8_t systemFontFamily = LIBRON;
   /** Persisted Light drawer text/icon theme: 0=light, 1=dark. */
   uint8_t darkMode = 0;
 

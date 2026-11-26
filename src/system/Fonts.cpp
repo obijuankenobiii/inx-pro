@@ -6,26 +6,26 @@
 
 namespace {
 
-int montserratSystemFontId() {
+int libronSystemFontId() {
   switch (SETTINGS.systemTextSize) {
     case SystemSetting::SYSTEM_TEXT_MEDIUM:
-      return MONTSERRAT_12_FONT_ID;
+      return LIBRON_12_FONT_ID;
     case SystemSetting::SYSTEM_TEXT_LARGE:
-      return MONTSERRAT_14_FONT_ID;
+      return LIBRON_14_FONT_ID;
     case SystemSetting::SYSTEM_TEXT_SMALL:
     default:
-      return MONTSERRAT_10_FONT_ID;
+      return LIBRON_10_FONT_ID;
   }
 }
 
-int montserratFontIdForPointSize(const int pointSize) {
-  if (pointSize >= 50) return MONTSERRAT_CLOCK_70_FONT_ID;
-  if (pointSize <= 8) return MONTSERRAT_8_FONT_ID;
-  if (pointSize <= 10) return MONTSERRAT_10_FONT_ID;
-  if (pointSize <= 12) return MONTSERRAT_12_FONT_ID;
-  if (pointSize <= 14) return MONTSERRAT_14_FONT_ID;
-  if (pointSize <= 16) return MONTSERRAT_16_FONT_ID;
-  return MONTSERRAT_18_FONT_ID;
+int libronFontIdForPointSize(const int pointSize) {
+  if (pointSize >= 50) return LIBRON_CLOCK_70_FONT_ID;
+  if (pointSize <= 8) return LIBRON_8_FONT_ID;
+  if (pointSize <= 10) return LIBRON_10_FONT_ID;
+  if (pointSize <= 12) return LIBRON_12_FONT_ID;
+  if (pointSize <= 14) return LIBRON_14_FONT_ID;
+  if (pointSize <= 16) return LIBRON_16_FONT_ID;
+  return LIBRON_18_FONT_ID;
 }
 
 int systemPointSize() {
@@ -43,10 +43,10 @@ int systemPointSize() {
 }
 
 int systemFontIdForPointSize(const int pointSize) {
-  const int fallback = montserratFontIdForPointSize(pointSize);
+  const int fallback = libronFontIdForPointSize(pointSize);
 
 #ifndef INX_SIMULATOR_WEB_ONLY
-  if (SETTINGS.systemFontFamily == SystemSetting::MONTSERRAT) {
+  if (SETTINGS.systemFontFamily == SystemSetting::LIBRON) {
     return fallback;
   }
 

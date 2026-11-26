@@ -1604,11 +1604,11 @@ std::string ChapterHtmlSlimParser::classifyFootnoteLink(const XML_Char** atts) c
     return "";
   }
   const size_t hashPos = href.find('#');
-  if (hashPos == std::string::npos || hashPos + 1 >= href.size()) {
+  const std::string hrefPath = hashPos == std::string::npos ? href : href.substr(0, hashPos);
+  const std::string fragmentId = hashPos == std::string::npos ? "" : href.substr(hashPos + 1);
+  if (hrefPath.empty() && fragmentId.empty()) {
     return "";
   }
-  const std::string hrefPath = href.substr(0, hashPos);
-  const std::string fragmentId = href.substr(hashPos + 1);
 
   const bool highConfidence = containsAsciiInsensitive(epubType, "noteref") ||
                               containsAsciiInsensitive(role, "noteref") ||
@@ -1620,17 +1620,20 @@ std::string ChapterHtmlSlimParser::classifyFootnoteLink(const XML_Char** atts) c
                                                  containsAsciiInsensitive(fragmentId, "endnote") ||
                                                  containsAsciiInsensitive(fragmentId, "note") ||
                                                  startsWithAsciiInsensitive(fragmentId, "fn"));
-  if (!highConfidence && !fallbackMatch) {
-    return "";
-  }
-
   std::string resolvedPath;
   if (!hrefPath.empty()) {
     const std::string base = internalPath.empty() ? filepath : internalPath;
     resolvedPath = FsHelpers::resolveRelativePath(base, hrefPath);
   }
 
-  return (highConfidence ? std::string("S:") : std::string("F:")) + resolvedPath + "#" + fragmentId;
+  if (highConfidence || fallbackMatch) {
+    if (fragmentId.empty()) {
+      return "";
+    }
+    return (highConfidence ? std::string("S:") : std::string("F:")) + resolvedPath + "#" + fragmentId;
+  }
+
+  return "L:" + resolvedPath + (fragmentId.empty() ? std::string() : "#" + fragmentId);
 }
 
 /**
