@@ -1262,8 +1262,12 @@ void Statistics::title() const {
   const int font = systemFontIdForPointSize(16);
   const int textY = navigation::Menu::topPadding +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, navigation::Menu::leftMargin + navigation::Menu::iconSize + 12, textY,
-                       "Statistics", true, EpdFontFamily::BOLD);
+  const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
+  const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);
+  const char* translatedTitle = LanguageManager::translateText("Statistics");
+  const std::string shownTitle = renderer.text.truncate(
+      font, translatedTitle ? translatedTitle : "", maxTextWidth, EpdFontFamily::BOLD);
+  renderer.text.render(font, textX, textY, shownTitle.c_str(), true, EpdFontFamily::BOLD);
 }
 
 void Statistics::drawControlDrawer() const {

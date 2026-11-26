@@ -104,7 +104,12 @@ void Home::menu() {
 void Home::title() const {
   const int font = systemFontIdForPointSize(16);
   const int textY = navigation::Menu::topPadding + (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, navigation::Menu::leftMargin, textY, "Home", true, EpdFontFamily::BOLD);
+  const char* translatedTitle = LanguageManager::translateText("Home");
+  const int availableWidth = std::max(8, headerStatusLeft() - 20 - navigation::Menu::leftMargin);
+  const std::string shownTitle = renderer.text.truncate(
+      font, translatedTitle ? translatedTitle : "", availableWidth, EpdFontFamily::BOLD);
+  renderer.text.render(font, navigation::Menu::leftMargin, textY, shownTitle.c_str(), true,
+                       EpdFontFamily::BOLD);
 }
 
 ButtonBounds Home::libraryButton() const {

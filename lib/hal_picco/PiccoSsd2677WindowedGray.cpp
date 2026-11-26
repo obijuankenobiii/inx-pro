@@ -14,6 +14,7 @@
 #define private public
 #include "../../freeink-sdk/libs/display/FreeInkDisplay/src/driver/Ssd2677Driver.h"
 #undef private
+#include "../../freeink-sdk/libs/display/FreeInkDisplay/src/lut/Ssd2677Luts.h"
 
 namespace {
 constexpr uint8_t kPanelWindow = 0x83;
@@ -37,6 +38,7 @@ inline void packPixels(const uint8_t msb, const uint8_t lsb, uint8_t* out) {
 PiccoSsd2677WindowedGray::PiccoSsd2677WindowedGray(freeink::FreeInkDisplay& display) : _display(display) {}
 
 PiccoSsd2677WindowedGray::~PiccoSsd2677WindowedGray() {
+  finishRefresh();
   if (_lsb) heap_caps_free(_lsb);
   if (_msb) heap_caps_free(_msb);
 }
@@ -44,6 +46,156 @@ PiccoSsd2677WindowedGray::~PiccoSsd2677WindowedGray() {
 bool PiccoSsd2677WindowedGray::supports() const {
   return BoardConfig::ACTIVE.board == BoardConfig::Board::Picco && _display.getControllerName() != nullptr &&
          std::strcmp(_display.getControllerName(), "SSD2677") == 0;
+}
+
+void PiccoSsd2677WindowedGray::installDriver(freeink::PiccoSsd2677Driver& driver) {
+  if (!supports()) return;
+  _display._driver = &driver;
+  driver.begin(_display._bus);
+}
+
+bool PiccoSsd2677WindowedGray::supportsAsyncRefresh() const {
+  return supports() && _display._driver != nullptr && _display.frameBuffer != nullptr;
+}
+
+bool PiccoSsd2677WindowedGray::startRefresh(const EInkDisplay::RefreshMode mode) {
+  if (!supportsAsyncRefresh()) return false;
+  // The known-good driver finishes any refresh started through the facade
+  // before loading the next frame. The local copy must drain that state too;
+  // otherwise a fallback/vendor refresh can still own the SPI bus here.
+  _display.syncPendingAsync();
+  if (_bwRefreshPending) finishRefresh();
+
+  auto* driver = static_cast<freeink::PiccoSsd2677Driver*>(_display._driver);
+  const uint8_t* frame = _display.frameBuffer;
+  if (!driver || !frame) return false;
+
+  _display.cancelGrayscalePass();
+  _display._grayscaleMode = freeink::GrayscaleMode::Overlay;
+  _display._grayRows[0] = _display._grayRows[1] = 0;
+  _display._grayPassFailed = false;
+  _display._shadowValid = false;
+  _display._inversionDirty = false;
+
+  const EInkDisplay::RefreshMode effectiveMode =
+      driver->_needsInitialFull ? EInkDisplay::RefreshMode::FULL_REFRESH : mode;
+  driver->sendPacked(_display._bus, driver->_old, frame);
+  _display._bus.cmd(kLut);
+  _display._bus.data(effectiveMode == EInkDisplay::RefreshMode::FAST_REFRESH ? lut_picco_se0400_fast
+                                                                                : lut_picco_se0400_full,
+                    kLutLength);
+  driver->powerOn(_display._bus);
+  _display._bus.cmd(kRefresh);
+  _display._bus.data(0x00);
+
+#ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
+  _display.swapBuffers();
+#endif
+  _bwFrame = frame;
+  _bwRefreshStartedAt = millis();
+  _bwRefreshPending = true;
+  driver->_needsInitialFull = false;
+  return true;
+}
+
+void PiccoSsd2677WindowedGray::finishRefresh() {
+  if (!_bwRefreshPending) return;
+  auto* driver = static_cast<freeink::PiccoSsd2677Driver*>(_display._driver);
+  if (!driver) {
+    _bwRefreshPending = false;
+    _bwFrame = nullptr;
+    return;
+  }
+
+  const bool settled = millis() - _bwRefreshStartedAt >= 30 && !_display._bus.isBusy();
+  if (!settled) _display._bus.waitRefreshComplete("refresh");
+  if (driver->_old && _bwFrame) memcpy(driver->_old, _bwFrame, _display.getBufferSize());
+  _bwRefreshPending = false;
+  _bwRefreshStartedAt = 0;
+  _bwFrame = nullptr;
+}
+
+bool PiccoSsd2677WindowedGray::refreshBusy() const {
+  return _bwRefreshPending && _display._bus.isBusy();
+}
+
+void PiccoSsd2677WindowedGray::powerOffBetweenFrames() {
+  finishRefresh();
+  auto* driver = static_cast<freeink::PiccoSsd2677Driver*>(_display._driver);
+  if (driver) driver->powerOffBetweenFrames(_display._bus);
+}
+
+bool PiccoSsd2677WindowedGray::beginGrayscale(const freeink::GrayscaleMode mode,
+                                              const EInkDisplay::RefreshMode fallback) {
+  if (!supports()) return false;
+  _display.syncPendingAsync();
+  finishRefresh();
+  auto* driver = static_cast<freeink::PiccoSsd2677Driver*>(_display._driver);
+  if (!driver) return false;
+
+  driver->_absoluteGray = mode == freeink::GrayscaleMode::Absolute;
+  if (driver->_absoluteGray) {
+    if (!driver->_old || !driver->ensureLsb()) {
+      if (!startRefresh(EInkDisplay::FULL_REFRESH)) return false;
+      finishRefresh();
+      driver->_absoluteGray = true;
+    }
+  } else {
+    if (fallback == EInkDisplay::RefreshMode::FAST_REFRESH && !driver->_needsInitialFull && driver->_old) {
+      const uint32_t size = _display.getBufferSize();
+      for (uint32_t i = 0; i < size; ++i) driver->_old[i] |= static_cast<uint8_t>(~_display.frameBuffer[i]);
+    }
+    if (!startRefresh(fallback)) return false;
+    finishRefresh();
+  }
+  _display._grayscaleMode = mode;
+  _display._grayRows[0] = _display._grayRows[1] = 0;
+  _display._grayPassFailed = false;
+  _display._shadowValid = false;
+  return true;
+}
+
+bool PiccoSsd2677WindowedGray::displayGrayscaleBuffer() {
+  if (!supports()) return false;
+  _display.syncPendingAsync();
+  finishRefresh();
+  auto* driver = static_cast<freeink::PiccoSsd2677Driver*>(_display._driver);
+  if (!driver) return false;
+
+  // Match FreeInkDisplay::displayGrayBuffer's guard behavior before running
+  // the driver-local equivalent. A failed or incomplete pass must not send
+  // stale planes to the panel.
+  if (_display._inverted || _display._grayPassFailed) return false;
+  if (_display._grayscaleMode != freeink::GrayscaleMode::Overlay &&
+      (_display._grayRows[0] != _display.getDisplayHeight() ||
+       _display._grayRows[1] != _display.getDisplayHeight())) {
+    _display.cancelGrayscalePass();
+    return false;
+  }
+
+  // The vendored Picco implementation falls back to its own full-frame
+  // display when the grayscale planes were not staged. Keep that fallback on
+  // the local path so it retains the same no-power-off behavior.
+  if (!driver->_lsb) {
+    if (!startRefresh(EInkDisplay::FULL_REFRESH)) return false;
+    finishRefresh();
+    return true;
+  }
+
+  if (driver->_absoluteGray) {
+    driver->_absoluteGray = false;
+    if (!driver->_old) return false;
+    driver->powerOn(_display._bus);
+    driver->sendPacked(_display._bus, driver->_old, driver->_lsb);
+    driver->refreshWith(_display._bus, lut_picco_se0400_image, false);
+    driver->_needsInitialFull = true;
+  } else {
+    driver->refreshWith(_display._bus, lut_picco_se0400_gray, false);
+  }
+  _display._shadowValid = false;
+  _display._redRamSynced = false;
+  if (_display._grayscaleMode != freeink::GrayscaleMode::Overlay) _display.cancelGrayscalePass();
+  return true;
 }
 
 bool PiccoSsd2677WindowedGray::ensureBuffers(const size_t bytes) {
@@ -166,7 +318,7 @@ void PiccoSsd2677WindowedGray::uploadImageLut(const bool fastQuality) {
 }
 
 void PiccoSsd2677WindowedGray::finishDriverState() {
-  auto* driver = static_cast<freeink::Ssd2677Driver*>(_display._driver);
+  auto* driver = static_cast<freeink::PiccoSsd2677Driver*>(_display._driver);
   if (driver) {
     driver->_needsPowerOn = false;
     driver->_needsInitialFull = true;

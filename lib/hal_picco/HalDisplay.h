@@ -24,6 +24,7 @@ class HalDisplay {
   void displayBuffer(RefreshMode mode = FAST_REFRESH);
   void displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h, RefreshMode mode = FAST_REFRESH);
   void displayBufferAsync(RefreshMode mode = FAST_REFRESH);
+  void serviceIdle();
   bool refreshBusy();
   void refreshDisplay(RefreshMode mode = FAST_REFRESH, bool turnOffScreen = false);
   void syncWriteBufferFromActive() const;

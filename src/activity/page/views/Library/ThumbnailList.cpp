@@ -148,11 +148,13 @@ bool ThumbnailList::handleInput() {
   if (mappedInput.wasTouchSwipeUp() || mappedInput.wasPressed(MappedInputManager::Button::Down) ||
       mappedInput.wasPressed(MappedInputManager::Button::PageForward)) {
     page = page + 1 < pageCount() ? page + 1 : 0;
+    mappedInput.discardPendingSwipe();
     return true;
   }
   if (mappedInput.wasTouchSwipeDown() || mappedInput.wasPressed(MappedInputManager::Button::Up) ||
       mappedInput.wasPressed(MappedInputManager::Button::PageBack)) {
     if (page > 0) --page;
+    mappedInput.discardPendingSwipe();
     return true;
   }
   if (!mappedInput.hasTouch()) return false;

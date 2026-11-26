@@ -98,6 +98,12 @@ void drawFolderBookCountBadge(const GfxRenderer& renderer, const int x, const in
   renderer.text.render(font, badgeX + paddingX, badgeY + paddingY, label.c_str(), false);
 }
 
+int imageHeightForLayout(const ThumbLayout& layout, const int cellHeight, const int titleHeight, const int padding) {
+  const int availableHeight = std::max(8, cellHeight - padding * 2);
+  if (layout.fixedImageHeight > 0) return std::min(availableHeight, layout.fixedImageHeight);
+  return std::max(8, cellHeight - titleHeight - padding * 2);
+}
+
 void drawItemBadge(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
                    const std::string& label) {
   if (label.empty() || width < 8 || height < 8) return;
@@ -454,13 +460,15 @@ void placeholder(const GfxRenderer& renderer, const int x, const int y, const in
 void drawFolderPlaceholder(GfxRenderer& renderer, const LibraryIndex::Book& item, const int x, const int y,
                            const int width, const int height, const bool favorite, const int bookCount,
                            const int folderCount = 0, const std::string& titleOverride = {},
-                           const bool inlineCount = false) {
+                           const bool inlineCount = false, const int fixedImageHeight = 0) {
   constexpr int padding = 3;
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
   const int titleLines = inlineCount ? 2 : 1;
   const int titleHeight = lineHeight * titleLines + kFolderLabelGap;
   const int imageY = y + padding;
-  const int imageHeight = std::max(8, height - titleHeight - padding * 2);
+  const int imageHeight = fixedImageHeight > 0
+                              ? std::min(std::max(8, height - padding * 2), fixedImageHeight)
+                              : std::max(8, height - titleHeight - padding * 2);
   const int emptyWidth = std::max(8, width - padding * 2);
   const int emptyX = x + (width - emptyWidth) / 2;
   const std::string title = titleOverride.empty() ? folderTitle(item) : titleOverride;
@@ -742,7 +750,7 @@ void Thumb::preloadBookCache(const Thumbnail& thumbnail, const int x, const int 
   const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
   const int imageAreaY = y + padding;
   const int imageAreaWidth = std::max(8, width - padding * 2);
-  const int imageAreaHeight = std::max(8, height - titleHeight - padding * 2);
+  const int imageAreaHeight = imageHeightForLayout(layout, height, titleHeight, padding);
   preloadImageCache(thumbnail.image, x + padding, imageAreaY, imageAreaWidth, imageAreaHeight, true, 0.5f);
 }
 
@@ -755,7 +763,7 @@ void Thumb::preloadFolderCache(const Thumbnail& thumbnail, const int x, const in
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
   const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
   const int imageY = y + padding;
-  const int imageHeight = std::max(8, height - titleHeight - padding * 2);
+  const int imageHeight = imageHeightForLayout(layout, height, titleHeight, padding);
   const int imageWidth = std::max(12, width - padding * 2);
   preloadImageCache(frontPath, x + padding, imageY, imageWidth, imageHeight, true, 0.5f);
 }
@@ -778,7 +786,7 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     const int lineHeight = renderer.text.getLineHeight(systemFontId());
     const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
     const int imageY = y + padding;
-    const int imageHeight = std::max(8, height - titleHeight - padding * 2);
+    const int imageHeight = imageHeightForLayout(layout, height, titleHeight, padding);
   std::string liveFolderImage;
   if (thumbnail && thumbnail->pathResolved) {
     if (!thumbnail->image.empty() && failedThumbnailPaths().find(thumbnail->image) == failedThumbnailPaths().end()) {
@@ -830,7 +838,8 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
 
     const int count = thumbnail ? thumbnail->bookCount : folderBookCount(item, books);
     const int folderCount = thumbnail ? thumbnail->folderCount : folderChildCount(item.path, books);
-    drawFolderPlaceholder(renderer, item, x, y, width, height, favorite, count, folderCount, {}, inlineCount);
+    drawFolderPlaceholder(renderer, item, x, y, width, height, favorite, count, folderCount, {}, inlineCount,
+                          layout.fixedImageHeight);
     return needsDecode;
   }
 
@@ -850,7 +859,7 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
     const int imageAreaY = y + padding;
     const int imageAreaWidth = std::max(8, width - padding * 2);
-    const int imageAreaHeight = std::max(8, height - titleHeight - padding * 2);
+    const int imageAreaHeight = imageHeightForLayout(layout, height, titleHeight, padding);
     const int imageX = x + padding;
     const int imageY = imageAreaY;
     const int imageWidth = imageAreaWidth;
@@ -872,7 +881,7 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
   const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
   const int imageAreaY = y + padding;
-  const int imageAreaHeight = std::max(8, height - titleHeight - padding * 2);
+  const int imageAreaHeight = imageHeightForLayout(layout, height, titleHeight, padding);
   const int placeholderWidth = std::max(8, width - padding * 2);
   const int placeholderX = x + (width - placeholderWidth) / 2;
   placeholder(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, "");

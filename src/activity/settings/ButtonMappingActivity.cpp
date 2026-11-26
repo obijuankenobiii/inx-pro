@@ -775,6 +775,10 @@ void ButtonMappingActivity::handleGestureInput(const int row) {
     READER_SETTINGS.disableHighlight = !READER_SETTINGS.disableHighlight;
     READER_SETTINGS.saveToFile();
     render();
+  } else if (section_ == Section::Main && row == kMainDisableSwipeHighlightRow) {
+    READER_SETTINGS.disableSwipeHighlight = !READER_SETTINGS.disableSwipeHighlight;
+    READER_SETTINGS.saveToFile();
+    render();
   } else if (section_ == Section::Buttons) {
     openSelector(mappedRow);
   } else if (section_ == Section::Gestures && row == 0) {
@@ -914,13 +918,18 @@ void ButtonMappingActivity::renderMain() {
                                  : (row == 1 ? "Buttons"
                                              : (row == 2 ? "Gestures"
                                                          : (row == kMainDisableLightRow ? "Disable light control"
-                                                                                         : "Disable highlight")));
+                                                                                         : (row == kMainDisableHighlightRow
+                                                                                                ? "Disable highlight"
+                                                                                                : "Disable swipe highlight"))));
     renderer.text.render(font, 20, textY, LanguageManager::translateText(label), true, EpdFontFamily::REGULAR);
-    if (row == kMainDisableLightRow || row == kMainDisableHighlightRow) {
+    if (row == kMainDisableLightRow || row == kMainDisableHighlightRow ||
+        row == kMainDisableSwipeHighlightRow) {
       ReaderFontSettingsDraw::drawToggleCheckbox(
           renderer, screenW - rightInset, y, kRowHeight, false,
-          row == kMainDisableLightRow ? READER_SETTINGS.disableLightControl != 0
-                                       : READER_SETTINGS.disableHighlight != 0);
+          row == kMainDisableLightRow
+              ? READER_SETTINGS.disableLightControl != 0
+              : (row == kMainDisableHighlightRow ? READER_SETTINGS.disableHighlight != 0
+                                                  : READER_SETTINGS.disableSwipeHighlight != 0));
     } else {
       const int iconX = screenW - rightInset - caretWidth;
       const int iconY = y + (kRowHeight - caretHeight) / 2;

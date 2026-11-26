@@ -14,6 +14,7 @@ struct ThumbLayout {
   int cellWidthExtra = 0;
   int columnGap = 20;
   int topGap = 0;
+  int fixedImageHeight = 0;
 };
 
 ThumbLayout standardThumbLayout();

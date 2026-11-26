@@ -1122,7 +1122,7 @@ void Library::title() const {
   const int textY = navigation::Menu::topPadding +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
   const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
-  const int maxTextWidth = std::max(1, renderer.getScreenWidth() - 80 - textX);
+  const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);
   const char* translatedHeading = LanguageManager::translateText(heading);
   const std::string shown = renderer.text.truncate(font, translatedHeading ? translatedHeading : "", maxTextWidth,
                                                    EpdFontFamily::BOLD);

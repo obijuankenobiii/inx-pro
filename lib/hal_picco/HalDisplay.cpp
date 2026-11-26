@@ -37,6 +37,8 @@ void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_
 
 void HalDisplay::displayBufferAsync(const RefreshMode mode) { display.displayBufferAsync(convertMode(mode)); }
 
+void HalDisplay::serviceIdle() { display.serviceIdle(); }
+
 bool HalDisplay::refreshBusy() { return display.refreshBusy(); }
 
 void HalDisplay::refreshDisplay(const RefreshMode mode, const bool turnOffScreen) {

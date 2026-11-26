@@ -3,7 +3,9 @@
 #include <Arduino.h>
 #include <EInkDisplay.h>
 
-
+#define private public
+#include "PiccoSsd2677Driver.h"
+#undef private
 
 
 class PiccoSsd2677WindowedGray {
@@ -12,6 +14,15 @@ class PiccoSsd2677WindowedGray {
   ~PiccoSsd2677WindowedGray();
 
   bool supports() const;
+  void installDriver(freeink::PiccoSsd2677Driver& driver);
+  bool supportsAsyncRefresh() const;
+  bool startRefresh(EInkDisplay::RefreshMode mode);
+  void finishRefresh();
+  bool isRefreshPending() const { return _bwRefreshPending; }
+  bool refreshBusy() const;
+  void powerOffBetweenFrames();
+  bool beginGrayscale(freeink::GrayscaleMode mode, EInkDisplay::RefreshMode fallback);
+  bool displayGrayscaleBuffer();
   void prepare(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
   void copyLsb(const uint8_t* plane);
   void copyMsb(const uint8_t* plane);
@@ -39,4 +50,7 @@ class PiccoSsd2677WindowedGray {
   uint8_t* _msb = nullptr;
   bool _armed = false;
   bool _completedWindow = false;
+  bool _bwRefreshPending = false;
+  unsigned long _bwRefreshStartedAt = 0;
+  const uint8_t* _bwFrame = nullptr;
 };

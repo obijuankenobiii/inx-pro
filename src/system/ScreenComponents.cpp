@@ -19,7 +19,7 @@
 #include "images/Back.h"
 #include "images/ArrowLeft.h"
 #include "images/Battery.h"
-#include "images/Charging.h"
+#include "images/BatteryLightning.h"
 #include "images/Library.h"
 #include "images/Recent.h"
 #include "images/Setting.h"
@@ -69,7 +69,7 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
                                    const bool showPercentage) {
 #ifdef SIMULATOR
   const uint16_t percentage = 100;
-  const bool charging = false;
+  const bool charging = gpio.isUsbConnected();
 #else
   const uint16_t percentage = gpio.getBatteryPercentage();
   const bool charging = gpio.isUsbConnected();
@@ -83,9 +83,8 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
                     (BATTERY_ICON_HEIGHT - renderer.text.getLineHeight(font)) / 2;
   renderer.text.render(font, left + BATTERY_ICON_WIDTH + BATTERY_TEXT_GAP, textY, percentageText.c_str());
 
-  if (!charging) {
-    renderer.bitmap.icon(BatteryIcon, left, top + BATTERY_ICON_TOP_OFFSET, BATTERY_ICON_WIDTH, BATTERY_ICON_HEIGHT);
-  }
+  const int iconTop = top + BATTERY_ICON_TOP_OFFSET;
+  renderer.bitmap.icon(BatteryIcon, left, iconTop, BATTERY_ICON_WIDTH, BATTERY_ICON_HEIGHT);
 
   const int bars = percentage >= 75 ? 4 : percentage >= 50 ? 3 : percentage >= 25 ? 2 : 1;
   constexpr int barHeight = 6;
@@ -96,11 +95,14 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
   renderer.rectangle.fill(left + firstBarX, barY, filledWidth, barHeight, true);
 
   if (charging) {
-    constexpr int chargingIconW = 40;
-    constexpr int chargingIconH = 40;
-    renderer.bitmap.icon(Charging, left + (BATTERY_ICON_WIDTH - chargingIconW) / 2,
-                         top + BATTERY_ICON_TOP_OFFSET + (BATTERY_ICON_HEIGHT - chargingIconH) / 2,
-                         chargingIconW, chargingIconH, BitmapRender::Orientation::None);
+    constexpr int badgeRadius = 10;
+    constexpr int lightningSize = 15;
+    const int badgeCenterX = left + badgeRadius;
+    const int badgeCenterY = iconTop + BATTERY_ICON_HEIGHT;
+    renderer.circle.render(badgeCenterX, badgeCenterY, badgeRadius, true);
+    renderer.circle.render(badgeCenterX, badgeCenterY, badgeRadius - 1, false);
+    renderer.bitmap.icon(BatteryLightning, badgeCenterX - lightningSize / 2,
+                         badgeCenterY - lightningSize / 2, lightningSize, lightningSize);
   }
 }
 

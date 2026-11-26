@@ -119,6 +119,9 @@ class ReaderSetting {
   /** When set, word-selection and annotation/highlight gestures are unavailable in EPUB reader. */
   uint8_t disableHighlight = 0;
 
+  /** When set, touch swiping cannot enter or extend EPUB text highlighting. */
+  uint8_t disableSwipeHighlight = 0;
+
   /** When set, build the next chapter incrementally in the background while reading. */
   uint8_t seamlessChapters = 1;
 

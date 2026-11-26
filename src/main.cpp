@@ -717,6 +717,8 @@ void loop() {
 
 #if FREEINK_DEVICE_MURPHY_M4
   display.serviceIdle();
+#elif FREEINK_DEVICE_PICCO
+  display.serviceIdle();
 #endif
 
   if (deferredActivitySwitch) {

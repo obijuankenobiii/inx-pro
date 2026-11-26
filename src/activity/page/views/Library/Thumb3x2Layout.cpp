@@ -16,7 +16,7 @@ int threeByTwoCellHeight(const int cellWidth, const int fullHeight) {
 }
 }
 
-ThumbLayout thumb3x2Layout() { return {3, 2, threeByTwoCellHeight, kThreeByTwoRowGap, true, true, 2, 10, 5, 10}; }
+ThumbLayout thumb3x2Layout() { return {3, 2, threeByTwoCellHeight, kThreeByTwoRowGap, true, true, 2, 10, 5, 10, 218}; }
 
 }
 }

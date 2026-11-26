@@ -757,6 +757,8 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Remove Highlight", "reader.remove_highlight"},
     {"Disable highlight", "reader.disable_highlight"},
     {"Disable Highlight", "reader.disable_highlight"},
+    {"Disable swipe highlight", "reader.disable_swipe_highlight"},
+    {"Disable Swipe Highlight", "reader.disable_swipe_highlight"},
     {"Buttons", "settings.buttons"},
     {"Humidity", "weather.humidity"},
     {"Image unavailable", "image.unavailable"},
