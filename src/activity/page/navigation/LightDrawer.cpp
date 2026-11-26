@@ -6,6 +6,7 @@
 #include <GfxRenderer.h>
 
 #include <algorithm>
+#include <string>
 
 #include "Menu.h"
 #include "images/LibraryFilterLeft.h"
@@ -237,6 +238,10 @@ void LightDrawer::render() const {
 
   const int labelFont = systemFontId();
   drawerRenderer.text.render(labelFont, 20, lightBrightnessLabelY, "Brightness", true);
+  const std::string brightnessValue = std::to_string(frontlight.brightness()) + "%";
+  const int brightnessValueWidth = drawerRenderer.text.getWidth(labelFont, brightnessValue.c_str());
+  drawerRenderer.text.render(labelFont, width - 20 - brightnessValueWidth, lightBrightnessLabelY,
+                             brightnessValue.c_str(), true);
   drawLightTrack(drawerRenderer, lightBrightnessY, frontlight.brightness());
   if (!hasTemperatureSlider()) return;
   drawerRenderer.text.render(labelFont, 20, lightTemperatureLabelY, "Cool", true);
@@ -398,8 +403,9 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
 
   if (isInCaret(tapX, tapY, lightBrightnessY, false) || isInCaret(tapX, tapY, lightBrightnessY, true)) {
     const bool increase = isInCaret(tapX, tapY, lightBrightnessY, true);
-    const int next = frontlight_ui::stepBrightness(frontlight.brightness(), increase);
+    const int next = std::max(0, std::min(100, frontlight.brightness() + (increase ? 5 : -5)));
     frontlight.setBrightness(static_cast<uint8_t>(next));
+    drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
     return Action::Opened;
   }
@@ -410,18 +416,21 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     const bool increase = isInCaret(tapX, tapY, lightTemperatureY, true);
     const int next = frontlight_ui::stepPercent(frontlight.colorTemperature(), increase);
     frontlight.setColorTemperature(static_cast<uint8_t>(next));
+    drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
     return Action::Opened;
   }
 
   if (tapY >= lightBrightnessY - 24 && tapY <= lightBrightnessY + 24) {
     frontlight.setBrightness(static_cast<uint8_t>(lightValueFromTrack(tapX, true)));
+    drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
     return Action::Opened;
   }
 
   if (tapY >= lightTemperatureY - 24 && tapY <= lightTemperatureY + 24) {
     frontlight.setColorTemperature(static_cast<uint8_t>(lightValueFromTrack(tapX, false)));
+    drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
     return Action::Opened;
   }

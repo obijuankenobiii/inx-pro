@@ -1387,6 +1387,7 @@ void ChapterHtmlSlimParser::addTableToPage() {
   std::vector<std::vector<PageTable::Cell>> pageRows;
   std::vector<uint16_t> pageRowHeights;
   int pageTableHeight = 1;
+  const int tableBottomGap = std::max(1, lineHeight / 2);
 
   auto emitCurrentPageTable = [&]() {
     if (pageRows.empty()) {
@@ -1395,7 +1396,7 @@ void ChapterHtmlSlimParser::addTableToPage() {
     if (!currentPage) {
       currentPage.reset(new Page());
     }
-    if (currentPageNextY + pageTableHeight > viewportHeight && currentPage && !currentPage->elements.empty()) {
+    if (currentPageNextY + pageTableHeight + tableBottomGap > viewportHeight && currentPage && !currentPage->elements.empty()) {
       completeCurrentPage();
       currentPage.reset(new Page());
       currentPageNextY = 0;
@@ -1409,10 +1410,33 @@ void ChapterHtmlSlimParser::addTableToPage() {
     pageTableHeight = 1;
   };
 
+  auto completeTablePage = [&]() {
+    emitCurrentPageTable();
+    if (currentPage && !currentPage->elements.empty()) {
+      completeCurrentPage();
+      currentPage.reset(new Page());
+      currentPageNextY = 0;
+    }
+  };
+
+  auto addTableRow = [&](std::vector<PageTable::Cell> renderedRow) {
+    int rowHeight = lineHeight + 2 * kCellPadY;
+    for (const auto& cell : renderedRow) {
+      rowHeight = std::max(rowHeight, static_cast<int>(cell.lines.size()) * lineHeight + 2 * kCellPadY);
+    }
+    const int projectedHeight = pageTableHeight + rowHeight + (pageRows.empty() ? 0 : 1);
+    if (currentPageNextY + projectedHeight + tableBottomGap > viewportHeight) {
+      completeTablePage();
+    }
+    pageTableHeight += rowHeight + (pageRows.empty() ? 0 : 1);
+    pageRows.push_back(std::move(renderedRow));
+    pageRowHeights.push_back(static_cast<uint16_t>(rowHeight));
+  };
+
   for (const auto& row : tableRows_) {
     std::vector<PageTable::Cell> renderedRow;
     renderedRow.reserve(row.size());
-    int rowHeight = lineHeight + 2 * kCellPadY;
+    size_t rowLineCount = 1;
     size_t gridCol = 0;
     for (const auto& source : row) {
       if (gridCol >= columnCount) {
@@ -1430,24 +1454,45 @@ void ChapterHtmlSlimParser::addTableToPage() {
       cell.header = source.header;
       cell.colspan = static_cast<uint16_t>(span);
       cell.lines = wrapCell(source, spannedWidth);
-      rowHeight = std::max(rowHeight, static_cast<int>(cell.lines.size()) * lineHeight + 2 * kCellPadY);
+      rowLineCount = std::max(rowLineCount, cell.lines.size());
       renderedRow.push_back(std::move(cell));
       gridCol += span;
     }
 
-    const int projectedHeight = pageTableHeight + rowHeight + (pageRows.empty() ? 0 : 1);
-    if (currentPageNextY + projectedHeight > viewportHeight) {
-      emitCurrentPageTable();
-      if (currentPage && !currentPage->elements.empty()) {
-        completeCurrentPage();
-        currentPage.reset(new Page());
-        currentPageNextY = 0;
-      }
+    const int fullRowHeight = static_cast<int>(rowLineCount) * lineHeight + 2 * kCellPadY;
+    const int maxFreshPageHeight = viewportHeight - tableBottomGap - 1;
+    if (fullRowHeight <= maxFreshPageHeight) {
+      addTableRow(std::move(renderedRow));
+      continue;
     }
 
-    pageTableHeight += rowHeight + (pageRows.empty() ? 0 : 1);
-    pageRows.push_back(std::move(renderedRow));
-    pageRowHeights.push_back(static_cast<uint16_t>(rowHeight));
+    completeTablePage();
+    const int maxFragmentLines = std::max(1, (maxFreshPageHeight - 2 * kCellPadY) / lineHeight);
+    size_t lineOffset = 0;
+    while (lineOffset < rowLineCount) {
+      const size_t fragmentLineCount =
+          std::min(rowLineCount - lineOffset, static_cast<size_t>(maxFragmentLines));
+      std::vector<PageTable::Cell> fragment;
+      fragment.reserve(renderedRow.size());
+      for (const auto& cell : renderedRow) {
+        PageTable::Cell fragmentCell;
+        fragmentCell.header = cell.header;
+        fragmentCell.colspan = cell.colspan;
+        if (lineOffset < cell.lines.size()) {
+          const size_t availableLines = cell.lines.size() - lineOffset;
+          const size_t copiedLines = std::min(fragmentLineCount, availableLines);
+          fragmentCell.lines.insert(fragmentCell.lines.end(), cell.lines.begin() + lineOffset,
+                                    cell.lines.begin() + lineOffset + copiedLines);
+        }
+        fragment.push_back(std::move(fragmentCell));
+      }
+
+      addTableRow(std::move(fragment));
+      lineOffset += fragmentLineCount;
+      if (lineOffset < rowLineCount) {
+        completeTablePage();
+      }
+    }
   }
 
   emitCurrentPageTable();

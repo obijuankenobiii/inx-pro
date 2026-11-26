@@ -95,14 +95,13 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
   renderer.rectangle.fill(left + firstBarX, barY, filledWidth, barHeight, true);
 
   if (charging) {
-    constexpr int badgeRadius = 10;
-    constexpr int lightningSize = 15;
-    const int badgeCenterX = left + badgeRadius;
-    const int badgeCenterY = iconTop + BATTERY_ICON_HEIGHT;
-    renderer.circle.render(badgeCenterX, badgeCenterY, badgeRadius, true);
-    renderer.circle.render(badgeCenterX, badgeCenterY, badgeRadius - 1, false);
-    renderer.bitmap.icon(BatteryLightning, badgeCenterX - lightningSize / 2,
-                         badgeCenterY - lightningSize / 2, lightningSize, lightningSize);
+    constexpr int lightningSourceSize = 20;
+    constexpr int lightningSize = 12;
+    constexpr int batteryBodyWidth = BATTERY_ICON_WIDTH - 4;
+    const int lightningX = left + (batteryBodyWidth - lightningSize) / 2;
+    const int lightningY = iconTop + (BATTERY_ICON_HEIGHT - lightningSize) / 2;
+    renderer.bitmap.iconScaled(BatteryLightning, lightningX, lightningY, lightningSourceSize, lightningSourceSize,
+                               lightningSize, lightningSize, BitmapRender::Orientation::None, true);
   }
 }
 

@@ -9,6 +9,8 @@
 #include <SDCardManager.h>
 #include <Serialization.h>
 
+#include <algorithm>
+
 WifiCredentialStore WifiCredentialStore::instance;
 
 namespace {
@@ -122,6 +124,17 @@ bool WifiCredentialStore::removeCredential(const std::string& ssid) {
   return false;
 }
 
+bool WifiCredentialStore::setDefaultCredential(const std::string& ssid) {
+  const auto cred = find_if(credentials.begin(), credentials.end(),
+                            [&ssid](const WifiCredential& item) { return item.ssid == ssid; });
+  if (cred == credentials.end()) return false;
+  if (cred == credentials.begin()) return true;
+  WifiCredential selected = std::move(*cred);
+  credentials.erase(cred);
+  credentials.insert(credentials.begin(), std::move(selected));
+  return saveToFile();
+}
+
 const WifiCredential* WifiCredentialStore::findCredential(const std::string& ssid) const {
   const auto cred = find_if(credentials.begin(), credentials.end(),
                             [&ssid](const WifiCredential& cred) { return cred.ssid == ssid; });
@@ -131,6 +144,10 @@ const WifiCredential* WifiCredentialStore::findCredential(const std::string& ssi
   }
 
   return nullptr;
+}
+
+const char* WifiCredentialStore::defaultSSID() const {
+  return credentials.empty() ? "" : credentials.front().ssid.c_str();
 }
 
 bool WifiCredentialStore::hasSavedCredential(const std::string& ssid) const { return findCredential(ssid) != nullptr; }

@@ -14,6 +14,7 @@
 #include "activity/settings/DeviceInfoActivity.h"
 #include "activity/settings/KOReaderSettingsActivity.h"
 #include "activity/settings/OtaUpdateActivity.h"
+#include "activity/settings/WifiManagerActivity.h"
 #if FREEINK_CAP_BLE_HID_HOST
 #include "activity/settings/BluetoothActivity.h"
 #endif
@@ -22,6 +23,7 @@
 #endif
 #include "images/DeviceManagementIcons.h"
 #include "images/DeviceManagementCustomIcons.h"
+#include "images/DeviceManagementWifi.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
@@ -68,23 +70,27 @@ constexpr DeviceItem fileTransferItems[] = {
 #endif
 
 #if FREEINK_CAP_BLE_HID_HOST
-constexpr int kBluetoothIndex = 1;
-constexpr int kKoReaderSyncIndex = 2;
-constexpr int kCheckForUpdatesIndex = 3;
-constexpr int kDeviceInformationIndex = 4;
+constexpr int kWifiIndex = 1;
+constexpr int kBluetoothIndex = 2;
+constexpr int kKoReaderSyncIndex = 3;
+constexpr int kCheckForUpdatesIndex = 4;
+constexpr int kDeviceInformationIndex = 5;
 constexpr DeviceItem menuItems[] = {
     {"File Transfer", "Wi-fi, Calibre, USB, and hotspot", DeviceManagementFileTransfer, nullptr},
+    {"Wifi", "Manage saved WiFi networks", DeviceManagementWifi, nullptr},
     {"Bluetooth", "Connect BLE remotes and map buttons", DeviceManagementBluetooth, nullptr},
     {"KOReader Sync", "Synchronize reading progress with KOReader", DeviceManagementKoreaderSync, nullptr},
     {"Check for updates", "Check for firmware updates", DeviceManagementUpdates, nullptr},
     {"Device Information", "View device and firmware information", DeviceManagementDeviceInfo, nullptr},
 };
 #else
-constexpr int kKoReaderSyncIndex = 1;
-constexpr int kCheckForUpdatesIndex = 2;
-constexpr int kDeviceInformationIndex = 3;
+constexpr int kWifiIndex = 1;
+constexpr int kKoReaderSyncIndex = 2;
+constexpr int kCheckForUpdatesIndex = 3;
+constexpr int kDeviceInformationIndex = 4;
 constexpr DeviceItem menuItems[] = {
     {"File Transfer", "Wi-fi, Calibre, USB, and hotspot", DeviceManagementFileTransfer, nullptr},
+    {"Wifi", "Manage saved WiFi networks", DeviceManagementWifi, nullptr},
     {"KOReader Sync", "Synchronize reading progress with KOReader", DeviceManagementKoreaderSync, nullptr},
     {"Check for updates", "Check for firmware updates", DeviceManagementUpdates, nullptr},
     {"Device Information", "View device and firmware information", DeviceManagementDeviceInfo, nullptr},
@@ -122,6 +128,13 @@ void SyncActivity::activateItem(const int index) {
       return;
     }
 #endif
+    if (index == kWifiIndex) {
+      enter(new WifiManagerActivity(renderer, mappedInput, [this] {
+        exit();
+        updateRequired = true;
+      }));
+      return;
+    }
   }
 
   NetworkMode mode = NetworkMode::JOIN_NETWORK;
@@ -235,7 +248,6 @@ void SyncActivity::content() {
   const int currentRowHeight = rowHeight();
   const int titleFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
-  const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin);
   const int titleHeight = renderer.text.getLineHeight(titleFont);
   const int subtitleHeight = renderer.text.getLineHeight(subtitleFont);
   const int contentHeight = titleHeight + kSubtitleGap + subtitleHeight;
@@ -248,6 +260,8 @@ void SyncActivity::content() {
   for (int index = 0; index < itemCount; ++index) {
     const int itemY = listStartY + index * currentRowHeight;
     if (itemY >= contentBottom || itemY + currentRowHeight <= listStartY) continue;
+
+    const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin);
 
     const int titleY = itemY + (currentRowHeight - contentHeight) / 2;
     renderer.bitmap.icon(items[index].icon, kIconX,

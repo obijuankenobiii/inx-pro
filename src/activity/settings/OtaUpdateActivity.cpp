@@ -20,16 +20,23 @@
 #include "activity/page/components/global/Button.h"
 #include "activity/page/SubPage.h"
 #include "activity/network/WifiSelectionActivity.h"
+#include "images/LibraryFilterRight.h"
 #include "network/OtaUpdater.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 #include "esp_task_wdt.h"
 
 namespace {
 constexpr uint32_t kDisplayTaskStack = 8192;
-constexpr int kSourceItemHeight = SettingsListLayout::kRowHeight;
+constexpr int kSourceItemHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
 constexpr int kFirmwareItemHeight = SettingsListLayout::kRowHeight;
+constexpr int kSourceSideMargin = 20;
+constexpr int kSourceGap = 12;
+constexpr int kSourcePadding = 20;
+constexpr int kSourceCaretSize = 30;
+constexpr int kSourceCaretGap = 8;
 const std::string kEmptyPath;
 
 bool hasBinExtension(const std::string& path) {
@@ -131,6 +138,40 @@ void drawUpdateListRow(const GfxRenderer& renderer, const int pageWidth, const i
     renderer.line.render(SettingsListLayout::kDividerInset, itemY + kFirmwareItemHeight - 1,
                          pageWidth - SettingsListLayout::kDividerInset, itemY + kFirmwareItemHeight - 1, true,
                          LineRender::Style::Dotted);
+  }
+}
+
+void drawSourceRow(const GfxRenderer& renderer, const int itemY, const char* title, const char* description,
+                   const bool selected, const bool drawDivider) {
+  const int pageWidth = renderer.getScreenWidth();
+  if (selected) {
+    renderer.rectangle.fill(0, itemY, pageWidth, kSourceItemHeight,
+                            static_cast<int>(GfxRenderer::FillTone::Ink));
+  }
+
+  const int titleFont = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
+  const int titleHeight = renderer.text.getLineHeight(titleFont);
+  const int titleY = itemY + kSourcePadding;
+  const int textWidth = std::max(8, pageWidth - 2 * kSourceSideMargin - kSourceCaretSize - kSourceCaretGap);
+  const char* translatedTitle = LanguageManager::translateText(title ? title : "");
+  const char* translatedDescription = LanguageManager::translateText(description ? description : "");
+  const std::string shownTitle = renderer.text.truncate(titleFont, translatedTitle ? translatedTitle : "", textWidth,
+                                                         EpdFontFamily::REGULAR);
+  const std::string shownDescription = renderer.text.truncate(
+      subtitleFont, translatedDescription ? translatedDescription : "", textWidth, EpdFontFamily::REGULAR);
+
+  renderer.text.render(titleFont, kSourceSideMargin, titleY, shownTitle.c_str(), !selected,
+                       EpdFontFamily::REGULAR);
+  renderer.text.renderGray(subtitleFont, kSourceSideMargin, titleY + titleHeight + 4, shownDescription.c_str(),
+                           !selected, EpdFontFamily::REGULAR);
+  renderer.bitmap.icon(LibraryFilterRight, pageWidth - kSourceSideMargin - kSourceCaretSize,
+                       itemY + (kSourceItemHeight - kSourceCaretSize) / 2, kSourceCaretSize, kSourceCaretSize);
+
+  if (drawDivider) {
+    const int dividerY = itemY + kSourceItemHeight + kSourceGap / 2;
+    renderer.line.render(SettingsListLayout::kDividerInset, dividerY, pageWidth - SettingsListLayout::kDividerInset,
+                         dividerY, true, LineRender::Style::Dotted);
   }
 }
 
@@ -304,20 +345,13 @@ void OtaUpdateActivity::render() {
   const int bodyTop = dividerY;
 
   if (state == SOURCE_SELECTION) {
-    constexpr const char* items[] = {"Online update", "SD card firmware"};
+    constexpr const char* titles[] = {"Online update", "SD card firmware"};
+    constexpr const char* descriptions[] = {"Check for a newer firmware version online",
+                                            "Install firmware from an SD card"};
     for (int i = 0; i < 2; ++i) {
-      const int itemY = bodyTop + i * kSourceItemHeight;
+      const int itemY = bodyTop + i * (kSourceItemHeight + kSourceGap);
       const bool selected = sourceSelectionVisible && sourceSelectedIndex == i;
-      if (selected) {
-        renderer.rectangle.fill(0, itemY, pageWidth, kSourceItemHeight, static_cast<int>(GfxRenderer::FillTone::Ink));
-      }
-      const int textY = itemY + (kSourceItemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
-      renderer.text.render(systemFontId(), 20, textY, items[i], !selected, EpdFontFamily::REGULAR);
-      if (i + 1 < 2) {
-        renderer.line.render(SettingsListLayout::kDividerInset, itemY + kSourceItemHeight - 1,
-                             pageWidth - SettingsListLayout::kDividerInset, itemY + kSourceItemHeight - 1, true,
-                             LineRender::Style::Dotted);
-      }
+      drawSourceRow(renderer, itemY, titles[i], descriptions[i], selected, i + 1 < 2);
     }
     const auto labels = mappedInput.mapLabels("« Back", "Select", "", "");
   } else if (state == WIFI_SELECTION) {
@@ -516,8 +550,15 @@ void OtaUpdateActivity::loop() {
       const int tapY = static_cast<int>(tapNy * screenHeight);
       const int bodyTop = UiLayout::PAGE_HEADER_HEIGHT;
 
-      if (state == SOURCE_SELECTION && tapY >= bodyTop && tapY < bodyTop + 2 * kSourceItemHeight) {
-        sourceSelectedIndex = (tapY - bodyTop) / kSourceItemHeight;
+      if (state == SOURCE_SELECTION && tapY >= bodyTop) {
+        const int sourceOffset = tapY - bodyTop;
+        const int sourceRowSpan = kSourceItemHeight + kSourceGap;
+        const int sourceRow = sourceOffset / sourceRowSpan;
+        const int sourceRowOffset = sourceOffset % sourceRowSpan;
+        if (sourceRow >= 2 || sourceRowOffset >= kSourceItemHeight) {
+          return;
+        }
+        sourceSelectedIndex = sourceRow;
         if (sourceSelectedIndex == 0) {
           xSemaphoreTake(renderingMutex, portMAX_DELAY);
           state = WIFI_SELECTION;

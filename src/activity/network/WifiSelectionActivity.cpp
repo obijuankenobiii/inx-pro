@@ -144,6 +144,7 @@ void WifiSelectionActivity::onEnter() {
   enteredPassword.clear();
   usedSavedPassword = false;
   completionNotified = false;
+  defaultConnectionAttempted = false;
   forgetPromptSelection = 0;
   scanCancelled = false;
 
@@ -160,15 +161,32 @@ void WifiSelectionActivity::onEnter() {
   networkPage = 0;
   selectedNetworkVisible = !networks.empty();
 
+  if (autoConnectDefault && !WIFI_STORE.getCredentials().empty()) {
+    const WifiCredential* defaultCredential = WIFI_STORE.findCredential(WIFI_STORE.defaultSSID());
+    if (defaultCredential && !defaultCredential->ssid.empty()) {
+      selectedSSID = defaultCredential->ssid;
+      selectedRequiresPassword = !defaultCredential->password.empty();
+      enteredPassword = defaultCredential->password;
+      usedSavedPassword = true;
+      defaultConnectionAttempted = true;
+      state = WifiSelectionState::CONNECTING;
+      updateRequired = true;
 
+      const std::string currentSSID = WiFi.SSID().c_str();
+      if (WiFi.status() != WL_CONNECTED || currentSSID != selectedSSID) {
+        attemptConnection();
+      }
+      render();
+    }
+  }
 
-  if (!usesFileTransferLayout()) {
-    startWifiScan();
-  } else {
-
-
-    render();
-    updateRequired = false;
+  if (state != WifiSelectionState::CONNECTING) {
+    if (!usesFileTransferLayout()) {
+      startWifiScan();
+    } else {
+      render();
+      updateRequired = false;
+    }
   }
 
   const BaseType_t taskResult = xTaskCreateWithCaps(
@@ -318,8 +336,15 @@ void WifiSelectionActivity::scanTaskLoop() {
   if (renderingMutex && !scanCancelled) {
     xSemaphoreTake(renderingMutex, portMAX_DELAY);
     if (!scanCancelled) {
+      const std::string defaultSSID = WIFI_STORE.defaultSSID();
       networks = std::move(foundNetworks);
-      std::sort(networks.begin(), networks.end(), [](const WifiNetworkInfo& left, const WifiNetworkInfo& right) {
+      std::sort(networks.begin(), networks.end(), [&defaultSSID](const WifiNetworkInfo& left,
+                                                                 const WifiNetworkInfo& right) {
+        const bool leftDefault = !defaultSSID.empty() && left.ssid == defaultSSID;
+        const bool rightDefault = !defaultSSID.empty() && right.ssid == defaultSSID;
+        if (leftDefault != rightDefault) {
+          return leftDefault;
+        }
         if (left.hasSavedPassword != right.hasSavedPassword) {
           return left.hasSavedPassword;
         }
@@ -442,6 +467,11 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+    if (defaultConnectionAttempted) {
+      defaultConnectionAttempted = false;
+      startWifiScan();
+      return;
+    }
     connectionError = "Error: General failure";
     if (status == WL_NO_SSID_AVAIL) {
       connectionError = "Error: Network not found";
@@ -452,6 +482,11 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   if (millis() - connectionStartTime > 15000) {
+    if (defaultConnectionAttempted) {
+      defaultConnectionAttempted = false;
+      startWifiScan();
+      return;
+    }
     WiFi.disconnect();
     connectionError = "Error: Connection timeout";
     state = WifiSelectionState::CONNECTION_FAILED;

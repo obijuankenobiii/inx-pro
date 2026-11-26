@@ -71,11 +71,13 @@ class WifiSelectionActivity final : public ActivityWithSubactivity {
    */
   explicit WifiSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                  const std::function<void(bool connected)>& onComplete,
-                                 const char* headerTitle = "Wifi", const char* headerMode = "")
+                                 const char* headerTitle = "Wifi", const char* headerMode = "",
+                                 bool autoConnectDefault = true)
       : ActivityWithSubactivity("WifiSelection", renderer, mappedInput),
         onComplete(onComplete),
         headerTitle(headerTitle ? headerTitle : "Wifi"),
-        headerMode(headerMode ? headerMode : "") {}
+        headerMode(headerMode ? headerMode : ""),
+        autoConnectDefault(autoConnectDefault) {}
 
   /**
    * @brief Called when entering the activity
@@ -111,6 +113,7 @@ class WifiSelectionActivity final : public ActivityWithSubactivity {
   const std::function<void(bool connected)> onComplete;
   const std::string headerTitle;
   const std::string headerMode;
+  const bool autoConnectDefault;
 
   /** @brief Returns whether this caller should use the file-transfer landing UI. */
   bool usesFileTransferLayout() const { return headerTitle == "File Transfer" || headerTitle == "Download"; }
@@ -124,6 +127,7 @@ class WifiSelectionActivity final : public ActivityWithSubactivity {
   std::string enteredPassword;
   bool usedSavedPassword = false;
   bool completionNotified = false;
+  bool defaultConnectionAttempted = false;
 
   int forgetPromptSelection = 0;
 
