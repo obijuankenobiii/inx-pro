@@ -7,7 +7,7 @@ namespace library {
 
 namespace {
 constexpr int kThreeByTwoCellHeight = 312;
-constexpr int kThreeByTwoRowGap = 5;
+constexpr int kThreeByTwoRowGap = 15;
 
 int threeByTwoCellHeight(const int cellWidth, const int fullHeight) {
   (void)cellWidth;

@@ -115,6 +115,8 @@ ThumbnailList::ThumbnailList(GfxRenderer& renderer, MappedInputManager& mappedIn
 
 void ThumbnailList::reset() { page = 0; }
 
+void ThumbnailList::setPage(const int value) { page = std::max(0, std::min(value, pageCount() - 1)); }
+
 int ThumbnailList::top() const { return navigation::Menu::height - 10; }
 
 int ThumbnailList::rowHeight() const {

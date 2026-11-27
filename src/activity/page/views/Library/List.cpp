@@ -60,6 +60,8 @@ List::List(GfxRenderer& renderer, MappedInputManager& mappedInput,
 
 void List::reset() { page = 0; }
 
+void List::setPage(const int value) { page = std::max(0, std::min(value, pageCount() - 1)); }
+
 int List::top() const { return navigation::Menu::topPadding + navigation::Menu::iconSize; }
 
 int List::availableHeight() const {

@@ -177,9 +177,11 @@ class Library final : public UiPage {
   int sortIndex() const;
   const uint8_t* viewIcon() const;
   void resetViews();
-  /** Re-applies the remembered thumb page for the current path. Must run after resetViews(), which
-   *  zeroes it, and before thumb.load(), which paginates. */
-  void restoreThumbPage();
+  int currentPage() const;
+  void rememberPage();
+  /** Re-applies the remembered page for the current path and layout after resetViews(). */
+  void restorePage();
+  std::string pageKey() const;
   bool handleSidebarInput();
   bool handleSidebarTap();
   void drawSidebar() const;

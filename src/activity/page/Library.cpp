@@ -57,7 +57,7 @@ extern void openBookDetails(const std::string& bookPath, const std::string& cach
                             const std::string& libraryPath);
 
 namespace {
-std::map<std::string, int> gThumbPage;
+std::map<std::string, int> gLibraryPage;
 
 constexpr int kFilterCategoryCount = 5;
 constexpr int kFilterMenuRowCount = kFilterCategoryCount + 1;
@@ -801,7 +801,7 @@ void Library::load() {
   }
   resetViews();
   thumb.setRoot(path == "/" && !allBooksMode);
-  restoreThumbPage();
+  restorePage();
   if (view == View::Thumb || view == View::Thumb3x2) {
     const unsigned long startedAt = micros();
     thumb.load();
@@ -833,7 +833,7 @@ void Library::open(const int index) {
       updateRequired = true;
       return;
     }
-    gThumbPage[path] = thumb.currentPage();
+    rememberPage();
     onGoToLibrary(item.path);
   } else {
     const std::string libraryPath = path;
@@ -906,7 +906,7 @@ void Library::loop() {
       return;
     }
     if (path != "/") {
-      gThumbPage[path] = thumb.currentPage();
+      rememberPage();
       onGoToLibrary(parent(path));
     }
     return;
@@ -1326,7 +1326,7 @@ void Library::erase(const LibraryIndex::Book& book) {
               }),
               books.end());
   resetViews();
-  restoreThumbPage();
+  restorePage();
   if (view == View::Thumb || view == View::Thumb3x2) thumb.load();
   refreshing = true;
   LibraryIndexRefresh::start(renderer, this);
@@ -1365,7 +1365,9 @@ void Library::eraseFolder(const LibraryIndex::Book& folder) {
     favorites.erase(item.path);
   }
   EpubNotesIndex::invalidate();
-  gThumbPage.erase(folder.path);
+  for (int viewIndex = static_cast<int>(View::List); viewIndex <= static_cast<int>(View::Thumb3x2); ++viewIndex) {
+    gLibraryPage.erase(folder.path + "|view=" + std::to_string(viewIndex));
+  }
   items.erase(std::remove_if(items.begin(), items.end(), [&folder](const LibraryIndex::Book& item) {
                 return item.path == folder.path;
               }),
@@ -1378,7 +1380,7 @@ void Library::eraseFolder(const LibraryIndex::Book& folder) {
   popupBook = -1;
   folderDeleteConfirm = false;
   resetViews();
-  restoreThumbPage();
+  restorePage();
   if (view == View::Thumb || view == View::Thumb3x2) thumb.load();
   refreshing = true;
   LibraryIndexRefresh::start(renderer, this);
@@ -1561,7 +1563,7 @@ bool Library::handleSidebarInput() {
     SETTINGS.saveToFile();
     sidebarOpen = false;
     if (path != "/") {
-      gThumbPage[path] = thumb.currentPage();
+      rememberPage();
       onGoToLibrary("/");
       return true;
     } else {
@@ -1864,9 +1866,45 @@ const uint8_t* Library::viewIcon() const {
   }
 }
 
-void Library::restoreThumbPage() {
-  const auto remembered = gThumbPage.find(path);
-  thumb.setPage(remembered != gThumbPage.end() ? remembered->second : 0);
+int Library::currentPage() const {
+  switch (view) {
+    case View::List:
+      return list.currentPage();
+    case View::Grid:
+      return grid.currentPage();
+    case View::ListThumb:
+      return listThumb.currentPage();
+    case View::Thumb:
+    case View::Thumb3x2:
+      return thumb.currentPage();
+  }
+  return 0;
+}
+
+void Library::rememberPage() { gLibraryPage[pageKey()] = currentPage(); }
+
+std::string Library::pageKey() const {
+  return path + "|view=" + std::to_string(static_cast<int>(view));
+}
+
+void Library::restorePage() {
+  const auto remembered = gLibraryPage.find(pageKey());
+  const int page = remembered == gLibraryPage.end() ? 0 : remembered->second;
+  switch (view) {
+    case View::List:
+      list.setPage(page);
+      break;
+    case View::Grid:
+      grid.setPage(page);
+      break;
+    case View::ListThumb:
+      listThumb.setPage(page);
+      break;
+    case View::Thumb:
+    case View::Thumb3x2:
+      thumb.setPage(page);
+      break;
+  }
 }
 
 void Library::resetViews() {

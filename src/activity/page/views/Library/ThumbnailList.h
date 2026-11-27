@@ -28,6 +28,7 @@ class ThumbnailList final {
   void render() const;
   int currentPage() const { return page; }
   int totalPages() const { return pageCount(); }
+  void setPage(int value);
 
  private:
 
