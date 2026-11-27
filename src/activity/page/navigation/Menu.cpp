@@ -8,6 +8,7 @@
 
 #include <Arduino.h>
 #include <GfxRenderer.h>
+#include <HalGPIO.h>
 
 #include <algorithm>
 #include <climits>
@@ -29,6 +30,8 @@
 #include "system/MappedInputManager.h"
 #include "system/Bluetooth.h"
 #include "system/ScreenComponents.h"
+
+extern HalGPIO gpio;
 
 namespace {
 constexpr int regularItemCount = 6;
@@ -85,6 +88,20 @@ const Item hiddenItems[hiddenItemCount] = {
 
 const Item& itemForIndex(const int index) {
   return SETTINGS.hiddenMenu != 0 ? hiddenItems[index] : regularItems[index];
+}
+
+uint16_t currentBatteryPercentage() {
+#ifdef SIMULATOR
+  return 100;
+#else
+  return gpio.getBatteryPercentage();
+#endif
+}
+
+int batteryPercentageWidth(const GfxRenderer& renderer, const bool showPercentage) {
+  if (!showPercentage) return 0;
+  const std::string percentage = std::to_string(currentBatteryPercentage()) + "%";
+  return renderer.text.getWidth(systemFontIdForPointSize(8), percentage.c_str());
 }
 
 bool current(const navigation::Menu& menu, navigation::Menu::Action action);
@@ -200,7 +217,7 @@ MappedInputManager::Button Menu::itemNextButton() const { return MappedInputMana
 
 void Menu::drawBattery(const GfxRenderer& renderer) const {
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  const int textWidth = showPercentage ? renderer.text.getWidth(systemFontIdForPointSize(8), "100%") : 0;
+  const int textWidth = batteryPercentageWidth(renderer, showPercentage);
   const int width = showPercentage ? ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP + textWidth
                                    : ScreenComponents::BATTERY_ICON_WIDTH;
   const int x = renderer.getScreenWidth() - ScreenComponents::BATTERY_RIGHT_MARGIN - width;
@@ -213,13 +230,14 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
   if (isLightDrawerOpen()) return;
 #endif
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  const int textWidth = showPercentage ? menuRenderer.text.getWidth(systemFontIdForPointSize(8), "100%") : 0;
+  const int textWidth = batteryPercentageWidth(menuRenderer, showPercentage);
   const int batteryWidth = showPercentage
                                ? ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP + textWidth
                                : ScreenComponents::BATTERY_ICON_WIDTH;
 
 
-  constexpr int top = 22;
+  const int top = topPadding + (iconSize - ScreenComponents::BATTERY_ICON_HEIGHT) / 2 -
+                  ScreenComponents::BATTERY_ICON_TOP_OFFSET;
   const int right = menuRenderer.getScreenWidth() - rightMargin;
   constexpr int bluetoothIconSize = 24;
   constexpr int bluetoothBatteryGap = 10;
@@ -247,7 +265,7 @@ int Menu::headerStatusLeft(const int rightMargin) const {
   if (isLightDrawerOpen()) return menuRenderer.getScreenWidth() - rightMargin;
 #endif
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  const int textWidth = showPercentage ? menuRenderer.text.getWidth(systemFontIdForPointSize(8), "100%") : 0;
+  const int textWidth = batteryPercentageWidth(menuRenderer, showPercentage);
   const int batteryWidth = showPercentage
                                ? ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP + textWidth
                                : ScreenComponents::BATTERY_ICON_WIDTH;
@@ -325,7 +343,7 @@ void Menu::render() const {
 
 void Menu::title() const {
   const int font = systemFontIdForPointSize(16);
-  const int textY = topPadding + (iconSize - menuRenderer.text.getLineHeight(font)) / 2;
+  const int textY = topPadding + (iconSize - menuRenderer.text.getLineHeight(font)) / 2 - 2;
   const char* title = name();
   if (title && title[0] != '\0') {
     const char* translatedTitle = LanguageManager::translateText(title);

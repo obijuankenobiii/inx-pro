@@ -103,7 +103,8 @@ void Home::menu() {
 
 void Home::title() const {
   const int font = systemFontIdForPointSize(16);
-  const int textY = navigation::Menu::topPadding + (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
+  const int textY = navigation::Menu::topPadding +
+                    (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2 - 2;
   const char* translatedTitle = LanguageManager::translateText("Home");
   const int availableWidth = std::max(8, headerStatusLeft() - 20 - navigation::Menu::leftMargin);
   const std::string shownTitle = renderer.text.truncate(

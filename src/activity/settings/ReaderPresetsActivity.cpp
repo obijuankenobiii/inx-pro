@@ -15,7 +15,6 @@
 
 #include "../util/KeyboardEntryActivity.h"
 #include "GfxRenderer.h"
-#include "activity/page/components/global/Button.h"
 #include "activity/page/components/global/PopUp.h"
 #include "activity/page/components/global/Toggle.h"
 #include "images/Close.h"
@@ -38,12 +37,9 @@ constexpr int kEmbeddedListTopExtra = 30;
 constexpr int kPresetVisibleCount = 7;
 constexpr int kPresetListGap = 20;
 constexpr const char* kAddPresetButtonLabel = "New preset +";
-
-ButtonBounds addPresetButtonBounds(const GfxRenderer& renderer, const int rowHeight) {
-  const int width = Button::width(renderer, kAddPresetButtonLabel, systemFontId());
-  const int contentBottom = renderer.getScreenHeight() - navigation::Menu::bottomInset() - 20;
-  return {renderer.getScreenWidth() - kRowValueRightInset - width, contentBottom - rowHeight, width, rowHeight};
-}
+constexpr int kAddPresetRowHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
+constexpr int kAddPresetRowGap = 12;
+constexpr int kAddPresetCaretSize = 30;
 
 void drawScrollBar(const GfxRenderer& renderer, const int x, const int y, const int height, const int total,
                    const int visible, const int offset) {
@@ -164,10 +160,9 @@ void ReaderPresetsActivity::onEnter() {
     const int availableHeight = std::max(0, contentBottom - listTop);
     itemsPerPage_ = std::min(rows, std::max(1, availableHeight / listItemHeight_));
   } else {
-    const int presetListTop = listTop;
-    const int buttonTop = contentBottom - listItemHeight_;
+    const int presetListTop = listTop + kAddPresetRowHeight + kAddPresetRowGap;
     itemsPerPage_ = std::min(kPresetVisibleCount,
-                             std::max(1, (buttonTop - kPresetListGap - presetListTop) / listItemHeight_));
+                             std::max(1, (contentBottom - kPresetListGap - presetListTop) / listItemHeight_));
   }
   selectedRow_ = -1;
   scrollOffset_ = 0;
@@ -239,12 +234,33 @@ void ReaderPresetsActivity::render() {
   renderer.clearScreen(0xFF);
 
   const int listTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
-  const int presetListTop = listTop;
+  const int presetListTop = presetsOnly_ ? listTop + kAddPresetRowHeight + kAddPresetRowGap : listTop;
   std::vector<int> navigationDividerYs;
 
   if (presetsOnly_) {
-    const ButtonBounds button = addPresetButtonBounds(renderer, listItemHeight_);
-    Button::render(renderer, button, kAddPresetButtonLabel, false, systemFontId());
+    const int font = systemFontId();
+    const int smallFont = systemFontIdForPointSize(8);
+    const int titleY = listTop + 20;
+    const int titleHeight = renderer.text.getLineHeight(font);
+    const int textWidth = std::max(8, screenW - 20 - kAddPresetCaretSize - 28);
+    const char* title = LanguageManager::translateText(kAddPresetButtonLabel);
+    const char* subtitle = LanguageManager::translateText("Create a new reader preset");
+    const std::string shownTitle = renderer.text.truncate(font, title ? title : "", textWidth,
+                                                          EpdFontFamily::REGULAR);
+    const std::string shownSubtitle = renderer.text.truncate(smallFont, subtitle ? subtitle : "", textWidth,
+                                                             EpdFontFamily::REGULAR);
+    renderer.rectangle.fill(0, listTop, screenW, kAddPresetRowHeight,
+                            static_cast<int>(GfxRenderer::FillTone::Paper));
+    renderer.text.render(font, 20, titleY, shownTitle.c_str(), true, EpdFontFamily::REGULAR);
+    renderer.text.renderGray(smallFont, 20, titleY + titleHeight + 4, shownSubtitle.c_str(), true,
+                             EpdFontFamily::REGULAR);
+    renderer.bitmap.icon(LibraryFilterRight, screenW - 20 - kAddPresetCaretSize,
+                         listTop + (kAddPresetRowHeight - kAddPresetCaretSize) / 2,
+                         kAddPresetCaretSize, kAddPresetCaretSize);
+    const int dividerY = listTop + kAddPresetRowHeight + kAddPresetRowGap / 2;
+    renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
+                         screenW - SettingsListLayout::kDividerInset, dividerY, true,
+                         LineRender::Style::Dotted);
   }
 
   const int rows = rowCount();
@@ -728,11 +744,9 @@ void ReaderPresetsActivity::handleListInput() {
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
 
       const int listTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
-      const int presetListTop = listTop;
+      const int presetListTop = presetsOnly_ ? listTop + kAddPresetRowHeight + kAddPresetRowGap : listTop;
       if (presetsOnly_) {
-        const ButtonBounds button = addPresetButtonBounds(renderer, listItemHeight_);
-        if (tapX >= button.x && tapX < button.x + button.width && tapY >= button.y &&
-            tapY < button.y + button.height) {
+        if (tapY >= listTop && tapY < listTop + kAddPresetRowHeight) {
           openEditor(-1);
           return;
         }

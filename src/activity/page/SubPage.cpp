@@ -28,7 +28,7 @@ int SubPage::header(const GfxRenderer& renderer, const char* name) {
   constexpr int top = navigation::Menu::topPadding;
   constexpr int size = navigation::Menu::iconSize;
   const int font = systemFontIdForPointSize(16);
-  const int textY = top + (size - renderer.text.getLineHeight(font)) / 2;
+  const int textY = top + (size - renderer.text.getLineHeight(font)) / 2 - 2;
   const char* translatedName = LanguageManager::translateText(name ? name : "");
   const int closeLeft = renderer.getScreenWidth() - 60;
   const int titleWidth = std::max(8, closeLeft - 20 - navigation::Menu::leftMargin);
@@ -54,7 +54,7 @@ int SubPage::header(const GfxRenderer& renderer, const char* name, const char* m
   const std::string shownName = renderer.text.truncate(titleFont, translatedName ? translatedName : "",
                                                        titleMaxWidth, EpdFontFamily::BOLD);
   const int titleWidth = renderer.text.getWidth(titleFont, shownName.c_str(), EpdFontFamily::BOLD);
-  const int modeY = top + (size - renderer.text.getLineHeight(modeFont)) / 2;
+  const int modeY = top + (size - renderer.text.getLineHeight(modeFont)) / 2 - 2;
   const char* translatedMode = LanguageManager::translateText(mode);
   const int modeX = navigation::Menu::leftMargin + titleWidth + 10;
   const int modeWidth = std::max(8, closeLeft - 20 - modeX);

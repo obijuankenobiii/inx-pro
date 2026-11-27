@@ -145,6 +145,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   void renderLayoutPicker();
   void renderWidgetPicker();
   void renderThemeActionPopup();
+  void pageThemeList(int delta);
   void renderWidgetPreview(HomeTheme::Widget widget, int x, int y, int width, int height, bool background,
                            HomeTheme::CarouselStyle style, bool showLabel, HomeTheme::CarouselLabelColor labelColor,
                            HomeTheme::CarouselShadowStyle shadowStyle, HomeTheme::HeatmapView heatmapView,

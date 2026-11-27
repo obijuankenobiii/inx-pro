@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "activity/page/SubPage.h"
-#include "activity/page/components/global/Button.h"
 #include "activity/page/components/global/Paginator.h"
 #include "activity/page/components/global/PopUp.h"
 #include "activity/page/components/global/Toggle.h"
@@ -34,13 +33,13 @@ namespace {
 
 
 constexpr int kRowHeight = SettingsListLayout::kRowHeight;
-constexpr int kBottomButtonMargin = 20;
 constexpr int kModeItemHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
 constexpr int kModeItemGap = 12;
 constexpr int kModeSideMargin = 20;
 constexpr int kModePadding = 20;
 constexpr int kModeCaretSize = 30;
 constexpr int kModeCaretGap = 8;
+constexpr int kHomeThemesPerPage = 5;
 
 constexpr int kThemeContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
 constexpr int kThemeModeListGap = 10;
@@ -55,13 +54,6 @@ struct PreviewBounds {
 PreviewBounds widgetPreviewBounds(const GfxRenderer& renderer, const int contentTop) {
   const int previewHeight = std::max(1, renderer.getScreenHeight() - contentTop - 20);
   return {0, contentTop, renderer.getScreenWidth(), previewHeight};
-}
-
-ButtonBounds newThemeButtonBounds(const GfxRenderer& renderer, const int font) {
-  constexpr const char* label = "New theme +";
-  const int width = Button::width(renderer, label, font);
-  const int y = renderer.getScreenHeight() - kBottomButtonMargin - Button::height;
-  return {renderer.getScreenWidth() - 20 - width, y, width, Button::height};
 }
 
 int layoutIndex(const HomeTheme::Layout layout) {
@@ -610,9 +602,8 @@ void ThemePickerActivity::renderList() {
   const int subtitleFont = systemFontIdForPointSize(8);
   const int width = renderer.getScreenWidth();
   const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
-  constexpr const char* newThemeLabel = "New theme +";
-  const ButtonBounds button = newThemeButtonBounds(renderer, font);
-  Button::render(renderer, button, newThemeLabel, false, font);
+  const int themeTitleHeight = renderer.text.getLineHeight(font);
+  const int themeTextWidth = std::max(8, width - 2 * kModeSideMargin - 40);
 
   const int fixedOptionCount = sleepMode_ ? kSleepFixedOptionCount : 0;
   if (sleepMode_) {
@@ -648,18 +639,54 @@ void ThemePickerActivity::renderList() {
   }
 
   const int fixedOptionsHeight = fixedOptionCount * kModeItemHeight + std::max(0, fixedOptionCount - 1) * kModeItemGap;
-  const int themeListTop = contentTop + fixedOptionsHeight;
-  for (int i = 0; i < themeCount; ++i) {
-    const int y = themeListTop + i * kRowHeight;
+  const int newThemeY = contentTop + fixedOptionsHeight;
+  const int themeListTop = newThemeY + kModeItemHeight + kModeItemGap;
+  const int newThemeTitleFont = systemFontId();
+  const int newThemeSubtitleFont = systemFontIdForPointSize(8);
+  const char* newThemeTitle = LanguageManager::translateText("New theme +");
+  const char* newThemeSubtitle = LanguageManager::translateText("Create a new theme");
+  const int newThemeTitleY = newThemeY + kModePadding;
+  const int newThemeSubtitleY = newThemeTitleY + renderer.text.getLineHeight(newThemeTitleFont) + 4;
+  renderer.rectangle.fill(0, newThemeY, width, kModeItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
+  renderer.text.render(newThemeTitleFont, kModeSideMargin, newThemeTitleY,
+                       newThemeTitle ? newThemeTitle : "", true, EpdFontFamily::REGULAR);
+  renderer.text.renderGray(newThemeSubtitleFont, kModeSideMargin, newThemeSubtitleY,
+                           newThemeSubtitle ? newThemeSubtitle : "", true, EpdFontFamily::REGULAR);
+  renderer.bitmap.icon(LibraryFilterRight, width - kModeSideMargin - kModeCaretSize,
+                       newThemeY + (kModeItemHeight - kModeCaretSize) / 2, kModeCaretSize, kModeCaretSize);
+  const int newThemeDividerY = newThemeY + kModeItemHeight + kModeItemGap / 2;
+  renderer.line.render(SettingsListLayout::kDividerInset, newThemeDividerY,
+                       width - SettingsListLayout::kDividerInset, newThemeDividerY, true,
+                       LineRender::Style::Dotted);
+  const int themeRowHeight = sleepMode_ ? kRowHeight : kModeItemHeight;
+  const int themeRowGap = sleepMode_ ? 0 : kModeItemGap;
+  const int themePageCount = sleepMode_ ? 1 : std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
+  const int themePage = sleepMode_
+                            ? 0
+                            : std::min(themePageCount - 1, std::max(0, listCursor_ - 1) / kHomeThemesPerPage);
+  const int pageStart = sleepMode_ ? 0 : themePage * kHomeThemesPerPage;
+  const int pageEnd = sleepMode_ ? themeCount : std::min(themeCount, pageStart + kHomeThemesPerPage);
+  for (int i = pageStart; i < pageEnd; ++i) {
+    const int visibleIndex = i - pageStart;
+    const int y = themeListTop + visibleIndex * (themeRowHeight + themeRowGap);
     const HomeTheme::Theme& theme = sleepMode_ ? HomeTheme::sleepAt(i) : HomeTheme::at(i);
-    renderer.rectangle.fill(0, y, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-    renderer.text.render(font, 20, y + (kRowHeight - renderer.text.getLineHeight(font)) / 2,
-                         LanguageManager::translateText(theme.name), true, EpdFontFamily::REGULAR);
+    renderer.rectangle.fill(0, y, width, themeRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
+    const char* translatedName = LanguageManager::translateText(theme.name);
+    const std::string shownName = renderer.text.truncate(
+        font, translatedName ? translatedName : "", themeTextWidth, EpdFontFamily::REGULAR);
+    const int titleY = y + kModePadding;
+    renderer.text.render(font, kModeSideMargin, titleY, shownName.c_str(), true, EpdFontFamily::REGULAR);
     const bool imageSleepTheme = sleepMode_ &&
                                  (theme.sleepScreenMode == SystemSetting::CUSTOM ||
                                   theme.sleepScreenMode == SystemSetting::COVER ||
                                   theme.sleepScreenMode == SystemSetting::TRANSPARENT);
-    if (!imageSleepTheme) {
+    if (!sleepMode_) {
+      const char* layout = LanguageManager::translateText(HomeTheme::layoutLabel(theme.layout));
+      const std::string shownLayout = renderer.text.truncate(
+          subtitleFont, layout ? layout : "", themeTextWidth, EpdFontFamily::REGULAR);
+      renderer.text.renderGray(subtitleFont, kModeSideMargin, titleY + themeTitleHeight + 4, shownLayout.c_str(), true,
+                               EpdFontFamily::REGULAR);
+    } else if (!imageSleepTheme) {
       const char* layout = HomeTheme::layoutLabel(theme.layout);
       const int layoutX = width - renderer.text.getWidth(font, layout) - 84;
       renderer.text.render(font, layoutX, y + (kRowHeight - renderer.text.getLineHeight(font)) / 2, layout,
@@ -667,12 +694,17 @@ void ThemePickerActivity::renderList() {
     }
     const int activeIndex = sleepMode_ ? HomeTheme::sleepActiveIndex() : HomeTheme::activeIndex();
     const bool layoutActive = !sleepMode_ || SETTINGS.sleepScreen == SystemSetting::WIDGET;
-    Toggle::render(renderer, width - 24, y, kRowHeight, layoutActive && activeIndex == i, false);
+    Toggle::render(renderer, width - 24, y, themeRowHeight, layoutActive && activeIndex == i, false);
     if (i + 1 < themeCount) {
-      renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
-                           width - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
+      const int dividerY = sleepMode_ ? y + themeRowHeight - 1 : y + themeRowHeight + themeRowGap / 2;
+      renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
+                           width - SettingsListLayout::kDividerInset, dividerY, true,
                            LineRender::Style::Dotted);
     }
+  }
+  if (!sleepMode_ && themePageCount > 1) {
+    const int indicatorHeight = kHomeThemesPerPage * themeRowHeight + (kHomeThemesPerPage - 1) * themeRowGap;
+    Paginator::render(renderer, themePage, themePageCount, width - 10, themeListTop, indicatorHeight);
   }
 }
 
@@ -1554,6 +1586,18 @@ void ThemePickerActivity::moveThemeActionSelection(const int delta) {
   themeActionSelected_ = (themeActionSelected_ + 3 + delta) % 3;
 }
 
+void ThemePickerActivity::pageThemeList(const int delta) {
+  if (sleepMode_) return;
+  const int themeCount = HomeTheme::count();
+  const int pageCount = std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
+  const int currentPage = std::min(pageCount - 1, std::max(0, listCursor_ - 1) / kHomeThemesPerPage);
+  const int nextPage = std::max(0, std::min(pageCount - 1, currentPage + delta));
+  if (nextPage != currentPage) {
+    listCursor_ = 1 + nextPage * kHomeThemesPerPage;
+    render();
+  }
+}
+
 void ThemePickerActivity::promoteSelectedOneByOneWidget() {
   if (layout_ != HomeTheme::Layout::OneByOne || widgetPageIndex_ <= 0) return;
   const int selectedSlot = oneByOneSlotAtPage(widgets_, widgetPageIndex_);
@@ -2015,14 +2059,14 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
       handleThemeAction(std::min(actionCount - 1, optionY / box.row));
       return;
     }
-    const ButtonBounds newThemeButton = newThemeButtonBounds(renderer, systemFontId());
-    if (x >= newThemeButton.x && x < newThemeButton.x + newThemeButton.width && y >= newThemeButton.y &&
-        y < newThemeButton.y + newThemeButton.height) {
+    const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
+    const int fixedOptionCount = sleepMode_ ? kSleepFixedOptionCount : 0;
+    const int fixedOptionsHeight = fixedOptionCount * kModeItemHeight + std::max(0, fixedOptionCount - 1) * kModeItemGap;
+    const int newThemeY = contentTop + fixedOptionsHeight;
+    if (y >= newThemeY && y < newThemeY + kModeItemHeight) {
       beginNewTheme();
       return;
     }
-    const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
-    const int fixedOptionCount = sleepMode_ ? kSleepFixedOptionCount : 0;
     if (sleepMode_) {
       int fixedIndex = -1;
       for (int index = 0; index < fixedOptionCount; ++index) {
@@ -2048,11 +2092,22 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
         return;
       }
     }
-    const int fixedOptionsHeight = fixedOptionCount * kModeItemHeight + std::max(0, fixedOptionCount - 1) * kModeItemGap;
-    const int themeListTop = contentTop + fixedOptionsHeight;
-    if (y >= themeListTop && y < themeListTop + themeCount * kRowHeight) {
-      const int index = (y - themeListTop) / kRowHeight;
+    const int themeRowHeight = sleepMode_ ? kRowHeight : kModeItemHeight;
+    const int themeRowGap = sleepMode_ ? 0 : kModeItemGap;
+    const int themeRowStep = themeRowHeight + themeRowGap;
+    const int themePageCount = sleepMode_ ? 1 : std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
+    const int themePage = sleepMode_
+                              ? 0
+                              : std::min(themePageCount - 1, std::max(0, listCursor_ - 1) / kHomeThemesPerPage);
+    const int pageStart = sleepMode_ ? 0 : themePage * kHomeThemesPerPage;
+    const int pageCount = sleepMode_ ? themeCount : std::min(themeCount, pageStart + kHomeThemesPerPage) - pageStart;
+    const int themeListTop = newThemeY + kModeItemHeight + kModeItemGap;
+    if (y >= themeListTop && y < themeListTop + pageCount * themeRowStep) {
+      const int pageIndex = (y - themeListTop) / themeRowStep;
+      const int index = pageStart + pageIndex;
       if (index < 0 || index >= themeCount) return;
+      const int itemY = themeListTop + pageIndex * themeRowStep;
+      if (y >= itemY + themeRowHeight) return;
       if (sleepMode_) {
         activateSleepTheme(index);
       } else {
@@ -2472,7 +2527,11 @@ void ThemePickerActivity::loop() {
     }
   }
   if (screen_ == Screen::Layouts && mappedInput.hasTouch()) {
-    if (mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
+    float swipeStartNx = 0.0f;
+    float swipeStartNy = 0.0f;
+    const bool bottomEdgeSwipe =
+        mappedInput.wasTouchSwipeUpInScreen(renderer, swipeStartNx, swipeStartNy) && swipeStartNy >= 0.95f;
+    if (!bottomEdgeSwipe && mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
       layoutSelection_ = std::min(layoutCount() - 1, layoutSelection_ + kLayoutsPerPage);
       render();
       return;
@@ -2499,11 +2558,24 @@ void ThemePickerActivity::loop() {
         } else if (screen_ == Screen::Layouts) {
           screen_ = Screen::List;
           render();
+        } else if (screen_ == Screen::List && !openSleepTheme_) {
+          screen_ = Screen::Mode;
+          render();
         } else {
           close();
         }
       })) {
     return;
+  }
+  if (screen_ == Screen::List && !themeActionPopup_ && mappedInput.hasTouch()) {
+    if (mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
+      pageThemeList(1);
+      return;
+    }
+    if (mappedInput.wasTouchSwipeDownForRenderer(renderer)) {
+      pageThemeList(-1);
+      return;
+    }
   }
   if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     if (widgetPopup_) {

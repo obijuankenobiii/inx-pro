@@ -16,6 +16,7 @@
 #include <iterator>
 
 #include "state/SystemSetting.h"
+#include "activity/page/navigation/Menu.h"
 #include "images/Close.h"
 #include "images/LibraryFilterLeft.h"
 #include "images/LibraryFilterRight.h"
@@ -169,9 +170,12 @@ void SleepImagePickerActivity::drawPickerChrome(const int pageStart, const int r
                                                 const bool localRandomEnabled, const bool drawCells) {
   const int pageWidth = renderer.getScreenWidth();
   const int pageHeight = renderer.getScreenHeight();
-  renderer.text.render(systemFontIdForPointSize(16), 20, 20, title.c_str(), true,
-                       EpdFontFamily::BOLD);
-  renderer.bitmap.icon(Close, pageWidth - 60, 20, 40, 40);
+  constexpr int headerTop = navigation::Menu::topPadding;
+  constexpr int headerSize = navigation::Menu::iconSize;
+  const int titleFont = systemFontIdForPointSize(16);
+  const int titleY = headerTop + (headerSize - renderer.text.getLineHeight(titleFont)) / 2 - 2;
+  renderer.text.render(titleFont, navigation::Menu::leftMargin, titleY, title.c_str(), true, EpdFontFamily::BOLD);
+  renderer.bitmap.icon(Close, pageWidth - 60, headerTop, headerSize, headerSize);
 
   const int buttonX = pageWidth - RANDOM_BUTTON_W - FOOTER_SIDE_PAD;
   const int buttonY = pageHeight - BOTTOM_BAR_HEIGHT;

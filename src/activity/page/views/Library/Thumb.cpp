@@ -30,12 +30,14 @@ namespace library {
 
 namespace {
 
-constexpr int kThumbnailVerticalInset = 15;
-constexpr int kThumbnailBottomInset = 5;
+constexpr int kThumbnailVerticalInset = 5;
+constexpr int kThumbnailBottomInset = 0;
+constexpr int kThumbnailOverlayHeightExtra = 5;
 
-int contentBottomInset() {
-
-
+int contentBottomInset(const ThumbLayout& layout) {
+  if (layout.columns == 2 && layout.rows == 2) {
+    return navigation::Menu::bottomHeight;
+  }
   return SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT : navigation::Menu::bottomInset();
 }
 
@@ -84,10 +86,10 @@ void drawFavoriteBadge(const GfxRenderer& renderer, const int x, const int y, co
 }
 
 void drawFolderBookCountBadge(const GfxRenderer& renderer, const int x, const int y, const int width,
-                              const int height, const int bookCount) {
+                              const int height, const int bookCount, const bool fixedMedium = false) {
   if (bookCount <= 0 || width < 8 || height < 8) return;
   constexpr int margin = 5;
-  const int font = systemFontId();
+  const int font = fixedMedium ? systemFontIdForPointSize(12) : systemFontId();
   const std::string label = std::to_string(bookCount);
   const int textWidth = renderer.text.getWidth(font, label.c_str());
   const int diameter = std::max(renderer.text.getLineHeight(font) + 8, textWidth + 12);
@@ -104,7 +106,8 @@ int imageHeightForLayout(const ThumbLayout& layout, const int cellHeight, const 
   const int availableHeight = std::max(8, cellHeight - padding * 2);
   if (layout.fixedImageHeight > 0) return std::min(availableHeight, layout.fixedImageHeight);
   if (layout.thumbnailTitleOverlay) {
-    return std::max(8, cellHeight - kThumbnailVerticalInset - kThumbnailBottomInset);
+    return std::max(8, cellHeight - kThumbnailVerticalInset - kThumbnailBottomInset +
+                           kThumbnailOverlayHeightExtra);
   }
   return std::max(8, cellHeight - titleHeight - padding * 2 - layout.imageHeightReduction);
 }
@@ -607,7 +610,8 @@ void drawFolderPlaceholder(GfxRenderer& renderer, const LibraryIndex::Book& item
   const int titleHeight = lineHeight * titleLines + kFolderLabelGap;
   const int imageY = thumbnailTitleOverlay ? y + kThumbnailVerticalInset : y + padding;
   const int imageHeight = thumbnailTitleOverlay
-                              ? std::max(8, height - kThumbnailVerticalInset - kThumbnailBottomInset)
+                              ? std::max(8, height - kThumbnailVerticalInset - kThumbnailBottomInset +
+                                             kThumbnailOverlayHeightExtra)
                               : fixedImageHeight > 0
                                     ? std::min(std::max(8, height - padding * 2), fixedImageHeight)
                                     : std::max(8, height - titleHeight - padding * 2);
@@ -630,7 +634,10 @@ void drawFolderPlaceholder(GfxRenderer& renderer, const LibraryIndex::Book& item
     folderLabel(renderer, title, x + padding, labelWidth, y, height);
   }
   drawFavoriteBadge(renderer, emptyX, imageY, adjustedEmptyWidth, favorite, false);
-  if (!inlineCount) drawFolderBookCountBadge(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight, bookCount);
+  if (!inlineCount) {
+    drawFolderBookCountBadge(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight, bookCount,
+                             thumbnailTitleOverlay);
+  }
 }
 
 }
@@ -696,9 +703,9 @@ std::vector<std::string> Thumb::coversForFolder(const LibraryIndex::Book& folder
 void Thumb::getThumbnailSize(GfxRenderer& renderer, int& width, int& height) {
   constexpr int gridMargin = 0;
   const int availableWidth = renderer.getScreenWidth() - sideMargin * 2;
-  const int availableHeight = renderer.getScreenHeight() - navigation::Menu::height -
-                              contentBottomInset() - gridMargin * 2 - standardThumbLayout().bottomGap;
   const ThumbLayout standard = standardThumbLayout();
+  const int availableHeight = renderer.getScreenHeight() - navigation::Menu::height -
+                              contentBottomInset(standard) - gridMargin * 2 - standard.bottomGap;
   const int cellWidth = (availableWidth - standard.columnGap * (standard.columns - 1)) / standard.columns;
   const int cellHeight = (availableHeight - standard.rowGap * (standard.rows - 1)) / standard.rows;
   width = std::max(40, cellWidth);
@@ -851,14 +858,14 @@ int Thumb::pageCount() const {
   return std::max(1, (static_cast<int>(items.size()) + perPage - 1) / perPage);
 }
 
-int Thumb::top() const { return navigation::Menu::height; }
+int Thumb::top() const { return navigation::Menu::height + 5; }
 
 void Thumb::calculate() {
 
 
   constexpr int gridMargin = 0;
   const int availableWidth = renderer.getScreenWidth() - sideMargin * 2;
-  const int availableHeight = renderer.getScreenHeight() - top() - contentBottomInset() - gridMargin * 2 -
+  const int availableHeight = renderer.getScreenHeight() - top() - contentBottomInset(layout) - gridMargin * 2 -
                               layout.topGap - layout.bottomGap;
   const int columns = columnCount();
   const int rows = rowCount();
@@ -972,7 +979,10 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
           folderLabel(renderer, folderTitle(item), x + padding, labelWidth, y, height, evenThumbnails ? 5 : 10);
         }
         drawFavoriteBadge(renderer, imageX, imageY, imageWidth, favorite, false);
-        if (!inlineCount) drawFolderBookCountBadge(renderer, imageX, imageY, imageWidth, imageHeight, thumbnail->bookCount);
+        if (!inlineCount) {
+          drawFolderBookCountBadge(renderer, imageX, imageY, imageWidth, imageHeight, thumbnail->bookCount,
+                                   layout.thumbnailTitleOverlay);
+        }
         return false;
       }
       needsDecode = true;
@@ -999,7 +1009,8 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
         }
         drawFavoriteBadge(renderer, imageX, imageY, imageWidth, favorite, false);
         if (!singleBook && !inlineCount) {
-          drawFolderBookCountBadge(renderer, imageX, imageY, imageWidth, imageHeight, thumbnail->bookCount);
+          drawFolderBookCountBadge(renderer, imageX, imageY, imageWidth, imageHeight, thumbnail->bookCount,
+                                   layout.thumbnailTitleOverlay);
         }
         return false;
       }
