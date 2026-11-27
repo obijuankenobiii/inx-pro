@@ -560,6 +560,18 @@ void setupDisplayAndFonts() {
   FontManager::initialize(render);
 }
 
+void syncStickyPowerButtonMode() {
+#if FREEINK_DEVICE_STICKY
+  static int8_t lastPowerAction = -1;
+  const bool emitPowerOnShortPress = SETTINGS.shortPwrBtn != SystemSetting::SHORT_PWRBTN::IGNORE;
+  const int8_t mode = emitPowerOnShortPress ? 1 : 0;
+  if (mode != lastPowerAction) {
+    InputManager::setSharedConfirmPowerShortPressEmitsPower(emitPowerOnShortPress);
+    lastPowerAction = mode;
+  }
+#endif
+}
+
 bool handleGlobalPowerRefresh() {
   if (!currentActivity || !currentActivity->allowGlobalPowerRefresh()) {
     return false;
@@ -610,6 +622,7 @@ void setup() {
  * @brief All activity loop.
  */
 void loop() {
+  syncStickyPowerButtonMode();
   gpio.update();
   logButtonEdges();
 #if FREEINK_CAP_BLE_HID_HOST
