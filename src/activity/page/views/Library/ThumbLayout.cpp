@@ -7,7 +7,9 @@ namespace {
 int standardCellHeight(const int, const int fullHeight) { return fullHeight; }
 }
 
-ThumbLayout standardThumbLayout() { return {2, 2, standardCellHeight, 10, false, false, 1, 0, 20, 0, 0}; }
+ThumbLayout standardThumbLayout() {
+  return {2, 2, standardCellHeight, 0, false, false, 1, 0, 20, 0, 0, 2, 0, 10, 0, true, 20};
+}
 
 }
 }

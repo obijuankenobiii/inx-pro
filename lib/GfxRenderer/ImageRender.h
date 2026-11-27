@@ -22,6 +22,7 @@ class ImageRender {
     ImageRenderMode mode = ImageRenderMode::OneBit;
     bool cropToFill = false;
     BitmapRender::RoundedOutside roundedOutside = BitmapRender::RoundedOutside::None;
+    uint8_t cacheVariant = 0;
     bool useDisplayCache = true;
     bool asyncDisplayCache = false;
     bool quality = false;

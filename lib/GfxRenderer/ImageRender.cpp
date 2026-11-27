@@ -149,6 +149,7 @@ bool ImageRender::renderDisplayCacheOnly(int x, int y, int width, int height, co
   cacheOptions.mode = effectiveOptions.mode;
   cacheOptions.renderPlane = static_cast<uint8_t>(renderer_.getRenderMode());
   cacheOptions.roundedOutside = effectiveOptions.roundedOutside;
+  cacheOptions.cacheVariant = effectiveOptions.cacheVariant;
   cacheOptions.quality = effectiveOptions.quality;
   cacheOptions.cacheNamespace = effectiveOptions.cacheNamespace;
   const bool canUseDisplayCache =
@@ -176,6 +177,7 @@ bool ImageRender::preloadDisplayCache(int x, int y, int width, int height, const
   cacheOptions.mode = effectiveOptions.mode;
   cacheOptions.renderPlane = static_cast<uint8_t>(renderer_.getRenderMode());
   cacheOptions.roundedOutside = effectiveOptions.roundedOutside;
+  cacheOptions.cacheVariant = effectiveOptions.cacheVariant;
   cacheOptions.quality = effectiveOptions.quality;
   cacheOptions.cacheNamespace = effectiveOptions.cacheNamespace;
   const bool canUseDisplayCache =
@@ -216,6 +218,7 @@ bool ImageRender::render(int x, int y, int width, int height, const Options& opt
   cacheOptions.mode = effectiveOptions.mode;
   cacheOptions.renderPlane = static_cast<uint8_t>(renderer_.getRenderMode());
   cacheOptions.roundedOutside = effectiveOptions.roundedOutside;
+  cacheOptions.cacheVariant = effectiveOptions.cacheVariant;
   cacheOptions.quality = effectiveOptions.quality;
   cacheOptions.cacheNamespace = effectiveOptions.cacheNamespace;
   const bool canUseDisplayCache =
@@ -317,6 +320,7 @@ bool ImageRender::displayCachedTwoBit(int x, int y, int width, int height, const
   cacheOptions.cropAnchorY = cacheCropAnchor(options.cropAnchorY);
   cacheOptions.mode = ImageRenderMode::TwoBit;
   cacheOptions.roundedOutside = options.roundedOutside;
+  cacheOptions.cacheVariant = options.cacheVariant;
   cacheOptions.quality = effectiveQuality;
   cacheOptions.cacheNamespace = options.cacheNamespace;
   const bool hit = ImageDisplayCache::displayTwoBitIfAvailable(renderer_, path_, x, y, width, height, cacheOptions,
@@ -336,6 +340,7 @@ bool ImageRender::hasCachedTwoBit(int x, int y, int width, int height, const Opt
   cacheOptions.cropAnchorY = cacheCropAnchor(options.cropAnchorY);
   cacheOptions.mode = ImageRenderMode::TwoBit;
   cacheOptions.roundedOutside = options.roundedOutside;
+  cacheOptions.cacheVariant = options.cacheVariant;
   cacheOptions.quality = effectiveQuality;
   cacheOptions.cacheNamespace = options.cacheNamespace;
   return ImageDisplayCache::hasCachedTwoBit(renderer_, path_, x, y, width, height, cacheOptions, effectiveQuality);
@@ -352,6 +357,7 @@ bool ImageRender::hasCachedGrayscale(int x, int y, int width, int height, const 
   cacheOptions.cropAnchor = cacheCropAnchor(options.cropAnchorX);
   cacheOptions.cropAnchorY = cacheCropAnchor(options.cropAnchorY);
   cacheOptions.roundedOutside = options.roundedOutside;
+  cacheOptions.cacheVariant = options.cacheVariant;
   cacheOptions.quality = effectiveQuality;
   cacheOptions.cacheNamespace = options.cacheNamespace;
   return ImageDisplayCache::hasCombinedTwoBit(renderer_, path_, x, y, width, height, cacheOptions);
@@ -391,6 +397,7 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
   combinedCacheOptions.cropAnchor = cacheCropAnchor(opt.cropAnchorX);
   combinedCacheOptions.cropAnchorY = cacheCropAnchor(opt.cropAnchorY);
   combinedCacheOptions.roundedOutside = opt.roundedOutside;
+  combinedCacheOptions.cacheVariant = opt.cacheVariant;
   combinedCacheOptions.quality = effectiveQuality;
   combinedCacheOptions.cacheNamespace = opt.cacheNamespace;
 

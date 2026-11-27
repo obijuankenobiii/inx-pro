@@ -53,10 +53,10 @@ void renderCard(GfxRenderer& renderer, const int x, const int y, const int width
                            EpdFontFamily::REGULAR);
 
   if (addCard) {
-    renderer.bitmap.icon(LibraryFilterRight, x + width - kSideMargin - caretSize,
+    renderer.bitmap.icon(LibraryFilterRight, x + width - caretSize,
                          y + (kCardHeight - caretSize) / 2, caretSize, caretSize);
   } else {
-    renderer.bitmap.icon(Trash, x + width - kCardPadding - kTrashSize, y + (kCardHeight - kTrashSize) / 2,
+    renderer.bitmap.icon(Trash, x + width - kTrashSize, y + (kCardHeight - kTrashSize) / 2,
                          kTrashSize, kTrashSize);
   }
 }

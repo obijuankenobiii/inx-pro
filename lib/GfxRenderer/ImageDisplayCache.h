@@ -23,6 +23,7 @@ struct ImageDisplayCacheOptions {
   uint8_t cropAnchor = 128;
   uint8_t cropAnchorY = 128;
   BitmapRender::RoundedOutside roundedOutside = BitmapRender::RoundedOutside::None;
+  uint8_t cacheVariant = 0;
   bool quality = false;
   ImageDisplayCacheNamespace cacheNamespace = ImageDisplayCacheNamespace::Default;
 };

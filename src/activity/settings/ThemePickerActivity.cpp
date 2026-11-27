@@ -35,6 +35,12 @@ namespace {
 
 constexpr int kRowHeight = SettingsListLayout::kRowHeight;
 constexpr int kBottomButtonMargin = 20;
+constexpr int kModeItemHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
+constexpr int kModeItemGap = 12;
+constexpr int kModeSideMargin = 20;
+constexpr int kModePadding = 20;
+constexpr int kModeCaretSize = 30;
+constexpr int kModeCaretGap = 8;
 
 constexpr int kThemeContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
 constexpr int kThemeModeListGap = 10;
@@ -566,18 +572,32 @@ void ThemePickerActivity::render() {
 void ThemePickerActivity::renderMode() {
   const int contentTop = SubPage::header(renderer, "Theme");
   const int listTop = contentTop + kThemeModeListGap;
-  const int font = systemFontId();
   const int width = renderer.getScreenWidth();
+  const int titleFont = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
+  const int titleHeight = renderer.text.getLineHeight(titleFont);
+  const int textWidth = std::max(8, width - 2 * kModeSideMargin - kModeCaretSize - kModeCaretGap);
   const char* labels[] = {"Home", "Sleep"};
+  const char* descriptions[] = {"Home screen theme", "Sleep screen theme"};
   for (int index = 0; index < 2; ++index) {
-    const int y = listTop + index * kRowHeight;
-    renderer.rectangle.fill(0, y, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-    renderer.text.render(font, 20, y + (kRowHeight - renderer.text.getLineHeight(font)) / 2, labels[index], true,
-                         EpdFontFamily::REGULAR);
+    const int y = listTop + index * (kModeItemHeight + kModeItemGap);
+    renderer.rectangle.fill(0, y, width, kModeItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
+    const char* translatedTitle = LanguageManager::translateText(labels[index]);
+    const char* translatedDescription = LanguageManager::translateText(descriptions[index]);
+    const std::string shownTitle = renderer.text.truncate(
+        titleFont, translatedTitle ? translatedTitle : "", textWidth, EpdFontFamily::REGULAR);
+    const std::string shownDescription = renderer.text.truncate(
+        subtitleFont, translatedDescription ? translatedDescription : "", textWidth, EpdFontFamily::REGULAR);
+    const int titleY = y + kModePadding;
+    renderer.text.render(titleFont, kModeSideMargin, titleY, shownTitle.c_str(), true, EpdFontFamily::REGULAR);
+    renderer.text.renderGray(subtitleFont, kModeSideMargin, titleY + titleHeight + 4, shownDescription.c_str(), true,
+                             EpdFontFamily::REGULAR);
+    renderer.bitmap.icon(LibraryFilterRight, width - kModeSideMargin - kModeCaretSize,
+                         y + (kModeItemHeight - kModeCaretSize) / 2, kModeCaretSize, kModeCaretSize);
     if (index == 0) {
-      renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
-                           width - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
-                           LineRender::Style::Dotted);
+      const int dividerY = y + kModeItemHeight + kModeItemGap / 2;
+      renderer.line.render(SettingsListLayout::kDividerInset, dividerY, width - SettingsListLayout::kDividerInset,
+                           dividerY, true, LineRender::Style::Dotted);
     }
   }
 }
@@ -587,6 +607,7 @@ void ThemePickerActivity::renderList() {
   const int contentTop = SubPage::header(renderer, "Theme", subtitle) + kThemeModeListGap;
   const int titleFont = systemFontIdForPointSize(16);
   const int font = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
   const int width = renderer.getScreenWidth();
   const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
   constexpr const char* newThemeLabel = "New theme +";
@@ -596,25 +617,38 @@ void ThemePickerActivity::renderList() {
   const int fixedOptionCount = sleepMode_ ? kSleepFixedOptionCount : 0;
   if (sleepMode_) {
     const char* fixedLabels[] = {"Wallpaper", "Book Cover"};
+    const char* fixedDescriptions[] = {"Tap to edit settings", "Tap to edit settings"};
+    const int textWidth = std::max(8, width - 2 * kModeSideMargin - kModeCaretSize - kModeCaretGap);
+    const int titleHeight = renderer.text.getLineHeight(font);
     for (int index = 0; index < fixedOptionCount; ++index) {
-      const int y = contentTop + index * kRowHeight;
-      renderer.rectangle.fill(0, y, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-      renderer.text.render(font, 20, y + (kRowHeight - renderer.text.getLineHeight(font)) / 2,
-                           LanguageManager::translateText(fixedLabels[index]), true, EpdFontFamily::REGULAR);
+      const int y = contentTop + index * (kModeItemHeight + kModeItemGap);
+      renderer.rectangle.fill(0, y, width, kModeItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
+      const char* translatedTitle = LanguageManager::translateText(fixedLabels[index]);
+      const char* translatedDescription = LanguageManager::translateText(fixedDescriptions[index]);
+      const std::string shownTitle = renderer.text.truncate(
+          font, translatedTitle ? translatedTitle : "", textWidth, EpdFontFamily::REGULAR);
+      const std::string shownDescription = renderer.text.truncate(
+          subtitleFont, translatedDescription ? translatedDescription : "", textWidth, EpdFontFamily::REGULAR);
+      const int titleY = y + kModePadding;
+      renderer.text.render(font, kModeSideMargin, titleY, shownTitle.c_str(), true, EpdFontFamily::REGULAR);
+      renderer.text.renderGray(subtitleFont, kModeSideMargin, titleY + titleHeight + 4, shownDescription.c_str(), true,
+                               EpdFontFamily::REGULAR);
       const bool active = index == 0
                               ? SETTINGS.sleepScreen == SystemSetting::CUSTOM ||
                                     SETTINGS.sleepScreen == SystemSetting::TRANSPARENT
                               : SETTINGS.sleepScreen == SystemSetting::COVER;
-      Toggle::render(renderer, width - 24, y, kRowHeight, active, false);
+      Toggle::render(renderer, width - 24, y, kModeItemHeight, active, false);
       if (index + 1 < fixedOptionCount) {
-        renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
-                             width - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
+        const int dividerY = y + kModeItemHeight + kModeItemGap / 2;
+        renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
+                             width - SettingsListLayout::kDividerInset, dividerY, true,
                              LineRender::Style::Dotted);
       }
     }
   }
 
-  const int themeListTop = contentTop + fixedOptionCount * kRowHeight;
+  const int fixedOptionsHeight = fixedOptionCount * kModeItemHeight + std::max(0, fixedOptionCount - 1) * kModeItemGap;
+  const int themeListTop = contentTop + fixedOptionsHeight;
   for (int i = 0; i < themeCount; ++i) {
     const int y = themeListTop + i * kRowHeight;
     const HomeTheme::Theme& theme = sleepMode_ ? HomeTheme::sleepAt(i) : HomeTheme::at(i);
@@ -1953,12 +1987,15 @@ void ThemePickerActivity::switchLayout(const HomeTheme::Layout layout) {
 void ThemePickerActivity::handleTouch(const int x, const int y, const bool longPress) {
   if (screen_ == Screen::Mode) {
     const int top = kThemeContentTop + kThemeModeListGap;
-    if (y >= top && y < top + 2 * kRowHeight) {
-      sleepMode_ = y >= top + kRowHeight;
+    for (int index = 0; index < 2; ++index) {
+      const int itemY = top + index * (kModeItemHeight + kModeItemGap);
+      if (y < itemY || y >= itemY + kModeItemHeight) continue;
+      sleepMode_ = index == 1;
       selected_ = sleepMode_ ? HomeTheme::sleepActiveIndex() : HomeTheme::activeIndex();
       listCursor_ = sleepMode_ ? sleepThemeListCursor(selected_) : selected_ + 1;
       screen_ = Screen::List;
       render();
+      break;
     }
     return;
   }
@@ -1986,23 +2023,33 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
     }
     const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
     const int fixedOptionCount = sleepMode_ ? kSleepFixedOptionCount : 0;
-    if (sleepMode_ && y >= contentTop && y < contentTop + fixedOptionCount * kRowHeight) {
-      const int fixedIndex = (y - contentTop) / kRowHeight;
-      const int toggleLeft = renderer.getScreenWidth() - 84;
-      if (!longPress && x >= toggleLeft) {
-        SETTINGS.sleepScreen = fixedIndex == 1 ? SystemSetting::COVER : SystemSetting::CUSTOM;
-        SETTINGS.saveToFile();
-        render();
-      } else {
-        sleepFixedOption_ = fixedIndex;
-        themeActionSelected_ = 0;
-        sleepFixedOptionPopup_ = true;
-        themeActionPopup_ = true;
-        render();
+    if (sleepMode_) {
+      int fixedIndex = -1;
+      for (int index = 0; index < fixedOptionCount; ++index) {
+        const int itemY = contentTop + index * (kModeItemHeight + kModeItemGap);
+        if (y >= itemY && y < itemY + kModeItemHeight) {
+          fixedIndex = index;
+          break;
+        }
       }
-      return;
+      if (fixedIndex >= 0) {
+        const int toggleLeft = renderer.getScreenWidth() - 84;
+        if (!longPress && x >= toggleLeft) {
+          SETTINGS.sleepScreen = fixedIndex == 1 ? SystemSetting::COVER : SystemSetting::CUSTOM;
+          SETTINGS.saveToFile();
+          render();
+        } else {
+          sleepFixedOption_ = fixedIndex;
+          themeActionSelected_ = 0;
+          sleepFixedOptionPopup_ = true;
+          themeActionPopup_ = true;
+          render();
+        }
+        return;
+      }
     }
-    const int themeListTop = contentTop + fixedOptionCount * kRowHeight;
+    const int fixedOptionsHeight = fixedOptionCount * kModeItemHeight + std::max(0, fixedOptionCount - 1) * kModeItemGap;
+    const int themeListTop = contentTop + fixedOptionsHeight;
     if (y >= themeListTop && y < themeListTop + themeCount * kRowHeight) {
       const int index = (y - themeListTop) / kRowHeight;
       if (index < 0 || index >= themeCount) return;
