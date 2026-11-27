@@ -19,8 +19,7 @@
 #include "system/MappedInputManager.h"
 
 namespace {
-constexpr int kRowH = UiLayout::LIST_ITEM_HEIGHT + 34;
-constexpr int kRowGap = 12;
+constexpr int kRowH = SettingsListLayout::kRowHeight;
 constexpr int kSideMargin = 20;
 constexpr int kBottomMargin = 44;
 constexpr int kScrollCaretSize = 40;
@@ -104,8 +103,7 @@ void QuickActionsSettingsActivity::loop() {
   const int bodyTop = pageBodyTop();
 
 
-  const int visibleRows = std::max(1, (renderer.getScreenHeight() - kBottomMargin - bodyTop + kRowGap) /
-                                         (kRowH + kRowGap));
+  const int visibleRows = std::max(1, (renderer.getScreenHeight() - kBottomMargin - bodyTop) / kRowH + 1);
   const int maxScroll = std::max(0, total - visibleRows);
 
   if (mappedInput.hasTouch()) {
@@ -140,11 +138,8 @@ void QuickActionsSettingsActivity::loop() {
         render();
         return;
       }
-      if (tapY >= bodyTop && tapY < bodyTop + visibleRows * (kRowH + kRowGap)) {
-        const int rowIndex = (tapY - bodyTop) / (kRowH + kRowGap);
-        const int rowY = bodyTop + rowIndex * (kRowH + kRowGap);
-        if (tapY >= rowY + kRowH) return;
-        const int tappedIndex = scrollOffset_ + rowIndex;
+      if (tapY >= bodyTop && tapY < bodyTop + visibleRows * kRowH) {
+        const int tappedIndex = scrollOffset_ + (tapY - bodyTop) / kRowH;
         if (tappedIndex >= 0 && tappedIndex < total) {
           selectedIndex_ = tappedIndex;
           toggleSelected();
@@ -200,7 +195,7 @@ void QuickActionsSettingsActivity::render() {
 
   const int listBottom = screenH - kBottomMargin;
 
-  const int visibleRows = std::max(1, (listBottom - bodyTop + kRowGap) / (kRowH + kRowGap));
+  const int visibleRows = std::max(1, (listBottom - bodyTop) / kRowH + 1);
   if (selectedIndex_ < scrollOffset_) {
     scrollOffset_ = selectedIndex_;
   } else if (selectedIndex_ >= scrollOffset_ + visibleRows) {
@@ -211,35 +206,23 @@ void QuickActionsSettingsActivity::render() {
   const int endIndex = std::min(total, scrollOffset_ + visibleRows);
 
   for (int i = scrollOffset_; i < endIndex; ++i) {
-    const int y = bodyTop + (i - scrollOffset_) * (kRowH + kRowGap);
+    const int y = bodyTop + (i - scrollOffset_) * kRowH;
     const uint8_t action = actions[static_cast<size_t>(i)];
     const bool checked = (READER_SETTINGS.quickActionsMask & (1u << action)) != 0;
     const int font = systemFontId();
-    const int smallFont = systemFontIdForPointSize(8);
-    const int titleHeight = renderer.text.getLineHeight(font);
-    const int titleY = y + 20;
-    constexpr int controlWidth = 40;
-    const int textWidth = std::max(8, screenW - kSideMargin - kValueColumnRight - controlWidth - 8);
-    const char* translatedAction = LanguageManager::translateText(SystemSetting::readerButtonActionLabel(action));
-    const std::string shownAction = renderer.text.truncate(font, translatedAction ? translatedAction : "", textWidth,
-                                                           EpdFontFamily::REGULAR);
-    renderer.text.render(font, kSideMargin, titleY, shownAction.c_str(), true, EpdFontFamily::REGULAR);
-    const char* translatedDescription = LanguageManager::translateText("Toggle");
-    const std::string shownDescription = renderer.text.truncate(
-        smallFont, translatedDescription ? translatedDescription : "", textWidth, EpdFontFamily::REGULAR);
-    renderer.text.renderGray(smallFont, kSideMargin, titleY + titleHeight + 4, shownDescription.c_str(), true,
-                             EpdFontFamily::REGULAR);
+    const int titleY = y + (kRowH - renderer.text.getLineHeight(font)) / 2;
+    renderer.text.render(font, kSideMargin, titleY,
+                         LanguageManager::translateText(SystemSetting::readerButtonActionLabel(action)), true,
+                         EpdFontFamily::REGULAR);
     ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenW - kValueColumnRight, y, kRowH, false, checked);
     if (i + 1 < endIndex) {
-      const int dividerY = y + kRowH + kRowGap / 2;
-      renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
-                           screenW - SettingsListLayout::kDividerInset, dividerY, true,
+      renderer.line.render(SettingsListLayout::kDividerInset, y + kRowH - 1,
+                           screenW - SettingsListLayout::kDividerInset, y + kRowH - 1, true,
                            LineRender::Style::Dotted);
     }
   }
 
-  drawScrollBar(renderer, screenW - 8, bodyTop, visibleRows * kRowH + (visibleRows - 1) * kRowGap, total,
-                visibleRows, scrollOffset_);
+  drawScrollBar(renderer, screenW - 8, bodyTop, visibleRows * kRowH, total, visibleRows, scrollOffset_);
   const int maxScrollForCaret = std::max(0, total - visibleRows);
   const auto caretOrientation = scrollOffset_ >= maxScrollForCaret ? BitmapRender::Orientation::Rotate270CW
                                                                      : BitmapRender::Orientation::Rotate90CW;
