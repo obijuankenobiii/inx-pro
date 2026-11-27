@@ -1072,8 +1072,13 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
                     millis(), item.path.c_str(), liveBookImage.c_str(), renderer.shouldDeferImageDecode() ? 1 : 0,
                     placeholderX, imageAreaY, placeholderWidth, imageAreaHeight);
   placeholder(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, "");
-  drawThumbnailPlaceholderTitle(renderer, bookTitle(item), placeholderX, imageAreaY, placeholderWidth,
-                                imageAreaHeight);
+  if (!layout.thumbnailTitleOverlay && layout.titleLines > 1) {
+    bookLabelWithProgress(renderer, bookTitle(item), x + padding, std::max(8, width - padding * 2), imageAreaY,
+                          imageAreaHeight, thumbnail ? thumbnail->progressPercent : 0, layout.thumbnailLabelGap);
+  } else {
+    drawThumbnailPlaceholderTitle(renderer, bookTitle(item), placeholderX, imageAreaY, placeholderWidth,
+                                  imageAreaHeight);
+  }
   drawFavoriteBadge(renderer, placeholderX, imageAreaY, placeholderWidth, favorite);
   drawItemBadge(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, item.badge);
   return !liveBookImage.empty();
