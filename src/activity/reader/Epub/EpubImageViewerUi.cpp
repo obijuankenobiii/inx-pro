@@ -167,7 +167,7 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   const auto present = [&] {
     buttons(activity);
 #if FREEINK_DEVICE_X4PRO
-    const HalDisplay::RefreshMode mode = isPng && cleanRefreshRequired ? HalDisplay::FULL_REFRESH
+    const HalDisplay::RefreshMode mode = isPng && cleanRefreshRequired ? HalDisplay::HALF_REFRESH
                                                                          : HalDisplay::FAST_REFRESH;
 #else
     const HalDisplay::RefreshMode mode = HalDisplay::FAST_REFRESH;
@@ -297,7 +297,7 @@ bool EpubImageViewerUi::captureRasterCache(const GfxRenderer& renderer, const in
 bool EpubImageViewerUi::renderCachedZoom(EpubActivity& activity, const int x, const int y, const int width,
                                          const int height) const {
   if (!rasterCache || rasterWidth <= 0 || rasterHeight <= 0 || fitWidth <= 0 || fitHeight <= 0 || width <= 0 ||
-      height <= 0) {
+      height <= 0 || rasterWidth != fitWidth || rasterHeight != fitHeight) {
     return false;
   }
 

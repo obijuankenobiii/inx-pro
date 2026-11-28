@@ -179,7 +179,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   void openBorderPopup(int slot);
   void openRatioPopup(int slot);
   void renderRatioPopup();
-  void applyRatioSelection(int ratio);
+  void applyRatioSelection(int selection);
   void openCarouselSettings(int slot);
   void openHeatmapSettings(int slot);
   void openTemperatureSettings(int slot);

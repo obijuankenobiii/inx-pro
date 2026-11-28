@@ -51,8 +51,7 @@ constexpr const char* kSleepImageIndexPath = "/.system/sleep_images.idx";
 constexpr uint8_t kSelectorModeSetting = 0;
 constexpr uint8_t kSelectorModeSleepImage = 1;
 constexpr const char* kSleepImageRefreshValue = "__refresh";
-constexpr int kActionRowHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
-constexpr int kActionRowGap = 12;
+constexpr int kActionRowGap = 0;
 constexpr int kActionRowPadding = 20;
 constexpr int kActionCaretSize = 30;
 constexpr int kActionCaretGap = 8;
@@ -62,6 +61,20 @@ const char* actionDescription(const char* name) {
   if (strcmp(name, "Delete Cache") == 0) return "Remove generated cache files";
   if (strcmp(name, "Generate Metadata") == 0) return "Build metadata for your books";
   return "";
+}
+
+int actionTextTopPadding(const GfxRenderer& renderer, const int font) {
+  return std::max(0, kActionRowPadding - renderer.text.getFontTopInset(font));
+}
+
+int actionTextBottomPadding(const GfxRenderer& renderer, const int font) {
+  return std::max(0, kActionRowPadding - renderer.text.getGlyphBottomInset(font, 'g'));
+}
+
+int actionRowHeight(const GfxRenderer& renderer, const int titleFont, const int subtitleFont) {
+  const int contentHeight = renderer.text.getLineHeight(titleFont) + 4 + renderer.text.getLineHeight(subtitleFont);
+  return contentHeight + actionTextTopPadding(renderer, titleFont) +
+         actionTextBottomPadding(renderer, subtitleFont);
 }
 
 bool isSupportedSleepImageFile(const std::string& filename) {
@@ -249,8 +262,11 @@ bool CategorySettingsActivity::groupInput() {
   std::vector<int> rows;
   detailRows(rows);
   const bool actionList = detailGroup == GroupType::DEVICE_ACTIONS;
-  const int rowHeight = actionList ? kActionRowHeight : SettingsListLayout::kRowHeight;
-  const int rowStep = actionList ? kActionRowHeight + kActionRowGap : rowHeight;
+  const int itemFont = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
+  const int rowHeight = actionList ? actionRowHeight(renderer, itemFont, subtitleFont)
+                                   : SettingsListLayout::kRowHeight;
+  const int rowStep = actionList ? rowHeight + kActionRowGap : rowHeight;
   const int listTop = navigation::Menu::height + 20;
   const int visible = std::max(1, (renderer.getScreenHeight() - listTop - 10 + (actionList ? kActionRowGap : 0)) / rowStep);
 
@@ -310,8 +326,10 @@ void CategorySettingsActivity::renderGroupPage() {
   const int pageHeight = renderer.getScreenHeight();
   const int titleFont = systemFontIdForPointSize(16);
   const int itemFont = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
   const bool actionList = detailGroup == GroupType::DEVICE_ACTIONS;
-  const int rowHeight = actionList ? kActionRowHeight : SettingsListLayout::kRowHeight;
+  const int rowHeight = actionList ? actionRowHeight(renderer, itemFont, subtitleFont)
+                                   : SettingsListLayout::kRowHeight;
   const int rowGap = actionList ? kActionRowGap : 0;
   const int rowStep = rowHeight + rowGap;
   const int listTop = navigation::Menu::height + 20;
@@ -346,8 +364,7 @@ void CategorySettingsActivity::renderGroupPage() {
     const char* rawDescription = actionList ? actionDescription(entry.name) : "";
     const char* translatedDescription = LanguageManager::translateText(rawDescription);
     const bool hasDescription = actionList && rawDescription[0] != '\0';
-    const int subtitleFont = systemFontIdForPointSize(8);
-    const int titleY = hasDescription ? itemY + kActionRowPadding
+    const int titleY = hasDescription ? itemY + actionTextTopPadding(renderer, itemFont)
                                       : itemY + (rowHeight - renderer.text.getLineHeight(itemFont)) / 2;
     const int textY = titleY;
     const char* rawValue = entry.getValueText ? entry.getValueText() : "";
@@ -391,7 +408,7 @@ void CategorySettingsActivity::renderGroupPage() {
       }
     }
     if (i + 1 < visible && detailScroll + i + 1 < static_cast<int>(rows.size())) {
-      const int dividerY = actionList ? itemY + rowHeight + rowGap / 2 : itemY + rowHeight - 1;
+      const int dividerY = itemY + rowHeight - 1;
       renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
                            pageWidth - SettingsListLayout::kDividerInset, dividerY, true,
                            LineRender::Style::Dotted);

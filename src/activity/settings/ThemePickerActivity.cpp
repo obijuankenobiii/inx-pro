@@ -3,6 +3,7 @@
 #include <GfxRenderer.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -33,16 +34,28 @@ namespace {
 
 
 constexpr int kRowHeight = SettingsListLayout::kRowHeight;
-constexpr int kModeItemHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
-constexpr int kModeItemGap = 12;
+constexpr int kModeItemGap = 0;
 constexpr int kModeSideMargin = 20;
 constexpr int kModePadding = 20;
 constexpr int kModeCaretSize = 30;
 constexpr int kModeCaretGap = 8;
-constexpr int kHomeThemesPerPage = 5;
+constexpr int kHomeThemesPerPage = 6;
 
 constexpr int kThemeContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
-constexpr int kThemeModeListGap = 10;
+constexpr int kThemeModeListGap = navigation::Menu::height - navigation::Menu::topPadding - navigation::Menu::iconSize;
+
+int modeTextTopPadding(const GfxRenderer& renderer, const int font) {
+  return std::max(0, kModePadding - renderer.text.getFontTopInset(font));
+}
+
+int modeTextBottomPadding(const GfxRenderer& renderer, const int font) {
+  return std::max(0, kModePadding - renderer.text.getGlyphBottomInset(font, 'g'));
+}
+
+int modeItemHeight(const GfxRenderer& renderer, const int titleFont, const int subtitleFont) {
+  const int contentHeight = renderer.text.getLineHeight(titleFont) + 4 + renderer.text.getLineHeight(subtitleFont);
+  return contentHeight + modeTextTopPadding(renderer, titleFont) + modeTextBottomPadding(renderer, subtitleFont);
+}
 
 struct PreviewBounds {
   int x;
@@ -80,6 +93,18 @@ int layoutIndex(const HomeTheme::Layout layout) {
     case HomeTheme::Layout::HalfBottom50Top30:
     case HomeTheme::Layout::HalfBottom50Middle30:
       return 2;
+    case HomeTheme::Layout::OneByFour:
+    case HomeTheme::Layout::OneByFourTop40:
+    case HomeTheme::Layout::OneByFourSecond40:
+    case HomeTheme::Layout::OneByFourThird40:
+    case HomeTheme::Layout::OneByFourBottom40:
+    case HomeTheme::Layout::OneByFourFirstSecond30:
+    case HomeTheme::Layout::OneByFourFirstThird30:
+    case HomeTheme::Layout::OneByFourFirstBottom30:
+    case HomeTheme::Layout::OneByFourSecondThird30:
+    case HomeTheme::Layout::OneByFourSecondBottom30:
+    case HomeTheme::Layout::OneByFourThirdBottom30:
+      return 3;
     default:
       return 1;
   }
@@ -91,6 +116,8 @@ HomeTheme::Layout layoutAtIndex(const int index) {
       return HomeTheme::Layout::OneByOne;
     case 2:
       return HomeTheme::Layout::OneByThree;
+    case 3:
+      return HomeTheme::Layout::OneByFour;
     case 1:
     default:
       return HomeTheme::Layout::OneByTwo;
@@ -154,6 +181,15 @@ bool isHalfStackLayout(const HomeTheme::Layout layout) {
          layout == HomeTheme::Layout::HalfBottom50Top30 || layout == HomeTheme::Layout::HalfBottom50Middle30;
 }
 
+bool isFourStackLayout(const HomeTheme::Layout layout) {
+  return layout == HomeTheme::Layout::OneByFour || layout == HomeTheme::Layout::OneByFourTop40 ||
+         layout == HomeTheme::Layout::OneByFourSecond40 || layout == HomeTheme::Layout::OneByFourThird40 ||
+         layout == HomeTheme::Layout::OneByFourBottom40 || layout == HomeTheme::Layout::OneByFourFirstSecond30 ||
+         layout == HomeTheme::Layout::OneByFourFirstThird30 || layout == HomeTheme::Layout::OneByFourFirstBottom30 ||
+         layout == HomeTheme::Layout::OneByFourSecondThird30 || layout == HomeTheme::Layout::OneByFourSecondBottom30 ||
+         layout == HomeTheme::Layout::OneByFourThirdBottom30;
+}
+
 int halfStackRowPercent(const HomeTheme::Layout layout, const int row) {
   if (layout == HomeTheme::Layout::HalfTop50) return row == 0 ? 50 : 25;
   if (layout == HomeTheme::Layout::HalfMiddle50) return row == 1 ? 50 : 25;
@@ -173,6 +209,24 @@ int halfStackRowPercent(const HomeTheme::Layout layout, const int row) {
   return 0;
 }
 
+int fourStackRowPercent(const HomeTheme::Layout layout, const int row) {
+  if (layout == HomeTheme::Layout::OneByFourTop40) return row == 0 ? 40 : 20;
+  if (layout == HomeTheme::Layout::OneByFourSecond40) return row == 1 ? 40 : 20;
+  if (layout == HomeTheme::Layout::OneByFourThird40) return row == 2 ? 40 : 20;
+  if (layout == HomeTheme::Layout::OneByFourBottom40) return row == 3 ? 40 : 20;
+  if (layout == HomeTheme::Layout::OneByFourFirstSecond30) return row < 2 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourFirstThird30) return row == 0 || row == 2 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourFirstBottom30) return row == 0 || row == 3 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourSecondThird30) return row == 1 || row == 2 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourSecondBottom30) return row == 1 || row == 3 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourThirdBottom30) return row >= 2 ? 30 : 20;
+  return 25;
+}
+
+int stackRowPercent(const HomeTheme::Layout layout, const int row) {
+  return isFourStackLayout(layout) ? fourStackRowPercent(layout, row) : halfStackRowPercent(layout, row);
+}
+
 HomeTheme::Layout halfStackLayoutFor40Pair(const int first, const int second) {
   const int low = std::min(first, second);
   const int high = std::max(first, second);
@@ -190,6 +244,81 @@ HomeTheme::Layout halfStackLayoutFor50And30(const int fifty, const int thirty) {
   return HomeTheme::Layout::HalfBottom50Middle30;
 }
 
+HomeTheme::Layout fourStackLayoutFor40(const int row) {
+  switch (row) {
+    case 0:
+      return HomeTheme::Layout::OneByFourTop40;
+    case 1:
+      return HomeTheme::Layout::OneByFourSecond40;
+    case 2:
+      return HomeTheme::Layout::OneByFourThird40;
+    default:
+      return HomeTheme::Layout::OneByFourBottom40;
+  }
+}
+
+HomeTheme::Layout fourStackLayoutFor30Pair(const int pair) {
+  switch (pair) {
+    case 0:
+      return HomeTheme::Layout::OneByFourFirstSecond30;
+    case 1:
+      return HomeTheme::Layout::OneByFourFirstThird30;
+    case 2:
+      return HomeTheme::Layout::OneByFourFirstBottom30;
+    case 3:
+      return HomeTheme::Layout::OneByFourSecondThird30;
+    case 4:
+      return HomeTheme::Layout::OneByFourSecondBottom30;
+    default:
+      return HomeTheme::Layout::OneByFourThirdBottom30;
+  }
+}
+
+int fourStackThirtyPairIndexForRows(const int first, const int second) {
+  const int low = std::min(first, second);
+  const int high = std::max(first, second);
+  if (low == 0 && high == 1) return 0;
+  if (low == 0 && high == 2) return 1;
+  if (low == 0 && high == 3) return 2;
+  if (low == 1 && high == 2) return 3;
+  if (low == 1 && high == 3) return 4;
+  return 5;
+}
+
+HomeTheme::Layout fourStackLayoutFor30Selection(const HomeTheme::Layout layout, const int selectedSlot) {
+  int partner = -1;
+  int bestDistance = 5;
+  for (int slot = 0; slot < 4; ++slot) {
+    if (slot == selectedSlot || fourStackRowPercent(layout, slot) != 30) continue;
+    const int distance = std::abs(slot - selectedSlot);
+    if (distance < bestDistance) {
+      partner = slot;
+      bestDistance = distance;
+    }
+  }
+  if (partner < 0) partner = (selectedSlot + 1) % 4;
+  return fourStackLayoutFor30Pair(fourStackThirtyPairIndexForRows(selectedSlot, partner));
+}
+
+int fourStackThirtyPairIndex(const HomeTheme::Layout layout) {
+  switch (layout) {
+    case HomeTheme::Layout::OneByFourFirstSecond30:
+      return 0;
+    case HomeTheme::Layout::OneByFourFirstThird30:
+      return 1;
+    case HomeTheme::Layout::OneByFourFirstBottom30:
+      return 2;
+    case HomeTheme::Layout::OneByFourSecondThird30:
+      return 3;
+    case HomeTheme::Layout::OneByFourSecondBottom30:
+      return 4;
+    case HomeTheme::Layout::OneByFourThirdBottom30:
+      return 5;
+    default:
+      return -1;
+  }
+}
+
 bool hasDifferentFiftyRow(const HomeTheme::Layout layout, const int slot) {
   for (int row = 0; row < 3; ++row) {
     if (row != slot && halfStackRowPercent(layout, row) == 50) return true;
@@ -198,13 +327,15 @@ bool hasDifferentFiftyRow(const HomeTheme::Layout layout, const int slot) {
 }
 
 int ratioOptionCount(const HomeTheme::Layout layout, const int slot) {
-  return hasDifferentFiftyRow(layout, slot) ? 3 : 2;
+  if (isFourStackLayout(layout)) return 3;
+  return 1 + (hasDifferentFiftyRow(layout, slot) ? 3 : 2);
 }
 
 int layoutColumns(const HomeTheme::Layout layout) { return layout == HomeTheme::Layout::TwoByTwo ? 2 : 1; }
 
 int layoutRows(const HomeTheme::Layout layout) {
   if (layout == HomeTheme::Layout::OneByOne) return 1;
+  if (isFourStackLayout(layout)) return 4;
   if (layout == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout)) return 3;
   return 2;
 }
@@ -218,22 +349,31 @@ struct LayoutCellBounds {
 
 LayoutCellBounds layoutCellBounds(const HomeTheme::Layout layout, const int x, const int y, const int width,
                                   const int height, const int slot, const int gap = 0) {
-  if (isHalfStackLayout(layout)) {
-    const int availableHeight = std::max(0, height - gap * 2);
+  if (isHalfStackLayout(layout) || isFourStackLayout(layout)) {
+    const int rows = isFourStackLayout(layout) ? 4 : 3;
+    const int availableHeight = std::max(0, height - gap * (rows - 1));
     int cellY = y;
     for (int row = 0; row < slot; ++row) {
-      const int rowHeight = row == 2
-                                ? availableHeight -
-                                      (availableHeight * halfStackRowPercent(layout, 0) / 100) -
-                                      (availableHeight * halfStackRowPercent(layout, 1) / 100)
-                                : availableHeight * halfStackRowPercent(layout, row) / 100;
+      int rowHeight = 0;
+      if (row == rows - 1) {
+        rowHeight = availableHeight;
+        for (int previous = 0; previous < row; ++previous) {
+          rowHeight -= availableHeight * stackRowPercent(layout, previous) / 100;
+        }
+      } else {
+        rowHeight = availableHeight * stackRowPercent(layout, row) / 100;
+      }
       cellY += rowHeight + gap;
     }
-    const int cellHeight = slot == 2
-                               ? availableHeight -
-                                     (availableHeight * halfStackRowPercent(layout, 0) / 100) -
-                                     (availableHeight * halfStackRowPercent(layout, 1) / 100)
-                               : availableHeight * halfStackRowPercent(layout, slot) / 100;
+    int cellHeight = 0;
+    if (slot == rows - 1) {
+      cellHeight = availableHeight;
+      for (int previous = 0; previous < slot; ++previous) {
+        cellHeight -= availableHeight * stackRowPercent(layout, previous) / 100;
+      }
+    } else {
+      cellHeight = availableHeight * stackRowPercent(layout, slot) / 100;
+    }
     return {x, cellY, width, cellHeight};
   }
 
@@ -245,7 +385,7 @@ LayoutCellBounds layoutCellBounds(const HomeTheme::Layout layout, const int x, c
           cellHeight};
 }
 
-int layoutCount() { return 3; }
+int layoutCount() { return 4; }
 
 int layoutSelectionIndex(const HomeTheme::Layout layout) { return layoutIndex(layout); }
 constexpr int kLayoutsPerPage = 3;
@@ -254,11 +394,11 @@ constexpr int kSleepFixedOptionCount = 2;
 int sleepThemeListCursor(const int themeIndex) { return themeIndex + 1 + kSleepFixedOptionCount; }
 
 bool isCompactLayout(const HomeTheme::Layout layout) {
-  return layout == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout);
+  return layout == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout) || isFourStackLayout(layout);
 }
 
 bool isMostCompactRow(const HomeTheme::Layout layout, const int slot) {
-  return isHalfStackLayout(layout) && halfStackRowPercent(layout, slot) <= 25;
+  return (isHalfStackLayout(layout) || isFourStackLayout(layout)) && stackRowPercent(layout, slot) <= 25;
 }
 
 bool isHalfStack50Row(const HomeTheme::Layout layout, const int slot) {
@@ -568,26 +708,28 @@ void ThemePickerActivity::renderMode() {
   const int titleFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const int titleHeight = renderer.text.getLineHeight(titleFont);
+  const int itemContentTopPadding = modeTextTopPadding(renderer, titleFont);
+  const int listItemHeight = modeItemHeight(renderer, titleFont, subtitleFont);
   const int textWidth = std::max(8, width - 2 * kModeSideMargin - kModeCaretSize - kModeCaretGap);
   const char* labels[] = {"Home", "Sleep"};
   const char* descriptions[] = {"Home screen theme", "Sleep screen theme"};
   for (int index = 0; index < 2; ++index) {
-    const int y = listTop + index * (kModeItemHeight + kModeItemGap);
-    renderer.rectangle.fill(0, y, width, kModeItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
+    const int y = listTop + index * (listItemHeight + kModeItemGap);
+    renderer.rectangle.fill(0, y, width, listItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
     const char* translatedTitle = LanguageManager::translateText(labels[index]);
     const char* translatedDescription = LanguageManager::translateText(descriptions[index]);
     const std::string shownTitle = renderer.text.truncate(
         titleFont, translatedTitle ? translatedTitle : "", textWidth, EpdFontFamily::REGULAR);
     const std::string shownDescription = renderer.text.truncate(
         subtitleFont, translatedDescription ? translatedDescription : "", textWidth, EpdFontFamily::REGULAR);
-    const int titleY = y + kModePadding;
+    const int titleY = y + itemContentTopPadding;
     renderer.text.render(titleFont, kModeSideMargin, titleY, shownTitle.c_str(), true, EpdFontFamily::REGULAR);
     renderer.text.renderGray(subtitleFont, kModeSideMargin, titleY + titleHeight + 4, shownDescription.c_str(), true,
                              EpdFontFamily::REGULAR);
     renderer.bitmap.icon(LibraryFilterRight, width - kModeSideMargin - kModeCaretSize,
-                         y + (kModeItemHeight - kModeCaretSize) / 2, kModeCaretSize, kModeCaretSize);
+                         y + (listItemHeight - kModeCaretSize) / 2, kModeCaretSize, kModeCaretSize);
     if (index == 0) {
-      const int dividerY = y + kModeItemHeight + kModeItemGap / 2;
+      const int dividerY = y + listItemHeight - 1;
       renderer.line.render(SettingsListLayout::kDividerInset, dividerY, width - SettingsListLayout::kDividerInset,
                            dividerY, true, LineRender::Style::Dotted);
     }
@@ -601,8 +743,9 @@ void ThemePickerActivity::renderList() {
   const int font = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const int width = renderer.getScreenWidth();
-  const int itemContentHeight = renderer.text.getLineHeight(font) + 4 + renderer.text.getLineHeight(subtitleFont);
-  const int itemContentTopPadding = std::max(0, (kModeItemHeight - itemContentHeight) / 2);
+  const int itemContentTopPadding = modeTextTopPadding(renderer, font);
+  const int listItemHeight = modeItemHeight(renderer, font, subtitleFont);
+  const int listItemGap = kModeItemGap;
   const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
   const int themeTitleHeight = renderer.text.getLineHeight(font);
   const int themeTextWidth = std::max(8, width - 2 * kModeSideMargin - 40);
@@ -614,8 +757,8 @@ void ThemePickerActivity::renderList() {
     const int textWidth = std::max(8, width - 2 * kModeSideMargin - kModeCaretSize - kModeCaretGap);
     const int titleHeight = renderer.text.getLineHeight(font);
     for (int index = 0; index < fixedOptionCount; ++index) {
-      const int y = contentTop + index * (kModeItemHeight + kModeItemGap);
-      renderer.rectangle.fill(0, y, width, kModeItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
+      const int y = contentTop + index * (listItemHeight + listItemGap);
+      renderer.rectangle.fill(0, y, width, listItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
       const char* translatedTitle = LanguageManager::translateText(fixedLabels[index]);
       const char* translatedDescription = LanguageManager::translateText(fixedDescriptions[index]);
       const std::string shownTitle = renderer.text.truncate(
@@ -630,43 +773,28 @@ void ThemePickerActivity::renderList() {
                               ? SETTINGS.sleepScreen == SystemSetting::CUSTOM ||
                                     SETTINGS.sleepScreen == SystemSetting::TRANSPARENT
                               : SETTINGS.sleepScreen == SystemSetting::COVER;
-      Toggle::render(renderer, width - 24, y, kModeItemHeight, active, false);
-      if (index + 1 < fixedOptionCount) {
-        const int dividerY = y + kModeItemHeight + kModeItemGap / 2;
-        renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
-                             width - SettingsListLayout::kDividerInset, dividerY, true,
-                             LineRender::Style::Dotted);
-      }
+      Toggle::render(renderer, width - 24, y, listItemHeight, active, false);
     }
   }
 
-  const int fixedOptionsHeight = fixedOptionCount * kModeItemHeight + std::max(0, fixedOptionCount - 1) * kModeItemGap;
+  const int fixedOptionsHeight = fixedOptionCount * listItemHeight + std::max(0, fixedOptionCount - 1) * listItemGap;
   const int newThemeY = contentTop + fixedOptionsHeight;
-  const int themeListTop = newThemeY + kModeItemHeight + kModeItemGap;
+  const int themeListTop = newThemeY + listItemHeight + listItemGap;
   const int newThemeTitleFont = systemFontId();
   const int newThemeSubtitleFont = systemFontIdForPointSize(8);
   const char* newThemeTitle = LanguageManager::translateText("New theme +");
   const char* newThemeSubtitle = LanguageManager::translateText("Create a new theme");
   const int newThemeTitleY = newThemeY + itemContentTopPadding;
   const int newThemeSubtitleY = newThemeTitleY + renderer.text.getLineHeight(newThemeTitleFont) + 4;
-  renderer.rectangle.fill(0, newThemeY, width, kModeItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
+  renderer.rectangle.fill(0, newThemeY, width, listItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
   renderer.text.render(newThemeTitleFont, kModeSideMargin, newThemeTitleY,
                        newThemeTitle ? newThemeTitle : "", true, EpdFontFamily::REGULAR);
   renderer.text.renderGray(newThemeSubtitleFont, kModeSideMargin, newThemeSubtitleY,
                            newThemeSubtitle ? newThemeSubtitle : "", true, EpdFontFamily::REGULAR);
   renderer.bitmap.icon(LibraryFilterRight, width - kModeSideMargin - kModeCaretSize,
-                       newThemeY + (kModeItemHeight - kModeCaretSize) / 2, kModeCaretSize, kModeCaretSize);
-  if (sleepMode_) {
-    renderer.line.render(SettingsListLayout::kDividerInset, newThemeY - 1,
-                         width - SettingsListLayout::kDividerInset, newThemeY - 1, true,
-                         LineRender::Style::Dotted);
-  }
-  const int newThemeDividerY = newThemeY + kModeItemHeight + kModeItemGap / 2;
-  renderer.line.render(SettingsListLayout::kDividerInset, newThemeDividerY,
-                       width - SettingsListLayout::kDividerInset, newThemeDividerY, true,
-                       LineRender::Style::Dotted);
-  const int themeRowHeight = sleepMode_ ? kRowHeight : kModeItemHeight;
-  const int themeRowGap = sleepMode_ ? 0 : kModeItemGap;
+                       newThemeY + (listItemHeight - kModeCaretSize) / 2, kModeCaretSize, kModeCaretSize);
+  const int themeRowHeight = listItemHeight;
+  const int themeRowGap = listItemGap;
   const int themePageCount = sleepMode_ ? 1 : std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
   const int themePage = sleepMode_
                             ? 0
@@ -681,7 +809,7 @@ void ThemePickerActivity::renderList() {
     const char* translatedName = LanguageManager::translateText(theme.name);
     const std::string shownName = renderer.text.truncate(
         font, translatedName ? translatedName : "", themeTextWidth, EpdFontFamily::REGULAR);
-    const int titleY = y + kModePadding;
+    const int titleY = y + itemContentTopPadding;
     renderer.text.render(font, kModeSideMargin, titleY, shownName.c_str(), true, EpdFontFamily::REGULAR);
     const bool imageSleepTheme = sleepMode_ &&
                                  (theme.sleepScreenMode == SystemSetting::CUSTOM ||
@@ -697,12 +825,30 @@ void ThemePickerActivity::renderList() {
     const int activeIndex = sleepMode_ ? HomeTheme::sleepActiveIndex() : HomeTheme::activeIndex();
     const bool layoutActive = !sleepMode_ || SETTINGS.sleepScreen == SystemSetting::WIDGET;
     Toggle::render(renderer, width - 24, y, themeRowHeight, layoutActive && activeIndex == i, false);
-    if (i + 1 < themeCount) {
-      const int dividerY = sleepMode_ ? y + themeRowHeight - 1 : y + themeRowHeight + themeRowGap / 2;
+  }
+  if (sleepMode_) {
+    for (int index = 0; index + 1 < fixedOptionCount; ++index) {
+      const int y = contentTop + index * (listItemHeight + listItemGap);
+      const int dividerY = y + listItemHeight - 1;
       renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
                            width - SettingsListLayout::kDividerInset, dividerY, true,
                            LineRender::Style::Dotted);
     }
+    renderer.line.render(SettingsListLayout::kDividerInset, newThemeY - 1,
+                         width - SettingsListLayout::kDividerInset, newThemeY - 1, true,
+                         LineRender::Style::Dotted);
+  }
+  const int newThemeDividerY = newThemeY + listItemHeight - 1;
+  renderer.line.render(SettingsListLayout::kDividerInset, newThemeDividerY,
+                       width - SettingsListLayout::kDividerInset, newThemeDividerY, true,
+                       LineRender::Style::Dotted);
+  for (int i = pageStart; i + 1 < pageEnd; ++i) {
+    const int visibleIndex = i - pageStart;
+    const int y = themeListTop + visibleIndex * (themeRowHeight + themeRowGap);
+    const int dividerY = y + themeRowHeight - 1;
+    renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
+                         width - SettingsListLayout::kDividerInset, dividerY, true,
+                         LineRender::Style::Dotted);
   }
   if (!sleepMode_ && themePageCount > 1) {
     const int indicatorHeight = kHomeThemesPerPage * themeRowHeight + (kHomeThemesPerPage - 1) * themeRowGap;
@@ -889,7 +1035,9 @@ void ThemePickerActivity::renderWidgetPicker() {
                           carouselFullHeight_[slot] != 0, statisticsSummary_[slot] != 0, streakCompact_[slot] != 0,
                           isMostCompactRow(layout_, slot),
                           layout_ == HomeTheme::Layout::OneByThree ||
-                              (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, slot) < 40), false, true,
+                              (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, slot) < 40) ||
+                              (isFourStackLayout(layout_) && fourStackRowPercent(layout_, slot) < 40),
+                          false, true,
                           slot);
     }
   }
@@ -930,8 +1078,9 @@ void ThemePickerActivity::renderWidgetPicker() {
     }
   }
 
-  if (layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_)) {
-    for (int divider = 0; divider < 2; ++divider) {
+  if (layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_) || isFourStackLayout(layout_)) {
+    const int dividerCount = isFourStackLayout(layout_) ? 3 : 2;
+    for (int divider = 0; divider < dividerCount; ++divider) {
       const LayoutCellBounds cell = layoutCellBounds(layout_, layoutX, layoutY, layoutW, layoutH, divider);
       renderDividerBorder(borders_[divider], layoutX, cell.y + cell.height, layoutW);
     }
@@ -939,7 +1088,8 @@ void ThemePickerActivity::renderWidgetPicker() {
     renderBorder(borders_[firstSlot], layoutX, layoutY, layoutW, layoutH);
   }
   if (layout_ != HomeTheme::Layout::OneByOne) {
-    const int dividerCount = layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_) ? 2 : 1;
+    const int dividerCount = isFourStackLayout(layout_) ? 3
+                             : layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_) ? 2 : 1;
     for (int divider = 0; divider < dividerCount; ++divider) {
       const LayoutCellBounds cell = layoutCellBounds(layout_, layoutX, layoutY, layoutW, layoutH, divider);
       const BorderIconBounds icon = borderIconBounds(cell.x, cell.y, cell.width, cell.height);
@@ -1170,7 +1320,8 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
     case HomeTheme::Widget::TodaysReading:
       todaysReading_.preview(x, y, width, height, compactWidgetLayout, compact20,
                              layout_ == HomeTheme::Layout::OneByThree ||
-                                 (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, layoutSlot) == 30));
+                                 (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, layoutSlot) == 30) ||
+                                 (isFourStackLayout(layout_) && fourStackRowPercent(layout_, layoutSlot) == 30));
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.preview(x, y, width, height, compactWidgetLayout,
@@ -1301,9 +1452,14 @@ void ThemePickerActivity::renderBorderPopup() {
 
 void ThemePickerActivity::renderRatioPopup() {
   std::vector<std::string> values;
+  values.emplace_back("Original");
   values.emplace_back("40%");
-  values.emplace_back("50%");
-  if (hasDifferentFiftyRow(layout_, widgetSlot_)) values.emplace_back("30%");
+  if (isFourStackLayout(layout_)) {
+    values.emplace_back("30%");
+  } else {
+    values.emplace_back("50%");
+    if (hasDifferentFiftyRow(layout_, widgetSlot_)) values.emplace_back("30%");
+  }
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Section size");
@@ -1450,7 +1606,8 @@ void ThemePickerActivity::initializeNewThemeEditor() {
 
 void ThemePickerActivity::applySelectedLayout() {
   const int selectedLayoutIndex = layoutSelection_;
-  const HomeTheme::Layout nextLayout = !creatingTheme_ && isHalfStackLayout(layout_) &&
+  const HomeTheme::Layout nextLayout = !creatingTheme_ &&
+                                               (isHalfStackLayout(layout_) || isFourStackLayout(layout_)) &&
                                                selectedLayoutIndex == layoutIndex(layout_)
                                            ? layout_
                                            : layoutAtIndex(selectedLayoutIndex);
@@ -1736,26 +1893,43 @@ void ThemePickerActivity::openBorderPopup(const int slot) {
 }
 
 void ThemePickerActivity::openRatioPopup(const int slot) {
-  if ((!isHalfStackLayout(layout_) && layout_ != HomeTheme::Layout::OneByThree) || slot < 0 || slot >= 3)
+  if ((!isHalfStackLayout(layout_) && !isFourStackLayout(layout_) && layout_ != HomeTheme::Layout::OneByThree) ||
+      slot < 0 || slot >= HomeTheme::slotCount(layout_))
     return;
   widgetSlot_ = slot;
   ratioPopupSelected_ = 0;
-  if (halfStackRowPercent(layout_, slot) == 50) {
+  if (isFourStackLayout(layout_)) {
+    if (fourStackRowPercent(layout_, slot) == 40) ratioPopupSelected_ = 1;
+    const int pair = fourStackThirtyPairIndex(layout_);
+    if (pair >= 0) ratioPopupSelected_ = pair + 2;
+  } else if (halfStackRowPercent(layout_, slot) == 50) {
+    ratioPopupSelected_ = 2;
+  } else if (halfStackRowPercent(layout_, slot) == 40) {
     ratioPopupSelected_ = 1;
   } else if (halfStackRowPercent(layout_, slot) == 30 && hasDifferentFiftyRow(layout_, slot)) {
-    ratioPopupSelected_ = 2;
+    ratioPopupSelected_ = 3;
   }
   ratioPopup_ = true;
   render();
 }
 
-void ThemePickerActivity::applyRatioSelection(const int ratio) {
-  if (widgetSlot_ < 0 || widgetSlot_ >= 3) return;
-  if (ratio == 50) {
+void ThemePickerActivity::applyRatioSelection(const int selection) {
+  if (widgetSlot_ < 0 || widgetSlot_ >= HomeTheme::slotCount(layout_)) return;
+  if (isFourStackLayout(layout_)) {
+    if (selection == 0) {
+      layout_ = HomeTheme::Layout::OneByFour;
+    } else if (selection == 1) {
+      layout_ = fourStackLayoutFor40(widgetSlot_);
+    } else if (selection == 2) {
+      layout_ = fourStackLayoutFor30Selection(layout_, widgetSlot_);
+    }
+  } else if (selection == 0) {
+    layout_ = HomeTheme::Layout::OneByThree;
+  } else if (selection == 2) {
     layout_ = widgetSlot_ == 0 ? HomeTheme::Layout::HalfTop50
                                : widgetSlot_ == 1 ? HomeTheme::Layout::HalfMiddle50
                                                   : HomeTheme::Layout::HalfBottom50;
-  } else if (ratio == 30) {
+  } else if (selection == 3) {
     int fifty = -1;
     for (int slot = 0; slot < 3; ++slot) {
       if (slot != widgetSlot_ && halfStackRowPercent(layout_, slot) == 50) {
@@ -1781,7 +1955,7 @@ void ThemePickerActivity::applyRatioSelection(const int ratio) {
                                                     : HomeTheme::Layout::HalfBottom;
     }
   }
-  layoutSelection_ = 2;
+  layoutSelection_ = layoutSelectionIndex(layout_);
   ratioPopup_ = false;
   render();
 }
@@ -2033,9 +2207,10 @@ void ThemePickerActivity::switchLayout(const HomeTheme::Layout layout) {
 void ThemePickerActivity::handleTouch(const int x, const int y, const bool longPress) {
   if (screen_ == Screen::Mode) {
     const int top = kThemeContentTop + kThemeModeListGap;
+    const int listItemHeight = modeItemHeight(renderer, systemFontId(), systemFontIdForPointSize(8));
     for (int index = 0; index < 2; ++index) {
-      const int itemY = top + index * (kModeItemHeight + kModeItemGap);
-      if (y < itemY || y >= itemY + kModeItemHeight) continue;
+      const int itemY = top + index * (listItemHeight + kModeItemGap);
+      if (y < itemY || y >= itemY + listItemHeight) continue;
       sleepMode_ = index == 1;
       selected_ = sleepMode_ ? HomeTheme::sleepActiveIndex() : HomeTheme::activeIndex();
       listCursor_ = sleepMode_ ? sleepThemeListCursor(selected_) : selected_ + 1;
@@ -2063,17 +2238,19 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
     }
     const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
     const int fixedOptionCount = sleepMode_ ? kSleepFixedOptionCount : 0;
-    const int fixedOptionsHeight = fixedOptionCount * kModeItemHeight + std::max(0, fixedOptionCount - 1) * kModeItemGap;
+    const int listItemHeight = modeItemHeight(renderer, systemFontId(), systemFontIdForPointSize(8));
+    const int listItemGap = kModeItemGap;
+    const int fixedOptionsHeight = fixedOptionCount * listItemHeight + std::max(0, fixedOptionCount - 1) * listItemGap;
     const int newThemeY = contentTop + fixedOptionsHeight;
-    if (y >= newThemeY && y < newThemeY + kModeItemHeight) {
+    if (y >= newThemeY && y < newThemeY + listItemHeight) {
       beginNewTheme();
       return;
     }
     if (sleepMode_) {
       int fixedIndex = -1;
       for (int index = 0; index < fixedOptionCount; ++index) {
-        const int itemY = contentTop + index * (kModeItemHeight + kModeItemGap);
-        if (y >= itemY && y < itemY + kModeItemHeight) {
+        const int itemY = contentTop + index * (listItemHeight + listItemGap);
+        if (y >= itemY && y < itemY + listItemHeight) {
           fixedIndex = index;
           break;
         }
@@ -2094,8 +2271,8 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
         return;
       }
     }
-    const int themeRowHeight = sleepMode_ ? kRowHeight : kModeItemHeight;
-    const int themeRowGap = sleepMode_ ? 0 : kModeItemGap;
+    const int themeRowHeight = listItemHeight;
+    const int themeRowGap = listItemGap;
     const int themeRowStep = themeRowHeight + themeRowGap;
     const int themePageCount = sleepMode_ ? 1 : std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
     const int themePage = sleepMode_
@@ -2103,7 +2280,7 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
                               : std::min(themePageCount - 1, std::max(0, listCursor_ - 1) / kHomeThemesPerPage);
     const int pageStart = sleepMode_ ? 0 : themePage * kHomeThemesPerPage;
     const int pageCount = sleepMode_ ? themeCount : std::min(themeCount, pageStart + kHomeThemesPerPage) - pageStart;
-    const int themeListTop = newThemeY + kModeItemHeight + kModeItemGap;
+    const int themeListTop = newThemeY + listItemHeight + listItemGap;
     if (y >= themeListTop && y < themeListTop + pageCount * themeRowStep) {
       const int pageIndex = (y - themeListTop) / themeRowStep;
       const int index = pageStart + pageIndex;
@@ -2156,7 +2333,7 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
       if (optionY < 0 || optionY >= box.rows * box.row) return;
       const int selected = optionY / box.row;
       if (selected >= optionCount) return;
-      applyRatioSelection(selected == 0 ? 40 : selected == 1 ? 50 : 30);
+      applyRatioSelection(selected);
       return;
     }
     if (borderPopup_) {
@@ -2306,9 +2483,10 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
       }
       return;
     }
-    if (longPress && (layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_)) &&
+    if (longPress &&
+        (layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_) || isFourStackLayout(layout_)) &&
         inside(x, y, previewX, previewY, previewW, previewH)) {
-      for (int slot = 0; slot < 3; ++slot) {
+      for (int slot = 0; slot < HomeTheme::slotCount(layout_); ++slot) {
         const LayoutCellBounds cell = layoutCellBounds(layout_, previewX, previewY, previewW, previewH, slot);
         if (inside(x, y, cell.x, cell.y, cell.width, cell.height)) {
           openRatioPopup(slot);
@@ -2389,8 +2567,9 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
       }
     }
     if (inside(x, y, previewX, previewY, previewW, previewH)) {
-      if (layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_)) {
-        for (int divider = 0; divider < 2; ++divider) {
+      if (layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_) || isFourStackLayout(layout_)) {
+        const int dividerCount = isFourStackLayout(layout_) ? 3 : 2;
+        for (int divider = 0; divider < dividerCount; ++divider) {
           const LayoutCellBounds cell = layoutCellBounds(layout_, previewX, previewY, previewW, previewH, divider);
           const BorderIconBounds icon = borderIconBounds(cell.x, cell.y, cell.width, cell.height);
           if (inside(x, y, icon.x - 4, icon.y - 4, icon.size + 8, icon.size + 8)) {
@@ -2687,7 +2866,7 @@ void ThemePickerActivity::loop() {
         ratioPopupSelected_ = (ratioPopupSelected_ + 1) % ratioOptionCount(layout_, widgetSlot_);
         render();
       } else if (mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
-        applyRatioSelection(ratioPopupSelected_ == 0 ? 40 : ratioPopupSelected_ == 1 ? 50 : 30);
+        applyRatioSelection(ratioPopupSelected_);
       }
       return;
     }

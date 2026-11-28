@@ -182,7 +182,7 @@ void ensureLoaded() {
   if (!loaded) load();
 }
 
-bool validLayout(const uint8_t value) { return value <= static_cast<uint8_t>(Layout::HalfBottom50Middle30); }
+bool validLayout(const uint8_t value) { return value <= static_cast<uint8_t>(Layout::OneByFourThirdBottom30); }
 
 bool validWidget(const uint8_t value) { return value <= static_cast<uint8_t>(Widget::Image); }
 
@@ -1214,6 +1214,8 @@ const char* layoutLabel(const Layout layout) {
       return "1 x 1";
     case Layout::OneByThree:
       return "1 x 3";
+    case Layout::OneByFour:
+      return "1 x 4";
     case Layout::HalfTop:
       return "40 | 30 | 30";
     case Layout::HalfMiddle:
@@ -1244,6 +1246,26 @@ const char* layoutLabel(const Layout layout) {
       return "30 | 20 | 50";
     case Layout::HalfBottom50Middle30:
       return "20 | 30 | 50";
+    case Layout::OneByFourTop40:
+      return "40 | 20 | 20 | 20";
+    case Layout::OneByFourSecond40:
+      return "20 | 40 | 20 | 20";
+    case Layout::OneByFourThird40:
+      return "20 | 20 | 40 | 20";
+    case Layout::OneByFourBottom40:
+      return "20 | 20 | 20 | 40";
+    case Layout::OneByFourFirstSecond30:
+      return "30 | 30 | 20 | 20";
+    case Layout::OneByFourFirstThird30:
+      return "30 | 20 | 30 | 20";
+    case Layout::OneByFourFirstBottom30:
+      return "30 | 20 | 20 | 30";
+    case Layout::OneByFourSecondThird30:
+      return "20 | 30 | 30 | 20";
+    case Layout::OneByFourSecondBottom30:
+      return "20 | 30 | 20 | 30";
+    case Layout::OneByFourThirdBottom30:
+      return "20 | 20 | 30 | 30";
     default:
       return "Unknown";
   }
@@ -1349,7 +1371,13 @@ const char* heatmapViewLabel(const HeatmapView view) {
 }
 
 int slotCount(const Layout layout) {
-  return layout == Layout::TwoByTwo || layout == Layout::OneByOne ? 4
+  return layout == Layout::TwoByTwo || layout == Layout::OneByOne || layout == Layout::OneByFour ||
+                 layout == Layout::OneByFourTop40 || layout == Layout::OneByFourSecond40 ||
+                 layout == Layout::OneByFourThird40 || layout == Layout::OneByFourBottom40 ||
+                 layout == Layout::OneByFourFirstSecond30 || layout == Layout::OneByFourFirstThird30 ||
+                 layout == Layout::OneByFourFirstBottom30 || layout == Layout::OneByFourSecondThird30 ||
+                 layout == Layout::OneByFourSecondBottom30 || layout == Layout::OneByFourThirdBottom30
+             ? 4
        : layout == Layout::OneByThree || layout == Layout::HalfTop || layout == Layout::HalfMiddle ||
                  layout == Layout::HalfBottom || layout == Layout::HalfTop50 ||
                  layout == Layout::HalfMiddle50 || layout == Layout::HalfBottom50 ||
