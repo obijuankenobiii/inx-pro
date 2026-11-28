@@ -85,7 +85,8 @@ void SleepWallpaperActivity::onEnter() {
 void SleepWallpaperActivity::render() {
   renderer.clearScreen();
   const bool coverSettings = bookCover_ || SETTINGS.sleepScreen == SystemSetting::COVER;
-  contentTop_ = SubPage::header(renderer, coverSettings ? "Book Cover" : "Wallpaper", "Sleep");
+  contentTop_ = SubPage::header(renderer, "Sleep", coverSettings ? "Book Cover" : "Wallpaper") +
+                SettingsListLayout::kHeaderToContentGap;
   const int font = systemFontId();
   const int width = renderer.getScreenWidth();
   const int qualityRow = coverSettings ? 0 : 3;

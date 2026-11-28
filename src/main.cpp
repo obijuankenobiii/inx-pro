@@ -50,6 +50,7 @@
 #include "state/SystemSetting.h"
 #include "system/FontManager.h"
 #include "system/Fonts.h"
+#include "system/Frontlight.h"
 #include "system/ScreenComponents.h"
 #include "system/GlobalGestureHandler.h"
 #include "system/MappedInputManager.h"
@@ -631,6 +632,26 @@ void loop() {
   constexpr bool bleActivity = false;
 #endif
 #if FREEINK_DEVICE_X4PRO
+#ifndef SIMULATOR
+  if (gpio.wasHomeKeyDoubleTapped()) {
+    switch (SETTINGS.x4proHomeDoubleTap) {
+      case SystemSetting::X4PRO_HOME_DOUBLE_TAP_PAGE_REFRESH:
+        INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro double tap -> Page Refresh\n", millis());
+        DeviceRuntime::refreshAfterPowerButton(display, renderer);
+        break;
+      case SystemSetting::X4PRO_HOME_DOUBLE_TAP_TOGGLE_LIGHT:
+        INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro double tap -> Toggle Light\n", millis());
+        frontlight_ui::toggle();
+        frontlight_ui::persist();
+        break;
+      case SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE:
+      default:
+        break;
+    }
+    delay(10);
+    return;
+  }
+#endif
   if (SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_HOME &&
       gpio.touchSwipe() == HalGPIO::TouchSwipe::None && gpio.wasHomeKeyTapped()) {
     INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro Home button -> Home\n", millis());

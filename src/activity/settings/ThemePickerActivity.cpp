@@ -671,6 +671,13 @@ void ThemePickerActivity::onEnter() {
   render();
 }
 
+void ThemePickerActivity::onExit() {
+  if (screen_ == Screen::Widgets && !widgetPopup_ && !borderPopup_ && !ratioPopup_) {
+    commitEditor();
+  }
+  ActivityWithSubactivity::onExit();
+}
+
 void ThemePickerActivity::close() {
   if (onBack_) onBack_();
 }
@@ -1270,7 +1277,7 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
                                               const bool statisticsSummary, const bool streakCompact,
                                               const bool compact20, const bool sideBySideStats,
                                               const bool stackedHeatmapPreview, const bool showEmptyAddLabel,
-                                              const int layoutSlot) {
+                                              const int layoutSlot, const bool widgetSelectorPreview) {
   if (width <= 0 || height <= 0) return;
   const bool compactWidgetLayout = useOneByTwoWidgetLayout(layout_, layoutSlot);
 
@@ -1339,8 +1346,33 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
       }
       break;
     case HomeTheme::Widget::Image:
-      imageWidget_.render(x, y, width, height, imagePath, imageCropToFill, imagePadding, imageCropAnchorX,
-                          imageCropAnchorY);
+      if (widgetSelectorPreview) {
+        renderer.rectangle.fill(x, y, width, height, false);
+        const int titleFont = systemFontId();
+        const int descriptionFont = systemFontIdForPointSize(8);
+        const char* title = LanguageManager::translateText("Add image");
+        const char* description = LanguageManager::translateText("Save image on \"widgets\" folder.");
+        const int titleHeight = renderer.text.getLineHeight(titleFont);
+        const int descriptionHeight = renderer.text.getLineHeight(descriptionFont);
+        const int contentHeight = titleHeight + 4 + descriptionHeight;
+        const int titleY = y + std::max(0, (height - contentHeight) / 2);
+        const int descriptionY = titleY + titleHeight + 4;
+        const int textWidth = std::max(8, width - 20);
+        const std::string shownTitle = renderer.text.truncate(
+            titleFont, title ? title : "", textWidth, EpdFontFamily::REGULAR);
+        const std::string shownDescription = renderer.text.truncate(
+            descriptionFont, description ? description : "", textWidth, EpdFontFamily::REGULAR);
+        const int titleWidth = renderer.text.getWidth(titleFont, shownTitle.c_str(), EpdFontFamily::REGULAR);
+        const int descriptionWidth =
+            renderer.text.getWidth(descriptionFont, shownDescription.c_str(), EpdFontFamily::REGULAR);
+        renderer.text.render(titleFont, x + std::max(0, (width - titleWidth) / 2), titleY, shownTitle.c_str(), true,
+                             EpdFontFamily::REGULAR);
+        renderer.text.renderGray(descriptionFont, x + std::max(0, (width - descriptionWidth) / 2), descriptionY,
+                                 shownDescription.c_str(), true, EpdFontFamily::REGULAR);
+      } else {
+        imageWidget_.render(x, y, width, height, imagePath, imageCropToFill, imagePadding, imageCropAnchorX,
+                            imageCropAnchorY);
+      }
       break;
     case HomeTheme::Widget::Favorites:
       favorites_.preview(x, y, width, height, background, style, showLabel, labelColor, shadowStyle,
@@ -1412,7 +1444,7 @@ void ThemePickerActivity::renderWidgetPopup() {
                         imagePadding_[widgetSlot_] != 0,
                         imageCropAnchorX_[widgetSlot_] / 255.0f, imageCropAnchorY_[widgetSlot_] / 255.0f,
                         true, true, true, true,
-                        true, true, true, true, true, false, true, false, false, false, true, widgetSlot_);
+                        true, true, true, true, true, false, true, false, false, false, true, widgetSlot_, true);
 
 
 
@@ -1823,7 +1855,7 @@ void ThemePickerActivity::saveEditorState() {
   }
 }
 
-void ThemePickerActivity::saveEditorAndClose() {
+void ThemePickerActivity::commitEditor() {
   if (screen_ != Screen::Widgets || widgetPopup_ || borderPopup_ || ratioPopup_) return;
   promoteSelectedOneByOneWidget();
   if (creatingTheme_) {
@@ -1872,6 +1904,11 @@ void ThemePickerActivity::saveEditorAndClose() {
                                 imageCropAnchorY_);
     HomeTheme::setShortcutItems(selected_, false, shortcutItems_);
   }
+}
+
+void ThemePickerActivity::saveEditorAndClose() {
+  if (screen_ != Screen::Widgets || widgetPopup_ || borderPopup_ || ratioPopup_) return;
+  commitEditor();
   returnToThemeList();
 }
 

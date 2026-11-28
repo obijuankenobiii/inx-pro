@@ -377,12 +377,14 @@ HomeWidgetLayout::Grid HomeWidgetLayout::grid(const HomeTheme::Layout layout, co
 }
 
 HomeWidgetLayout::Bounds HomeWidgetLayout::slotBounds(const Grid& layout, const int slot) const {
-  if (isHalfStackLayout(layout.layout)) {
+  const bool fullHalfStack = isHalfStackLayout(layout.layout) && layout.rows == 3 && layout.slotRowOffset == 0;
+  const bool fullFourStack = isFourStackLayout(layout.layout) && layout.rows == 4 && layout.slotRowOffset == 0;
+  if (fullHalfStack) {
     const int row = std::min(2, std::max(0, slot));
     return {layout.areaX, halfStackRowY(layout.layout, layout.areaY, layout.areaH, layout.gap, row), layout.areaW,
             halfStackRowHeight(layout.layout, layout.areaH, layout.gap, row)};
   }
-  if (isFourStackLayout(layout.layout)) {
+  if (fullFourStack) {
     const int row = std::min(3, std::max(0, slot));
     return {layout.areaX, fourStackRowY(layout.layout, layout.areaY, layout.areaH, layout.gap, row), layout.areaW,
             fourStackRowHeight(layout.layout, layout.areaH, layout.gap, row)};

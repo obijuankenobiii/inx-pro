@@ -342,6 +342,14 @@ class SystemSetting {
     X4PRO_HOME_BUTTON_COUNT
   };
 
+  /** X4 Pro capacitive Home button double-tap action. */
+  enum X4PRO_HOME_DOUBLE_TAP {
+    X4PRO_HOME_DOUBLE_TAP_NONE = 0,
+    X4PRO_HOME_DOUBLE_TAP_PAGE_REFRESH = 1,
+    X4PRO_HOME_DOUBLE_TAP_TOGGLE_LIGHT = 2,
+    X4PRO_HOME_DOUBLE_TAP_COUNT
+  };
+
   uint8_t sleepScreen = LIGHT;
   uint8_t sleepScreenCoverMode = FIT;
   /** Sleep image quality for the sleep-screen image renderer. */
@@ -425,6 +433,7 @@ class SystemSetting {
 
   uint8_t bootSetting = RECENT_PAGE;
   uint8_t x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
+  uint8_t x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
 
 
 

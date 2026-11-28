@@ -68,6 +68,8 @@ class HalGPIO {
   bool wasTouchActivity() const;
   /** True once on release of the capacitive Home key's short press. */
   bool wasHomeKeyTapped() const;
+  /** True on the second tap of an X4 Pro capacitive Home-key double tap. */
+  bool wasHomeKeyDoubleTapped() const;
   bool wasTouchTap(float& nx, float& ny) const;
   unsigned long lastTouchHeldMs() const;
 
@@ -124,6 +126,13 @@ class HalGPIO {
   unsigned long motionLastGestureMs = 0;
 
   void serviceTouchGestures();
+  void updateHomeKeyTapEvents();
+
+  bool homeKeyTapEvent = false;
+  bool homeKeyDoubleTapEvent = false;
+  bool homeKeyTapPending = false;
+  unsigned long homeKeyTapPendingAtMs = 0;
+  static constexpr unsigned long HOME_DOUBLE_TAP_WINDOW_MS = 400;
 
   bool suppressTouchUntilRelease = false;
   bool touchSwipeLatchedDuringDisplay = false;

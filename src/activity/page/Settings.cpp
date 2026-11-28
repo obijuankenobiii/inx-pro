@@ -111,6 +111,12 @@ std::vector<SettingInfo> buildSystemSettings() {
                                        {SystemSetting::X4PRO_HOME_BUTTON_BACK,
                                         SystemSetting::X4PRO_HOME_BUTTON_HOME},
                                        GroupType::BUTTONS));
+  settings.push_back(SettingInfo::Enum("Home Double Tap", &SystemSetting::x4proHomeDoubleTap,
+                                       {"Off", "Page Refresh", "Light On/Off"},
+                                       {SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE,
+                                        SystemSetting::X4PRO_HOME_DOUBLE_TAP_PAGE_REFRESH,
+                                        SystemSetting::X4PRO_HOME_DOUBLE_TAP_TOGGLE_LIGHT},
+                                       GroupType::BUTTONS));
 #endif
 #if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO
   settings.push_back(SettingInfo::Enum("Flick page turn", &SystemSetting::shakePageTurn,

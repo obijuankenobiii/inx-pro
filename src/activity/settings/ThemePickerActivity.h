@@ -45,6 +45,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
         onBack_(std::move(onBack)), openSleepTheme_(openSleepTheme) {}
 
   void onEnter() override;
+  void onExit() override;
   void loop() override;
 
  private:
@@ -159,7 +160,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
                            bool carouselFullHeight, bool statisticsSummary, bool streakCompact, bool compact20,
                            bool sideBySideStats,
                            bool stackedHeatmapPreview = false, bool showEmptyAddLabel = false,
-                           int layoutSlot = -1);
+                           int layoutSlot = -1, bool widgetSelectorPreview = false);
   void renderDividerBorder(HomeTheme::Border border, int x, int y, int width);
   void renderBorder(HomeTheme::Border border, int x, int y, int width, int height);
   void handleTouch(int x, int y, bool longPress = false);
@@ -172,6 +173,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   void handleThemeAction(int action);
   void editTheme();
   void promoteSelectedOneByOneWidget();
+  void commitEditor();
   void saveEditorState();
   void saveEditorAndClose();
   void openWidgetPopup(int slot);
