@@ -622,6 +622,15 @@ void ExternalFont::decodeGlyphRow(const uint8_t entry[24], EpdGlyph& out) const 
 /** Look up a glyph's metadata in the per-instance metadata cache. */
 bool ExternalFont::metaCacheLookup(uint32_t cp, EpdGlyph& out) {
   if (!m_metaCache) return false;
+  if (cp < 256) {
+    const size_t slot = static_cast<size_t>(cp);
+    if (m_metaCache[slot].cp == cp) {
+      out = m_metaCache[slot].glyph;
+      m_metaCache[slot].stamp = ++m_metaCacheGen;
+      return true;
+    }
+    return false;
+  }
   for (size_t i = 0; i < kGlyphMetaCacheSlots; ++i) {
     if (m_metaCache[i].cp == cp) {
       out = m_metaCache[i].glyph;
@@ -634,16 +643,18 @@ bool ExternalFont::metaCacheLookup(uint32_t cp, EpdGlyph& out) {
 
 size_t ExternalFont::metaCacheStore(uint32_t cp, const EpdGlyph& g) {
   if (!m_metaCache) return 0;
-  size_t slot = 0;
-  uint32_t bestStamp = 0xFFFFFFFFu;
-  for (size_t i = 0; i < kGlyphMetaCacheSlots; ++i) {
-    if (m_metaCache[i].cp == 0xFFFFFFFFu) {
-      slot = i;
-      break;
-    }
-    if (m_metaCache[i].stamp < bestStamp) {
-      bestStamp = m_metaCache[i].stamp;
-      slot = i;
+  size_t slot = static_cast<size_t>(cp < 256 ? cp : 0);
+  if (cp >= 256) {
+    uint32_t bestStamp = 0xFFFFFFFFu;
+    for (size_t i = 0; i < kGlyphMetaCacheSlots; ++i) {
+      if (m_metaCache[i].cp == 0xFFFFFFFFu) {
+        slot = i;
+        break;
+      }
+      if (m_metaCache[i].stamp < bestStamp) {
+        bestStamp = m_metaCache[i].stamp;
+        slot = i;
+      }
     }
   }
   if (m_isTtf && m_metaCache[slot].cp != 0xFFFFFFFFu) {

@@ -97,6 +97,12 @@ class EpubActivity final : public ActivityWithSubactivity {
   std::unique_ptr<Epub> epub;
   std::unique_ptr<Section> section = nullptr;
   std::unique_ptr<Section> nextChapterPrefetch_ = nullptr;
+  TaskHandle_t initialSectionBuildTask_ = nullptr;
+  volatile bool initialSectionBuildStopRequested_ = false;
+  volatile bool initialSectionBuildFinished_ = false;
+  unsigned long initialSectionBuildNextPumpAt_ = 0;
+  volatile unsigned long initialSectionBuildPauseUntil_ = 0;
+  unsigned long lastLayoutBusyLogAt_ = 0;
   int nextChapterPrefetchSpine_ = -1;
   unsigned long nextChapterPrefetchRetryAt_ = 0;
   TaskHandle_t nextChapterPrefetchTask_ = nullptr;
@@ -127,7 +133,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   int loadingProgress = 0;
   uint32_t pageTurnTraceId_ = 0;
   uint32_t pageTurnTraceStartedAt_ = 0;
-  bool pageTurnTracePending_ = false;
+  volatile bool pageTurnTracePending_ = false;
   unsigned long lastAutoPageTurnTime = 0;
   const std::function<void()> onGoBack;
   const std::function<void()> onGoToHome;
@@ -184,6 +190,11 @@ class EpubActivity final : public ActivityWithSubactivity {
    */
   void renderScreen(bool clearFramebuffer = true);
   void serviceNextChapterPrefetch();
+  static void initialSectionBuildTaskTrampoline(void* param);
+  void initialSectionBuildTaskLoop();
+  void serviceInitialSectionBuild();
+  void stopInitialSectionBuild();
+  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages);
   static void nextChapterPrefetchTaskTrampoline(void* param);
   void nextChapterPrefetchTaskLoop();
   void stopNextChapterPrefetch();

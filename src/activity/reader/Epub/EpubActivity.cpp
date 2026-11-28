@@ -75,6 +75,7 @@ constexpr unsigned long wordSelectionHoldMs = 300;
 
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
+constexpr int kInitialProgressivePages = 200;
 constexpr bool kReaderHighQualityFastLut = true;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
@@ -280,6 +281,7 @@ void EpubActivity::handleChapterLoadFailure() {
     chapterRecoveryAttempted_ = true;
     currentSpineIndex = lastGoodSpineIndex_;
     nextPageNumber = lastGoodPageNumber_;
+    stopInitialSectionBuild();
     section.reset();
     updateRequired = true;
     return;
@@ -436,6 +438,132 @@ std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const Viewpor
   }
 
   return loadedSection;
+}
+
+void EpubActivity::initialSectionBuildTaskTrampoline(void* param) {
+  static_cast<EpubActivity*>(param)->initialSectionBuildTaskLoop();
+}
+
+void EpubActivity::initialSectionBuildTaskLoop() {
+  for (;;) {
+    if (initialSectionBuildStopRequested_ || !section || !section->progressiveActive()) break;
+    if (static_cast<int32_t>(millis() - initialSectionBuildPauseUntil_) < 0) {
+      vTaskDelay(pdMS_TO_TICKS(1));
+      continue;
+    }
+    if (pageTurnTracePending_) {
+      vTaskDelay(pdMS_TO_TICKS(1));
+      continue;
+    }
+
+    bool layoutLocked = false;
+    if (readerLayoutMutex_ == nullptr || xSemaphoreTake(readerLayoutMutex_, pdMS_TO_TICKS(1)) == pdTRUE) {
+      layoutLocked = readerLayoutMutex_ != nullptr;
+      if (!initialSectionBuildStopRequested_ && section && section->progressiveActive()) {
+        section->pumpProgressive(4);
+      }
+      if (layoutLocked) xSemaphoreGive(readerLayoutMutex_);
+    }
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
+  if (!initialSectionBuildStopRequested_ && section) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter progressive complete pages=%u\n", millis(),
+                      static_cast<unsigned>(section->pageCount));
+  }
+  initialSectionBuildFinished_ = true;
+  vTaskDeleteWithCaps(nullptr);
+}
+
+void EpubActivity::serviceInitialSectionBuild() {
+#ifdef SIMULATOR
+  if (!section || !section->progressiveActive()) return;
+  if (static_cast<int32_t>(millis() - initialSectionBuildPauseUntil_) < 0) return;
+  if (pageTurnTracePending_) return;
+  if (static_cast<int32_t>(millis() - initialSectionBuildNextPumpAt_) < 0) return;
+  initialSectionBuildNextPumpAt_ = millis() + 5;
+  const uint16_t pagesBefore = section->pageCount;
+  section->pumpProgressive(4);
+  if (!section->progressiveActive()) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter progressive complete pages=%u\n", millis(),
+                      static_cast<unsigned>(section->pageCount));
+  } else if (section->pageCount != pagesBefore && section->pageCount % 100 == 0) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter progressive pages=%u\n", millis(),
+                      static_cast<unsigned>(section->pageCount));
+  }
+#endif
+}
+
+void EpubActivity::stopInitialSectionBuild() {
+  if (!initialSectionBuildTask_) return;
+  initialSectionBuildStopRequested_ = true;
+  while (!initialSectionBuildFinished_) {
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
+  initialSectionBuildTask_ = nullptr;
+  initialSectionBuildFinished_ = false;
+  initialSectionBuildStopRequested_ = false;
+  initialSectionBuildPauseUntil_ = 0;
+}
+
+bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int minimumPages) {
+  if (!epub || !READER_SETTINGS.seamlessChapters || section || epub->getSpineItemsCount() <= 0) return false;
+
+  const int targetPages = std::max(kInitialProgressivePages, minimumPages);
+  const int spineIndex = currentSpineIndex;
+  std::shared_ptr<Epub> sharedEpub = std::shared_ptr<Epub>(epub.get(), [](Epub*) {});
+  auto candidate = std::unique_ptr<Section>(new Section(sharedEpub, spineIndex, renderer));
+  if (!candidate->beginProgressiveSectionFile(
+          info.fontId, FontManager::getNextFont(info.fontId), FontManager::getMaxFontId(info.fontId),
+          info.lineCompression, info.wordSpacing, bookSettings.extraParagraphSpacing, bookSettings.paragraphAlignment,
+          info.width, info.height, bookSettings.hyphenationEnabled, bookSettings.paragraphCssIndentEnabled != 0,
+          bookSettings.bionicReadingEnabled != 0, false)) {
+    return false;
+  }
+
+  section = std::move(candidate);
+  initialSectionBuildNextPumpAt_ = 0;
+  initialSectionBuildPauseUntil_ = millis() + 250;
+  const unsigned long start = millis();
+  while (section->progressiveActive() && section->pageCount < targetPages) {
+    if (!section->pumpProgressive(4)) {
+      if (!section->progressiveActive()) break;
+    }
+    yield();
+  }
+
+  if (!section || section->pageCount == 0) {
+    section.reset();
+    return false;
+  }
+
+  section->currentPage = nextPageNumber >= 0 && nextPageNumber < section->pageCount ? nextPageNumber : 0;
+  if (!section->progressiveActive()) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter complete pages=%u build=%lu ms\n", millis(),
+                      static_cast<unsigned>(section->pageCount), millis() - start);
+    return true;
+  }
+
+  initialSectionBuildStopRequested_ = false;
+  initialSectionBuildFinished_ = false;
+  const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
+#ifdef SIMULATOR
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter cooperative build core=simulator\n", millis());
+  return true;
+#else
+  const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(
+      &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 8192, this, 1,
+      &initialSectionBuildTask_, workerCore, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (taskResult != pdPASS) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter task create failed spine=%d\n", millis(), spineIndex);
+    while (section->progressiveActive()) section->pumpProgressive(4);
+    return !section->progressiveActive();
+  }
+
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter progressive spine=%d available=%u target=%d core=%d build=%lu ms\n",
+                    millis(), spineIndex, static_cast<unsigned>(section->pageCount), targetPages,
+                    static_cast<int>(workerCore), millis() - start);
+  return true;
+#endif
 }
 
 void EpubActivity::nextChapterPrefetchTaskTrampoline(void* param) {
@@ -977,7 +1105,11 @@ bool EpubActivity::slowPath() {
   BOOK_STATE.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor());
 
   const unsigned long sectionStart = millis();
-  loadCurrentSection(false);
+  const bool progressiveStarted = READER_SETTINGS.seamlessChapters &&
+                                  startInitialSectionBuild(calculateViewport(), nextPageNumber + 1);
+  if (!progressiveStarted) {
+    loadCurrentSection(false);
+  }
   const unsigned long sectionMs = millis() - sectionStart;
   loadingProgress = 100;
   drawLoadingScreen();
@@ -1777,6 +1909,7 @@ void EpubActivity::onExit() {
 
 
   stopNextChapterPrefetch();
+  stopInitialSectionBuild();
 
   closeWordSelection();
   resetPageNoteState();
@@ -1867,6 +2000,7 @@ void EpubActivity::loop() {
 
 
 
+  serviceInitialSectionBuild();
   serviceNextChapterPrefetch();
 
   if (bookFinished_) {
@@ -2306,7 +2440,7 @@ void EpubActivity::scheduleIdlePreparedPage() {
 bool EpubActivity::composePreparedForwardPage() {
 
 
-  SemaphoreGuard layoutGuard(readerLayoutMutex_, 0);
+  SemaphoreGuard layoutGuard(readerLayoutMutex_, pdMS_TO_TICKS(2));
   if (!layoutGuard.locked()) return false;
 
   if (!canPrepareForwardPage() || preparedPageSpineIndex_ != currentSpineIndex ||
@@ -2538,7 +2672,7 @@ bool EpubActivity::presentPreparedForwardPage() {
 
 
 
-  SemaphoreGuard layoutGuard(readerLayoutMutex_, 0);
+  SemaphoreGuard layoutGuard(readerLayoutMutex_, pdMS_TO_TICKS(2));
   if (!layoutGuard.locked()) return false;
 
   if (!preparedPage_.ready || !canPrepareForwardPage() || !section || preparedPage_.spineIndex != currentSpineIndex ||
@@ -2654,6 +2788,7 @@ void EpubActivity::jumpToPercent(int percent) {
   currentSpineIndex = targetSpineIndex;
   nextPageNumber = 0;
   pendingPercentJump = true;
+  stopInitialSectionBuild();
   section.reset();
 }
 
@@ -2692,6 +2827,7 @@ bool EpubActivity::openInternalLink(const std::string& target) {
                     ScreenComponents::readerLinkBackButtonVisible() ? 1 : 0);
   currentSpineIndex = destinationSpine;
   nextPageNumber = 0;
+  stopInitialSectionBuild();
   section.reset();
   invalidatePreparedPage();
   updateRequired = true;
@@ -2708,6 +2844,7 @@ bool EpubActivity::restoreInternalLink() {
 
   currentSpineIndex = internalLinkBackSpineIndex_;
   nextPageNumber = internalLinkBackPageNumber_;
+  stopInitialSectionBuild();
   section.reset();
   invalidatePreparedPage();
   internalLinkBackActive_ = false;
@@ -2810,6 +2947,7 @@ bool EpubActivity::pageTurn(bool forward) {
   }
 
   if (section->pageCount == 0) {
+    stopInitialSectionBuild();
     section.reset();
     updateRequired = true;
     return false;
@@ -2822,6 +2960,7 @@ bool EpubActivity::pageTurn(bool forward) {
   pageTurnTraceId_++;
   pageTurnTraceStartedAt_ = millis();
   pageTurnTracePending_ = true;
+  if (section->progressiveActive()) initialSectionBuildPauseUntil_ = millis() + 150;
   INX_SERIAL.printf("[%lu] [PAGE-TIMING] id=%lu request direction=%s spine=%d page=%d/%d\n", millis(),
                     static_cast<unsigned long>(pageTurnTraceId_), forward ? "next" : "previous", currentSpineIndex,
                     section->currentPage + 1, section->pageCount);
@@ -2844,7 +2983,18 @@ bool EpubActivity::pageTurn(bool forward) {
   int newNextPageNumber = nextPageNumber;
 
   if (forward) {
-    if (section->currentPage < section->pageCount - 1) {
+    if (section->progressiveActive() && section->currentPage >= section->pageCount - 1) {
+      const uint16_t pagesBefore = section->pageCount;
+      section->pumpProgressive(1);
+      if (section->pageCount > pagesBefore && section->currentPage < section->pageCount - 1) {
+        section->currentPage++;
+      } else {
+        INX_SERIAL.printf("[%lu] [PAGE-TIMING] id=%lu waiting for progressive chapter pages=%u\n", millis(),
+                          static_cast<unsigned long>(pageTurnTraceId_), static_cast<unsigned>(section->pageCount));
+        updateRequired = true;
+        return false;
+      }
+    } else if (section->currentPage < section->pageCount - 1) {
       section->currentPage++;
     } else {
       int totalSpines = epub->getSpineItemsCount();
@@ -2873,6 +3023,7 @@ bool EpubActivity::pageTurn(bool forward) {
   if (needSectionReset) {
     currentSpineIndex = newSpineIndex;
     nextPageNumber = newNextPageNumber;
+    stopInitialSectionBuild();
     section.reset();
   }
 
@@ -2900,8 +3051,13 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
 
 
 
-  SemaphoreGuard layoutGuard(readerLayoutMutex_, 0);
+  SemaphoreGuard layoutGuard(readerLayoutMutex_, pdMS_TO_TICKS(2));
   if (!layoutGuard.locked()) {
+    const unsigned long now = millis();
+    if (now - lastLayoutBusyLogAt_ >= 500) {
+      lastLayoutBusyLogAt_ = now;
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] reader layout busy; deferring render\n", now);
+    }
     invalidatePreparedPage();
     updateRequired = true;
     return;
@@ -2930,6 +3086,7 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
   if (currentSpineIndex < 0 || currentSpineIndex >= totalSpine) {
     currentSpineIndex = 0;
     nextPageNumber = 0;
+    stopInitialSectionBuild();
     section.reset();
   }
 
@@ -2983,6 +3140,7 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
   if (section->pageCount == 0) {
     INX_SERIAL.printf("[%lu] [EPA] renderScreen: zero page section spine=%d total=%d\n", millis(), currentSpineIndex,
                   totalSpine);
+    stopInitialSectionBuild();
     section.reset();
     handleChapterLoadFailure();
     return;
@@ -2999,6 +3157,7 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
     INX_SERIAL.printf("[%lu] [EPA] renderScreen: page deserialize failed spine=%d page=%d count=%u\n", millis(),
                   currentSpineIndex, section->currentPage, static_cast<unsigned>(section->pageCount));
     section->clearCache();
+    stopInitialSectionBuild();
     section.reset();
     handleChapterLoadFailure();
     return;
@@ -3412,6 +3571,7 @@ void EpubActivity::goToBookmark(int index) {
     if (currentSpineIndex != bookmark->spineIndex) {
       currentSpineIndex = bookmark->spineIndex;
       nextPageNumber = bookmark->pageNumber;
+          stopInitialSectionBuild();
           section.reset();
     } else if (section) {
       section->currentPage = bookmark->pageNumber;
@@ -3612,6 +3772,7 @@ void EpubActivity::applyBookSettings() {
 
     currentSpineIndex = currentSpine;
     nextPageNumber = currentPage;
+    stopInitialSectionBuild();
     section.reset();
 
     bookLayoutAppliedOrientation_ = bookSettings.orientation;
@@ -3627,6 +3788,7 @@ void EpubActivity::applyBookSettings() {
   currentSpineIndex = currentSpine;
   nextPageNumber = currentPage;
 
+  stopInitialSectionBuild();
   section.reset();
 
   bookLayoutAppliedOrientation_ = bookSettings.orientation;

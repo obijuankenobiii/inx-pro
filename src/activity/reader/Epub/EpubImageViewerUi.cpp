@@ -182,8 +182,6 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
     pageRasterReady = captureRasterCache(activity.renderer, pageImageX, pageImageY);
   }
 
-  activity.renderer.clearScreen(0xFF);
-
   ImageRender::Options options;
   options.mode = READER_SETTINGS.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
   options.quality = READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH;
@@ -191,6 +189,11 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   options.useDisplayCache = true;
   options.asyncDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
+
+  if (options.mode == ImageRenderMode::TwoBit) {
+    activity.renderer.resetTransientReaderState();
+  }
+  activity.renderer.clearScreen(0xFF);
 
   if (options.mode == ImageRenderMode::OneBit && rasterCache && fitWidth > 0 && fitHeight > 0 &&
       renderCachedZoom(activity, x, y, width, height)) {
@@ -203,10 +206,6 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
     return;
   }
 
-  if (options.mode == ImageRenderMode::TwoBit) {
-    activity.renderer.resetTransientReaderState();
-  }
-
   if (options.mode == ImageRenderMode::OneBit && pageRasterReady) {
     present();
     return;
@@ -214,27 +213,14 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
 
   const ImageRender image = ImageRender::create(activity.renderer, path);
   if (options.mode == ImageRenderMode::TwoBit) {
-    const bool useWindowedQuality = !isPng && options.quality && activity.renderer.supportsWindowedQuality();
-    options.allowWindowedQualityWithOverlay = useWindowedQuality;
-    const auto capturePlane = [this, &activity, x, y, width, height] {
-      if (zoomLevel == 1) {
-        captureGrayscalePlane(activity.renderer, x, y, width, height);
-      }
-    };
     const auto drawOverlay = [this, &activity, isPng, x, y, width, height] {
       if (!isPng && zoomLevel == 1) {
         captureGrayscalePlane(activity.renderer, x, y, width, height);
       }
       buttons(activity);
     };
-    if (useWindowedQuality) {
-      image.displayGrayscale(x, y, width, height, options, options.quality, capturePlane);
-    } else {
-      image.displayGrayscale(x, y, width, height, options, options.quality, drawOverlay);
-    }
-    if (useWindowedQuality) {
-      renderButtonsAfterWindow(activity);
-    }
+    options.allowWindowedQualityWithOverlay = false;
+    image.displayGrayscale(x, y, width, height, options, options.quality, drawOverlay);
   } else if (image.render(x, y, width, height, options)) {
     fitX = (screenWidth - fitWidth) / 2;
     fitY = (screenHeight - fitHeight) / 2;

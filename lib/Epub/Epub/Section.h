@@ -44,6 +44,8 @@ class Section {
   size_t progressiveXmlOffset_ = 0;
   std::vector<uint32_t> progressivePageOffsets_;
   uint32_t progressiveBytesRead_ = 0;
+  uint32_t progressiveParseMs_ = 0;
+  uint32_t progressiveSerializeMs_ = 0;
   bool progressiveActive_ = false;
   bool progressiveWriteFailed_ = false;
 
