@@ -310,11 +310,8 @@ void PiccoSsd2677WindowedGray::writePackedWindow() {
 }
 
 void PiccoSsd2677WindowedGray::uploadImageLut(const bool fastQuality) {
-  (void)fastQuality;
-
-
   _display._bus.cmd(kLut);
-  _display._bus.data(picco_se0400_image_lut, kLutLength);
+  _display._bus.data(fastQuality ? picco_se0400_image_fast_lut.data() : picco_se0400_image_lut, kLutLength);
 }
 
 void PiccoSsd2677WindowedGray::finishDriverState() {

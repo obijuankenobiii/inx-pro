@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "../../freeink-sdk/libs/display/FreeInkDisplay/src/lut/Ssd2677Luts.h"
+#include "PiccoLuts.h"
 #include "esp_heap_caps.h"
 
 namespace freeink {
@@ -346,7 +347,6 @@ void PiccoSsd2677Driver::copyGrayscaleMsb(EpdBus& bus, const uint8_t* msb) {
 void PiccoSsd2677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOff, const unsigned char* lut,
                                 bool factoryMode) {
   (void)lut;
-  (void)factoryMode;
   if (_absoluteGray) {
     _absoluteGray = false;
     if (!_lsb || (!isSticky() && !_old)) return;  // beginGrayscale presented the B/W fallback.
@@ -357,7 +357,8 @@ void PiccoSsd2677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOf
     } else {
       powerOn(bus);
       sendPacked(bus, _old, _lsb);
-      refreshWith(bus, lut_picco_se0400_image, false);
+      const unsigned char* imageLut = factoryMode ? picco_se0400_image_fast_lut.data() : picco_se0400_image_lut;
+      refreshWith(bus, imageLut, false);
     }
     _needsInitialFull = true;
     return;

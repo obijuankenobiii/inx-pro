@@ -193,7 +193,12 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   if (options.mode == ImageRenderMode::TwoBit) {
     activity.renderer.resetTransientReaderState();
   }
-  activity.renderer.clearScreen(0xFF);
+  // The grayscale zoom pass clears its own draw planes after the HQ base is
+  // prepared. Clearing here would mark the B/W buffer dirty and Picco would
+  // issue an extra FAST_REFRESH before the image refresh.
+  if (!(options.mode == ImageRenderMode::TwoBit && zoomLevel > 1)) {
+    activity.renderer.clearScreen(0xFF);
+  }
 
   if (options.mode == ImageRenderMode::OneBit && rasterCache && fitWidth > 0 && fitHeight > 0 &&
       renderCachedZoom(activity, x, y, width, height)) {
