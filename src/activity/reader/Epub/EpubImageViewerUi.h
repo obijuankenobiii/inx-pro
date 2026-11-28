@@ -24,7 +24,6 @@ class EpubImageViewerUi {
   void zoom(EpubActivity& activity);
   void rotate(EpubActivity& activity);
   void pan(EpubActivity& activity, int x, int y);
-  void panForSwipe(EpubActivity& activity, int x, int y);
   void clampPan(int screenWidth, int screenHeight);
   void releaseRasterCache();
   bool captureRasterCache(const GfxRenderer& renderer, int x, int y);
