@@ -42,7 +42,7 @@ constexpr int kModeCaretGap = 8;
 constexpr int kHomeThemesPerPage = 6;
 
 constexpr int kThemeContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
-constexpr int kThemeModeListGap = navigation::Menu::height - navigation::Menu::topPadding - navigation::Menu::iconSize;
+constexpr int kThemeModeListGap = SettingsListLayout::kHeaderToContentGap + 5;
 
 int modeTextTopPadding(const GfxRenderer& renderer, const int font) {
   return std::max(0, kModePadding - renderer.text.getFontTopInset(font));

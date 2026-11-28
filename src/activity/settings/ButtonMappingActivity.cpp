@@ -68,10 +68,8 @@ constexpr int kTapGridTopPadding = 10;
 constexpr int kTapGridBottomPadding = 20;
 constexpr int kTapGridGap = 0;
 constexpr int kTapGridDotSpacing = 4;
-constexpr int kHeaderToListGap = 10;
-
 int buttonMappingContentTop() {
-  return navigation::Menu::topPadding + navigation::Menu::iconSize + 20 + kHeaderToListGap;
+  return SettingsListLayout::kHeaderContentTop;
 }
 
 int tapGridBodyTop() {
@@ -903,7 +901,7 @@ void ButtonMappingActivity::renderSwipeGrid() {
 }
 
 void ButtonMappingActivity::renderMain() {
-  const int bodyTop = SubPage::header(renderer, "Button & Gestures") + kHeaderToListGap;
+  const int bodyTop = SubPage::header(renderer, "Button & Gestures") + SettingsListLayout::kHeaderToContentGap;
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
   constexpr int rowCount = kMainRowCount;
@@ -945,7 +943,7 @@ void ButtonMappingActivity::renderMain() {
 
 void ButtonMappingActivity::renderSection() {
   const char* title = section_ == Section::Buttons ? "Buttons" : "Gestures";
-  const int bodyTop = SubPage::header(renderer, title) + kHeaderToListGap;
+  const int bodyTop = SubPage::header(renderer, title) + SettingsListLayout::kHeaderToContentGap;
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
   const int valueRight = screenW - 30;

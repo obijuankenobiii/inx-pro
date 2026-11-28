@@ -267,7 +267,8 @@ bool CategorySettingsActivity::groupInput() {
   const int rowHeight = actionList ? actionRowHeight(renderer, itemFont, subtitleFont)
                                    : SettingsListLayout::kRowHeight;
   const int rowStep = actionList ? rowHeight + kActionRowGap : rowHeight;
-  const int listTop = navigation::Menu::height + 20;
+  const int listTop = actionList ? SettingsListLayout::kHeaderContentTop + 5
+                                 : SettingsListLayout::kHeaderContentTop;
   const int visible = std::max(1, (renderer.getScreenHeight() - listTop - 10 + (actionList ? kActionRowGap : 0)) / rowStep);
 
   if (mappedInput.hasTouch() && mappedInput.wasTouchSwipeUp()) {
@@ -332,7 +333,8 @@ void CategorySettingsActivity::renderGroupPage() {
                                    : SettingsListLayout::kRowHeight;
   const int rowGap = actionList ? kActionRowGap : 0;
   const int rowStep = rowHeight + rowGap;
-  const int listTop = navigation::Menu::height + 20;
+  const int listTop = actionList ? SettingsListLayout::kHeaderContentTop + 5
+                                 : SettingsListLayout::kHeaderContentTop;
   const int visible = std::max(1, (pageHeight - listTop - 10 + rowGap) / rowStep);
 
   std::vector<int> rows;
@@ -903,10 +905,10 @@ void CategorySettingsActivity::loop() {
       const int visibleRows =
           embedded && !groupOpen
               ? std::max(1, std::min(static_cast<int>(selectorOptions.size()),
-                                    (renderer.getScreenHeight() - (navigation::Menu::height + 20) - 10) /
+                                    (renderer.getScreenHeight() - SettingsListLayout::kHeaderContentTop - 10) /
                                         SettingsListLayout::kRowHeight))
               : PopUp::bounds(renderer, static_cast<int>(selectorOptions.size()),
-                              navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra)
+                              SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra)
                     .rows;
       const int maxScroll = std::max(0, static_cast<int>(selectorOptions.size()) - visibleRows);
       const int page = std::max(1, visibleRows);
@@ -928,7 +930,7 @@ void CategorySettingsActivity::loop() {
         const int pageHeight = renderer.getScreenHeight();
         const int tapX = static_cast<int>(tapNx * pageWidth);
         const int tapY = static_cast<int>(tapNy * pageHeight);
-        const int listTop = navigation::Menu::height + 20;
+        const int listTop = SettingsListLayout::kHeaderContentTop;
         const int rowHeight = SettingsListLayout::kRowHeight;
         const int rows = std::max(0, std::min(static_cast<int>(selectorOptions.size()),
                                               (pageHeight - listTop - 10) / rowHeight));
@@ -956,7 +958,7 @@ void CategorySettingsActivity::loop() {
       if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
         const int pageWidth = renderer.getScreenWidth();
         const int pageHeight = renderer.getScreenHeight();
-        const int contentTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+        const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
         const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(selectorOptions.size()), contentTop);
         const int tapX = static_cast<int>(tapNx * pageWidth);
         const int tapY = static_cast<int>(tapNy * pageHeight);
@@ -1034,7 +1036,7 @@ void CategorySettingsActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-      const int startY = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+      const int startY = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
       const int tappedIndex =
           TouchHitTest::uniformListIndex(tapY, startY, SettingsListLayout::kRowHeight, itemsPerPage, scrollOffset,
                                          static_cast<int>(menuItems.size()));
@@ -1186,7 +1188,7 @@ void CategorySettingsActivity::renderSelectorOverlay() {
     const int titleFont = systemFontId();
     const int itemFont = systemFontId();
     constexpr int rowHeight = SettingsListLayout::kRowHeight;
-    const int listTop = navigation::Menu::height + 20;
+    const int listTop = SettingsListLayout::kHeaderContentTop;
     const int rows = std::max(0, std::min(static_cast<int>(selectorOptions.size()),
                                           (pageHeight - listTop - 10) / rowHeight));
     const int maxScroll = std::max(0, static_cast<int>(selectorOptions.size()) - rows);
@@ -1229,7 +1231,7 @@ void CategorySettingsActivity::renderSelectorOverlay() {
     return;
   }
 
-  const int contentTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+  const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(selectorOptions.size()), contentTop);
   const int maxScroll = std::max(0, static_cast<int>(selectorOptions.size()) - box.rows);
   selectorScrollOffset = std::max(0, std::min(selectorScrollOffset, maxScroll));
@@ -1273,7 +1275,7 @@ void CategorySettingsActivity::render() {
 
   const auto pageWidth = renderer.getScreenWidth();
 
-  int startY = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 +
+  int startY = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
                kEmbeddedListTopExtra;
 
   const char* backLbl = selectorOpen ? "Cancel" : (backButtonLabel ? backButtonLabel : "\xC2\xAB Back");

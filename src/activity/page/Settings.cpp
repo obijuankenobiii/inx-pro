@@ -17,6 +17,7 @@
 #include "activity/page/components/global/Button.h"
 #include "activity/settings/CategorySettingsActivity.h"
 #include "activity/settings/ReaderPresetsActivity.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "state/SystemSetting.h"
 #include "system/FontManager.h"
 #include "system/Fonts.h"
@@ -29,7 +30,7 @@ extern void onGoToStatistics();
 
 namespace {
 
-constexpr int panelTabY = navigation::Menu::height + 10;
+constexpr int panelTabY = SettingsListLayout::kHeaderContentTop - 10;
 constexpr int panelTabHeight = Button::height + 25;
 constexpr int panelTabCount = 3;
 

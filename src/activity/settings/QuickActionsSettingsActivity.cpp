@@ -24,10 +24,8 @@ constexpr int kSideMargin = 20;
 constexpr int kBottomMargin = 44;
 constexpr int kScrollCaretSize = 40;
 constexpr int kValueColumnRight = 30;
-constexpr int kHeaderToListGap = 10;
-
 int pageBodyTop() {
-  return navigation::Menu::topPadding + navigation::Menu::iconSize + 20 + kHeaderToListGap;
+  return SettingsListLayout::kHeaderContentTop;
 }
 
 ButtonBounds scrollCaretBounds(const GfxRenderer& renderer) {
@@ -180,7 +178,7 @@ void QuickActionsSettingsActivity::render() {
   renderer.clearScreen();
   const int screenW = renderer.getScreenWidth();
   const int screenH = renderer.getScreenHeight();
-  const int bodyTop = SubPage::header(renderer, "Quick Actions") + kHeaderToListGap;
+  const int bodyTop = SubPage::header(renderer, "Quick Actions") + SettingsListLayout::kHeaderToContentGap;
 
   const std::vector<uint8_t> actions = eligibleActions();
   const int total = static_cast<int>(actions.size());
