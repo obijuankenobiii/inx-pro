@@ -35,8 +35,11 @@ void initialize(HalGPIO& gpio) {
 
 #if !defined(SIMULATOR)
 
-
+#if FREEINK_DEVICE_PICCO
+  if (!gpio.hasAlternateCharger() && BatteryMonitor::configureCharger()) INX_SERIAL.println("[PWR] Charger configured");
+#else
   if (BatteryMonitor::configureCharger()) INX_SERIAL.println("[PWR] Charger configured");
+#endif
 #endif
 }
 

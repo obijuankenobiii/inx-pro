@@ -11,8 +11,8 @@
 #include <cstdio>
 
 namespace {
-std::array<std::array<uint8_t, 16>, 8> registers{};
-std::array<bool, 8> present{};
+std::array<std::array<uint8_t, 16>, 0x50> registers{};
+std::array<bool, 0x50> present{};
 bool failReads = false;
 unsigned registerWrites = 0;
 
@@ -53,6 +53,11 @@ int main() {
   assert(!schedule.due(1000) && schedule.due(29499));
 
   assert(picco_charger::findAddress(Wire, 3) == 0);
+  present = {};
+  registers[0x49][0x0A] = 0x49;
+  present[0x49] = true;
+  assert(picco_charger::findAddress(Wire, 3) == 0x49);
+  present = {};
   charger(5);
   assert(picco_charger::findAddress(Wire, 3) == 5);
   charger(3);
@@ -90,5 +95,14 @@ int main() {
   state.update(battery.readStatus(), 1500);
   assert(!state.isCharging() && !state.isUsbConnected());
   assert(registerWrites == 0);
+
+  present = {};
+  registers[0x49][0x08] = 0x12;
+  registers[0x49][0x0A] = 0x49;
+  present[0x49] = true;
+  BoardConfig::ACTIVE.batteryGauge.chargerAddr = 0x49;
+  status = battery.readStatus();
+  assert(status.chargerStatus == 0x12 && status.chargingKnown && status.charging);
+  assert(status.externalPowerKnown && status.externalPower);
   std::puts("Picco charger identification and SDK integration checks passed");
 }
