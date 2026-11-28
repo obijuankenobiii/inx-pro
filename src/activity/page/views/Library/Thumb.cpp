@@ -358,7 +358,7 @@ int folderChildCount(const std::string& folder, const std::vector<LibraryIndex::
 
 bool cover(GfxRenderer& renderer, const std::string& path, const int x, const int y, const int width,
            const int height, const bool rounded, const bool frame = true, const bool cropToFill = false,
-           const uint8_t cacheVariant = 0) {
+           const uint8_t cacheVariant = 0, const bool persistTargetCache = false) {
   if (path.empty() || width < 8 || height < 8) return false;
   const unsigned long renderStartedAt = micros();
   unsigned long targetCacheUs = 0;
@@ -366,7 +366,6 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
   unsigned long directDecodeUs = 0;
   unsigned long fallbackDecodeUs = 0;
   const bool deferredAtStart = renderer.shouldDeferImageDecode();
-  renderer.rectangle.fill(x, y, width, height, false, rounded);
   ImageRender::Options options;
   options.cropToFill = cropToFill;
   options.cropAnchorX = 0.5f;
@@ -427,7 +426,7 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
     sourcePaths.insert(sourcePaths.end(), siblings.begin(), siblings.end());
     for (const std::string& sourcePath : sourcePaths) {
       if (ImageDisplayCache::renderResizedFromCache(renderer, sourcePath, path, x, y, width, height,
-                                                     sourceOptions, targetOptions, false)) {
+                                                     sourceOptions, targetOptions, persistTargetCache)) {
         rendered = true;
         resizedFromCache = true;
         break;
@@ -464,11 +463,13 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
 
 bool coverWithFallback(GfxRenderer& renderer, const std::string& path, const int x, const int y, const int width,
                        const int height, const bool rounded, const bool frame = true,
-                       const bool cropToFill = false, const uint8_t cacheVariant = 0) {
-  if (cover(renderer, path, x, y, width, height, rounded, frame, cropToFill, cacheVariant)) return true;
-  if (renderer.shouldDeferImageDecode()) return false;
+                       const bool cropToFill = false, const uint8_t cacheVariant = 0,
+                       const bool persistTargetCache = false) {
+  if (cover(renderer, path, x, y, width, height, rounded, frame, cropToFill, cacheVariant,
+            persistTargetCache)) return true;
   for (const std::string& candidate : siblingImagePaths(path)) {
-    if (cover(renderer, candidate, x, y, width, height, rounded, frame, cropToFill, cacheVariant)) return true;
+    if (cover(renderer, candidate, x, y, width, height, rounded, frame, cropToFill, cacheVariant,
+              persistTargetCache)) return true;
   }
   return false;
 }
@@ -652,11 +653,42 @@ Thumb::Thumb(GfxRenderer& renderer, MappedInputManager& mappedInput,
       isFavorite(std::move(isFavorite)),
       outsideTap(std::move(outsideTap)), customFolderCovers(std::move(folderCovers)) {}
 
+void Thumb::buildSingleBookFolderCache() {
+  firstBookFolderCache_.clear();
+  singleBookFolderCache_.clear();
+  std::unordered_map<std::string, uint8_t> counts;
+  for (const LibraryIndex::Book& book : books) {
+    if (book.type != LibraryIndex::Book::Type::BOOK) continue;
+    std::string folder = parent(book.path);
+    while (true) {
+      firstBookFolderCache_.try_emplace(folder, &book);
+      uint8_t& count = counts[folder];
+      if (count < 2) ++count;
+      if (count == 1) {
+        singleBookFolderCache_[folder] = &book;
+      } else {
+        singleBookFolderCache_[folder] = nullptr;
+      }
+      if (folder == "/") break;
+      folder = parent(folder);
+    }
+  }
+}
+
+const LibraryIndex::Book* Thumb::firstBookForFolder(const std::string& folder) const {
+  const auto cached = firstBookFolderCache_.find(folder);
+  return cached == firstBookFolderCache_.end() ? nullptr : cached->second;
+}
+
+const LibraryIndex::Book* Thumb::singleBookForFolder(const std::string& folder) const {
+  const auto cached = singleBookFolderCache_.find(folder);
+  return cached == singleBookFolderCache_.end() ? nullptr : cached->second;
+}
+
 std::string Thumb::thumbnailPathForBook(const std::string& bookPath) {
   const auto cached = thumbnailPathCache_.find(bookPath);
   if (cached != thumbnailPathCache_.end()) {
-    if (!cached->second.empty() && SdMan.exists(cached->second.c_str()) &&
-        failedThumbnailPaths().find(cached->second) == failedThumbnailPaths().end()) {
+    if (!cached->second.empty() && failedThumbnailPaths().find(cached->second) == failedThumbnailPaths().end()) {
       return cached->second;
     }
     thumbnailPathCache_.erase(cached);
@@ -677,6 +709,15 @@ std::vector<std::string> Thumb::coversForFolder(const LibraryIndex::Book& folder
   }
   std::vector<std::string> covers;
   if (limit <= 0) return covers;
+
+  for (const std::string& bookPath : folder.coverBookPaths) {
+    if (bookPath.empty()) continue;
+    const std::string path = thumbnailPathForBook(bookPath);
+    if (path.empty()) continue;
+    covers.push_back(path);
+    if (static_cast<int>(covers.size()) >= limit) return covers;
+  }
+  if (!covers.empty()) return covers;
 
   auto collect = [&](const bool directOnly, const int maxChecked) {
     int checked = 0;
@@ -719,6 +760,7 @@ int Thumb::itemsPerPage() const { return columnCount() * rowCount(); }
 void Thumb::load() {
   if (page > 0 && page >= pageCount()) page = std::max(0, pageCount() - 1);
   calculate();
+  if (singleBookFolderCache_.empty() && !books.empty()) buildSingleBookFolderCache();
   loadAt = millis() + 20;
   thumbnails.clear();
   const int start = page * itemsPerPage();
@@ -731,18 +773,34 @@ void Thumb::load() {
     std::string folderImage;
     if (item.type == LibraryIndex::Book::Type::FOLDER) {
       SdIoMutex::Lock lock;
-      folderImage = folderImagePath(item.path);
-      thumbnail.pathResolved = true;
-      if (folderImage.empty()) {
-        const std::vector<std::string> covers = coversForFolder(item, 1);
-        if (!covers.empty()) thumbnail.first = covers[0];
+      const auto cachedFolderImage = thumbnailPathCache_.find(item.path);
+      if (cachedFolderImage != thumbnailPathCache_.end()) {
+        folderImage = cachedFolderImage->second;
+      } else if (!item.thumbnailPath.empty()) {
+        // folder.idx already contains the first usable cover for this folder.
+        // Avoid probing every possible folder image name on the SD card.
+        thumbnail.first = item.thumbnailPath;
+      } else {
+        folderImage = folderImagePath(item.path);
+        thumbnailPathCache_[item.path] = folderImage;
       }
+      thumbnail.pathResolved = true;
+      if (folderImage.empty() && thumbnail.first.empty()) {
+        if (!item.firstBookPath.empty()) {
+          thumbnail.first = thumbnailPathForBook(item.firstBookPath);
+        } else if (const LibraryIndex::Book* firstBook = firstBookForFolder(item.path)) {
+          thumbnail.first = thumbnailPathForBook(firstBook->path);
+        }
+      }
+      thumbnail.folderCoverPending = folderImage.empty() && thumbnail.first.empty();
     }
     if (item.type == LibraryIndex::Book::Type::FOLDER) {
       thumbnail.bookCount = folderBookCount(item, books);
       thumbnail.folderCount = item.hasMetadata ? item.folderCount : folderChildCount(item.path, books);
       if (thumbnail.bookCount == 1) {
-        if (const LibraryIndex::Book* book = singleBookInFolder(item.path, books)) {
+        if (!item.singleBookTitle.empty()) {
+          thumbnail.singleBookTitle = item.singleBookTitle;
+        } else if (const LibraryIndex::Book* book = singleBookForFolder(item.path)) {
           thumbnail.singleBookTitle = bookTitle(*book);
         }
       }
@@ -750,9 +808,13 @@ void Thumb::load() {
 
 
 
-      thumbnail.image = thumbnailPathForBook(item.path);
+      thumbnail.image = !item.thumbnailPath.empty() ? item.thumbnailPath : thumbnailPathForBook(item.path);
       thumbnail.pathResolved = true;
-      if (layout.titleLines > 1) thumbnail.progressPercent = progressPercentForBook(item.path);
+      if (layout.titleLines > 1) {
+        thumbnail.progressPercent = item.progressCached
+                                      ? std::max(0, std::min(100, static_cast<int>(std::lround(item.progressPercent))))
+                                      : progressPercentForBook(item.path);
+      }
     }
     thumbnail.loaded = true;
     const auto cached = resolvedCache_.find(item.path);
@@ -779,9 +841,6 @@ void Thumb::load() {
       thumbnail.loaded = true;
       resolvedCache_[thumbnail.item] = thumbnail;
     } else if (!thumbnail.first.empty()) {
-
-
-
       thumbnail.loaded = true;
       resolvedCache_[thumbnail.item] = thumbnail;
     }
@@ -804,30 +863,52 @@ bool Thumb::loadNext() {
   {
     SdIoMutex::Lock lock;
     for (Thumbnail& thumbnail : thumbnails) {
-      if (thumbnail.loaded) continue;
+      if (thumbnail.loaded && !thumbnail.folderCoverPending) continue;
       const auto item = std::find_if(items.begin(), items.end(), [&thumbnail](const LibraryIndex::Book& book) {
         return book.path == thumbnail.item;
       });
       if (item != items.end()) {
         if (item->type == LibraryIndex::Book::Type::FOLDER) {
-          const std::string folderImage = folderImagePath(item->path);
+          std::string folderImage;
+          const auto cachedFolderImage = thumbnailPathCache_.find(item->path);
+          if (cachedFolderImage != thumbnailPathCache_.end()) {
+            folderImage = cachedFolderImage->second;
+          } else if (!item->thumbnailPath.empty()) {
+            // folder.idx already contains the first usable cover for this folder.
+            thumbnail.first = item->thumbnailPath;
+          } else {
+            folderImage = folderImagePath(item->path);
+            thumbnailPathCache_[item->path] = folderImage;
+          }
           thumbnail.pathResolved = true;
           if (!folderImage.empty()) {
             thumbnail.first.clear();
             thumbnail.image = folderImage;
+            thumbnail.folderCoverPending = false;
           } else {
-            const std::vector<std::string> covers = coversForFolder(*item, 1);
-            if (!covers.empty()) thumbnail.first = covers[0];
+            if (thumbnail.first.empty() && !item->firstBookPath.empty()) {
+              thumbnail.first = thumbnailPathForBook(item->firstBookPath);
+            } else if (thumbnail.first.empty()) {
+              const std::vector<std::string> covers = coversForFolder(*item, 1);
+              if (!covers.empty()) thumbnail.first = covers[0];
+            }
+            thumbnail.folderCoverPending = false;
           }
           if (thumbnail.bookCount == 1) {
-            if (const LibraryIndex::Book* book = singleBookInFolder(item->path, books)) {
+            if (!item->singleBookTitle.empty()) {
+              thumbnail.singleBookTitle = item->singleBookTitle;
+            } else if (const LibraryIndex::Book* book = singleBookForFolder(item->path)) {
               thumbnail.singleBookTitle = bookTitle(*book);
             }
           }
         } else {
-          thumbnail.image = thumbnailPathForBook(item->path);
+          thumbnail.image = !item->thumbnailPath.empty() ? item->thumbnailPath : thumbnailPathForBook(item->path);
           thumbnail.pathResolved = true;
-          if (layout.titleLines > 1) thumbnail.progressPercent = progressPercentForBook(item->path);
+          if (layout.titleLines > 1) {
+            thumbnail.progressPercent = item->progressCached
+                                          ? std::max(0, std::min(100, static_cast<int>(std::lround(item->progressPercent))))
+                                          : progressPercentForBook(item->path);
+          }
         }
       }
       thumbnail.loaded = true;
@@ -847,6 +928,8 @@ bool Thumb::loadNext() {
 void Thumb::reset() {
   page = 0;
   thumbnailPathCache_.clear();
+  firstBookFolderCache_.clear();
+  singleBookFolderCache_.clear();
 
 
 
@@ -968,7 +1051,7 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
       const int labelWidth = std::max(12, width - padding * 2);
       if (layout.thumbnailTitleOverlay) drawThumbnailStack(renderer, imageX, imageY, imageWidth, imageHeight);
       if (coverWithFallback(renderer, thumbnail->first, imageX, imageY, imageWidth, imageHeight, rounded, true,
-                            true, layout.thumbnailTitleOverlay ? 2 : 0)) {
+                            true, layout.thumbnailTitleOverlay ? 2 : 0, true)) {
         if (layout.thumbnailTitleOverlay) {
           drawThumbnailTitleOverlay(renderer, folderTitle(item), imageX, imageY, imageWidth, imageHeight);
         } else if (inlineCount) {
@@ -996,7 +1079,7 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
       const int labelWidth = std::max(12, width - padding * 2);
       if (layout.thumbnailTitleOverlay) drawThumbnailStack(renderer, imageX, imageY, imageWidth, imageHeight);
       if (coverWithFallback(renderer, liveFolderImage, imageX, imageY, imageWidth, imageHeight, rounded, true,
-                            true, layout.thumbnailTitleOverlay ? 2 : 0)) {
+                            true, layout.thumbnailTitleOverlay ? 2 : 0, true)) {
         const std::string title = folderTitle(item);
         if (layout.thumbnailTitleOverlay) {
           drawThumbnailTitleOverlay(renderer, title, imageX, imageY, imageWidth, imageHeight);
@@ -1047,7 +1130,6 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     const int imageY = imageAreaY;
     const int imageWidth = imageAreaWidth;
     const int imageHeight = imageAreaHeight;
-    renderer.rectangle.fill(imageX, imageAreaY, imageAreaWidth, imageAreaHeight, false, rounded);
     if (coverWithFallback(renderer, liveBookImage, imageX, imageY, imageWidth, imageHeight, rounded, true, true,
                           layout.thumbnailTitleOverlay ? 2 : 0)) {
       if (!layout.thumbnailTitleOverlay && layout.titleLines > 1) {

@@ -2,6 +2,7 @@
 
 #include <SDCardManager.h>
 
+#include <array>
 #include <functional>
 #include <cstdint>
 #include <limits>
@@ -27,9 +28,15 @@ class LibraryIndex {
     std::string badge;
     /** Cached reading progress attached when the index is hydrated for a UI. */
     float progressPercent = 0.0f;
+    bool progressCached = false;
     uint16_t bookCount = 0;
     uint16_t folderCount = 0;
     bool hasMetadata = false;
+    /** Folder-only summary used by the fast folder index. */
+    std::string firstBookPath;
+    std::string singleBookTitle;
+    std::string thumbnailPath;
+    std::array<std::string, 4> coverBookPaths{};
   };
 
   static bool hasIndex();
@@ -37,6 +44,10 @@ class LibraryIndex {
   static int countBooks(FsFile& dir, int depth = 0);
   static void indexAll(const std::function<void(int, int, const char*)>& progress);
   static bool search(const std::string& query, std::vector<Book>& results, size_t limit = 24);
+  /** Loads only the direct children of a folder from the prebuilt folder.idx. */
+  static bool loadFolder(const std::string& path, std::vector<Book>& results);
+  /** Loads the flat thumbnail book index with progress already attached. */
+  static bool loadThumbnailBooks(std::vector<Book>& results);
 
  private:
   static bool openNextEntry(FsFile& dir, FsFile& file);

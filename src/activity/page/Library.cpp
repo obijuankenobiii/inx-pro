@@ -67,6 +67,7 @@ constexpr int kCaretSourceHeight = 30;
 constexpr int kCaretIconSize = 30;
 constexpr int kControlListItemHeight = UiLayout::LIST_ITEM_HEIGHT + 10;
 constexpr int kSortVisibleRows = 6;
+bool gLibraryInitialLoadPending = true;
 
 struct FilterDrawerLayout {
   int x;
@@ -142,6 +143,28 @@ void renderFilterScrollbar(const GfxRenderer& renderer, const FilterDrawerLayout
                           static_cast<int>(GfxRenderer::FillTone::Gray), true);
   renderer.rectangle.fill(barX, thumbY, barWidth, thumbHeight,
                           static_cast<int>(GfxRenderer::FillTone::Ink), true);
+}
+
+void renderLibraryLoadingIndicator(const GfxRenderer& renderer) {
+  constexpr int radius = 12;
+  constexpr int gap = 18;
+  const int centerY = renderer.getScreenHeight() / 2;
+  const int centerX = renderer.getScreenWidth() / 2;
+  const int offset = radius * 2 + gap;
+  const int whiteX = centerX - offset;
+  const int grayX = centerX;
+  const int blackX = centerX + offset;
+
+  renderer.circle.render(whiteX, centerY, radius, true);
+  renderer.circle.render(whiteX, centerY, radius - 2, false);
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      if (dx * dx + dy * dy <= radius * radius) {
+        renderer.drawPixel(grayX + dx, centerY + dy, ((dx + dy) & 1) == 0);
+      }
+    }
+  }
+  renderer.circle.render(blackX, centerY, radius, true);
 }
 
 FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterDrawerLayout& drawer,
@@ -456,8 +479,7 @@ void Library::onEnter() {
 
 
 
-  loading = path == "/" && (view == View::Thumb || view == View::Thumb3x2) &&
-            !LibraryIndex::hasIndex();
+  loading = false;
   items.clear();
   books.clear();
   resetViews();
@@ -518,6 +540,8 @@ void Library::onEnter() {
         break;
     }
   }
+  loading = gLibraryInitialLoadPending;
+  gLibraryInitialLoadPending = false;
   if (!loading) load();
 }
 
@@ -679,13 +703,26 @@ void Library::load() {
     if (!AllBooksLibrary::load(items)) return;
     books.clear();
   } else {
-    if (!LibraryIndex::search("", books, LibraryIndex::all)) return;
+    const bool simpleFolderView = stateFilter == StateFilter::None && !pluginMode_ && !allBooksMode &&
+                                  !hasMetadataFilter && !titleFilters_.any() && !typeFilters_.any();
+    const unsigned long folderIndexStartedAt = simpleFolderView ? micros() : 0;
+    const bool folderIndexHit = simpleFolderView && LibraryIndex::loadFolder(path, items);
+    if (folderIndexHit) {
+      books.clear();
+      INX_SERIAL.printf("[%lu] [LIBRARY-INDEX] folder-hit path=%s items=%d elapsed=%luus\n", millis(), path.c_str(),
+                        static_cast<int>(items.size()), micros() - folderIndexStartedAt);
+    } else {
+      if (simpleFolderView) {
+        INX_SERIAL.printf("[%lu] [LIBRARY-INDEX] folder-miss path=%s fallback=library.idx\n", millis(), path.c_str());
+      }
+      if (!LibraryIndex::search("", books, LibraryIndex::all)) return;
 
-    for (const auto& item : books) {
-      if (item.type == LibraryIndex::Book::Type::BOOK) {
-        if (parent(item.path) == path) items.push_back(item);
-      } else if (isChild(item.path, path)) {
-        items.push_back(item);
+      for (const auto& item : books) {
+        if (item.type == LibraryIndex::Book::Type::BOOK) {
+          if (parent(item.path) == path) items.push_back(item);
+        } else if (isChild(item.path, path)) {
+          items.push_back(item);
+        }
       }
     }
   }
@@ -979,8 +1016,8 @@ void Library::loop() {
 }
 
 void Library::content() {
-  if (loading && (view == View::Thumb || view == View::Thumb3x2)) {
-    renderer.text.centered(systemFontId(), renderer.getScreenHeight() / 2, "Loading library...");
+  if (loading) {
+    renderLibraryLoadingIndicator(renderer);
     return;
   }
   if (items.empty()) {

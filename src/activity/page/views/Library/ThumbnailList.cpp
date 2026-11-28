@@ -113,7 +113,11 @@ ThumbnailList::ThumbnailList(GfxRenderer& renderer, MappedInputManager& mappedIn
       isFavorite(std::move(isFavorite)), outsideTap(std::move(outsideTap)),
       customThumbnail(std::move(customThumbnail)), stripLeadingFolderSlash(std::move(stripLeadingFolderSlash)) {}
 
-void ThumbnailList::reset() { page = 0; }
+void ThumbnailList::reset() {
+  page = 0;
+  resolvedThumbnailPaths_.clear();
+  candidatePaths_.clear();
+}
 
 void ThumbnailList::setPage(const int value) { page = std::max(0, std::min(value, pageCount() - 1)); }
 
@@ -200,20 +204,39 @@ std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) cons
     const std::string custom = customThumbnail(book);
     if (!custom.empty()) return custom;
   }
+
+  const auto cached = resolvedThumbnailPaths_.find(book.path);
+  if (cached != resolvedThumbnailPaths_.end()) return cached->second;
+
+  std::string resolved;
   if (book.type == LibraryIndex::Book::Type::FOLDER) {
     const std::string folderThumbnail = folderImagePath(book.path);
-    if (!folderThumbnail.empty()) return folderThumbnail;
-
-    const std::string prefix = book.path == "/" ? "/" : book.path + "/";
-    for (const LibraryIndex::Book& child : books) {
-      if (child.type != LibraryIndex::Book::Type::BOOK ||
-          child.path.compare(0, prefix.size(), prefix) != 0) {
-        continue;
-      }
-      return metadataImagePath(child.path);
+    if (!folderThumbnail.empty()) {
+      resolved = folderThumbnail;
+    } else if (!book.thumbnailPath.empty()) {
+      resolved = book.thumbnailPath;
+    } else if (!book.firstBookPath.empty()) {
+      resolved = metadataImagePath(book.firstBookPath);
     }
+
+    if (resolved.empty()) {
+      const std::string prefix = book.path == "/" ? "/" : book.path + "/";
+      for (const LibraryIndex::Book& child : books) {
+        if (child.type != LibraryIndex::Book::Type::BOOK ||
+            child.path.compare(0, prefix.size(), prefix) != 0) {
+          continue;
+        }
+        resolved = metadataImagePath(child.path);
+        break;
+      }
+    }
+  } else if (!book.thumbnailPath.empty()) {
+    resolved = book.thumbnailPath;
+  } else {
+    resolved = metadataImagePath(book.path);
   }
-  return metadataImagePath(book.path);
+  if (!resolved.empty()) resolvedThumbnailPaths_[book.path] = resolved;
+  return resolved;
 }
 
 void ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x, const int y,
@@ -246,14 +269,25 @@ void ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
 
   std::vector<std::string> candidates;
   if (!path.empty()) {
-    candidates.push_back(path);
-    const std::vector<std::string> siblings = siblingImagePaths(path);
-    candidates.insert(candidates.end(), siblings.begin(), siblings.end());
+    const auto cachedCandidates = candidatePaths_.find(path);
+    if (cachedCandidates != candidatePaths_.end()) {
+      candidates = cachedCandidates->second;
+    } else {
+      candidates.push_back(path);
+      const std::vector<std::string> siblings = siblingImagePaths(path);
+      candidates.insert(candidates.end(), siblings.begin(), siblings.end());
+      candidatePaths_[path] = candidates;
+    }
   }
   bool rendered = false;
   for (const std::string& candidate : candidates) {
+    if (ImageRender::create(renderer, candidate).renderDisplayCacheOnly(imageX, imageY, imageWidth, imageHeight,
+                                                                         options)) {
+      rendered = true;
+      break;
+    }
     if (ImageDisplayCache::renderResizedFromCache(renderer, candidate, candidate, imageX, imageY, imageWidth,
-                                                   imageHeight, sourceOptions, targetOptions, false)) {
+                                                   imageHeight, sourceOptions, targetOptions, true)) {
       rendered = true;
       break;
     }
