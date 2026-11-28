@@ -165,6 +165,7 @@ bool insideLeftRoundedRect(const int pixelX, const int pixelY, const int x, cons
 void drawBlackDitherRect(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
                          const bool roundedLeft) {
   if (width < 1 || height < 1) return;
+  constexpr int ditherSpacing = 1;
   const int x1 = std::max(0, x);
   const int y1 = std::max(0, y);
   const int x2 = std::min(renderer.getScreenWidth(), x + width);
@@ -173,8 +174,11 @@ void drawBlackDitherRect(const GfxRenderer& renderer, const int x, const int y, 
     for (int pixelX = x1; pixelX < x2; ++pixelX) {
       if (roundedLeft && !insideLeftRoundedRect(pixelX, pixelY, x, y, width, height)) {
         renderer.drawPixel(pixelX, pixelY, false);
+      } else if (pixelX == x || pixelX == x + width - 1 || pixelY == y || pixelY == y + height - 1) {
+        renderer.drawPixel(pixelX, pixelY, true);
       } else {
-        renderer.drawPixel(pixelX, pixelY, ((pixelX - x) + (pixelY - y)) % 2 == 0);
+        renderer.drawPixel(pixelX, pixelY,
+                           (((pixelX - x) / ditherSpacing) + ((pixelY - y) / ditherSpacing)) % 2 == 0);
       }
     }
   }
