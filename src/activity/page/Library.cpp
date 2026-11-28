@@ -1060,11 +1060,13 @@ void Library::content() {
       break;
     case View::ListThumb:
       renderer.setDeferImageDecode(listThumbDeferImageDecode_);
-      listThumb.render();
+      {
+        const bool needsDecode = listThumb.render();
+        if (listThumbDeferImageDecode_) listThumbWarmupPending_ = needsDecode;
+      }
       renderer.setDeferImageDecode(false);
       if (listThumbDeferImageDecode_) {
         listThumbDeferImageDecode_ = false;
-        listThumbWarmupPending_ = true;
       }
       break;
     case View::Thumb:

@@ -601,6 +601,8 @@ void ThemePickerActivity::renderList() {
   const int font = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const int width = renderer.getScreenWidth();
+  const int itemContentHeight = renderer.text.getLineHeight(font) + 4 + renderer.text.getLineHeight(subtitleFont);
+  const int itemContentTopPadding = std::max(0, (kModeItemHeight - itemContentHeight) / 2);
   const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
   const int themeTitleHeight = renderer.text.getLineHeight(font);
   const int themeTextWidth = std::max(8, width - 2 * kModeSideMargin - 40);
@@ -620,7 +622,7 @@ void ThemePickerActivity::renderList() {
           font, translatedTitle ? translatedTitle : "", textWidth, EpdFontFamily::REGULAR);
       const std::string shownDescription = renderer.text.truncate(
           subtitleFont, translatedDescription ? translatedDescription : "", textWidth, EpdFontFamily::REGULAR);
-      const int titleY = y + kModePadding;
+      const int titleY = y + itemContentTopPadding;
       renderer.text.render(font, kModeSideMargin, titleY, shownTitle.c_str(), true, EpdFontFamily::REGULAR);
       renderer.text.renderGray(subtitleFont, kModeSideMargin, titleY + titleHeight + 4, shownDescription.c_str(), true,
                                EpdFontFamily::REGULAR);
@@ -645,7 +647,7 @@ void ThemePickerActivity::renderList() {
   const int newThemeSubtitleFont = systemFontIdForPointSize(8);
   const char* newThemeTitle = LanguageManager::translateText("New theme +");
   const char* newThemeSubtitle = LanguageManager::translateText("Create a new theme");
-  const int newThemeTitleY = newThemeY + kModePadding;
+  const int newThemeTitleY = newThemeY + itemContentTopPadding;
   const int newThemeSubtitleY = newThemeTitleY + renderer.text.getLineHeight(newThemeTitleFont) + 4;
   renderer.rectangle.fill(0, newThemeY, width, kModeItemHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
   renderer.text.render(newThemeTitleFont, kModeSideMargin, newThemeTitleY,
@@ -654,6 +656,11 @@ void ThemePickerActivity::renderList() {
                            newThemeSubtitle ? newThemeSubtitle : "", true, EpdFontFamily::REGULAR);
   renderer.bitmap.icon(LibraryFilterRight, width - kModeSideMargin - kModeCaretSize,
                        newThemeY + (kModeItemHeight - kModeCaretSize) / 2, kModeCaretSize, kModeCaretSize);
+  if (sleepMode_) {
+    renderer.line.render(SettingsListLayout::kDividerInset, newThemeY - 1,
+                         width - SettingsListLayout::kDividerInset, newThemeY - 1, true,
+                         LineRender::Style::Dotted);
+  }
   const int newThemeDividerY = newThemeY + kModeItemHeight + kModeItemGap / 2;
   renderer.line.render(SettingsListLayout::kDividerInset, newThemeDividerY,
                        width - SettingsListLayout::kDividerInset, newThemeDividerY, true,
@@ -680,17 +687,12 @@ void ThemePickerActivity::renderList() {
                                  (theme.sleepScreenMode == SystemSetting::CUSTOM ||
                                   theme.sleepScreenMode == SystemSetting::COVER ||
                                   theme.sleepScreenMode == SystemSetting::TRANSPARENT);
-    if (!sleepMode_) {
+    if (!imageSleepTheme) {
       const char* layout = LanguageManager::translateText(HomeTheme::layoutLabel(theme.layout));
       const std::string shownLayout = renderer.text.truncate(
           subtitleFont, layout ? layout : "", themeTextWidth, EpdFontFamily::REGULAR);
       renderer.text.renderGray(subtitleFont, kModeSideMargin, titleY + themeTitleHeight + 4, shownLayout.c_str(), true,
                                EpdFontFamily::REGULAR);
-    } else if (!imageSleepTheme) {
-      const char* layout = HomeTheme::layoutLabel(theme.layout);
-      const int layoutX = width - renderer.text.getWidth(font, layout) - 84;
-      renderer.text.render(font, layoutX, y + (kRowHeight - renderer.text.getLineHeight(font)) / 2, layout,
-                           true, EpdFontFamily::REGULAR);
     }
     const int activeIndex = sleepMode_ ? HomeTheme::sleepActiveIndex() : HomeTheme::activeIndex();
     const bool layoutActive = !sleepMode_ || SETTINGS.sleepScreen == SystemSetting::WIDGET;

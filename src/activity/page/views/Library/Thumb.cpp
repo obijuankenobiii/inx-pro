@@ -71,17 +71,29 @@ void drawTitle(const GfxRenderer& renderer, const std::string& value, const int 
   renderer.text.render(font, x, y, title.c_str(), true, style);
 }
 
-void drawFavoriteBadge(const GfxRenderer& renderer, const int x, const int y, const int width, const bool favorite,
-                       const bool topRight = true) {
+void drawFavoriteBadge(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
+                       const bool favorite,
+                       const bool topRight = true, const bool bottomRight = false) {
   if (!favorite) return;
   constexpr int iconSize = 24;
   constexpr int badgePadding = 5;
   constexpr int badgeMargin = 5;
   constexpr int badgeSize = iconSize + badgePadding * 2;
   const int badgeX = topRight ? x + std::max(0, width - badgeSize - badgeMargin) : x + badgeMargin;
-  const int badgeY = y + badgeMargin;
+  const int badgeY = bottomRight ? y + std::max(0, height - badgeSize - badgeMargin) : y + badgeMargin;
   renderer.rectangle.fill(badgeX, badgeY, badgeSize, badgeSize, static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  renderer.rectangle.render(badgeX, badgeY, badgeSize, badgeSize, false, true);
   renderer.bitmap.icon(Star, badgeX + badgePadding, badgeY + badgePadding, iconSize, iconSize,
+                       BitmapRender::Orientation::None, true);
+}
+
+void drawFavoriteBadgeAt(const GfxRenderer& renderer, const int x, const int y) {
+  constexpr int iconSize = 24;
+  constexpr int badgePadding = 5;
+  constexpr int badgeSize = iconSize + badgePadding * 2;
+  renderer.rectangle.fill(x, y, badgeSize, badgeSize, static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  renderer.rectangle.render(x, y, badgeSize, badgeSize, false, true);
+  renderer.bitmap.icon(Star, x + badgePadding, y + badgePadding, iconSize, iconSize,
                        BitmapRender::Orientation::None, true);
 }
 
@@ -233,6 +245,30 @@ void drawItemBadge(const GfxRenderer& renderer, const int x, const int y, const 
   renderer.rectangle.render(badgeX, badgeY, badgeWidth, badgeHeight, false, true);
   renderer.text.render(font, badgeX + std::min(paddingX, badgeWidth / 2),
                        badgeY + std::max(0, (badgeHeight - renderer.text.getLineHeight(font)) / 2), shown.c_str(), false);
+}
+
+void drawProgressAndFavoriteBadges(const GfxRenderer& renderer, const int x, const int y, const int width,
+                                   const std::string& label, const bool favorite) {
+  if (label.empty() || width < 8) return;
+  constexpr int badgeSize = 35;
+  constexpr int favoriteBadgeSize = 34;
+  constexpr int gap = 4;
+  constexpr int margin = 5;
+  constexpr int paddingX = 6;
+  const int font = systemFontIdForPointSize(8);
+  const std::string shown = renderer.text.truncate(font, label.c_str(), std::max(1, width - paddingX * 2));
+  const int badgeWidth = std::max(badgeSize, renderer.text.getWidth(font, shown.c_str()) + paddingX * 2);
+  const int progressX = x + std::max(0, width - badgeWidth - margin);
+  const int badgeY = y + margin;
+  if (favorite) {
+    const int favoriteX = progressX - gap - favoriteBadgeSize;
+    if (favoriteX >= x) drawFavoriteBadgeAt(renderer, favoriteX, badgeY);
+  }
+  renderer.rectangle.fill(progressX, badgeY, badgeWidth, badgeSize,
+                          static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  renderer.rectangle.render(progressX, badgeY, badgeWidth, badgeSize, false, true);
+  renderer.text.render(font, progressX + paddingX,
+                       badgeY + std::max(0, (badgeSize - renderer.text.getLineHeight(font)) / 2), shown.c_str(), false);
 }
 
 std::string parent(const std::string& path) {
@@ -634,7 +670,7 @@ void drawFolderPlaceholder(GfxRenderer& renderer, const LibraryIndex::Book& item
   } else {
     folderLabel(renderer, title, x + padding, labelWidth, y, height);
   }
-  drawFavoriteBadge(renderer, emptyX, imageY, adjustedEmptyWidth, favorite, false);
+  drawFavoriteBadge(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight, favorite, false);
   if (!inlineCount) {
     drawFolderBookCountBadge(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight, bookCount,
                              thumbnailTitleOverlay);
@@ -810,7 +846,7 @@ void Thumb::load() {
 
       thumbnail.image = !item.thumbnailPath.empty() ? item.thumbnailPath : thumbnailPathForBook(item.path);
       thumbnail.pathResolved = true;
-      if (layout.titleLines > 1) {
+      if (layout.titleLines > 1 || (layout.columns == 2 && layout.rows == 2)) {
         thumbnail.progressPercent = item.progressCached
                                       ? std::max(0, std::min(100, static_cast<int>(std::lround(item.progressPercent))))
                                       : progressPercentForBook(item.path);
@@ -904,7 +940,7 @@ bool Thumb::loadNext() {
         } else {
           thumbnail.image = !item->thumbnailPath.empty() ? item->thumbnailPath : thumbnailPathForBook(item->path);
           thumbnail.pathResolved = true;
-          if (layout.titleLines > 1) {
+          if (layout.titleLines > 1 || (layout.columns == 2 && layout.rows == 2)) {
             thumbnail.progressPercent = item->progressCached
                                           ? std::max(0, std::min(100, static_cast<int>(std::lround(item->progressPercent))))
                                           : progressPercentForBook(item->path);
@@ -1061,7 +1097,7 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
         } else {
           folderLabel(renderer, folderTitle(item), x + padding, labelWidth, y, height, evenThumbnails ? 5 : 10);
         }
-        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, favorite, false);
+        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite, false);
         if (!inlineCount) {
           drawFolderBookCountBadge(renderer, imageX, imageY, imageWidth, imageHeight, thumbnail->bookCount,
                                    layout.thumbnailTitleOverlay);
@@ -1090,7 +1126,7 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
         } else {
           folderLabel(renderer, title, x + padding, labelWidth, y, height, evenThumbnails ? 5 : 10);
         }
-        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, favorite, false);
+        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite, false);
         if (!singleBook && !inlineCount) {
           drawFolderBookCountBadge(renderer, imageX, imageY, imageWidth, imageHeight, thumbnail->bookCount,
                                    layout.thumbnailTitleOverlay);
@@ -1138,7 +1174,13 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
       } else if (!layout.thumbnailTitleOverlay) {
         folderLabel(renderer, bookTitle(item), x + padding, labelWidth, y, height);
       }
-      drawFavoriteBadge(renderer, imageX, imageY, imageWidth, favorite);
+      const bool showProgressTag = layout.columns == 2 && layout.rows == 2 && item.badge.empty();
+      if (showProgressTag) {
+        drawProgressAndFavoriteBadges(renderer, imageX, imageY, imageWidth,
+                                      std::to_string(thumbnail ? thumbnail->progressPercent : 0) + "%", favorite);
+      } else {
+        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
+      }
       drawItemBadge(renderer, imageX, imageY, imageWidth, imageHeight, item.badge);
       return false;
     }
@@ -1161,7 +1203,13 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     drawThumbnailPlaceholderTitle(renderer, bookTitle(item), placeholderX, imageAreaY, placeholderWidth,
                                   imageAreaHeight);
   }
-  drawFavoriteBadge(renderer, placeholderX, imageAreaY, placeholderWidth, favorite);
+  const bool showProgressTag = layout.columns == 2 && layout.rows == 2 && item.badge.empty();
+  if (showProgressTag) {
+    drawProgressAndFavoriteBadges(renderer, placeholderX, imageAreaY, placeholderWidth,
+                                  std::to_string(thumbnail ? thumbnail->progressPercent : 0) + "%", favorite);
+  } else {
+    drawFavoriteBadge(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, favorite);
+  }
   drawItemBadge(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, item.badge);
   return !liveBookImage.empty();
 }

@@ -210,13 +210,13 @@ std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) cons
 
   std::string resolved;
   if (book.type == LibraryIndex::Book::Type::FOLDER) {
-    const std::string folderThumbnail = folderImagePath(book.path);
-    if (!folderThumbnail.empty()) {
-      resolved = folderThumbnail;
-    } else if (!book.thumbnailPath.empty()) {
+    if (!book.thumbnailPath.empty()) {
       resolved = book.thumbnailPath;
-    } else if (!book.firstBookPath.empty()) {
-      resolved = metadataImagePath(book.firstBookPath);
+    } else {
+      resolved = folderImagePath(book.path);
+      if (resolved.empty() && !book.firstBookPath.empty()) {
+        resolved = metadataImagePath(book.firstBookPath);
+      }
     }
 
     if (resolved.empty()) {
@@ -239,7 +239,7 @@ std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) cons
   return resolved;
 }
 
-void ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x, const int y,
+bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x, const int y,
                                     const bool favorite) const {
   const std::string path = thumbnailPathFor(book);
   const int imageX = x + 2;
@@ -267,33 +267,38 @@ void ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
   targetOptions.roundedOutside = options.roundedOutside;
   targetOptions.cacheNamespace = ImageDisplayCacheNamespace::Library;
 
-  std::vector<std::string> candidates;
-  if (!path.empty()) {
-    const auto cachedCandidates = candidatePaths_.find(path);
-    if (cachedCandidates != candidatePaths_.end()) {
-      candidates = cachedCandidates->second;
-    } else {
-      candidates.push_back(path);
-      const std::vector<std::string> siblings = siblingImagePaths(path);
-      candidates.insert(candidates.end(), siblings.begin(), siblings.end());
-      candidatePaths_[path] = candidates;
-    }
-  }
   bool rendered = false;
-  for (const std::string& candidate : candidates) {
+  const auto renderCandidate = [&](const std::string& candidate) {
     if (ImageRender::create(renderer, candidate).renderDisplayCacheOnly(imageX, imageY, imageWidth, imageHeight,
                                                                          options)) {
-      rendered = true;
-      break;
+      return true;
     }
     if (ImageDisplayCache::renderResizedFromCache(renderer, candidate, candidate, imageX, imageY, imageWidth,
                                                    imageHeight, sourceOptions, targetOptions, true)) {
-      rendered = true;
-      break;
+      return true;
     }
-    if (ImageRender::create(renderer, candidate).render(imageX, imageY, imageWidth, imageHeight, options)) {
-      rendered = true;
-      break;
+    return ImageRender::create(renderer, candidate).render(imageX, imageY, imageWidth, imageHeight, options);
+  };
+
+  if (!path.empty()) rendered = renderCandidate(path);
+  if (!rendered && !path.empty()) {
+    const auto cachedCandidates = candidatePaths_.find(path);
+    if (cachedCandidates != candidatePaths_.end()) {
+      for (const std::string& candidate : cachedCandidates->second) {
+        if (renderCandidate(candidate)) {
+          rendered = true;
+          break;
+        }
+      }
+    } else {
+      const std::vector<std::string> siblings = siblingImagePaths(path);
+      candidatePaths_[path] = siblings;
+      for (const std::string& candidate : siblings) {
+        if (renderCandidate(candidate)) {
+          rendered = true;
+          break;
+        }
+      }
     }
   }
   if (rendered) {
@@ -303,7 +308,7 @@ void ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
       renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true);
     }
     drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
-    return;
+    return false;
   }
 
   renderer.rectangle.fill(x, y, thumbnailWidth, thumbnailHeight, false,
@@ -314,9 +319,10 @@ void ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
     renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true);
   }
   drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
+  return !path.empty() && renderer.shouldDeferImageDecode();
 }
 
-void ThumbnailList::render() const {
+bool ThumbnailList::render() const {
   const int rows = visibleRows();
   const int currentRowHeight = rowHeight();
   const int start = page * rows;
@@ -329,12 +335,14 @@ void ThumbnailList::render() const {
   const int textWidth = std::max(40, caretX - textX - textGap);
   const bool stripSlash = stripLeadingFolderSlash && stripLeadingFolderSlash();
 
+  bool needsDecode = false;
   for (int index = start; index < end; ++index) {
     const int row = index - start;
     const int rowY = top() + row * currentRowHeight;
     const LibraryIndex::Book& book = items[static_cast<size_t>(index)];
     const bool favorite = isFavorite && isFavorite(book);
-    renderThumbnail(book, sideMargin, rowY + (currentRowHeight - thumbnailHeight) / 2, favorite);
+    needsDecode = renderThumbnail(book, sideMargin, rowY + (currentRowHeight - thumbnailHeight) / 2, favorite) ||
+                  needsDecode;
 
     const std::string title = renderer.text.truncate(titleFont, titleFor(book).c_str(), textWidth,
                                                      EpdFontFamily::REGULAR);
@@ -356,6 +364,7 @@ void ThumbnailList::render() const {
                            LineRender::Style::Dotted);
     }
   }
+  return needsDecode;
 }
 
 }
