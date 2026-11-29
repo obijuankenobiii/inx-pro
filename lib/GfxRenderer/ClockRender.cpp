@@ -195,7 +195,8 @@ void renderCenteredDate(GfxRenderer& renderer, const ClockRender::DateTimeView& 
       renderer.text.render(systemFontId(), x + (w + timeW) / 2 - 10, timeTop + 24, meridiem(dt), true,
                            EpdFontFamily::BOLD);
     }
-    centerText(renderer, systemFontId(), x, w, timeTop + CLOCK_VISIBLE_HEIGHT + 20, dateText, true);
+    const int dateGap = compact ? 6 : 20;
+    centerText(renderer, systemFontId(), x, w, timeTop + clockVisibleHeight(compact) + dateGap, dateText, true);
     return;
   }
 
