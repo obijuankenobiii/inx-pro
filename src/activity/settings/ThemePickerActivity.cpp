@@ -1349,11 +1349,12 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
         renderer.rectangle.fill(x, y, width, height, false);
         const int titleFont = systemFontId();
         const int descriptionFont = systemFontIdForPointSize(8);
+        const bool hasImage = imagePath != nullptr && imagePath[0] != '\0';
         const char* title = LanguageManager::translateText("Add image");
-        const char* description = LanguageManager::translateText("Save image on \"widgets\" folder.");
+        const char* description = hasImage ? "" : LanguageManager::translateText("Save image on \"widgets\" folder.");
         const int titleHeight = renderer.text.getLineHeight(titleFont);
-        const int descriptionHeight = renderer.text.getLineHeight(descriptionFont);
-        const int contentHeight = titleHeight + 4 + descriptionHeight;
+        const int descriptionHeight = hasImage ? 0 : renderer.text.getLineHeight(descriptionFont);
+        const int contentHeight = titleHeight + (hasImage ? 0 : 4 + descriptionHeight);
         const int titleY = y + std::max(0, (height - contentHeight) / 2);
         const int descriptionY = titleY + titleHeight + 4;
         const int textWidth = std::max(8, width - 20);
@@ -1362,12 +1363,16 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
         const std::string shownDescription = renderer.text.truncate(
             descriptionFont, description ? description : "", textWidth, EpdFontFamily::REGULAR);
         const int titleWidth = renderer.text.getWidth(titleFont, shownTitle.c_str(), EpdFontFamily::REGULAR);
-        const int descriptionWidth =
-            renderer.text.getWidth(descriptionFont, shownDescription.c_str(), EpdFontFamily::REGULAR);
+        const int descriptionWidth = hasImage
+                                         ? 0
+                                         : renderer.text.getWidth(descriptionFont, shownDescription.c_str(),
+                                                                   EpdFontFamily::REGULAR);
         renderer.text.render(titleFont, x + std::max(0, (width - titleWidth) / 2), titleY, shownTitle.c_str(), true,
                              EpdFontFamily::REGULAR);
-        renderer.text.renderGray(descriptionFont, x + std::max(0, (width - descriptionWidth) / 2), descriptionY,
-                                 shownDescription.c_str(), true, EpdFontFamily::REGULAR);
+        if (!hasImage) {
+          renderer.text.renderGray(descriptionFont, x + std::max(0, (width - descriptionWidth) / 2), descriptionY,
+                                   shownDescription.c_str(), true, EpdFontFamily::REGULAR);
+        }
       } else {
         imageWidget_.render(x, y, width, height, imagePath, imageCropToFill, imagePadding, imageCropAnchorX,
                             imageCropAnchorY);

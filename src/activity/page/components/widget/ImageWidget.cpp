@@ -7,6 +7,7 @@
 
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 
 void ImageWidget::render(const int x, const int y, const int width, const int height, const char* path,
                          const bool cropToFill, const bool padding, const float cropAnchorX,
@@ -39,11 +40,28 @@ void ImageWidget::render(const int x, const int y, const int width, const int he
   }
 
   renderer_.rectangle.render(imageX, imageY, imageWidth, imageHeight, true, rounded, subtleRounded);
-  const int font = systemFontIdForPointSize(12);
-  const char* label = path != nullptr && path[0] != '\0' ? "Image unavailable" : "Choose image";
-  const int labelWidth = renderer_.text.getWidth(font, label);
-  const int lineHeight = renderer_.text.getLineHeight(font);
-  renderer_.text.render(font, imageX + std::max(0, (imageWidth - labelWidth) / 2),
-                        imageY + std::max(0, (imageHeight - lineHeight) / 2), label, true,
-                        EpdFontFamily::REGULAR);
+  const bool hasPath = path != nullptr && path[0] != '\0';
+  const int titleFont = systemFontId();
+  const int descriptionFont = systemFontIdForPointSize(8);
+  const char* title = LanguageManager::translateText(hasPath ? "Image unavailable" : "Add image");
+  const char* description = hasPath ? "" : LanguageManager::translateText("Store image on \"widgets\" folder.");
+  const int titleHeight = renderer_.text.getLineHeight(titleFont);
+  const int descriptionHeight = hasPath ? 0 : renderer_.text.getLineHeight(descriptionFont);
+  const int contentHeight = titleHeight + (hasPath ? 0 : 4 + descriptionHeight);
+  const int titleY = imageY + std::max(0, (imageHeight - contentHeight) / 2);
+  const int textWidth = std::max(8, imageWidth - 20);
+  const std::string shownTitle = renderer_.text.truncate(titleFont, title ? title : "", textWidth,
+                                                         EpdFontFamily::REGULAR);
+  const int titleWidth = renderer_.text.getWidth(titleFont, shownTitle.c_str(), EpdFontFamily::REGULAR);
+  renderer_.text.render(titleFont, imageX + std::max(0, (imageWidth - titleWidth) / 2), titleY,
+                        shownTitle.c_str(), true, EpdFontFamily::REGULAR);
+  if (!hasPath) {
+    const std::string shownDescription = renderer_.text.truncate(
+        descriptionFont, description ? description : "", textWidth, EpdFontFamily::REGULAR);
+    const int descriptionWidth =
+        renderer_.text.getWidth(descriptionFont, shownDescription.c_str(), EpdFontFamily::REGULAR);
+    renderer_.text.renderGray(descriptionFont, imageX + std::max(0, (imageWidth - descriptionWidth) / 2),
+                              titleY + titleHeight + 4, shownDescription.c_str(), true,
+                              EpdFontFamily::REGULAR);
+  }
 }

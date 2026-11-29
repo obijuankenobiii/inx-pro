@@ -32,6 +32,7 @@ class HomeSubPage final : public SubPage {
     std::string label;
     std::string title;
     std::string cachePath;
+    std::string description;
     int spine = -1;
     int page = -1;
     EpubAnnotationRecord annotation;
@@ -51,6 +52,10 @@ class HomeSubPage final : public SubPage {
   int selected = -1;
 
   void load();
+  bool loadIndexedRows();
+  bool writeIndexedRows() const;
+  void rebuildIndex();
+  void scanRowsFromStorage();
   void loadBookmarks(const std::string& cachePath, const std::string& title);
   void loadHighlights(const std::string& cachePath, const std::string& title);
   void makePages();
@@ -72,6 +77,7 @@ class HomeSubPage final : public SubPage {
   void makeDescriptionPages();
   void descriptionContent();
   bool descriptionInput();
+  bool showsRefreshAction() const;
 
   bool transcriptionPending_ = false;
   uint32_t transcriptionLastRefreshMs_ = 0;
@@ -108,4 +114,6 @@ class HomeSubPage final : public SubPage {
   int descriptionBottom_ = 0;
   std::unique_ptr<Activity> dictionaryPicker_;
   bool dictionaryPickerFinished_ = false;
+  bool indexMissing_ = false;
+  bool indexBuilding_ = false;
 };

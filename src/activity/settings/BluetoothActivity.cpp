@@ -32,7 +32,8 @@ constexpr uint32_t kLearnDurationMs = 15000;
 
 constexpr ble_mapping::Action kMapActions[] = {ble_mapping::Action::NextPage, ble_mapping::Action::PreviousPage};
 
-void drawRow(GfxRenderer& renderer, const int y, const char* label, const char* value, const bool hasCaret) {
+void drawRow(GfxRenderer& renderer, const int y, const char* label, const char* value, const bool hasCaret,
+             const bool disabled = false, const bool divider = true) {
   const int width = renderer.getScreenWidth();
   const int font = systemFontId();
   const int lineHeight = renderer.text.getLineHeight(font);
@@ -45,17 +46,27 @@ void drawRow(GfxRenderer& renderer, const int y, const char* label, const char* 
   const int labelMaxWidth = valueWidth > 0 ? valueRight - kSideMargin - valueWidth - 18 : valueRight - kSideMargin;
   const std::string labelText = renderer.text.truncate(font, translatedLabel ? translatedLabel : "", labelMaxWidth);
 
-  renderer.text.render(font, kSideMargin, textY, labelText.c_str(), true, EpdFontFamily::REGULAR);
+  if (disabled) {
+    renderer.text.renderGray(font, kSideMargin, textY, labelText.c_str(), true, EpdFontFamily::REGULAR);
+  } else {
+    renderer.text.render(font, kSideMargin, textY, labelText.c_str(), true, EpdFontFamily::REGULAR);
+  }
   if (valueWidth > 0) {
-    renderer.text.render(font, valueRight - valueWidth, textY, translatedValue, true, EpdFontFamily::REGULAR);
+    if (disabled) {
+      renderer.text.renderGray(font, valueRight - valueWidth, textY, translatedValue, true, EpdFontFamily::REGULAR);
+    } else {
+      renderer.text.render(font, valueRight - valueWidth, textY, translatedValue, true, EpdFontFamily::REGULAR);
+    }
   }
   if (hasCaret) {
     renderer.bitmap.icon(LibraryFilterRight, caretX, y + (kRowHeight - kCaretHeight) / 2,
                          kCaretWidth, kCaretHeight);
   }
-  renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
-                       width - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
-                       LineRender::Style::Dotted);
+  if (divider) {
+    renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
+                         width - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
+                         LineRender::Style::Dotted);
+  }
 }
 
 void drawToggleRow(GfxRenderer& renderer, const int y, const char* label, const bool enabled) {
@@ -157,7 +168,7 @@ void BluetoothActivity::render() {
   if (view_ == View::Menu) {
     drawToggleRow(renderer, y, bluetoothEnabled() ? "Disable" : "Enable", bluetoothEnabled());
     y += kRowHeight;
-    drawRow(renderer, y, "Scan", "", true);
+    drawRow(renderer, y, "Scan", "", true, !bluetoothEnabled());
     y += kRowHeight;
     char count[12] = {};
     if (BleHid.pairedCount() == 0) {
@@ -165,7 +176,7 @@ void BluetoothActivity::render() {
     } else {
       std::snprintf(count, sizeof(count), "%u", static_cast<unsigned>(BleHid.pairedCount()));
     }
-    drawRow(renderer, y, "Devices", count, true);
+    drawRow(renderer, y, "Devices", count, true, false, false);
   } else if (view_ == View::Devices) {
     const uint8_t paired = BleHid.pairedCount();
     if (paired == 0) {

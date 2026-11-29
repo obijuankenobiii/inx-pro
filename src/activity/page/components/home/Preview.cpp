@@ -12,7 +12,8 @@
 
 namespace home {
 
-bool preview(GfxRenderer& renderer, const std::string& cachePath, const int spine, const int page) {
+bool preview(GfxRenderer& renderer, const std::string& cachePath, const int spine, const int page,
+             const int contentTop) {
   int font = systemFontIdForPointSize(12);
   Section section(cachePath, spine, renderer);
   if (!section.loadSectionFileForPreview(&font)) {
@@ -38,10 +39,15 @@ bool preview(GfxRenderer& renderer, const std::string& cachePath, const int spin
   (void)right;
   (void)bottom;
 
-  const int x = left + settings.marginLeft;
-  const int y = std::max(top, top + settings.marginTop -
-                                   renderer.text.getGlyphTopInset(font, 'H', EpdFontFamily::REGULAR));
+  constexpr int outerMargin = 20;
+  const int x = std::max(outerMargin, left + settings.marginLeft);
+  const int naturalY = std::max(top, top + settings.marginTop -
+                                       renderer.text.getGlyphTopInset(font, 'H', EpdFontFamily::REGULAR));
+  const int y = contentTop >= 0 ? std::max(naturalY, contentTop) : naturalY;
   cached->render(renderer, font, FontManager::getNextFont(font), x, y, false, ImageRenderMode::OneBit);
+  renderer.rectangle.fill(0, 0, outerMargin, renderer.getScreenHeight(), false);
+  renderer.rectangle.fill(renderer.getScreenWidth() - outerMargin, 0, outerMargin, renderer.getScreenHeight(), false);
+  renderer.rectangle.fill(0, renderer.getScreenHeight() - outerMargin, renderer.getScreenWidth(), outerMargin, false);
   return true;
 }
 
