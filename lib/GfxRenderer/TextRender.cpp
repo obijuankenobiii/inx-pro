@@ -289,7 +289,7 @@ bool embeddedGlyphBitmapIsValid(const EpdFontData* fontData, const EpdGlyph* gly
 }
 
 int TextRender::getWidth(const int fontId, const char* text, const EpdFontFamily::Style style) const {
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   return getUntranslatedWidth(fontId, text, style);
 }
 
@@ -509,7 +509,7 @@ bool TextRender::supportsAntiAliasing(const int fontId) const {
 }
 
 int TextRender::getSmallCapsWidth(const int fontId, const char* text, const EpdFontFamily::Style style) const {
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   std::string visualText;
   text = prepareTextForFont(text, visualText, gfx, fontId, style);
   if (!text || *text == '\0' || findFontFamily(gfx, fontId) == nullptr) {
@@ -549,7 +549,7 @@ int TextRender::getSmallCapsWidth(const int fontId, const char* text, const EpdF
 
 int TextRender::getScaledWidth(const int fontId, const char* text, const uint8_t scalePct,
                                const EpdFontFamily::Style style) const {
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   std::string visualText;
   text = prepareTextForFont(text, visualText, gfx, fontId, style);
   if (!text || *text == '\0' || findFontFamily(gfx, fontId) == nullptr) {
@@ -590,7 +590,7 @@ std::string TextRender::truncate(const int fontId, const char* text, const int m
                                  const EpdFontFamily::Style style) const {
   if (!text || maxWidth <= 0) return "";
 
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   std::string item = text;
   const char* ellipsis = "...";
   int textWidth = getUntranslatedWidth(fontId, item.c_str(), style);
@@ -607,7 +607,7 @@ std::string TextRender::truncate(const int fontId, const char* text, const int m
 
 void TextRender::rotated90CW(const int fontId, const int x, const int y, const char* text, const bool black,
                              const EpdFontFamily::Style style) const {
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   std::string visualText;
   text = prepareTextForFont(text, visualText, gfx, fontId, style);
   if (text == nullptr || *text == '\0' || findFontFamily(gfx, fontId) == nullptr) {
@@ -710,7 +710,7 @@ void TextRender::rotated90CW(const int fontId, const int x, const int y, const c
 
 void TextRender::render(const int fontId, const int x, const int y, const char* text, const bool black,
                         const EpdFontFamily::Style style) const {
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   renderUntranslated(fontId, x, y, text, black, style);
 }
 
@@ -763,7 +763,7 @@ void TextRender::renderUntranslated(const int fontId, const int x, const int y, 
 
 void TextRender::renderGray(const int fontId, const int x, const int y, const char* text, const bool black,
                             const EpdFontFamily::Style style) const {
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   std::string visualText;
   text = prepareTextForFont(text, visualText, gfx, fontId, style);
   const int yPos = y + getFontAscenderSize(fontId);
@@ -818,7 +818,7 @@ int TextRender::renderScaledGray(const int fontId, const int x, const int y, con
 int TextRender::renderScaledInternal(const int fontId, const int x, const int y, const char* text,
                                      const uint8_t scalePct, const bool black,
                                      const EpdFontFamily::Style style, const bool gray) const {
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   std::string visualText;
   text = prepareTextForFont(text, visualText, gfx, fontId, style);
   if (text == nullptr || *text == '\0') {
@@ -875,7 +875,7 @@ int TextRender::renderScaledInternal(const int fontId, const int x, const int y,
 
 int TextRender::renderSmallCaps(const int fontId, const int x, const int y, const char* text, const bool black,
                                 const EpdFontFamily::Style style) const {
-  text = LanguageManager::translateText(text);
+  if (translationEnabled_) text = LanguageManager::translateText(text);
   if (text == nullptr || *text == '\0') {
     return x;
   }

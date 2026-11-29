@@ -2347,7 +2347,7 @@ void LocalServer::handleSettingsUpdate() const {
       const uint32_t optionCount = FontManager::readerFontFamilyOptionCount();
       SETTINGS.systemFontFamily = (v >= 0 && static_cast<uint32_t>(v) < optionCount)
                                       ? static_cast<uint8_t>(v)
-                                      : SystemSetting::MONTSERRAT;
+                                      : SystemSetting::LIBRON;
       changed = true;
     } else if (strcmp(key, "systemTextSize") == 0) {
       const int v = static_cast<int>(value);

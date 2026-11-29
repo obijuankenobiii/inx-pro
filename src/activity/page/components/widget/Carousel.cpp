@@ -139,42 +139,11 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
     const CoverBounds image = cropToFill ? CoverBounds{x, y, width, height}
                                          : fittedCoverBounds(book, x, y, width, height);
     auto renderImage = [&](const std::string& candidate) {
-      ImageDisplayCacheOptions targetCacheOptions;
-      targetCacheOptions.cropToFill = options.cropToFill;
-      targetCacheOptions.cropAnchor = static_cast<uint8_t>(std::lround(options.cropAnchorX * 255.0f));
-      targetCacheOptions.cropAnchorY = static_cast<uint8_t>(std::lround(options.cropAnchorY * 255.0f));
-      targetCacheOptions.mode = options.mode;
-      targetCacheOptions.renderPlane = static_cast<uint8_t>(renderer.getRenderMode());
-      targetCacheOptions.roundedOutside = options.roundedOutside;
-      targetCacheOptions.quality = options.quality;
-
-      ImageDisplayCacheOptions sourceCacheOptions = targetCacheOptions;
-      sourceCacheOptions.cropToFill = true;
-      sourceCacheOptions.cropAnchor = 128;
-      sourceCacheOptions.cropAnchorY = 128;
-      sourceCacheOptions.roundedOutside = BitmapRender::RoundedOutside::None;
-      sourceCacheOptions.cacheNamespace = ImageDisplayCacheNamespace::Book;
-
-      bool rendered = false;
-      bool resizedFromCache = false;
-      if (ImageDisplayCache::renderResizedFromCache(renderer, candidate, candidate, image.x, image.y, image.width,
-                                                     image.height, sourceCacheOptions, targetCacheOptions, false)) {
-        rendered = true;
-        resizedFromCache = true;
-      }
-      if (!rendered) {
-        ImageRender::Options fallbackOptions = options;
-        fallbackOptions.useDisplayCache = false;
-        fallbackOptions.asyncDisplayCache = false;
-        rendered = ImageRender::create(renderer, candidate).render(image.x, image.y, image.width, image.height,
-                                                                    fallbackOptions);
-      }
+      const bool rendered = ImageRender::create(renderer, candidate).render(image.x, image.y, image.width,
+                                                                             image.height, options);
       INX_SERIAL.printf("[%lu] [HOME][CAROUSEL] path=%s rect=%d,%d %dx%d defer=%d rendered=%d\n", millis(),
                         candidate.c_str(), image.x, image.y, image.width, image.height,
                         renderer.shouldDeferImageDecode() ? 1 : 0, rendered ? 1 : 0);
-      if (resizedFromCache) {
-        INX_SERIAL.printf("[%lu] [HOME][CAROUSEL] resized-cache target=%s\n", millis(), candidate.c_str());
-      }
       if (!rendered && !renderer.shouldDeferImageDecode()) failedThumbnailPaths().insert(candidate);
       return rendered;
     };

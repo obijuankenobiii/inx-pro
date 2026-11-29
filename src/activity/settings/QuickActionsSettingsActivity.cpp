@@ -15,6 +15,7 @@
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -23,10 +24,8 @@ constexpr int kSideMargin = 20;
 constexpr int kBottomMargin = 44;
 constexpr int kScrollCaretSize = 40;
 constexpr int kValueColumnRight = 30;
-constexpr int kHeaderToListGap = 10;
-
 int pageBodyTop() {
-  return navigation::Menu::topPadding + navigation::Menu::iconSize + 20 + kHeaderToListGap;
+  return SettingsListLayout::kHeaderContentTop;
 }
 
 ButtonBounds scrollCaretBounds(const GfxRenderer& renderer) {
@@ -179,13 +178,14 @@ void QuickActionsSettingsActivity::render() {
   renderer.clearScreen();
   const int screenW = renderer.getScreenWidth();
   const int screenH = renderer.getScreenHeight();
-  const int bodyTop = SubPage::header(renderer, "Quick Actions") + kHeaderToListGap;
+  const int bodyTop = SubPage::header(renderer, "Quick Actions") + SettingsListLayout::kHeaderToContentGap;
 
   const std::vector<uint8_t> actions = eligibleActions();
   const int total = static_cast<int>(actions.size());
   if (total == 0) {
     const int centerY = bodyTop + (screenH - bodyTop - 80) / 2;
-    renderer.text.centered(systemFontId(), centerY, "No actions available.", true, EpdFontFamily::BOLD);
+    renderer.text.centered(systemFontId(), centerY, LanguageManager::translateText("No actions available."), true,
+                           EpdFontFamily::BOLD);
     const auto hints = mappedInput.mapLabels("\xC2\xAB Back", "", "", "");
     renderer.displayBuffer();
     return;
@@ -209,7 +209,8 @@ void QuickActionsSettingsActivity::render() {
     const bool checked = (READER_SETTINGS.quickActionsMask & (1u << action)) != 0;
     const int font = systemFontId();
     const int titleY = y + (kRowH - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, kSideMargin, titleY, SystemSetting::readerButtonActionLabel(action), true,
+    renderer.text.render(font, kSideMargin, titleY,
+                         LanguageManager::translateText(SystemSetting::readerButtonActionLabel(action)), true,
                          EpdFontFamily::REGULAR);
     ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenW - kValueColumnRight, y, kRowH, false, checked);
     if (i + 1 < endIndex) {

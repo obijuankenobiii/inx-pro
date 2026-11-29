@@ -12,13 +12,6 @@
 
 #include <BoardConfig.h>
 
-
-
-
-
-
-
-
 #ifndef X4PRO_TONE_WHITE
 #define X4PRO_TONE_WHITE 0b00
 #endif
@@ -31,8 +24,6 @@
 #ifndef X4PRO_TONE_BLACK
 #define X4PRO_TONE_BLACK 0b00
 #endif
-
-
 #ifndef X4PRO_IMAGE_TONE_WHITE
 #define X4PRO_IMAGE_TONE_WHITE 0b11
 #endif
@@ -48,13 +39,6 @@
 
 const uint8_t* grayscaleCodeTable() {
   if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279) {
-
-
-
-
-
-
-
     static constexpr uint8_t kUc8279[4] = {
         X4PRO_IMAGE_TONE_WHITE,
         X4PRO_IMAGE_TONE_DARK,

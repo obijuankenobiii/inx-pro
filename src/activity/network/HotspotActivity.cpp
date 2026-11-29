@@ -15,6 +15,7 @@
 
 #include "activity/page/SubPage.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/ScreenComponents.h"
 
@@ -288,7 +289,7 @@ void HotspotActivity::render() const {
 
     int centerY = contentStart + (screenHeight - contentStart - BOTTOM_AREA_HEIGHT) / 2;
 
-    renderer.text.centered(systemFontId(), centerY, "Please wait...");
+    renderer.text.centered(systemFontId(), centerY, LanguageManager::translateText("Please wait..."));
 
     auto labels = mappedInput.mapLabels("« Back", "", "", "");
   } else if (state == HotspotState::ERROR) {
@@ -296,8 +297,9 @@ void HotspotActivity::render() const {
 
     int centerY = contentStart + (screenHeight - contentStart - BOTTOM_AREA_HEIGHT) / 2;
 
-    renderer.text.centered(systemFontId(), centerY - 20, "Could not start hotspot");
-    renderer.text.centered(systemFontId(), centerY + 10, "Press Back to try again");
+    renderer.text.centered(systemFontId(), centerY - 20,
+                           LanguageManager::translateText("Could not start hotspot"));
+    renderer.text.centered(systemFontId(), centerY + 10, LanguageManager::translateText("Press Back to try again"));
 
     auto labels = mappedInput.mapLabels("« Back", "", "", "");
   }
@@ -332,20 +334,34 @@ void HotspotActivity::renderServerRunning() const {
   const int webY = wifiY + stepStride;
   const int labelFont = systemFontIdForPointSize(8);
   const int titleFont = systemFontIdForPointSize(14);
-  const int bodyFont = systemFontId();
+  const int bodyFont = systemFontIdForPointSize(12);
   const int bodyLineHeight = renderer.text.getLineHeight(bodyFont);
   const int ipOffset = 61 + bodyLineHeight + 8;
+  const int textMaxWidth = std::max(1, qrX - textX - 20);
+  const int smallTextFont = systemFontIdForPointSize(8);
+  const std::string shownStep1 = renderer.text.truncate(
+      labelFont, LanguageManager::translateText("STEP 1"), textMaxWidth, EpdFontFamily::BOLD);
+  const std::string shownJoinWifi = renderer.text.truncate(
+      titleFont, LanguageManager::translateText("Join WiFi"), textMaxWidth, EpdFontFamily::BOLD);
+  const std::string shownStep2 = renderer.text.truncate(
+      labelFont, LanguageManager::translateText("STEP 2"), textMaxWidth, EpdFontFamily::BOLD);
+  const std::string shownOpenTransfer = renderer.text.truncate(
+      titleFont, LanguageManager::translateText("Open Transfer"), textMaxWidth, EpdFontFamily::BOLD);
 
-  renderer.text.render(labelFont, textX, wifiY, "STEP 1", true, EpdFontFamily::BOLD);
-  renderer.text.render(titleFont, textX, wifiY + 24, "Join WiFi", true, EpdFontFamily::BOLD);
-  renderer.text.render(bodyFont, textX, wifiY + 61, truncateString(connectedSSID, 20).c_str(), true);
-  renderer.text.render(systemFontIdForPointSize(8), textX, wifiY + ipOffset, connectedIP.c_str());
+  renderer.text.render(labelFont, textX, wifiY, shownStep1.c_str(), true, EpdFontFamily::BOLD);
+  renderer.text.render(titleFont, textX, wifiY + 24, shownJoinWifi.c_str(), true, EpdFontFamily::BOLD);
+  const std::string shownSsid = renderer.text.truncate(bodyFont, connectedSSID.c_str(), textMaxWidth);
+  const std::string shownIp = renderer.text.truncate(smallTextFont, connectedIP.c_str(), textMaxWidth);
+  renderer.text.render(bodyFont, textX, wifiY + 61, shownSsid.c_str(), true);
+  renderer.text.render(smallTextFont, textX, wifiY + ipOffset, shownIp.c_str());
   drawQRCode(qrX, wifiY, "WIFI:S:" + connectedSSID + ";;");
 
-  renderer.text.render(labelFont, textX, webY, "STEP 2", true, EpdFontFamily::BOLD);
-  renderer.text.render(titleFont, textX, webY + 24, "Open Transfer", true, EpdFontFamily::BOLD);
-  renderer.text.render(bodyFont, textX, webY + 61, hostnameUrl.c_str(), true);
-  renderer.text.render(systemFontIdForPointSize(8), textX, webY + ipOffset, ipUrl.c_str());
+  renderer.text.render(labelFont, textX, webY, shownStep2.c_str(), true, EpdFontFamily::BOLD);
+  renderer.text.render(titleFont, textX, webY + 24, shownOpenTransfer.c_str(), true, EpdFontFamily::BOLD);
+  const std::string shownHostname = renderer.text.truncate(bodyFont, hostnameUrl.c_str(), textMaxWidth);
+  const std::string shownWebIp = renderer.text.truncate(smallTextFont, ipUrl.c_str(), textMaxWidth);
+  renderer.text.render(bodyFont, textX, webY + 61, shownHostname.c_str(), true);
+  renderer.text.render(smallTextFont, textX, webY + ipOffset, shownWebIp.c_str());
   drawQRCode(qrX, webY, hostnameUrl);
 
   auto labels = mappedInput.mapLabels("« Back", "", "", "");

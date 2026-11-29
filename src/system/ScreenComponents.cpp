@@ -17,8 +17,9 @@
 
 #include "state/SystemSetting.h"
 #include "images/Back.h"
+#include "images/ArrowLeft.h"
 #include "images/Battery.h"
-#include "images/Charging.h"
+#include "images/BatteryLightning.h"
 #include "images/Library.h"
 #include "images/Recent.h"
 #include "images/Setting.h"
@@ -68,7 +69,7 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
                                    const bool showPercentage) {
 #ifdef SIMULATOR
   const uint16_t percentage = 100;
-  const bool charging = false;
+  const bool charging = gpio.isUsbConnected();
 #else
   const uint16_t percentage = gpio.getBatteryPercentage();
   const bool charging = gpio.isUsbConnected();
@@ -82,9 +83,8 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
                     (BATTERY_ICON_HEIGHT - renderer.text.getLineHeight(font)) / 2;
   renderer.text.render(font, left + BATTERY_ICON_WIDTH + BATTERY_TEXT_GAP, textY, percentageText.c_str());
 
-  if (!charging) {
-    renderer.bitmap.icon(BatteryIcon, left, top + BATTERY_ICON_TOP_OFFSET, BATTERY_ICON_WIDTH, BATTERY_ICON_HEIGHT);
-  }
+  const int iconTop = top + BATTERY_ICON_TOP_OFFSET;
+  renderer.bitmap.icon(BatteryIcon, left, iconTop, BATTERY_ICON_WIDTH, BATTERY_ICON_HEIGHT);
 
   const int bars = percentage >= 75 ? 4 : percentage >= 50 ? 3 : percentage >= 25 ? 2 : 1;
   constexpr int barHeight = 6;
@@ -95,11 +95,13 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
   renderer.rectangle.fill(left + firstBarX, barY, filledWidth, barHeight, true);
 
   if (charging) {
-    constexpr int chargingIconW = 40;
-    constexpr int chargingIconH = 40;
-    renderer.bitmap.icon(Charging, left + (BATTERY_ICON_WIDTH - chargingIconW) / 2,
-                         top + BATTERY_ICON_TOP_OFFSET + (BATTERY_ICON_HEIGHT - chargingIconH) / 2,
-                         chargingIconW, chargingIconH, BitmapRender::Orientation::None);
+    constexpr int lightningSourceSize = 20;
+    constexpr int lightningSize = 12;
+    constexpr int batteryBodyWidth = BATTERY_ICON_WIDTH - 4;
+    const int lightningX = left + (batteryBodyWidth - lightningSize) / 2;
+    const int lightningY = iconTop + (BATTERY_ICON_HEIGHT - lightningSize) / 2;
+    renderer.bitmap.iconScaled(BatteryLightning, lightningX, lightningY, lightningSourceSize, lightningSourceSize,
+                               lightningSize, lightningSize, BitmapRender::Orientation::None, true);
   }
 }
 
@@ -440,6 +442,7 @@ constexpr int kMenuBatteryRightMargin = 70;
 constexpr int kBottomMenuClockLeftMargin = 20;
 
 bool gBackVisible = false;
+bool gReaderLinkBackVisible = false;
 int gBackX = 0;
 int gBackY = 0;
 int gBackSize = 0;
@@ -455,11 +458,61 @@ void ScreenComponents::drawPageHeaderBackButton(const GfxRenderer& renderer, con
   gBackY = backY;
   gBackSize = kPageHeaderBackIconSize;
   gBackVisible = true;
+  gReaderLinkBackVisible = false;
+}
+
+void ScreenComponents::drawReaderLinkBackButton(const GfxRenderer& renderer) {
+  constexpr int radius = 35;
+  setReaderLinkBackButtonActive(renderer);
+  const int centerX = gBackX + radius;
+  const int centerY = gBackY + radius;
+  INX_SERIAL.printf("[%lu] [EPUB-LINK][BUTTON] render orientation=%d screen=%dx%d center=%d,%d rect=%d,%d %dx%d\n",
+                    millis(), static_cast<int>(renderer.getOrientation()), renderer.getScreenWidth(),
+                    renderer.getScreenHeight(), centerX, centerY, gBackX, gBackY, gBackSize, gBackSize);
+  renderer.circle.render(centerX, centerY, radius, true);
+  renderer.circle.render(centerX, centerY, radius - 2, false);
+  renderer.bitmap.icon(ArrowLeft, centerX - 20, centerY - 20, 40, 40);
+}
+
+void ScreenComponents::setReaderLinkBackButtonActive(const GfxRenderer& renderer) {
+  constexpr int radius = 35;
+  constexpr int rightMargin = 20;
+  constexpr int bottomMargin = 20;
+  const int centerX = renderer.getScreenWidth() - rightMargin - radius;
+  const int centerY = renderer.getScreenHeight() - bottomMargin - radius;
+  gBackX = centerX - radius;
+  gBackY = centerY - radius;
+  gBackSize = radius * 2;
+  gBackVisible = true;
+  gReaderLinkBackVisible = true;
+  INX_SERIAL.printf("[%lu] [EPUB-LINK][BUTTON] hit-register orientation=%d screen=%dx%d rect=%d,%d %dx%d\n",
+                    millis(), static_cast<int>(renderer.getOrientation()), renderer.getScreenWidth(),
+                    renderer.getScreenHeight(), gBackX, gBackY, gBackSize, gBackSize);
 }
 
 bool ScreenComponents::pageHeaderBackButtonVisible() { return gBackVisible; }
 
-void ScreenComponents::resetPageHeaderBackButton() { gBackVisible = false; }
+bool ScreenComponents::readerLinkBackButtonVisible() { return gReaderLinkBackVisible; }
+
+bool ScreenComponents::readerLinkBackButtonHit(const GfxRenderer& renderer, const int x, const int y) {
+  if (!gBackVisible || !gReaderLinkBackVisible) return false;
+  constexpr int radius = 35;
+  constexpr int rightMargin = 20;
+  constexpr int bottomMargin = 20;
+  constexpr int touchPadding = 120;
+  const int centerX = renderer.getScreenWidth() - rightMargin - radius;
+  const int centerY = renderer.getScreenHeight() - bottomMargin - radius;
+  return x >= centerX - radius - touchPadding && x < centerX + radius + touchPadding &&
+         y >= centerY - radius - touchPadding && y < centerY + radius + touchPadding;
+}
+
+void ScreenComponents::resetPageHeaderBackButton() {
+  if (gReaderLinkBackVisible) {
+    INX_SERIAL.printf("[%lu] [EPUB-LINK][BUTTON] reset visible=1\n", millis());
+  }
+  gBackVisible = false;
+  gReaderLinkBackVisible = false;
+}
 
 bool ScreenComponents::pageHeaderBackButtonHit(const int x, const int y) {
   return gBackVisible && x >= gBackX - 16 && x < gBackX + gBackSize + 16 && y >= gBackY - 12 &&

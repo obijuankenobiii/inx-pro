@@ -179,7 +179,7 @@ bool EpubAnnotationUi::focusAt(const int x, const int y) {
 }
 
 bool EpubAnnotationUi::startAt(EpubActivity& act, const int x, const int y) {
-  if (READER_SETTINGS.disableHighlight) {
+  if (READER_SETTINGS.disableHighlight || READER_SETTINGS.disableSwipeHighlight) {
     return false;
   }
   enter(act);
@@ -196,7 +196,8 @@ bool EpubAnnotationUi::startAt(EpubActivity& act, const int x, const int y) {
 }
 
 bool EpubAnnotationUi::handlePreEntryTouchGesture(EpubActivity& act) {
-  if (READER_SETTINGS.disableHighlight || mode_ || !act.epub || !act.section || !act.mappedInput.hasTouch()) {
+  if (READER_SETTINGS.disableHighlight || READER_SETTINGS.disableSwipeHighlight || mode_ || !act.epub ||
+      !act.section || !act.mappedInput.hasTouch()) {
     return false;
   }
 

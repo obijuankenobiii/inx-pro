@@ -10,13 +10,16 @@
 #include <GfxRenderer.h>
 #include <esp_heap_caps.h>
 
+#include <algorithm>
 #include <cstring>
+#include <string>
 
 #include "activity/page/SubPage.h"
 #include "KOReaderAuthActivity.h"
 #include "KOReaderCredentialStore.h"
 #include "activity/util/KeyboardEntryActivity.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 constexpr int LIST_ITEM_HEIGHT = SettingsListLayout::kRowHeight;
@@ -207,7 +210,8 @@ void KOReaderSettingsActivity::render() {
 
       int textY = itemY + (LIST_ITEM_HEIGHT - renderer.text.getLineHeight(systemFontId())) / 2;
 
-      renderer.text.render(systemFontId(), 20, textY, menuNames[i], !isSelected);
+      const int font = systemFontId();
+      const char* translatedLabel = LanguageManager::translateText(menuNames[i]);
 
       const char* status = "";
       if (i == 0) {
@@ -222,14 +226,23 @@ void KOReaderSettingsActivity::render() {
         status = KOREADER_STORE.hasCredentials() ? "" : "No credentials";
       }
 
-      if (strlen(status) > 0) {
-        int statusWidth = renderer.text.getWidth(systemFontId(), status);
-        renderer.text.render(systemFontId(), screenWidth - statusWidth - 40, textY, status,
-                             !isSelected);
+      const char* translatedStatus = LanguageManager::translateText(status);
+      const int statusWidth = translatedStatus && translatedStatus[0] != '\0'
+                                  ? renderer.text.getWidth(font, translatedStatus)
+                                  : 0;
+      const int valueRight = screenWidth - 40;
+      const int labelMaxWidth = statusWidth > 0
+                                    ? std::max(8, valueRight - 20 - statusWidth - 18)
+                                    : std::max(8, valueRight - 20);
+      const std::string labelText = renderer.text.truncate(font, translatedLabel ? translatedLabel : "",
+                                                           labelMaxWidth);
+      renderer.text.render(font, 20, textY, labelText.c_str(), !isSelected);
+      if (statusWidth > 0) {
+        renderer.text.render(font, valueRight - statusWidth, textY, translatedStatus, !isSelected);
       }
 
       if (i != 3) {
-        renderer.text.render(systemFontId(), screenWidth - 25, textY, "›", !isSelected);
+        renderer.text.render(font, screenWidth - 25, textY, "›", !isSelected);
       }
 
       if (i + 1 < MENU_ITEMS) {

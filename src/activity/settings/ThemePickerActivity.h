@@ -45,6 +45,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
         onBack_(std::move(onBack)), openSleepTheme_(openSleepTheme) {}
 
   void onEnter() override;
+  void onExit() override;
   void loop() override;
 
  private:
@@ -145,6 +146,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   void renderLayoutPicker();
   void renderWidgetPicker();
   void renderThemeActionPopup();
+  void pageThemeList(int delta);
   void renderWidgetPreview(HomeTheme::Widget widget, int x, int y, int width, int height, bool background,
                            HomeTheme::CarouselStyle style, bool showLabel, HomeTheme::CarouselLabelColor labelColor,
                            HomeTheme::CarouselShadowStyle shadowStyle, HomeTheme::HeatmapView heatmapView,
@@ -158,7 +160,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
                            bool carouselFullHeight, bool statisticsSummary, bool streakCompact, bool compact20,
                            bool sideBySideStats,
                            bool stackedHeatmapPreview = false, bool showEmptyAddLabel = false,
-                           int layoutSlot = -1);
+                           int layoutSlot = -1, bool widgetSelectorPreview = false);
   void renderDividerBorder(HomeTheme::Border border, int x, int y, int width);
   void renderBorder(HomeTheme::Border border, int x, int y, int width, int height);
   void handleTouch(int x, int y, bool longPress = false);
@@ -171,6 +173,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   void handleThemeAction(int action);
   void editTheme();
   void promoteSelectedOneByOneWidget();
+  void commitEditor();
   void saveEditorState();
   void saveEditorAndClose();
   void openWidgetPopup(int slot);
@@ -178,7 +181,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   void openBorderPopup(int slot);
   void openRatioPopup(int slot);
   void renderRatioPopup();
-  void applyRatioSelection(int ratio);
+  void applyRatioSelection(int selection);
   void openCarouselSettings(int slot);
   void openHeatmapSettings(int slot);
   void openTemperatureSettings(int slot);

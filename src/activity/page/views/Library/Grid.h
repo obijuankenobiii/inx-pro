@@ -23,6 +23,7 @@ class Grid final {
   void render() const;
   int currentPage() const { return page; }
   int totalPages() const { return pageCount(); }
+  void setPage(int value);
 
  private:
   static constexpr int itemsPerPage = 12;

@@ -7,6 +7,14 @@
 namespace {
 
 int gridRows(const HomeTheme::Layout layout) {
+  if (layout == HomeTheme::Layout::OneByFour || layout == HomeTheme::Layout::OneByFourTop40 ||
+      layout == HomeTheme::Layout::OneByFourSecond40 || layout == HomeTheme::Layout::OneByFourThird40 ||
+      layout == HomeTheme::Layout::OneByFourBottom40 || layout == HomeTheme::Layout::OneByFourFirstSecond30 ||
+      layout == HomeTheme::Layout::OneByFourFirstThird30 || layout == HomeTheme::Layout::OneByFourFirstBottom30 ||
+      layout == HomeTheme::Layout::OneByFourSecondThird30 || layout == HomeTheme::Layout::OneByFourSecondBottom30 ||
+      layout == HomeTheme::Layout::OneByFourThirdBottom30) {
+    return 4;
+  }
   return layout == HomeTheme::Layout::OneByThree || layout == HomeTheme::Layout::HalfTop ||
                  layout == HomeTheme::Layout::HalfMiddle || layout == HomeTheme::Layout::HalfBottom ||
                  layout == HomeTheme::Layout::HalfTop50 || layout == HomeTheme::Layout::HalfMiddle50 ||
@@ -30,6 +38,15 @@ bool isHalfStackLayout(const HomeTheme::Layout layout) {
          layout == HomeTheme::Layout::HalfBottom50Top30 || layout == HomeTheme::Layout::HalfBottom50Middle30;
 }
 
+bool isFourStackLayout(const HomeTheme::Layout layout) {
+  return layout == HomeTheme::Layout::OneByFour || layout == HomeTheme::Layout::OneByFourTop40 ||
+         layout == HomeTheme::Layout::OneByFourSecond40 || layout == HomeTheme::Layout::OneByFourThird40 ||
+         layout == HomeTheme::Layout::OneByFourBottom40 || layout == HomeTheme::Layout::OneByFourFirstSecond30 ||
+         layout == HomeTheme::Layout::OneByFourFirstThird30 || layout == HomeTheme::Layout::OneByFourFirstBottom30 ||
+         layout == HomeTheme::Layout::OneByFourSecondThird30 || layout == HomeTheme::Layout::OneByFourSecondBottom30 ||
+         layout == HomeTheme::Layout::OneByFourThirdBottom30;
+}
+
 int halfStackRowPercent(const HomeTheme::Layout layout, const int row) {
   if (layout == HomeTheme::Layout::HalfTop50) return row == 0 ? 50 : 25;
   if (layout == HomeTheme::Layout::HalfMiddle50) return row == 1 ? 50 : 25;
@@ -50,7 +67,7 @@ int halfStackRowPercent(const HomeTheme::Layout layout, const int row) {
 }
 
 bool isCompactLayout(const HomeTheme::Layout layout) {
-  return layout == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout);
+  return layout == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout) || isFourStackLayout(layout);
 }
 
 void halfStackRowHeights(const HomeTheme::Layout layout, const int areaH, const int gap, int heights[3]) {
@@ -99,8 +116,45 @@ int halfStackRowY(const HomeTheme::Layout layout, const int areaY, const int are
   return y;
 }
 
+int fourStackRowPercent(const HomeTheme::Layout layout, const int row) {
+  if (layout == HomeTheme::Layout::OneByFourTop40) return row == 0 ? 40 : 20;
+  if (layout == HomeTheme::Layout::OneByFourSecond40) return row == 1 ? 40 : 20;
+  if (layout == HomeTheme::Layout::OneByFourThird40) return row == 2 ? 40 : 20;
+  if (layout == HomeTheme::Layout::OneByFourBottom40) return row == 3 ? 40 : 20;
+  if (layout == HomeTheme::Layout::OneByFourFirstSecond30) return row < 2 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourFirstThird30) return row == 0 || row == 2 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourFirstBottom30) return row == 0 || row == 3 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourSecondThird30) return row == 1 || row == 2 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourSecondBottom30) return row == 1 || row == 3 ? 30 : 20;
+  if (layout == HomeTheme::Layout::OneByFourThirdBottom30) return row >= 2 ? 30 : 20;
+  return 25;
+}
+
+void fourStackRowHeights(const HomeTheme::Layout layout, const int areaH, const int gap, int heights[4]) {
+  const int availableHeight = std::max(0, areaH - gap * 3);
+  heights[0] = availableHeight * fourStackRowPercent(layout, 0) / 100;
+  heights[1] = availableHeight * fourStackRowPercent(layout, 1) / 100;
+  heights[2] = availableHeight * fourStackRowPercent(layout, 2) / 100;
+  heights[3] = availableHeight - heights[0] - heights[1] - heights[2];
+}
+
+int fourStackRowHeight(const HomeTheme::Layout layout, const int areaH, const int gap, const int row) {
+  int heights[4] = {0, 0, 0, 0};
+  fourStackRowHeights(layout, areaH, gap, heights);
+  return heights[std::min(3, std::max(0, row))];
+}
+
+int fourStackRowY(const HomeTheme::Layout layout, const int areaY, const int areaH, const int gap, const int row) {
+  int y = areaY;
+  for (int previous = 0; previous < row; ++previous) {
+    y += fourStackRowHeight(layout, areaH, gap, previous) + gap;
+  }
+  return y;
+}
+
 bool isMostCompactRow(const HomeTheme::Layout layout, const int slot) {
-  return isHalfStackLayout(layout) && halfStackRowPercent(layout, slot) <= 25;
+  return (isHalfStackLayout(layout) || isFourStackLayout(layout)) &&
+         (isFourStackLayout(layout) ? fourStackRowPercent(layout, slot) : halfStackRowPercent(layout, slot)) <= 25;
 }
 
 bool isHalfStack50Row(const HomeTheme::Layout layout, const int slot) {
@@ -160,6 +214,17 @@ void HomeWidgetLayout::render(const HomeTheme::Theme& theme, const int carouselI
       return;
     case HomeTheme::Layout::OneByTwo:
     case HomeTheme::Layout::OneByThree:
+    case HomeTheme::Layout::OneByFour:
+    case HomeTheme::Layout::OneByFourTop40:
+    case HomeTheme::Layout::OneByFourSecond40:
+    case HomeTheme::Layout::OneByFourThird40:
+    case HomeTheme::Layout::OneByFourBottom40:
+    case HomeTheme::Layout::OneByFourFirstSecond30:
+    case HomeTheme::Layout::OneByFourFirstThird30:
+    case HomeTheme::Layout::OneByFourFirstBottom30:
+    case HomeTheme::Layout::OneByFourSecondThird30:
+    case HomeTheme::Layout::OneByFourSecondBottom30:
+    case HomeTheme::Layout::OneByFourThirdBottom30:
     case HomeTheme::Layout::TwoByTwo:
     case HomeTheme::Layout::HalfTop:
     case HomeTheme::Layout::HalfMiddle:
@@ -312,10 +377,17 @@ HomeWidgetLayout::Grid HomeWidgetLayout::grid(const HomeTheme::Layout layout, co
 }
 
 HomeWidgetLayout::Bounds HomeWidgetLayout::slotBounds(const Grid& layout, const int slot) const {
-  if (isHalfStackLayout(layout.layout)) {
+  const bool fullHalfStack = isHalfStackLayout(layout.layout) && layout.rows == 3 && layout.slotRowOffset == 0;
+  const bool fullFourStack = isFourStackLayout(layout.layout) && layout.rows == 4 && layout.slotRowOffset == 0;
+  if (fullHalfStack) {
     const int row = std::min(2, std::max(0, slot));
     return {layout.areaX, halfStackRowY(layout.layout, layout.areaY, layout.areaH, layout.gap, row), layout.areaW,
             halfStackRowHeight(layout.layout, layout.areaH, layout.gap, row)};
+  }
+  if (fullFourStack) {
+    const int row = std::min(3, std::max(0, slot));
+    return {layout.areaX, fourStackRowY(layout.layout, layout.areaY, layout.areaH, layout.gap, row), layout.areaW,
+            fourStackRowHeight(layout.layout, layout.areaH, layout.gap, row)};
   }
   const int cellWidth = (layout.areaW - layout.gap * (layout.columns - 1)) / layout.columns;
   const int cellHeight = (layout.areaH - layout.gap * (layout.rows - 1)) / layout.rows;
@@ -453,7 +525,8 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
     case HomeTheme::Widget::TodaysReading:
       todaysReading_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout, mostCompactRow,
                             theme.layout == HomeTheme::Layout::OneByThree ||
-                                (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30));
+                                (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
+                                (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30));
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout,
@@ -497,7 +570,8 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                       compactWidgetLayout && !mostCompactRow, mostCompactRow,
                       theme.layout == HomeTheme::Layout::OneByThree && navigation::Menu::bottomInset() > 0,
                       theme.layout == HomeTheme::Layout::OneByThree ||
-                          (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) < 40));
+                          (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) < 40) ||
+                          (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) < 40));
       }
       break;
     case HomeTheme::Widget::Library:
@@ -523,6 +597,31 @@ void HomeWidgetLayout::renderBorders(const HomeTheme::Theme& theme, const Grid& 
     for (int row = 1; row < 3; ++row) {
       const HomeTheme::Border border = theme.borders[row - 1];
       const int dividerY = halfStackRowY(layout.layout, layout.areaY, layout.areaH, layout.gap, row);
+      switch (border) {
+        case HomeTheme::Border::Subtle:
+          renderer_.line.render(layout.areaX, dividerY, layout.areaX + layout.areaW, dividerY, true,
+                                LineRender::Style::Dotted);
+          break;
+        case HomeTheme::Border::Normal:
+          renderer_.line.render(layout.areaX, dividerY, layout.areaX + layout.areaW, dividerY, true);
+          break;
+        case HomeTheme::Border::Thick:
+          for (int offset = -1; offset <= 1; ++offset) {
+            renderer_.line.render(layout.areaX, dividerY + offset, layout.areaX + layout.areaW, dividerY + offset,
+                                  true);
+          }
+          break;
+        case HomeTheme::Border::None:
+        default:
+          break;
+      }
+    }
+    return;
+  }
+  if (isFourStackLayout(theme.layout) && layout.columns == 1 && layout.rows == 4) {
+    for (int row = 1; row < 4; ++row) {
+      const HomeTheme::Border border = theme.borders[row - 1];
+      const int dividerY = fourStackRowY(layout.layout, layout.areaY, layout.areaH, layout.gap, row);
       switch (border) {
         case HomeTheme::Border::Subtle:
           renderer_.line.render(layout.areaX, dividerY, layout.areaX + layout.areaW, dividerY, true,

@@ -23,6 +23,7 @@
 #include "state/RecentBooks.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller);
@@ -102,8 +103,14 @@ void Home::menu() {
 
 void Home::title() const {
   const int font = systemFontIdForPointSize(16);
-  const int textY = navigation::Menu::topPadding + (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, navigation::Menu::leftMargin, textY, "Home", true, EpdFontFamily::BOLD);
+  const int textY = navigation::Menu::topPadding +
+                    (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2 - 2;
+  const char* translatedTitle = LanguageManager::translateText("Home");
+  const int availableWidth = std::max(8, headerStatusLeft() - 20 - navigation::Menu::leftMargin);
+  const std::string shownTitle = renderer.text.truncate(
+      font, translatedTitle ? translatedTitle : "", availableWidth, EpdFontFamily::BOLD);
+  renderer.text.render(font, navigation::Menu::leftMargin, textY, shownTitle.c_str(), true,
+                       EpdFontFamily::BOLD);
 }
 
 ButtonBounds Home::libraryButton() const {
@@ -484,7 +491,7 @@ void Home::popup() const {
   } else if (favoritePopupOpen) {
     items = {"Remove favorite"};
   } else {
-    items = {"View details", "Mark as completed", "Remove Recent", "Delete cache"};
+    items = {LanguageManager::translateText("View details"), "Mark as completed", "Remove Recent", "Delete cache"};
   }
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(items.size()));
   PopUp::background(renderer, box);

@@ -11,7 +11,7 @@
 
 #include "EpubActivity.h"
 #include "images/Close.h"
-#include "images/Refresh.h"
+#include "images/Rotate.h"
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
 #include "system/MappedInputManager.h"
@@ -22,6 +22,7 @@ constexpr int closeSize = 40;
 constexpr int closeMargin = 20;
 constexpr int closeHitPadding = 6;
 constexpr int buttonGap = 8;
+constexpr float bottomExitStartNy = 0.95f;
 
 int closeX(const GfxRenderer& renderer) {
   return renderer.getScreenWidth() - closeMargin - closeSize;
@@ -97,19 +98,25 @@ void EpubImageViewerUi::handleInput(EpubActivity& activity) {
 
   const MappedInputManager& input = activity.mappedInput;
   if (input.wasTouchSwipeLeftForRenderer(activity.renderer)) {
-    panForSwipe(activity, -1, 0);
+    pan(activity, -1, 0);
     return;
   }
   if (input.wasTouchSwipeRightForRenderer(activity.renderer)) {
-    panForSwipe(activity, 1, 0);
+    pan(activity, 1, 0);
     return;
   }
-  if (input.wasTouchSwipeUpForRenderer(activity.renderer)) {
-    close(activity);
+  float swipeStartNx = 0.0f;
+  float swipeStartNy = 0.0f;
+  if (input.wasTouchSwipeUpInScreen(activity.renderer, swipeStartNx, swipeStartNy)) {
+    if (swipeStartNy >= bottomExitStartNy) {
+      close(activity);
+    } else {
+      pan(activity, 0, -1);
+    }
     return;
   }
   if (input.wasTouchSwipeDownForRenderer(activity.renderer)) {
-    panForSwipe(activity, 0, 1);
+    pan(activity, 0, 1);
     return;
   }
 
@@ -167,7 +174,7 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   const auto present = [&] {
     buttons(activity);
 #if FREEINK_DEVICE_X4PRO
-    const HalDisplay::RefreshMode mode = isPng && cleanRefreshRequired ? HalDisplay::FULL_REFRESH
+    const HalDisplay::RefreshMode mode = isPng && cleanRefreshRequired ? HalDisplay::HALF_REFRESH
                                                                          : HalDisplay::FAST_REFRESH;
 #else
     const HalDisplay::RefreshMode mode = HalDisplay::FAST_REFRESH;
@@ -182,8 +189,6 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
     pageRasterReady = captureRasterCache(activity.renderer, pageImageX, pageImageY);
   }
 
-  activity.renderer.clearScreen(0xFF);
-
   ImageRender::Options options;
   options.mode = READER_SETTINGS.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
   options.quality = READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH;
@@ -191,6 +196,16 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   options.useDisplayCache = true;
   options.asyncDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
+
+  if (options.mode == ImageRenderMode::TwoBit) {
+    activity.renderer.resetTransientReaderState();
+  }
+  // The grayscale zoom pass clears its own draw planes after the HQ base is
+  // prepared. Clearing here would mark the B/W buffer dirty and Picco would
+  // issue an extra FAST_REFRESH before the image refresh.
+  if (!(options.mode == ImageRenderMode::TwoBit && zoomLevel > 1)) {
+    activity.renderer.clearScreen(0xFF);
+  }
 
   if (options.mode == ImageRenderMode::OneBit && rasterCache && fitWidth > 0 && fitHeight > 0 &&
       renderCachedZoom(activity, x, y, width, height)) {
@@ -203,10 +218,6 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
     return;
   }
 
-  if (options.mode == ImageRenderMode::TwoBit) {
-    activity.renderer.resetTransientReaderState();
-  }
-
   if (options.mode == ImageRenderMode::OneBit && pageRasterReady) {
     present();
     return;
@@ -214,27 +225,14 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
 
   const ImageRender image = ImageRender::create(activity.renderer, path);
   if (options.mode == ImageRenderMode::TwoBit) {
-    const bool useWindowedQuality = !isPng && options.quality && activity.renderer.supportsWindowedQuality();
-    options.allowWindowedQualityWithOverlay = useWindowedQuality;
-    const auto capturePlane = [this, &activity, x, y, width, height] {
-      if (zoomLevel == 1) {
-        captureGrayscalePlane(activity.renderer, x, y, width, height);
-      }
-    };
     const auto drawOverlay = [this, &activity, isPng, x, y, width, height] {
       if (!isPng && zoomLevel == 1) {
         captureGrayscalePlane(activity.renderer, x, y, width, height);
       }
       buttons(activity);
     };
-    if (useWindowedQuality) {
-      image.displayGrayscale(x, y, width, height, options, options.quality, capturePlane);
-    } else {
-      image.displayGrayscale(x, y, width, height, options, options.quality, drawOverlay);
-    }
-    if (useWindowedQuality) {
-      renderButtonsAfterWindow(activity);
-    }
+    options.allowWindowedQualityWithOverlay = false;
+    image.displayGrayscale(x, y, width, height, options, options.quality, drawOverlay);
   } else if (image.render(x, y, width, height, options)) {
     fitX = (screenWidth - fitWidth) / 2;
     fitY = (screenHeight - fitHeight) / 2;
@@ -311,7 +309,7 @@ bool EpubImageViewerUi::captureRasterCache(const GfxRenderer& renderer, const in
 bool EpubImageViewerUi::renderCachedZoom(EpubActivity& activity, const int x, const int y, const int width,
                                          const int height) const {
   if (!rasterCache || rasterWidth <= 0 || rasterHeight <= 0 || fitWidth <= 0 || fitHeight <= 0 || width <= 0 ||
-      height <= 0) {
+      height <= 0 || rasterWidth != fitWidth || rasterHeight != fitHeight) {
     return false;
   }
 
@@ -515,28 +513,6 @@ void EpubImageViewerUi::pan(EpubActivity& activity, const int x, const int y) {
   render(activity);
 }
 
-void EpubImageViewerUi::panForSwipe(EpubActivity& activity, const int x, const int y) {
-  int panStepX = x;
-  int panStepY = y;
-  switch (activity.renderer.getOrientation()) {
-    case GfxRenderer::Portrait:
-      break;
-    case GfxRenderer::LandscapeClockwise:
-      panStepX = -y;
-      panStepY = x;
-      break;
-    case GfxRenderer::PortraitInverted:
-      panStepX = -x;
-      panStepY = -y;
-      break;
-    case GfxRenderer::LandscapeCounterClockwise:
-      panStepX = y;
-      panStepY = -x;
-      break;
-  }
-  pan(activity, panStepX, panStepY);
-}
-
 void EpubImageViewerUi::clampPan(const int screenWidth, const int screenHeight) {
   const int imageWidth = fitWidth * zoomLevel;
   const int imageHeight = fitHeight * zoomLevel;
@@ -553,7 +529,7 @@ void EpubImageViewerUi::buttons(EpubActivity& activity) const {
   renderer.rectangle.fill(rotate - closeHitPadding, closeMargin - closeHitPadding,
                           closeSize * 2 + buttonGap + closeHitPadding * 2,
                           closeSize + closeHitPadding * 2, false);
-  renderer.bitmap.icon(Refresh, rotate, closeMargin, closeSize, closeSize);
+  renderer.bitmap.icon(Rotate, rotate, closeMargin, closeSize, closeSize);
   renderer.bitmap.icon(Close, close, closeMargin, closeSize, closeSize);
 }
 
@@ -572,28 +548,10 @@ bool EpubImageViewerUi::rotateAt(EpubActivity& activity, const int tapX, const i
 }
 
 void EpubImageViewerUi::mapTouch(EpubActivity& activity, const float nx, const float ny, int& x, int& y) const {
-  const int panelWidth = activity.renderer.getPanelWidth();
-  const int panelHeight = activity.renderer.getPanelHeight();
-  const int rawX = std::clamp(static_cast<int>(nx * panelHeight), 0, panelHeight - 1);
-  const int rawY = std::clamp(static_cast<int>(ny * panelWidth), 0, panelWidth - 1);
-  switch (activity.renderer.getOrientation()) {
-    case GfxRenderer::Portrait:
-      x = rawX;
-      y = rawY;
-      break;
-    case GfxRenderer::LandscapeClockwise:
-      x = panelWidth - 1 - rawY;
-      y = rawX;
-      break;
-    case GfxRenderer::PortraitInverted:
-      x = panelHeight - 1 - rawX;
-      y = panelWidth - 1 - rawY;
-      break;
-    case GfxRenderer::LandscapeCounterClockwise:
-      x = rawY;
-      y = panelHeight - 1 - rawX;
-      break;
-  }
+  x = std::clamp(static_cast<int>(nx * activity.renderer.getScreenWidth()), 0,
+                 activity.renderer.getScreenWidth() - 1);
+  y = std::clamp(static_cast<int>(ny * activity.renderer.getScreenHeight()), 0,
+                 activity.renderer.getScreenHeight() - 1);
 }
 
 void EpubImageViewerUi::restoreOrientation(EpubActivity& activity) const {

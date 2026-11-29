@@ -17,6 +17,7 @@
 #include "activity/page/components/global/Button.h"
 #include "activity/settings/CategorySettingsActivity.h"
 #include "activity/settings/ReaderPresetsActivity.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "state/SystemSetting.h"
 #include "system/FontManager.h"
 #include "system/Fonts.h"
@@ -29,7 +30,7 @@ extern void onGoToStatistics();
 
 namespace {
 
-constexpr int panelTabY = navigation::Menu::height + 10;
+constexpr int panelTabY = SettingsListLayout::kHeaderContentTop - 10;
 constexpr int panelTabHeight = Button::height + 25;
 constexpr int panelTabCount = 3;
 
@@ -100,30 +101,38 @@ std::vector<SettingInfo> buildSystemSettings() {
                                        GroupType::DEVICE_ADVANCED));
   settings.push_back(SettingInfo::Enum("Boot Mode", &SystemSetting::bootSetting, {"Recent Book", "Home"},
                                        GroupType::DEVICE_ADVANCED));
+  settings.push_back(SettingInfo::Action("Language", GroupType::DEVICE_ADVANCED));
+  settings.push_back(SettingInfo::Toggle("Turn off statistics", &SystemSetting::disableStatistics,
+                                         GroupType::DEVICE_ADVANCED));
+
+  settings.push_back(SettingInfo::Separator("Buttons", GroupType::BUTTONS));
 #if FREEINK_DEVICE_X4PRO
   settings.push_back(SettingInfo::Enum("Home Button", &SystemSetting::x4proHomeButton, {"Back", "Home"},
                                        {SystemSetting::X4PRO_HOME_BUTTON_BACK,
                                         SystemSetting::X4PRO_HOME_BUTTON_HOME},
-                                       GroupType::DEVICE_ADVANCED));
+                                       GroupType::BUTTONS));
+  settings.push_back(SettingInfo::Enum("Home Double Tap", &SystemSetting::x4proHomeDoubleTap,
+                                       {"Off", "Page Refresh", "Light On/Off"},
+                                       {SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE,
+                                        SystemSetting::X4PRO_HOME_DOUBLE_TAP_PAGE_REFRESH,
+                                        SystemSetting::X4PRO_HOME_DOUBLE_TAP_TOGGLE_LIGHT},
+                                       GroupType::BUTTONS));
 #endif
-  settings.push_back(SettingInfo::Action("Language", GroupType::DEVICE_ADVANCED));
 #if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO
   settings.push_back(SettingInfo::Enum("Flick page turn", &SystemSetting::shakePageTurn,
-                                       {"Off", "Normal", "Inverted"}, GroupType::DEVICE_ADVANCED));
+                                       {"Off", "Normal", "Inverted"}, GroupType::BUTTONS));
   settings.push_back(SettingInfo::Enum("Flick sensitivity", &SystemSetting::shakePageTurnSensitivity,
-                                       {"Low", "Normal", "High"}, GroupType::DEVICE_ADVANCED));
+                                       {"Low", "Normal", "High"}, GroupType::BUTTONS));
 #endif
   settings.push_back(SettingInfo::Enum("Power Button", &SystemSetting::shortPwrBtn,
                                        {"Sleep", "Refresh"},
                                        {SystemSetting::SHORT_PWRBTN::SLEEP,
                                         SystemSetting::SHORT_PWRBTN::PAGE_REFRESH},
-                                       GroupType::DEVICE_ADVANCED));
-  settings.push_back(SettingInfo::Toggle("Turn off statistics", &SystemSetting::disableStatistics,
-                                         GroupType::DEVICE_ADVANCED));
+                                       GroupType::BUTTONS));
 #if FREEINK_DEVICE_PICCO
   settings.push_back(SettingInfo::Enum("Toggle", &SystemSetting::piccoToggleMode,
                                        {"Light", "Power", "Dark mode", "Flick to turn"},
-                                       GroupType::DEVICE_ADVANCED));
+                                       GroupType::BUTTONS));
 #endif
 
   settings.push_back(SettingInfo::Separator("Actions", GroupType::DEVICE_ACTIONS));

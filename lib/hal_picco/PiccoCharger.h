@@ -46,11 +46,18 @@ bool matches(Bus& bus, uint8_t address) {
 }
 
 template <typename Bus>
+bool matchesAw3200x(Bus& bus) {
+  uint8_t chipId = 0;
+  return readRegister(bus, 0x49, 0x0a, chipId) && chipId == 0x49;
+}
+
+template <typename Bus>
 uint8_t findAddress(Bus& bus, uint8_t preferred) {
   if (matches(bus, preferred)) return preferred;
   for (uint8_t address = 1; address <= 7; ++address) {
     if (address != preferred && matches(bus, address)) return address;
   }
+  if (matchesAw3200x(bus)) return 0x49;
   return 0;
 }
 

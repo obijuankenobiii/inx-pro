@@ -34,10 +34,10 @@ class Menu {
     Apps,
   };
 
-  static constexpr int topPadding = (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO) ? 20 : 15;
+  static constexpr int topPadding = (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 20 : 15;
   static constexpr int iconSize = 40;
   static constexpr int leftMargin = 20;
-  static constexpr int bottomPadding = 10;
+  static constexpr int bottomPadding = (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 10 : 15;
   static constexpr int bottomSize = 70;
   static constexpr int bottomHeight = bottomSize + bottomPadding;
   static constexpr int height = topPadding + iconSize + bottomPadding;
@@ -87,6 +87,7 @@ class Menu {
   MappedInputManager::Button itemNextButton() const;
   void drawBattery(const GfxRenderer& renderer) const;
   void drawHeaderStatus(int rightMargin = 20) const;
+  int headerStatusLeft(int rightMargin = 20) const;
   virtual void navigateToSelectedMenu() {}
   void handleTabNavigation(bool leftPressed, bool rightPressed);
   bool handleTabBarTouch(MappedInputManager& mappedInput, const GfxRenderer& renderer);

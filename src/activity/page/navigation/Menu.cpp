@@ -8,11 +8,13 @@
 
 #include <Arduino.h>
 #include <GfxRenderer.h>
+#include <HalGPIO.h>
 
 #include <algorithm>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "images/Library.h"
 #include "images/Apps.h"
@@ -24,9 +26,12 @@
 #include "images/DeviceManagementCustomIcons.h"
 #include "activity/page/components/global/Sidebar.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/Bluetooth.h"
 #include "system/ScreenComponents.h"
+
+extern HalGPIO gpio;
 
 namespace {
 constexpr int regularItemCount = 6;
@@ -83,6 +88,20 @@ const Item hiddenItems[hiddenItemCount] = {
 
 const Item& itemForIndex(const int index) {
   return SETTINGS.hiddenMenu != 0 ? hiddenItems[index] : regularItems[index];
+}
+
+uint16_t currentBatteryPercentage() {
+#ifdef SIMULATOR
+  return 100;
+#else
+  return gpio.getBatteryPercentage();
+#endif
+}
+
+int batteryPercentageWidth(const GfxRenderer& renderer, const bool showPercentage) {
+  if (!showPercentage) return 0;
+  const std::string percentage = std::to_string(currentBatteryPercentage()) + "%";
+  return renderer.text.getWidth(systemFontIdForPointSize(8), percentage.c_str());
 }
 
 bool current(const navigation::Menu& menu, navigation::Menu::Action action);
@@ -198,7 +217,7 @@ MappedInputManager::Button Menu::itemNextButton() const { return MappedInputMana
 
 void Menu::drawBattery(const GfxRenderer& renderer) const {
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  const int textWidth = showPercentage ? renderer.text.getWidth(systemFontIdForPointSize(8), "100%") : 0;
+  const int textWidth = batteryPercentageWidth(renderer, showPercentage);
   const int width = showPercentage ? ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP + textWidth
                                    : ScreenComponents::BATTERY_ICON_WIDTH;
   const int x = renderer.getScreenWidth() - ScreenComponents::BATTERY_RIGHT_MARGIN - width;
@@ -211,13 +230,14 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
   if (isLightDrawerOpen()) return;
 #endif
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  const int textWidth = showPercentage ? menuRenderer.text.getWidth(systemFontIdForPointSize(8), "100%") : 0;
+  const int textWidth = batteryPercentageWidth(menuRenderer, showPercentage);
   const int batteryWidth = showPercentage
                                ? ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP + textWidth
                                : ScreenComponents::BATTERY_ICON_WIDTH;
 
 
-  constexpr int top = 22;
+  const int top = topPadding + (iconSize - ScreenComponents::BATTERY_ICON_HEIGHT) / 2 -
+                  ScreenComponents::BATTERY_ICON_TOP_OFFSET;
   const int right = menuRenderer.getScreenWidth() - rightMargin;
   constexpr int bluetoothIconSize = 24;
   constexpr int bluetoothBatteryGap = 10;
@@ -238,6 +258,34 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
                                    bluetoothIconSize, bluetoothIconSize);
   }
   ScreenComponents::drawBattery(menuRenderer, batteryLeft, top, showPercentage);
+}
+
+int Menu::headerStatusLeft(const int rightMargin) const {
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+  if (isLightDrawerOpen()) return menuRenderer.getScreenWidth() - rightMargin;
+#endif
+  const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
+  const int textWidth = batteryPercentageWidth(menuRenderer, showPercentage);
+  const int batteryWidth = showPercentage
+                               ? ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP + textWidth
+                               : ScreenComponents::BATTERY_ICON_WIDTH;
+  constexpr int clockBatteryGap = 10;
+  constexpr int bluetoothIconSize = 24;
+  constexpr int bluetoothBatteryGap = 10;
+  const int right = menuRenderer.getScreenWidth() - rightMargin;
+  int batteryRight = right;
+  if (SETTINGS.showMenuClock && !SETTINGS.hideMenuClock) {
+    const int clockFont = systemFontIdForPointSize(8);
+    const char* clockFormat = SETTINGS.sleepClockTimeFormat == SystemSetting::CLOCK_12_HOUR ? "00:00 PM" : "00:00";
+    batteryRight -= menuRenderer.text.getWidth(clockFont, clockFormat) + clockBatteryGap;
+  }
+  const int batteryLeft = batteryRight - batteryWidth;
+#if FREEINK_CAP_BLE_HID_HOST
+  if (bluetoothEnabled() && bluetoothRunning()) {
+    return batteryLeft - bluetoothBatteryGap - bluetoothIconSize;
+  }
+#endif
+  return batteryLeft;
 }
 
 void Menu::handleTabNavigation(const bool leftPressed, const bool rightPressed) {
@@ -295,10 +343,14 @@ void Menu::render() const {
 
 void Menu::title() const {
   const int font = systemFontIdForPointSize(16);
-  const int textY = topPadding + (iconSize - menuRenderer.text.getLineHeight(font)) / 2;
+  const int textY = topPadding + (iconSize - menuRenderer.text.getLineHeight(font)) / 2 - 2;
   const char* title = name();
   if (title && title[0] != '\0') {
-    menuRenderer.text.render(font, leftMargin, textY, title, true, EpdFontFamily::BOLD);
+    const char* translatedTitle = LanguageManager::translateText(title);
+    const int availableWidth = std::max(8, headerStatusLeft() - 20 - leftMargin);
+    const std::string shownTitle = menuRenderer.text.truncate(font, translatedTitle ? translatedTitle : "",
+                                                              availableWidth, EpdFontFamily::BOLD);
+    menuRenderer.text.render(font, leftMargin, textY, shownTitle.c_str(), true, EpdFontFamily::BOLD);
   }
 }
 
@@ -367,10 +419,14 @@ void Menu::popup() const {
       const int iconY = itemY + (Sidebar::rowHeight - hiddenSidebarIconSize) / 2;
       const int labelX = iconX + hiddenSidebarIconSize + hiddenSidebarIconLabelGap;
       const int labelY = itemY + (Sidebar::rowHeight - lineHeight) / 2;
+      const char* label = LanguageManager::translateText(itemForIndex(index).label);
+      const int labelWidth = std::max(8, drawerWidth - labelX - 20);
+      const std::string shownLabel = menuRenderer.text.truncate(labelFont, label ? label : "", labelWidth,
+                                                                 EpdFontFamily::REGULAR);
       menuRenderer.bitmap.iconScaled(itemForIndex(index).icon, iconX, iconY, hiddenSidebarIconSourceSize,
                                     hiddenSidebarIconSourceSize, hiddenSidebarIconSize, hiddenSidebarIconSize,
                                     BitmapRender::Orientation::None, active);
-      menuRenderer.text.render(labelFont, labelX, labelY, itemForIndex(index).label, !active,
+      menuRenderer.text.render(labelFont, labelX, labelY, shownLabel.c_str(), !active,
                                EpdFontFamily::REGULAR);
     }
   } else {

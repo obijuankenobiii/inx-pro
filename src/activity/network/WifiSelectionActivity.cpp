@@ -84,7 +84,8 @@ ButtonBounds landingRefreshBounds(const GfxRenderer& renderer, const bool hasNet
 }
 
 ButtonBounds connectedDisconnectBounds(const GfxRenderer& renderer) {
-  const int width = Button::width(renderer, "Disconnect", systemFontId());
+  const char* label = LanguageManager::translateText("Disconnect");
+  const int width = Button::width(renderer, label, systemFontId());
   return {renderer.getScreenWidth() - LANDING_ACTION_MARGIN - width,
           renderer.getScreenHeight() - LANDING_ACTION_MARGIN - Button::height, width, Button::height};
 }
@@ -143,6 +144,7 @@ void WifiSelectionActivity::onEnter() {
   enteredPassword.clear();
   usedSavedPassword = false;
   completionNotified = false;
+  defaultConnectionAttempted = false;
   forgetPromptSelection = 0;
   scanCancelled = false;
 
@@ -159,15 +161,32 @@ void WifiSelectionActivity::onEnter() {
   networkPage = 0;
   selectedNetworkVisible = !networks.empty();
 
+  if (autoConnectDefault && !WIFI_STORE.getCredentials().empty()) {
+    const WifiCredential* defaultCredential = WIFI_STORE.findCredential(WIFI_STORE.defaultSSID());
+    if (defaultCredential && !defaultCredential->ssid.empty()) {
+      selectedSSID = defaultCredential->ssid;
+      selectedRequiresPassword = !defaultCredential->password.empty();
+      enteredPassword = defaultCredential->password;
+      usedSavedPassword = true;
+      defaultConnectionAttempted = true;
+      state = WifiSelectionState::CONNECTING;
+      updateRequired = true;
 
+      const std::string currentSSID = WiFi.SSID().c_str();
+      if (WiFi.status() != WL_CONNECTED || currentSSID != selectedSSID) {
+        attemptConnection();
+      }
+      render();
+    }
+  }
 
-  if (!usesFileTransferLayout()) {
-    startWifiScan();
-  } else {
-
-
-    render();
-    updateRequired = false;
+  if (state != WifiSelectionState::CONNECTING) {
+    if (!usesFileTransferLayout()) {
+      startWifiScan();
+    } else {
+      render();
+      updateRequired = false;
+    }
   }
 
   const BaseType_t taskResult = xTaskCreateWithCaps(
@@ -317,8 +336,15 @@ void WifiSelectionActivity::scanTaskLoop() {
   if (renderingMutex && !scanCancelled) {
     xSemaphoreTake(renderingMutex, portMAX_DELAY);
     if (!scanCancelled) {
+      const std::string defaultSSID = WIFI_STORE.defaultSSID();
       networks = std::move(foundNetworks);
-      std::sort(networks.begin(), networks.end(), [](const WifiNetworkInfo& left, const WifiNetworkInfo& right) {
+      std::sort(networks.begin(), networks.end(), [&defaultSSID](const WifiNetworkInfo& left,
+                                                                 const WifiNetworkInfo& right) {
+        const bool leftDefault = !defaultSSID.empty() && left.ssid == defaultSSID;
+        const bool rightDefault = !defaultSSID.empty() && right.ssid == defaultSSID;
+        if (leftDefault != rightDefault) {
+          return leftDefault;
+        }
         if (left.hasSavedPassword != right.hasSavedPassword) {
           return left.hasSavedPassword;
         }
@@ -441,6 +467,11 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+    if (defaultConnectionAttempted) {
+      defaultConnectionAttempted = false;
+      startWifiScan();
+      return;
+    }
     connectionError = "Error: General failure";
     if (status == WL_NO_SSID_AVAIL) {
       connectionError = "Error: Network not found";
@@ -451,6 +482,11 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   if (millis() - connectionStartTime > 15000) {
+    if (defaultConnectionAttempted) {
+      defaultConnectionAttempted = false;
+      startWifiScan();
+      return;
+    }
     WiFi.disconnect();
     connectionError = "Error: Connection timeout";
     state = WifiSelectionState::CONNECTION_FAILED;
@@ -876,8 +912,9 @@ void WifiSelectionActivity::renderSavedNetworks(const int screenWidth, const int
                                HomeTheme::CarouselShadowStyle::Gray);
     renderer.rectangle.fill(cardX, listStartY, cardWidth, itemHeight, false, rounded);
     renderer.rectangle.render(cardX, listStartY, cardWidth, itemHeight, true, rounded);
-    const char* emptyText = state == WifiSelectionState::NETWORK_LIST ? "No networks found"
-                                                                       : "No saved Wi-Fi networks";
+    const char* emptyText = state == WifiSelectionState::NETWORK_LIST
+                                ? LanguageManager::translateText("No networks found")
+                                : LanguageManager::translateText("No saved Wi-Fi networks");
     renderer.text.centered(systemFontId(), listStartY + itemHeight / 2, emptyText);
   } else {
     for (int displayIndex = 0; displayIndex < maxVisibleNetworks; ++displayIndex) {
@@ -945,8 +982,10 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   const int bodyFont = systemFontId();
   const int labelFont = systemFontId();
   const int bodyLine = renderer.text.getLineHeight(bodyFont);
+  const int instructionFont = systemFontIdForPointSize(12);
+  const int instructionLine = renderer.text.getLineHeight(instructionFont);
   const int connectedCardHeight = LANDING_CARD_PADDING + TRANSFER_QR_SIZE +
-                                  (bodyLine * 4) + 18 + LANDING_CARD_PADDING;
+                                  (instructionLine * 4) + 14 + LANDING_CARD_PADDING;
   const int desiredCardHeight = state == WifiSelectionState::CONNECTING ? LIST_ITEM_HEIGHT
                                                                          : connectedCardHeight;
   const int cardHeight = std::max(1, std::min(panelHeight - LANDING_CARD_PADDING, desiredCardHeight));
@@ -957,7 +996,7 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, rounded);
 
   if (state == WifiSelectionState::CONNECTING) {
-    const std::string prefix = "Connecting to ";
+    const std::string prefix = LanguageManager::translateText("Connecting to ");
     const int innerWidth = std::max(1, cardWidth - 2 * LANDING_CARD_PADDING);
     const int prefixWidth = renderer.text.getWidth(bodyFont, prefix.c_str(), EpdFontFamily::REGULAR);
     const int ssidWidth = std::max(1, innerWidth - prefixWidth);
@@ -989,7 +1028,7 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   const int detailsY = contentY;
   const std::string ssidText = selectedSSID.empty() ? WiFi.SSID().c_str() : selectedSSID;
   const std::string wifiText = renderer.text.truncate(detailFont, ssidText.c_str(), detailsWidth);
-  const std::string ipText = connectedIP.empty() ? "Unavailable" : connectedIP;
+  const std::string ipText = connectedIP.empty() ? LanguageManager::translateText("Unavailable") : connectedIP;
   const std::string ipLine = "2. " + ipText;
 
   renderer.rectangle.fill(detailsX, detailsY, statusWidth, statusHeight, true);
@@ -1000,17 +1039,29 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   renderer.text.render(detailFont, detailsX, wifiY, wifiText.c_str(), true,
                        EpdFontFamily::REGULAR);
   const int headingY = qrY + TRANSFER_QR_SIZE + 8;
-  renderer.text.render(bodyFont, contentX, headingY, "Scan and connect", true, EpdFontFamily::BOLD);
-  const int instructionY = headingY + bodyLine + 2;
-  renderer.text.render(bodyFont, contentX, instructionY, "Connect to the following:", true,
+  const int instructionWidth = std::max(1, cardWidth - 2 * LANDING_CARD_PADDING);
+  const std::string shownHeading = renderer.text.truncate(
+      instructionFont, LanguageManager::translateText("Scan and connect"), instructionWidth, EpdFontFamily::BOLD);
+  const std::string shownInstruction = renderer.text.truncate(
+      instructionFont, LanguageManager::translateText("Connect to the following:"), instructionWidth,
+      EpdFontFamily::REGULAR);
+  const std::string shownTransferUrl = renderer.text.truncate(instructionFont, "1. http://inx.local", instructionWidth,
+                                                              EpdFontFamily::REGULAR);
+  const std::string shownIpLine = renderer.text.truncate(instructionFont, ipLine.c_str(), instructionWidth,
+                                                         EpdFontFamily::REGULAR);
+  renderer.text.render(instructionFont, contentX, headingY, shownHeading.c_str(), true,
+                       EpdFontFamily::BOLD);
+  const int instructionY = headingY + instructionLine + 2;
+  renderer.text.render(instructionFont, contentX, instructionY, shownInstruction.c_str(), true,
                        EpdFontFamily::REGULAR);
-  const int linkY = instructionY + bodyLine + 2;
-  renderer.text.render(bodyFont, contentX, linkY, "1. http://inx.local", true, EpdFontFamily::REGULAR);
-  renderer.text.render(bodyFont, contentX, linkY + bodyLine + 2, ipLine.c_str(), true,
+  const int linkY = instructionY + instructionLine + 2;
+  renderer.text.render(instructionFont, contentX, linkY, shownTransferUrl.c_str(), true, EpdFontFamily::REGULAR);
+  renderer.text.render(instructionFont, contentX, linkY + instructionLine + 2, shownIpLine.c_str(), true,
                        EpdFontFamily::REGULAR);
 
-  Button::render(renderer, disconnect, "Disconnect", true, systemFontId());
-  mappedInput.mapLabels("« Back", "Disconnect", "", "");
+  const char* disconnectLabel = LanguageManager::translateText("Disconnect");
+  Button::render(renderer, disconnect, disconnectLabel, true, systemFontId());
+  mappedInput.mapLabels("« Back", disconnectLabel, "", "");
 }
 
 void WifiSelectionActivity::drawQRCode(const int x, const int y, const std::string& data) const {

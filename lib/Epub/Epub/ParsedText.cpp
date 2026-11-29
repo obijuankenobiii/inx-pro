@@ -325,17 +325,17 @@ std::vector<uint16_t> ParsedText::calculateWordWidths(const GfxRenderer& rendere
           measureWordWidthForAlign(renderer, fontId, *wordsIt, *wordStylesIt, *bionicIt, smallCaps, verticalAlign));
     }
 
-    std::advance(wordsIt, 1);
-    std::advance(wordStylesIt, 1);
-    std::advance(bionicIt, 1);
+    ++wordsIt;
+    ++wordStylesIt;
+    ++bionicIt;
     if (smallCapsIt != wordSmallCaps.end()) {
-      std::advance(smallCapsIt, 1);
+      ++smallCapsIt;
     }
     if (verticalAlignIt != wordVerticalAlign.end()) {
-      std::advance(verticalAlignIt, 1);
+      ++verticalAlignIt;
     }
-    if (imgPathIt != wordImagePaths.end()) std::advance(imgPathIt, 1);
-    if (imgWIt != wordImageW.end()) std::advance(imgWIt, 1);
+    if (imgPathIt != wordImagePaths.end()) ++imgPathIt;
+    if (imgWIt != wordImageW.end()) ++imgWIt;
   }
 
   return wordWidths;

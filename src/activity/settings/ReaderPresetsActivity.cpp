@@ -15,7 +15,6 @@
 
 #include "../util/KeyboardEntryActivity.h"
 #include "GfxRenderer.h"
-#include "activity/page/components/global/Button.h"
 #include "activity/page/components/global/PopUp.h"
 #include "activity/page/components/global/Toggle.h"
 #include "images/Close.h"
@@ -28,20 +27,23 @@
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/ScreenComponents.h"
 
 namespace {
 constexpr int kRowValueRightInset = 30;
 constexpr int kNavigationRightInset = 24;
 constexpr int kEmbeddedListTopExtra = 30;
+constexpr int kPresetsOnlyListTopExtra = kEmbeddedListTopExtra - 5;
 constexpr int kPresetVisibleCount = 7;
 constexpr int kPresetListGap = 20;
 constexpr const char* kAddPresetButtonLabel = "New preset +";
+constexpr int kAddPresetRowHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
+constexpr int kAddPresetRowGap = 12;
+constexpr int kAddPresetCaretSize = 30;
 
-ButtonBounds addPresetButtonBounds(const GfxRenderer& renderer, const int rowHeight) {
-  const int width = Button::width(renderer, kAddPresetButtonLabel, systemFontId());
-  const int contentBottom = renderer.getScreenHeight() - navigation::Menu::bottomInset() - 20;
-  return {renderer.getScreenWidth() - kRowValueRightInset - width, contentBottom - rowHeight, width, rowHeight};
+int listTopExtra(const bool presetsOnly) {
+  return presetsOnly ? kPresetsOnlyListTopExtra : kEmbeddedListTopExtra;
 }
 
 void drawScrollBar(const GfxRenderer& renderer, const int x, const int y, const int height, const int total,
@@ -153,7 +155,8 @@ ReaderPresetsActivity::ReaderPresetsActivity(GfxRenderer& renderer, MappedInputM
 void ReaderPresetsActivity::onEnter() {
   READER_PRESETS.load();
   const int screenH = renderer.getScreenHeight();
-  const int listTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+  const int listTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                      listTopExtra(presetsOnly_);
   const int contentBottom = screenH - navigation::Menu::bottomInset() - 10;
 
 
@@ -163,10 +166,9 @@ void ReaderPresetsActivity::onEnter() {
     const int availableHeight = std::max(0, contentBottom - listTop);
     itemsPerPage_ = std::min(rows, std::max(1, availableHeight / listItemHeight_));
   } else {
-    const int presetListTop = listTop;
-    const int buttonTop = contentBottom - listItemHeight_;
+    const int presetListTop = listTop + kAddPresetRowHeight + kAddPresetRowGap;
     itemsPerPage_ = std::min(kPresetVisibleCount,
-                             std::max(1, (buttonTop - kPresetListGap - presetListTop) / listItemHeight_));
+                             std::max(1, (contentBottom - kPresetListGap - presetListTop) / listItemHeight_));
   }
   selectedRow_ = -1;
   scrollOffset_ = 0;
@@ -237,13 +239,35 @@ void ReaderPresetsActivity::render() {
   const int screenW = renderer.getScreenWidth();
   renderer.clearScreen(0xFF);
 
-  const int listTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
-  const int presetListTop = listTop;
+  const int listTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                      listTopExtra(presetsOnly_);
+  const int presetListTop = presetsOnly_ ? listTop + kAddPresetRowHeight + kAddPresetRowGap : listTop;
   std::vector<int> navigationDividerYs;
 
   if (presetsOnly_) {
-    const ButtonBounds button = addPresetButtonBounds(renderer, listItemHeight_);
-    Button::render(renderer, button, kAddPresetButtonLabel, false, systemFontId());
+    const int font = systemFontId();
+    const int smallFont = systemFontIdForPointSize(8);
+    const int titleY = listTop + 20;
+    const int titleHeight = renderer.text.getLineHeight(font);
+    const int textWidth = std::max(8, screenW - 20 - kAddPresetCaretSize - 28);
+    const char* title = LanguageManager::translateText(kAddPresetButtonLabel);
+    const char* subtitle = LanguageManager::translateText("Create a new reader preset");
+    const std::string shownTitle = renderer.text.truncate(font, title ? title : "", textWidth,
+                                                          EpdFontFamily::REGULAR);
+    const std::string shownSubtitle = renderer.text.truncate(smallFont, subtitle ? subtitle : "", textWidth,
+                                                             EpdFontFamily::REGULAR);
+    renderer.rectangle.fill(0, listTop, screenW, kAddPresetRowHeight,
+                            static_cast<int>(GfxRenderer::FillTone::Paper));
+    renderer.text.render(font, 20, titleY, shownTitle.c_str(), true, EpdFontFamily::REGULAR);
+    renderer.text.renderGray(smallFont, 20, titleY + titleHeight + 4, shownSubtitle.c_str(), true,
+                             EpdFontFamily::REGULAR);
+    renderer.bitmap.icon(LibraryFilterRight, screenW - 20 - kAddPresetCaretSize,
+                         listTop + (kAddPresetRowHeight - kAddPresetCaretSize) / 2,
+                         kAddPresetCaretSize, kAddPresetCaretSize);
+    const int dividerY = listTop + kAddPresetRowHeight + kAddPresetRowGap / 2;
+    renderer.line.render(SettingsListLayout::kDividerInset, dividerY,
+                         screenW - SettingsListLayout::kDividerInset, dividerY, true,
+                         LineRender::Style::Dotted);
   }
 
   const int rows = rowCount();
@@ -281,13 +305,29 @@ void ReaderPresetsActivity::render() {
         label = "Seamless chapters";
         toggleChecked = READER_SETTINGS.seamlessChapters != 0;
       }
-      renderer.text.render(systemFontId(), 20, textY, label, isSelected ? 0 : 1);
+      const char* translatedLabel = LanguageManager::translateText(label);
+      const int valueRight = screenW - kRowValueRightInset;
+      int labelRight = valueRight;
+      std::string shownValue;
+      if (isToggle) {
+        labelRight = valueRight - Toggle::width;
+      } else {
+        const char* translatedValue = LanguageManager::translateText(value);
+        shownValue = renderer.text.truncate(systemFontId(), translatedValue ? translatedValue : "",
+                                            std::max(8, screenW / 2 - 20), EpdFontFamily::REGULAR);
+        labelRight = valueRight - renderer.text.getWidth(systemFontId(), shownValue.c_str(),
+                                                         EpdFontFamily::REGULAR);
+      }
+      const std::string shownLabel = renderer.text.truncate(
+          systemFontId(), translatedLabel ? translatedLabel : "", std::max(8, labelRight - 20 - 20),
+          EpdFontFamily::REGULAR);
+      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
       if (isToggle) {
         ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenW - kRowValueRightInset, itemY, listItemHeight_,
                                                    isSelected, toggleChecked);
       } else {
-        const int valueW = renderer.text.getWidth(systemFontId(), value);
-        renderer.text.render(systemFontId(), screenW - kRowValueRightInset - valueW, textY, value,
+        const int valueW = renderer.text.getWidth(systemFontId(), shownValue.c_str(), EpdFontFamily::REGULAR);
+        renderer.text.render(systemFontId(), valueRight - valueW, textY, shownValue.c_str(),
                              isSelected ? 0 : 1);
       }
       if (hasNextItem) {
@@ -302,8 +342,11 @@ void ReaderPresetsActivity::render() {
       renderer.rectangle.fill(
           0, itemY, screenW, listItemHeight_,
           isSelected ? static_cast<int>(GfxRenderer::FillTone::Ink) : static_cast<int>(GfxRenderer::FillTone::Paper));
-      const char* label = "Button & Gestures";
-      renderer.text.render(systemFontId(), 20, textY, label, isSelected ? 0 : 1);
+      const char* label = LanguageManager::translateText("Button & Gestures");
+      const std::string shownLabel = renderer.text.truncate(systemFontId(), label ? label : "",
+                                                             std::max(8, screenW - 20 - 20 - 40),
+                                                             EpdFontFamily::REGULAR);
+      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
       renderOpenNavigationIcon(renderer, screenW, itemY, listItemHeight_, isSelected);
       if (hasNextItem) {
         navigationDividerYs.push_back(itemY + listItemHeight_ - 1);
@@ -315,8 +358,11 @@ void ReaderPresetsActivity::render() {
       renderer.rectangle.fill(
           0, itemY, screenW, listItemHeight_,
           isSelected ? static_cast<int>(GfxRenderer::FillTone::Ink) : static_cast<int>(GfxRenderer::FillTone::Paper));
-      const char* label = "Font";
-      renderer.text.render(systemFontId(), 20, textY, label, isSelected ? 0 : 1);
+      const char* label = LanguageManager::translateText("Font");
+      const std::string shownLabel = renderer.text.truncate(systemFontId(), label ? label : "",
+                                                             std::max(8, screenW - 20 - 20 - 40),
+                                                             EpdFontFamily::REGULAR);
+      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
       renderOpenNavigationIcon(renderer, screenW, itemY, listItemHeight_, isSelected);
       if (hasNextItem) {
         navigationDividerYs.push_back(itemY + listItemHeight_ - 1);
@@ -329,16 +375,25 @@ void ReaderPresetsActivity::render() {
         isSelected ? static_cast<int>(GfxRenderer::FillTone::Ink) : static_cast<int>(GfxRenderer::FillTone::Paper));
     const int presetIndex = presetIndexForRow(rowIndex);
     const std::string name = READER_PRESETS.nameOf(presetIndex);
-    renderer.text.render(systemFontId(), 20, textY, name.c_str(), isSelected ? 0 : 1);
+    const int valueRight = screenW - kRowValueRightInset;
+    int labelRight = valueRight - Toggle::width;
+    std::string shownTag;
     if (presetIndex == 0) {
-      const char* tag = "Default";
-      const int tagW = renderer.text.getWidth(systemFontId(), tag);
-      renderer.text.render(systemFontId(), screenW - kRowValueRightInset - tagW, textY, tag,
+      const char* tag = LanguageManager::translateText("Default");
+      shownTag = renderer.text.truncate(systemFontId(), tag ? tag : "", std::max(8, screenW / 3),
+                                        EpdFontFamily::REGULAR);
+      const int tagW = renderer.text.getWidth(systemFontId(), shownTag.c_str(), EpdFontFamily::REGULAR);
+      labelRight = valueRight - tagW;
+      renderer.text.render(systemFontId(), valueRight - tagW, textY, shownTag.c_str(),
                            isSelected ? 0 : 1);
     } else {
       Toggle::render(renderer, screenW - kRowValueRightInset, itemY, listItemHeight_,
                      READER_PRESETS.isPresetDefault(presetIndex), isSelected);
     }
+    const std::string shownName = renderer.text.truncate(systemFontId(), name.c_str(),
+                                                         std::max(8, labelRight - 20 - 20),
+                                                         EpdFontFamily::REGULAR);
+    renderer.text.render(systemFontId(), 20, textY, shownName.c_str(), isSelected ? 0 : 1);
     if (hasNextItem) {
       renderer.line.render(SettingsListLayout::kDividerInset, itemY + listItemHeight_ - 1,
                            screenW - SettingsListLayout::kDividerInset, itemY + listItemHeight_ - 1, true,
@@ -447,7 +502,8 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
   }
 
   if (mappedInput.hasTouch() && (mappedInput.wasTouchSwipeUp() || mappedInput.wasTouchSwipeDown())) {
-    const int contentTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+    const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                           listTopExtra(presetsOnly_);
     const PopUpBounds box = PopUp::bounds(renderer, optionCount, contentTop);
     const int maxScroll = std::max(0, optionCount - box.rows);
     if (mappedInput.wasTouchSwipeUp()) {
@@ -471,7 +527,8 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int screenW = renderer.getScreenWidth();
       const int screenH = renderer.getScreenHeight();
-      const int contentTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+      const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                             listTopExtra(presetsOnly_);
       const PopUpBounds box = PopUp::bounds(renderer, optionCount, contentTop);
       const int tapX = static_cast<int>(tapNx * screenW);
       const int tapY = static_cast<int>(tapNy * screenH);
@@ -503,7 +560,8 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
   }
 
   if (mappedInput.wasPressed(readerSettingsItemPrevButton())) {
-    const int contentTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+      const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                             listTopExtra(presetsOnly_);
     const int visibleRows = PopUp::bounds(renderer, optionCount, contentTop).rows;
     actionSelectorSel_ = (actionSelectorSel_ - 1 + optionCount) % optionCount;
     if (actionSelectorSel_ < actionSelectorScroll_) actionSelectorScroll_ = actionSelectorSel_;
@@ -514,7 +572,8 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
     return;
   }
   if (mappedInput.wasPressed(readerSettingsItemNextButton())) {
-    const int contentTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+      const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                             listTopExtra(presetsOnly_);
     const int visibleRows = PopUp::bounds(renderer, optionCount, contentTop).rows;
     actionSelectorSel_ = (actionSelectorSel_ + 1) % optionCount;
     if (actionSelectorSel_ < actionSelectorScroll_) actionSelectorScroll_ = actionSelectorSel_;
@@ -529,7 +588,8 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
 void ReaderPresetsActivity::renderActionSelectorOverlay() {
   if (embedded_) updateRequired_ = true;
   const int optionCount = static_cast<int>(selectorOptions_.size());
-  const int contentTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+  const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                          listTopExtra(presetsOnly_);
   if (optionCount <= 0) return;
   const PopUpBounds box = PopUp::bounds(renderer, optionCount, contentTop);
   PopUp::background(renderer, box);
@@ -695,12 +755,11 @@ void ReaderPresetsActivity::handleListInput() {
       const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
 
-      const int listTop = navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
-      const int presetListTop = listTop;
+      const int listTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                          listTopExtra(presetsOnly_);
+      const int presetListTop = presetsOnly_ ? listTop + kAddPresetRowHeight + kAddPresetRowGap : listTop;
       if (presetsOnly_) {
-        const ButtonBounds button = addPresetButtonBounds(renderer, listItemHeight_);
-        if (tapX >= button.x && tapX < button.x + button.width && tapY >= button.y &&
-            tapY < button.y + button.height) {
+        if (tapY >= listTop && tapY < listTop + kAddPresetRowHeight) {
           openEditor(-1);
           return;
         }

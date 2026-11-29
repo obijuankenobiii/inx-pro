@@ -24,6 +24,7 @@ class HalGPIO {
 
 
   void restoreTouchBusSettings();
+  bool hasAlternateCharger() const { return alternateCharger_; }
   void update();
   void injectOneShotPress(uint8_t buttonIndex);
   bool isPressed(uint8_t buttonIndex) const;
@@ -95,6 +96,7 @@ class HalGPIO {
   mutable unsigned long batteryLastLogMs = 0;
   mutable int16_t batteryLastLoggedCharger = -2;
   mutable bool chargerProbeLogged = false;
+  bool alternateCharger_ = false;
   bool motionSensorInitialized = false;
   bool motionGestureInProgress = false;
   unsigned long motionLastPollMs = 0;

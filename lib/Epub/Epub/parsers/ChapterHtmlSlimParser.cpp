@@ -127,6 +127,8 @@ void collectCssUsage(CssParser::UsageFilter& filter, const std::string& tagLower
   addSortedUnique(filter.tags, "body");
   addSortedUnique(filter.tags, "html");
   addSortedUnique(filter.tags, "img");
+  addSortedUnique(filter.tags, "figure");
+  addSortedUnique(filter.tags, "figcaption");
   addSortedUnique(filter.tags, "table");
   addSortedUnique(filter.tags, "td");
   addSortedUnique(filter.tags, "th");
@@ -342,7 +344,8 @@ bool hasDropCapHint(const std::string& classAttr, const std::string& idAttr, con
 
 
 
-  const bool explicitClass = hasClassTokenPrefix(classAttr, "dropcap") ||
+  const bool explicitClass = hasExactClassToken(classAttr, "drop") ||
+                             hasClassTokenPrefix(classAttr, "dropcap") ||
                              hasClassTokenPrefix(classAttr, "drop-cap") ||
                              hasClassTokenPrefix(classAttr, "initial-letter");
   const std::string loweredId = [&idAttr]() {
@@ -514,7 +517,8 @@ bool isSceneBreakMarker(const std::string& text, std::string* markerText) {
 
 }
 
-const char* BLOCK_TAGS[] = {"p", "li", "ol", "ul", "div", "section", "nav", "br", "blockquote", "tr", "table"};
+const char* BLOCK_TAGS[] = {"p", "li", "ol", "ul", "div", "section", "nav", "br", "blockquote", "figure",
+                            "figcaption", "tr", "table"};
 constexpr int NUM_BLOCK_TAGS = sizeof(BLOCK_TAGS) / sizeof(BLOCK_TAGS[0]);
 
 const char* BOLD_TAGS[] = {"b", "strong"};
@@ -620,6 +624,7 @@ void ChapterHtmlSlimParser::resetStructuralStateForParsePass() {
   currentFootnoteTarget.clear();
   listNoIndentDepths_.clear();
   inHeader = false;
+  currentDecorativeDivider_ = false;
   inDropCap = false;
   dropCapDepth = INT_MAX;
   dropCapConsumeWholeContainer = false;
@@ -1382,6 +1387,7 @@ void ChapterHtmlSlimParser::addTableToPage() {
   std::vector<std::vector<PageTable::Cell>> pageRows;
   std::vector<uint16_t> pageRowHeights;
   int pageTableHeight = 1;
+  const int tableBottomGap = std::max(1, lineHeight / 2);
 
   auto emitCurrentPageTable = [&]() {
     if (pageRows.empty()) {
@@ -1390,7 +1396,7 @@ void ChapterHtmlSlimParser::addTableToPage() {
     if (!currentPage) {
       currentPage.reset(new Page());
     }
-    if (currentPageNextY + pageTableHeight > viewportHeight && currentPage && !currentPage->elements.empty()) {
+    if (currentPageNextY + pageTableHeight + tableBottomGap > viewportHeight && currentPage && !currentPage->elements.empty()) {
       completeCurrentPage();
       currentPage.reset(new Page());
       currentPageNextY = 0;
@@ -1404,10 +1410,33 @@ void ChapterHtmlSlimParser::addTableToPage() {
     pageTableHeight = 1;
   };
 
+  auto completeTablePage = [&]() {
+    emitCurrentPageTable();
+    if (currentPage && !currentPage->elements.empty()) {
+      completeCurrentPage();
+      currentPage.reset(new Page());
+      currentPageNextY = 0;
+    }
+  };
+
+  auto addTableRow = [&](std::vector<PageTable::Cell> renderedRow) {
+    int rowHeight = lineHeight + 2 * kCellPadY;
+    for (const auto& cell : renderedRow) {
+      rowHeight = std::max(rowHeight, static_cast<int>(cell.lines.size()) * lineHeight + 2 * kCellPadY);
+    }
+    const int projectedHeight = pageTableHeight + rowHeight + (pageRows.empty() ? 0 : 1);
+    if (currentPageNextY + projectedHeight + tableBottomGap > viewportHeight) {
+      completeTablePage();
+    }
+    pageTableHeight += rowHeight + (pageRows.empty() ? 0 : 1);
+    pageRows.push_back(std::move(renderedRow));
+    pageRowHeights.push_back(static_cast<uint16_t>(rowHeight));
+  };
+
   for (const auto& row : tableRows_) {
     std::vector<PageTable::Cell> renderedRow;
     renderedRow.reserve(row.size());
-    int rowHeight = lineHeight + 2 * kCellPadY;
+    size_t rowLineCount = 1;
     size_t gridCol = 0;
     for (const auto& source : row) {
       if (gridCol >= columnCount) {
@@ -1425,24 +1454,45 @@ void ChapterHtmlSlimParser::addTableToPage() {
       cell.header = source.header;
       cell.colspan = static_cast<uint16_t>(span);
       cell.lines = wrapCell(source, spannedWidth);
-      rowHeight = std::max(rowHeight, static_cast<int>(cell.lines.size()) * lineHeight + 2 * kCellPadY);
+      rowLineCount = std::max(rowLineCount, cell.lines.size());
       renderedRow.push_back(std::move(cell));
       gridCol += span;
     }
 
-    const int projectedHeight = pageTableHeight + rowHeight + (pageRows.empty() ? 0 : 1);
-    if (currentPageNextY + projectedHeight > viewportHeight) {
-      emitCurrentPageTable();
-      if (currentPage && !currentPage->elements.empty()) {
-        completeCurrentPage();
-        currentPage.reset(new Page());
-        currentPageNextY = 0;
-      }
+    const int fullRowHeight = static_cast<int>(rowLineCount) * lineHeight + 2 * kCellPadY;
+    const int maxFreshPageHeight = viewportHeight - tableBottomGap - 1;
+    if (fullRowHeight <= maxFreshPageHeight) {
+      addTableRow(std::move(renderedRow));
+      continue;
     }
 
-    pageTableHeight += rowHeight + (pageRows.empty() ? 0 : 1);
-    pageRows.push_back(std::move(renderedRow));
-    pageRowHeights.push_back(static_cast<uint16_t>(rowHeight));
+    completeTablePage();
+    const int maxFragmentLines = std::max(1, (maxFreshPageHeight - 2 * kCellPadY) / lineHeight);
+    size_t lineOffset = 0;
+    while (lineOffset < rowLineCount) {
+      const size_t fragmentLineCount =
+          std::min(rowLineCount - lineOffset, static_cast<size_t>(maxFragmentLines));
+      std::vector<PageTable::Cell> fragment;
+      fragment.reserve(renderedRow.size());
+      for (const auto& cell : renderedRow) {
+        PageTable::Cell fragmentCell;
+        fragmentCell.header = cell.header;
+        fragmentCell.colspan = cell.colspan;
+        if (lineOffset < cell.lines.size()) {
+          const size_t availableLines = cell.lines.size() - lineOffset;
+          const size_t copiedLines = std::min(fragmentLineCount, availableLines);
+          fragmentCell.lines.insert(fragmentCell.lines.end(), cell.lines.begin() + lineOffset,
+                                    cell.lines.begin() + lineOffset + copiedLines);
+        }
+        fragment.push_back(std::move(fragmentCell));
+      }
+
+      addTableRow(std::move(fragment));
+      lineOffset += fragmentLineCount;
+      if (lineOffset < rowLineCount) {
+        completeTablePage();
+      }
+    }
   }
 
   emitCurrentPageTable();
@@ -1599,11 +1649,11 @@ std::string ChapterHtmlSlimParser::classifyFootnoteLink(const XML_Char** atts) c
     return "";
   }
   const size_t hashPos = href.find('#');
-  if (hashPos == std::string::npos || hashPos + 1 >= href.size()) {
+  const std::string hrefPath = hashPos == std::string::npos ? href : href.substr(0, hashPos);
+  const std::string fragmentId = hashPos == std::string::npos ? "" : href.substr(hashPos + 1);
+  if (hrefPath.empty() && fragmentId.empty()) {
     return "";
   }
-  const std::string hrefPath = href.substr(0, hashPos);
-  const std::string fragmentId = href.substr(hashPos + 1);
 
   const bool highConfidence = containsAsciiInsensitive(epubType, "noteref") ||
                               containsAsciiInsensitive(role, "noteref") ||
@@ -1615,17 +1665,20 @@ std::string ChapterHtmlSlimParser::classifyFootnoteLink(const XML_Char** atts) c
                                                  containsAsciiInsensitive(fragmentId, "endnote") ||
                                                  containsAsciiInsensitive(fragmentId, "note") ||
                                                  startsWithAsciiInsensitive(fragmentId, "fn"));
-  if (!highConfidence && !fallbackMatch) {
-    return "";
-  }
-
   std::string resolvedPath;
   if (!hrefPath.empty()) {
     const std::string base = internalPath.empty() ? filepath : internalPath;
     resolvedPath = FsHelpers::resolveRelativePath(base, hrefPath);
   }
 
-  return (highConfidence ? std::string("S:") : std::string("F:")) + resolvedPath + "#" + fragmentId;
+  if (highConfidence || fallbackMatch) {
+    if (fragmentId.empty()) {
+      return "";
+    }
+    return (highConfidence ? std::string("S:") : std::string("F:")) + resolvedPath + "#" + fragmentId;
+  }
+
+  return "L:" + resolvedPath + (fragmentId.empty() ? std::string() : "#" + fragmentId);
 }
 
 /**
@@ -1747,15 +1800,9 @@ int ChapterHtmlSlimParser::blockFontIdForEm(const float em) const {
 
   const int baseFontId = activeBlockFontId();
   const FontManager::FontInfo* baseInfo = FontManager::getFontInfo(baseFontId);
-  if (baseInfo && !baseInfo->isBuiltin) {
-
-
-
-
+  if (baseInfo) {
     const int targetPt = std::max(1, static_cast<int>(baseInfo->size * em + 0.5f));
     if (em < 1.0f) {
-
-
       return FontManager::getFontIdAtOrBelowPointSize(baseInfo->family, targetPt);
     }
     return FontManager::getFontIdNearestPointSize(baseInfo->family, targetPt);
@@ -1804,6 +1851,7 @@ int ChapterHtmlSlimParser::headingFontIdForTag(const std::string& tagLower, cons
 
 void ChapterHtmlSlimParser::beginCssBlockBox(const std::string& tagLower, const std::string& classAttr,
                                              const std::string& idAttr, const std::string& styleAttr) {
+  currentBlockLineHeightPx = 0;
   if (!blockClosingStack.empty() && blockClosingStack.back().depth != depth) {
     blockClosingStack.back().stale = true;
   }
@@ -1814,19 +1862,21 @@ void ChapterHtmlSlimParser::beginCssBlockBox(const std::string& tagLower, const 
   const int marginTop = applyCssTextLayout
                             ? css().getMarginTopPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
                             : 0;
-  if (tagLower == "p") {
-    dropCapPageStartMarginPx_ = currentPageNextY == 0 ? marginTop : 0;
-  } else if (currentPageNextY == 0 && marginTop > 0 &&
-             (hasDropCapHint(classAttr, idAttr, styleAttr) ||
-              css().hasFirstLetterDropCapHint(tagLower, classAttr, idAttr, styleAttr))) {
-    dropCapPageStartMarginPx_ = marginTop;
+  if (currentPageNextY == 0 && marginTop > 0) {
+    const bool hasDropCap = hasDropCapHint(classAttr, idAttr, styleAttr) ||
+                            css().hasFirstLetterDropCapHint(tagLower, classAttr, idAttr, styleAttr);
+    if (tagLower == "p" && hasDropCap) {
+      dropCapPageStartMarginPx_ = marginTop;
+    } else {
+      applyVerticalSpacing(marginTop);
+    }
   }
   const int paddingTop = applyCssTextLayout
                              ? css().getPaddingTopPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
                              : 0;
-  const int marginLeft = applyCssTextLayout
-                             ? css().getMarginLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
-                             : 0;
+  int marginLeft = applyCssTextLayout
+                       ? css().getMarginLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
+                       : 0;
   const int marginRight = applyCssTextLayout
                               ? css().getMarginRightPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
                               : 0;
@@ -1843,6 +1893,15 @@ void ChapterHtmlSlimParser::beginCssBlockBox(const std::string& tagLower, const 
   const int borderLeft = css().getBorderLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
   int horizontalLeft = marginLeft + borderLeft + paddingLeft;
   int horizontalRight = marginRight + borderRight + paddingRight;
+  if (applyCssTextLayout && marginLeft > 0) {
+    const int inheritedWidth = static_cast<int>(viewportWidth) - std::max(0, currentCssInsetLeftPx) -
+                               std::max(0, currentCssInsetRightPx) - horizontalRight;
+    const int maximumMarginLeft = std::max(0, inheritedWidth / 2);
+    if (marginLeft > maximumMarginLeft) {
+      marginLeft = maximumMarginLeft;
+      horizontalLeft = marginLeft + borderLeft + paddingLeft;
+    }
+  }
   if (tagLower == "p" && !applyCssTextLayout) {
 
 
@@ -2128,6 +2187,13 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     return;
   }
 
+  if (tagLower == "p") {
+    self->currentDecorativeDivider_ = hasExactClassToken(classAttr, "centert") ||
+                                      hasExactClassToken(classAttr, "centert1");
+  } else if (isBlockTag && tagLower != "br") {
+    self->currentDecorativeDivider_ = false;
+  }
+
   const bool inheritedSmallCaps = !self->smallCapsStack.empty() && self->smallCapsStack.back();
   const float inlineFontSizeEm = applyCssTextLayout ? self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr) : 1.0f;
   const bool scaledSmallCapsHint = strcmp(name, "span") == 0 && inlineFontSizeEm >= 0.6f && inlineFontSizeEm < 0.95f;
@@ -2253,7 +2319,17 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   } else if (isBlockTag) {
     if (strcmp(name, "br") == 0) {
       self->flushPartWordBuffer();
-      if (self->currentTextBlock) self->startNewTextBlock(self->currentTextBlock->getStyle());
+      if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
+        const TextBlock::Style style = self->currentTextBlock->getStyle();
+        self->currentTextBlock->layoutAndExtractLines(
+            self->renderer, self->activeBlockFontId(),
+            static_cast<uint16_t>(std::max(1, self->currentTextBlockContentWidth)),
+            [self](TextBlock&& textBlock) { self->addLineToPage(std::move(textBlock)); });
+        self->currentTextBlock.reset(new ParsedText(style, self->extraParagraphSpacing, self->hyphenationEnabled,
+                                                     self->respectCssParagraphIndent, self->bionicReadingEnabled,
+                                                     self->wordSpacingFactor));
+        self->captureCurrentTextBlockBox();
+      }
     } else {
       if (self->css().isPageBreakBeforeAlways(tagLower, classAttr, idAttr, styleAttr)) {
         if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
@@ -2315,6 +2391,15 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     self->skipUntilDepth = self->depth;
   }
 
+  if (isBlockLikeElement && self->currentTextBlock) {
+    const float cssLineHeightEm = self->css().getLineHeightEm(tagLower, classAttr, idAttr, styleAttr);
+    if (cssLineHeightEm > 0.0f) {
+      self->currentBlockLineHeightPx = std::max(
+          1, static_cast<int>(std::lround(self->renderer.text.getLineHeight(self->activeBlockFontId()) *
+                                           cssLineHeightEm)));
+    }
+  }
+
   if (followCssParagraphLayout || tagLower != "p") {
     const TextBlock::Style pushedCssStyle = elementHasExplicitTextAlign ? elementCssStyle : inheritedCssStyle;
     self->cssAlignmentStack.push_back(pushedCssStyle);
@@ -2358,6 +2443,20 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
     return;
   }
   if (self->skipUntilDepth < self->depth) return;
+
+  // The book uses two adjacent em dashes as a decorative divider. Keep the
+  // pair separate so the center gap survives the reader's word layout.
+  if (self->currentDecorativeDivider_ && self->partWordBufferIndex == 0 && len == 6 &&
+      std::memcmp(s, "\xE2\x80\x94\xE2\x80\x94", 6) == 0) {
+    std::memcpy(self->partWordBuffer, "\xE2\x80\x94", 3);
+    self->partWordBufferIndex = 3;
+    self->flushPartWordBuffer();
+    self->nextWordJoinsPrevious = false;
+    std::memcpy(self->partWordBuffer, "\xE2\x80\x94", 3);
+    self->partWordBufferIndex = 3;
+    self->flushPartWordBuffer();
+    return;
+  }
 
   std::string sceneBreakText;
   if ((!self->currentTextBlock || self->currentTextBlock->isEmpty()) &&
@@ -2502,6 +2601,7 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
       self->currentBlockShrinkBorderBoxToContent = false;
       self->currentBlockHorizontalChromePx = 0;
       self->currentBlockMinHeightPx = 0;
+      self->currentBlockLineHeightPx = 0;
       self->currentBlockFontId = -1;
       self->currentBlockBottomSpacingPx = 0;
       self->currentBlockSpacingFromCss = false;
@@ -2647,6 +2747,7 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
   }
   if (strcmp(name, "p") == 0) {
     self->dropCapPageStartMarginPx_ = 0;
+    self->currentDecorativeDivider_ = false;
   }
 }
 
@@ -2678,7 +2779,9 @@ bool ChapterHtmlSlimParser::getImageDimensions(const std::string& path, int* w, 
  */
 void ChapterHtmlSlimParser::addLineToPage(TextBlock&& line) {
   const int activeFontId = activeBlockFontId();
-  const int lineHeight = renderer.text.getLineHeight(activeFontId) * lineCompression;
+  const int lineHeight = currentBlockLineHeightPx > 0
+                             ? currentBlockLineHeightPx
+                             : renderer.text.getLineHeight(activeFontId) * lineCompression;
 
   if (line.isEmpty()) return;
 
@@ -3046,6 +3149,7 @@ void ChapterHtmlSlimParser::makePages(bool deferClosingSpacingToCaller) {
   currentBlockBorderBoxW = 0;
   pendingBorderBoxElem_ = nullptr;
   currentBlockMinHeightPx = 0;
+  currentBlockLineHeightPx = 0;
   currentBlockFontId = -1;
 }
 
@@ -3242,6 +3346,7 @@ bool ChapterHtmlSlimParser::prepareParse(const bool skipImageProcessing) {
   currentBlockBorderBoxY = 0;
   currentBlockBorderBoxW = 0;
   currentBlockMinHeightPx = 0;
+  currentBlockLineHeightPx = 0;
   currentBlockContentStartY = 0;
   currentBlockFontId = -1;
   cssDisplayBlockDepths.clear();

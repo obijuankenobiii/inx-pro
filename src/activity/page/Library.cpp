@@ -41,6 +41,7 @@
 #include "state/RecentBooks.h"
 #include "state/Session.h"
 #include "state/SystemSetting.h"
+#include "system/LanguageManager.h"
 #include "views/Library/Thumb3x2Layout.h"
 #include "views/Library/ThumbLayout.h"
 #include "util/MetadataIndex.h"
@@ -56,7 +57,7 @@ extern void openBookDetails(const std::string& bookPath, const std::string& cach
                             const std::string& libraryPath);
 
 namespace {
-std::map<std::string, int> gThumbPage;
+std::map<std::string, int> gLibraryPage;
 
 constexpr int kFilterCategoryCount = 5;
 constexpr int kFilterMenuRowCount = kFilterCategoryCount + 1;
@@ -66,6 +67,7 @@ constexpr int kCaretSourceHeight = 30;
 constexpr int kCaretIconSize = 30;
 constexpr int kControlListItemHeight = UiLayout::LIST_ITEM_HEIGHT + 10;
 constexpr int kSortVisibleRows = 6;
+bool gLibraryInitialLoadPending = true;
 
 struct FilterDrawerLayout {
   int x;
@@ -143,6 +145,28 @@ void renderFilterScrollbar(const GfxRenderer& renderer, const FilterDrawerLayout
                           static_cast<int>(GfxRenderer::FillTone::Ink), true);
 }
 
+void renderLibraryLoadingIndicator(const GfxRenderer& renderer) {
+  constexpr int radius = 12;
+  constexpr int gap = 18;
+  const int centerY = renderer.getScreenHeight() / 2;
+  const int centerX = renderer.getScreenWidth() / 2;
+  const int offset = radius * 2 + gap;
+  const int whiteX = centerX - offset;
+  const int grayX = centerX;
+  const int blackX = centerX + offset;
+
+  renderer.circle.render(whiteX, centerY, radius, true);
+  renderer.circle.render(whiteX, centerY, radius - 2, false);
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      if (dx * dx + dy * dy <= radius * radius) {
+        renderer.drawPixel(grayX + dx, centerY + dy, ((dx + dy) & 1) == 0);
+      }
+    }
+  }
+  renderer.circle.render(blackX, centerY, radius, true);
+}
+
 FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterDrawerLayout& drawer,
                                       const bool hasBack, const int font) {
   constexpr int backLeftMargin = 20;
@@ -167,10 +191,11 @@ void renderControlTab(const GfxRenderer& renderer, const ControlModalLayout& mod
                       const char* label, const uint8_t* icon, const bool selected) {
   const int font = systemFontId();
   const EpdFontFamily::Style tabFont = EpdFontFamily::REGULAR;
+  const char* translatedLabel = LanguageManager::translateText(label ? label : "");
   const int x = modal.x + modal.width * index / 3;
   const int nextX = modal.x + modal.width * (index + 1) / 3;
   const int width = nextX - x;
-  const int textWidth = renderer.text.getWidth(font, label, tabFont);
+  const int textWidth = renderer.text.getWidth(font, translatedLabel ? translatedLabel : "", tabFont);
   constexpr int iconSize = 24;
   constexpr int iconGap = 11;
   const int contentWidth = iconSize + iconGap + textWidth;
@@ -180,7 +205,7 @@ void renderControlTab(const GfxRenderer& renderer, const ControlModalLayout& mod
   const int iconY = tabCenterY - iconSize / 2;
   renderer.bitmap.iconScaled(icon, contentX, iconY, 40, 40, iconSize, iconSize);
   const int textX = contentX + iconSize + iconGap;
-  renderer.text.render(font, textX, textY, label, true, tabFont);
+  renderer.text.render(font, textX, textY, translatedLabel ? translatedLabel : "", true, tabFont);
   if (selected) {
     const int dividerY = modal.tabY + modal.tabHeight;
     renderer.rectangle.fill(contentX, dividerY - 1, std::max(1, contentWidth), 2, true);
@@ -454,8 +479,7 @@ void Library::onEnter() {
 
 
 
-  loading = path == "/" && (view == View::Thumb || view == View::Thumb3x2) &&
-            !LibraryIndex::hasIndex();
+  loading = false;
   items.clear();
   books.clear();
   resetViews();
@@ -516,6 +540,8 @@ void Library::onEnter() {
         break;
     }
   }
+  loading = gLibraryInitialLoadPending;
+  gLibraryInitialLoadPending = false;
   if (!loading) load();
 }
 
@@ -677,13 +703,26 @@ void Library::load() {
     if (!AllBooksLibrary::load(items)) return;
     books.clear();
   } else {
-    if (!LibraryIndex::search("", books, LibraryIndex::all)) return;
+    const bool simpleFolderView = stateFilter == StateFilter::None && !pluginMode_ && !allBooksMode &&
+                                  !hasMetadataFilter && !titleFilters_.any() && !typeFilters_.any();
+    const unsigned long folderIndexStartedAt = simpleFolderView ? micros() : 0;
+    const bool folderIndexHit = simpleFolderView && LibraryIndex::loadFolder(path, items);
+    if (folderIndexHit) {
+      books.clear();
+      INX_SERIAL.printf("[%lu] [LIBRARY-INDEX] folder-hit path=%s items=%d elapsed=%luus\n", millis(), path.c_str(),
+                        static_cast<int>(items.size()), micros() - folderIndexStartedAt);
+    } else {
+      if (simpleFolderView) {
+        INX_SERIAL.printf("[%lu] [LIBRARY-INDEX] folder-miss path=%s fallback=library.idx\n", millis(), path.c_str());
+      }
+      if (!LibraryIndex::search("", books, LibraryIndex::all)) return;
 
-    for (const auto& item : books) {
-      if (item.type == LibraryIndex::Book::Type::BOOK) {
-        if (parent(item.path) == path) items.push_back(item);
-      } else if (isChild(item.path, path)) {
-        items.push_back(item);
+      for (const auto& item : books) {
+        if (item.type == LibraryIndex::Book::Type::BOOK) {
+          if (parent(item.path) == path) items.push_back(item);
+        } else if (isChild(item.path, path)) {
+          items.push_back(item);
+        }
       }
     }
   }
@@ -799,7 +838,7 @@ void Library::load() {
   }
   resetViews();
   thumb.setRoot(path == "/" && !allBooksMode);
-  restoreThumbPage();
+  restorePage();
   if (view == View::Thumb || view == View::Thumb3x2) {
     const unsigned long startedAt = micros();
     thumb.load();
@@ -831,7 +870,7 @@ void Library::open(const int index) {
       updateRequired = true;
       return;
     }
-    gThumbPage[path] = thumb.currentPage();
+    rememberPage();
     onGoToLibrary(item.path);
   } else {
     const std::string libraryPath = path;
@@ -904,7 +943,7 @@ void Library::loop() {
       return;
     }
     if (path != "/") {
-      gThumbPage[path] = thumb.currentPage();
+      rememberPage();
       onGoToLibrary(parent(path));
     }
     return;
@@ -977,8 +1016,8 @@ void Library::loop() {
 }
 
 void Library::content() {
-  if (loading && (view == View::Thumb || view == View::Thumb3x2)) {
-    renderer.text.centered(systemFontId(), renderer.getScreenHeight() / 2, "Loading library...");
+  if (loading) {
+    renderLibraryLoadingIndicator(renderer);
     return;
   }
   if (items.empty()) {
@@ -1021,11 +1060,13 @@ void Library::content() {
       break;
     case View::ListThumb:
       renderer.setDeferImageDecode(listThumbDeferImageDecode_);
-      listThumb.render();
+      {
+        const bool needsDecode = listThumb.render();
+        if (listThumbDeferImageDecode_) listThumbWarmupPending_ = needsDecode;
+      }
       renderer.setDeferImageDecode(false);
       if (listThumbDeferImageDecode_) {
         listThumbDeferImageDecode_ = false;
-        listThumbWarmupPending_ = true;
       }
       break;
     case View::Thumb:
@@ -1091,6 +1132,7 @@ void Library::title() const {
   renderer.bitmap.icon(Hamburger, navigation::Menu::leftMargin, navigation::Menu::topPadding,
                        navigation::Menu::iconSize, navigation::Menu::iconSize);
 
+  const char* seriesLabel = LanguageManager::translateText("Series");
   const char* heading = "Library";
   switch (stateFilter) {
     case StateFilter::Favorites:
@@ -1105,7 +1147,7 @@ void Library::title() const {
     case StateFilter::Metadata:
       heading = metadataKind_ == MetadataIndex::Kind::Authors
                     ? "Authors"
-                    : (metadataKind_ == MetadataIndex::Kind::Tags ? "Tags" : "Series");
+                    : (metadataKind_ == MetadataIndex::Kind::Tags ? "Tags" : seriesLabel);
       break;
     case StateFilter::Plugin:
       heading = pluginMenu_.label.empty() ? "Library" : pluginMenu_.label.c_str();
@@ -1119,8 +1161,10 @@ void Library::title() const {
   const int textY = navigation::Menu::topPadding +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
   const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
-  const int maxTextWidth = std::max(1, renderer.getScreenWidth() - 80 - textX);
-  const std::string shown = renderer.text.truncate(font, heading, maxTextWidth, EpdFontFamily::BOLD);
+  const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);
+  const char* translatedHeading = LanguageManager::translateText(heading);
+  const std::string shown = renderer.text.truncate(font, translatedHeading ? translatedHeading : "", maxTextWidth,
+                                                   EpdFontFamily::BOLD);
   renderer.text.render(font, textX, textY, shown.c_str(), true, EpdFontFamily::BOLD);
 }
 
@@ -1163,7 +1207,7 @@ void Library::popup() const {
   const std::vector<std::string> actions = folder
                                              ? std::vector<std::string>{"Delete"}
                                              : std::vector<std::string>{
-                                                   "View details",
+                                                   LanguageManager::translateText("View details"),
                                                    isFavorite(book) ? "Remove favorite" : "Mark as favorite",
                                                    "Mark as completed",
                                                    "Delete Book", "Reset"};
@@ -1321,7 +1365,7 @@ void Library::erase(const LibraryIndex::Book& book) {
               }),
               books.end());
   resetViews();
-  restoreThumbPage();
+  restorePage();
   if (view == View::Thumb || view == View::Thumb3x2) thumb.load();
   refreshing = true;
   LibraryIndexRefresh::start(renderer, this);
@@ -1360,7 +1404,9 @@ void Library::eraseFolder(const LibraryIndex::Book& folder) {
     favorites.erase(item.path);
   }
   EpubNotesIndex::invalidate();
-  gThumbPage.erase(folder.path);
+  for (int viewIndex = static_cast<int>(View::List); viewIndex <= static_cast<int>(View::Thumb3x2); ++viewIndex) {
+    gLibraryPage.erase(folder.path + "|view=" + std::to_string(viewIndex));
+  }
   items.erase(std::remove_if(items.begin(), items.end(), [&folder](const LibraryIndex::Book& item) {
                 return item.path == folder.path;
               }),
@@ -1373,7 +1419,7 @@ void Library::eraseFolder(const LibraryIndex::Book& folder) {
   popupBook = -1;
   folderDeleteConfirm = false;
   resetViews();
-  restoreThumbPage();
+  restorePage();
   if (view == View::Thumb || view == View::Thumb3x2) thumb.load();
   refreshing = true;
   LibraryIndexRefresh::start(renderer, this);
@@ -1556,7 +1602,7 @@ bool Library::handleSidebarInput() {
     SETTINGS.saveToFile();
     sidebarOpen = false;
     if (path != "/") {
-      gThumbPage[path] = thumb.currentPage();
+      rememberPage();
       onGoToLibrary("/");
       return true;
     } else {
@@ -1637,8 +1683,9 @@ bool Library::handleSidebarInput() {
 void Library::drawSidebar() const {
   PluginManager::LibraryMenuLink pluginMenu;
   const bool hasPluginMenu = PluginManager::findLibraryMenuPlugin(pluginMenu);
+  const char* seriesLabel = LanguageManager::translateText("Series");
   const char* labels[9] = {"All books", "Folders", "Favorites", "Reading", "Finished",
-                           "Authors", "Tags", "Series", nullptr};
+                           "Authors", "Tags", seriesLabel, nullptr};
   if (hasPluginMenu) labels[8] = pluginMenu.label.c_str();
   Sidebar::renderFrame(renderer, "Library");
   Sidebar::renderTextList(renderer, labels, hasPluginMenu ? 9 : 8, sidebarScrollOffset_);
@@ -1858,9 +1905,45 @@ const uint8_t* Library::viewIcon() const {
   }
 }
 
-void Library::restoreThumbPage() {
-  const auto remembered = gThumbPage.find(path);
-  thumb.setPage(remembered != gThumbPage.end() ? remembered->second : 0);
+int Library::currentPage() const {
+  switch (view) {
+    case View::List:
+      return list.currentPage();
+    case View::Grid:
+      return grid.currentPage();
+    case View::ListThumb:
+      return listThumb.currentPage();
+    case View::Thumb:
+    case View::Thumb3x2:
+      return thumb.currentPage();
+  }
+  return 0;
+}
+
+void Library::rememberPage() { gLibraryPage[pageKey()] = currentPage(); }
+
+std::string Library::pageKey() const {
+  return path + "|view=" + std::to_string(static_cast<int>(view));
+}
+
+void Library::restorePage() {
+  const auto remembered = gLibraryPage.find(pageKey());
+  const int page = remembered == gLibraryPage.end() ? 0 : remembered->second;
+  switch (view) {
+    case View::List:
+      list.setPage(page);
+      break;
+    case View::Grid:
+      grid.setPage(page);
+      break;
+    case View::ListThumb:
+      listThumb.setPage(page);
+      break;
+    case View::Thumb:
+    case View::Thumb3x2:
+      thumb.setPage(page);
+      break;
+  }
 }
 
 void Library::resetViews() {
@@ -2234,7 +2317,12 @@ void Library::filterPopup() const {
     const bool isCategoryEntry = filterCategory_ == FilterCategory::Categories &&
                                  contentIndex >= 0 && contentIndex < kFilterCategoryCount;
     if (isCategoryEntry) {
-      renderer.text.render(font, drawer.x + horizontalPadding, textY, label, true, EpdFontFamily::REGULAR);
+      const char* translatedLabel = LanguageManager::translateText(label);
+      const std::string shownLabel = renderer.text.truncate(
+          font, translatedLabel ? translatedLabel : "", std::max(8, drawer.width - horizontalPadding * 2 - 60),
+          EpdFontFamily::REGULAR);
+      renderer.text.render(font, drawer.x + horizontalPadding, textY, shownLabel.c_str(), true,
+                           EpdFontFamily::REGULAR);
       constexpr int caretSize = 30;
       const int arrowX = drawer.x + drawer.width - horizontalPadding - caretSize;
       const int arrowY = rowY + (drawer.rowHeight - caretSize) / 2;
@@ -2246,10 +2334,12 @@ void Library::filterPopup() const {
       renderer.bitmap.iconScaled(LibraryFilterRight, arrowX, arrowY, kCaretSourceWidth, kCaretSourceHeight,
                                  caretSize, caretSize);
     } else if (label) {
+      const char* translatedLabel = LanguageManager::translateText(label);
       const ToggleBounds toggle = Toggle::bounds(drawer.x + drawer.width - horizontalPadding, rowY,
                                                  drawer.rowHeight);
       const int maxTextWidth = std::max(1, toggle.x - (drawer.x + horizontalPadding) - 12);
-      const std::string shown = renderer.text.truncate(font, label, maxTextWidth, EpdFontFamily::REGULAR);
+      const std::string shown = renderer.text.truncate(font, translatedLabel ? translatedLabel : "", maxTextWidth,
+                                                       EpdFontFamily::REGULAR);
       renderer.text.render(font, drawer.x + horizontalPadding, textY, shown.c_str(), true,
                            EpdFontFamily::REGULAR);
       if ((filterCategory_ == FilterCategory::Categories && contentIndex == kFilterCategoryCount) ||

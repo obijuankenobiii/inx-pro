@@ -35,7 +35,7 @@ constexpr uint8_t SECTION_FILE_VERSION = 106;
 constexpr uint32_t HEADER_SIZE = sizeof(uint8_t) + sizeof(int) + sizeof(float) + sizeof(float) + sizeof(bool) +
                                  sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) + sizeof(bool) + sizeof(bool) +
                                  sizeof(bool) + sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint32_t);
-constexpr uint16_t MAX_CACHED_PAGE_OFFSETS = 2048;
+constexpr uint32_t MAX_CACHED_PAGE_OFFSETS = UINT16_MAX;
 
 class ProgressiveParseSink final : public Print {
  public:
@@ -145,11 +145,13 @@ uint32_t Section::onPageComplete(std::unique_ptr<Page> page, const std::function
   if (pageBuiltFn) {
     pageBuiltFn(*page, pageCount);
   }
+  const uint32_t serializeStart = progressiveActive_ ? millis() : 0;
   if (!page->serialize(file)) {
     INX_SERIAL.printf("[%lu] [SCT] Failed to serialize page %d\n", millis(), pageCount);
     progressiveWriteFailed_ = progressiveActive_;
     return 0;
   }
+  if (progressiveActive_) progressiveSerializeMs_ += millis() - serializeStart;
   if (progressiveActive_) {
     progressivePageOffsets_.push_back(position);
   }
@@ -611,6 +613,8 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   progressivePageOffsets_.clear();
   pageCount = 0;
   progressiveBytesRead_ = 0;
+  progressiveParseMs_ = 0;
+  progressiveSerializeMs_ = 0;
   progressiveWriteFailed_ = false;
   writeSectionFileHeader(fontId, lineCompression, wordSpacing, extraParagraphSpacing, paragraphAlignment, viewportWidth,
                          viewportHeight, hyphenationEnabled, respectCssParagraphIndent, bionicReadingEnabled);
@@ -649,7 +653,11 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
   if (!progressiveActive_ || !progressiveParser_ || progressiveSourcePath_.empty()) return false;
 
 
-  constexpr size_t kChunkBytes = 4 * 1024;
+#if defined(ARDUINO_ARCH_ESP32)
+  const size_t kChunkBytes = budgetMs >= 4 ? 8 * 1024 : 4 * 1024;
+#else
+  const size_t kChunkBytes = budgetMs >= 4 ? 32 * 1024 : 4 * 1024;
+#endif
 
   const std::string backupPath = filePath + ".bak";
   const auto fail = [this, &backupPath]() {
@@ -713,11 +721,13 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
 
   const size_t remaining = progressiveXml_->size() - progressiveXmlOffset_;
   const size_t chunk = std::min(kChunkBytes, remaining);
+  const uint32_t parseStart = millis();
   if (chunk > 0 && !progressiveParser_->feedParse(progressiveXml_->data() + progressiveXmlOffset_, chunk)) {
     INX_SERIAL.printf("[%lu] [SCT] next chapter prefetch parser failed spine=%d pages=%u\n", millis(), spineIndex,
                       static_cast<unsigned>(pageCount));
     return fail();
   }
+  progressiveParseMs_ += millis() - parseStart;
   progressiveXmlOffset_ += chunk;
   progressiveBytesRead_ += chunk;
   if (progressiveXmlOffset_ < progressiveXml_->size()) return pageCount > 0;
@@ -748,6 +758,11 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
   }
   finalized.sync();
   finalized.close();
+
+  INX_SERIAL.printf("[%lu] [SCT] progressive timing spine=%d bytes=%lu pages=%u parse=%lu ms serialize=%lu ms\n",
+                    millis(), spineIndex, static_cast<unsigned long>(progressiveBytesRead_),
+                    static_cast<unsigned>(pageCount), static_cast<unsigned long>(progressiveParseMs_),
+                    static_cast<unsigned long>(progressiveSerializeMs_));
 
 
 
@@ -796,7 +811,9 @@ Page* Section::loadPage(const int pageIndex) {
 
   EpubImagePrefetch::IoLock ioLock;
 
-  if (pageIndex < 0 || pageIndex >= pageCount) {
+  const bool progressive = progressiveActive_;
+  const size_t availablePages = progressive ? progressivePageOffsets_.size() : pageCount;
+  if (pageIndex < 0 || static_cast<size_t>(pageIndex) >= availablePages) {
     return nullptr;
   }
 
@@ -812,7 +829,13 @@ Page* Section::loadPage(const int pageIndex) {
   }
 
   uint32_t pagePos = 0;
-  if (pageIndex < static_cast<int>(pageOffsets.size())) {
+  FsFile* readFile = &file;
+  uint32_t progressiveWritePosition = 0;
+  if (progressive) {
+    if (file) file.sync();
+    progressiveWritePosition = file.position();
+    pagePos = progressivePageOffsets_[static_cast<size_t>(pageIndex)];
+  } else if (pageIndex < static_cast<int>(pageOffsets.size())) {
     pagePos = pageOffsets[pageIndex];
   } else {
     if (lutOffset == 0) {
@@ -827,8 +850,9 @@ Page* Section::loadPage(const int pageIndex) {
     return nullptr;
   }
 
-  file.seek(pagePos);
-  auto page = Page::deserialize(file);
+  readFile->seek(pagePos);
+  auto page = Page::deserialize(*readFile);
+  if (progressive) file.seek(progressiveWritePosition);
   if (!page) {
     return nullptr;
   }

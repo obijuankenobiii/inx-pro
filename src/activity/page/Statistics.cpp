@@ -44,6 +44,7 @@
 #include "images/Sun.h"
 #include <Epub/BookMetadataCache.h>
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/ScreenComponents.h"
 #include "util/LibraryIndexRefresh.h"
@@ -724,7 +725,7 @@ int drawFourColumnStats2x2(const GfxRenderer& renderer, int innerLeft, int y, in
 void Statistics::loadStats(const bool showProgress) {
   ScreenComponents::LoadingProgressLayout layout{};
   if (showProgress) {
-    layout = ScreenComponents::LoadingProgress::show(renderer, "Updating...", 12);
+    layout = ScreenComponents::LoadingProgress::show(renderer, LanguageManager::translateText("Updating..."), 12);
   }
   const auto setProgress = [this, &layout, showProgress](const int progress) {
     if (showProgress) {
@@ -1261,8 +1262,12 @@ void Statistics::title() const {
   const int font = systemFontIdForPointSize(16);
   const int textY = navigation::Menu::topPadding +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, navigation::Menu::leftMargin + navigation::Menu::iconSize + 12, textY,
-                       "Statistics", true, EpdFontFamily::BOLD);
+  const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
+  const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);
+  const char* translatedTitle = LanguageManager::translateText("Statistics");
+  const std::string shownTitle = renderer.text.truncate(
+      font, translatedTitle ? translatedTitle : "", maxTextWidth, EpdFontFamily::BOLD);
+  renderer.text.render(font, textX, textY, shownTitle.c_str(), true, EpdFontFamily::BOLD);
 }
 
 void Statistics::drawControlDrawer() const {
@@ -1924,7 +1929,7 @@ void Statistics::renderSingleBookMiddleChart(const int bookIdx) const {
   const int rightContentEdge = panelW - kPanelPaddingX;
   const int averageX = rightContentEdge - averageWidth;
   renderer.text.render(valueFont, averageX, summaryValueY, averageText, true, EpdFontFamily::BOLD);
-  const char* averageLabel = "Average / Session";
+  const char* averageLabel = LanguageManager::translateText("Average / Session");
   const int averageLabelWidth = renderer.text.getWidth(labelFont, averageLabel);
   renderer.text.renderGray(labelFont, rightContentEdge - averageLabelWidth, summaryLabelY,
                            averageLabel, true, EpdFontFamily::REGULAR);
@@ -2216,10 +2221,9 @@ void Statistics::renderWeeklyChart(const int chartTop, const int chartBottom) co
   std::snprintf(averageText, sizeof(averageText), "Avg · %um/day", static_cast<unsigned>(averageMinutes));
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
-  char peakText[32];
-  std::snprintf(peakText, sizeof(peakText), "Peak · %s", kWeekdays[peakIndex]);
-  const int peakWidth = renderer.text.getWidth(smallFont, peakText);
-  renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText, true);
+  const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " + kWeekdays[peakIndex];
+  const int peakWidth = renderer.text.getWidth(smallFont, peakText.c_str());
+  renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText.c_str(), true);
 }
 
 void Statistics::renderMonthlyChart(const int chartTop, const int chartBottom) const {
@@ -2336,11 +2340,11 @@ void Statistics::renderMonthlyChart(const int chartTop, const int chartBottom) c
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
   if (!plottedDays.empty()) {
-    char peakText[32];
     const uint32_t peakDateKey = readingDayToDate(chartPeriodStartDay_ + peakDay);
-    std::snprintf(peakText, sizeof(peakText), "Peak · %s", formatBookHistoryDate(peakDateKey).c_str());
-    const int peakWidth = renderer.text.getWidth(smallFont, peakText);
-    renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText, true);
+    const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " +
+                                  formatBookHistoryDate(peakDateKey);
+    const int peakWidth = renderer.text.getWidth(smallFont, peakText.c_str());
+    renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText.c_str(), true);
   }
 }
 
@@ -2443,10 +2447,9 @@ void Statistics::renderYearlyChart(const int chartTop, const int chartBottom) co
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
   if (hasReading) {
-    char peakText[32];
-    std::snprintf(peakText, sizeof(peakText), "Peak · %s", kMonths[peakMonth]);
-    const int peakWidth = renderer.text.getWidth(smallFont, peakText);
-    renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText, true);
+    const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " + kMonths[peakMonth];
+    const int peakWidth = renderer.text.getWidth(smallFont, peakText.c_str());
+    renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText.c_str(), true);
   }
 }
 

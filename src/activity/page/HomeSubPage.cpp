@@ -1,5 +1,4 @@
 #include "HomeSubPage.h"
-#include "system/UiLayout.h"
 
 #include <Arduino.h>
 #include <Epub/BookMetadataCache.h>
@@ -21,17 +20,21 @@
 #include "components/home/Preview.h"
 #include "components/global/Button.h"
 #include "images/Close.h"
-#include "images/Download.h"
+#include "images/ArrowLeft.h"
 #include "images/LibraryFilterRight.h"
+#include "images/Refresh.h"
 #include "images/Trash.h"
 #include "activity/util/KeyboardEntryActivity.h"
 #include "activity/settings/DictionaryPickerActivity.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "dictionary/StarDictLookup.h"
 #include "state/BookState.h"
+#include "state/EpubNotesIndex.h"
 #include "state/RecentBooks.h"
 #include "state/ReaderSetting.h"
 #include "state/SavedDictionaryWords.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller);
@@ -76,18 +79,74 @@ const char* emptyState(const HomeSubPage::Section section) {
 
 constexpr int contentTop = 80;
 constexpr int contentBottom = 20;
-constexpr int rowHeight = UiLayout::LIST_ITEM_HEIGHT;
 constexpr int bookGroupHeaderHeight = 42;
 constexpr int deleteSize = 40;
 constexpr int deleteHitPadding = 15;
 constexpr int dictionaryLookupButtonGap = 12;
+constexpr int listSubtitleGap = 4;
 constexpr int openPageIconSize = 40;
-constexpr int openPageActionPadding = 5;
+constexpr int openPageActionPadding = 15;
 constexpr int openPageActionSize = openPageIconSize + openPageActionPadding * 2;
+constexpr char indexMagic[] = "NIDX";
+constexpr uint8_t indexVersion = 1;
+constexpr uint32_t maxIndexedRows = 50000;
+
+const char* indexedPath(const HomeSubPage::Section section) {
+  return section == HomeSubPage::Section::Bookmarks ? EpubNotesIndex::kBookmarksIndexPath
+                                                     : EpubNotesIndex::kHighlightsIndexPath;
+}
+
+int bookListRowHeight(const GfxRenderer& renderer) {
+  const int titleFont = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
+  const int contentHeight = renderer.text.getLineHeight(titleFont) + listSubtitleGap +
+                            renderer.text.getLineHeight(subtitleFont);
+  const int topPadding = std::max(0, 20 - renderer.text.getFontTopInset(titleFont));
+  const int bottomPadding = std::max(0, 20 - renderer.text.getGlyphBottomInset(subtitleFont, 'g'));
+  return contentHeight + topPadding + bottomPadding;
+}
+
+void renderNotesLoadingIndicator(const GfxRenderer& renderer) {
+  constexpr int radius = 12;
+  constexpr int gap = 18;
+  const int centerY = renderer.getScreenHeight() / 2;
+  const int centerX = renderer.getScreenWidth() / 2;
+  const int offset = radius * 2 + gap;
+  const int whiteX = centerX - offset;
+  const int grayX = centerX;
+  const int blackX = centerX + offset;
+  renderer.circle.render(whiteX, centerY, radius, true);
+  renderer.circle.render(whiteX, centerY, radius - 2, false);
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      if (dx * dx + dy * dy <= radius * radius) {
+        renderer.drawPixel(grayX + dx, centerY + dy, ((dx + dy) & 1) == 0);
+      }
+    }
+  }
+  renderer.circle.render(blackX, centerY, radius, true);
+}
 
 ButtonBounds openPageActionBounds(const GfxRenderer& renderer) {
   return {renderer.getScreenWidth() - 20 - openPageActionSize,
           renderer.getScreenHeight() - 20 - openPageActionSize, openPageActionSize, openPageActionSize};
+}
+
+bool writeIndexString(FsFile& file, const std::string& value) {
+  const uint32_t length = static_cast<uint32_t>(value.size());
+  return file.write(&length, sizeof(length)) == sizeof(length) &&
+         (length == 0 || file.write(value.data(), length) == length);
+}
+
+bool readIndexString(FsFile& file, std::string& value) {
+  uint32_t length = 0;
+  if (file.read(&length, sizeof(length)) != sizeof(length) || length > 1024 * 1024) return false;
+  value.clear();
+  if (length == 0) return true;
+  std::vector<char> buffer(static_cast<size_t>(length));
+  if (file.read(buffer.data(), length) != length) return false;
+  value.assign(buffer.data(), length);
+  return true;
 }
 
 ButtonBounds dictionaryLookupButtonBounds(const GfxRenderer& renderer) {
@@ -123,6 +182,14 @@ std::string cachedTitle(const std::string& cachePath) {
   return "Untitled book";
 }
 
+std::string cachedAuthor(const std::string& cachePath) {
+  BookMetadataCache metadata(cachePath);
+  if (metadata.load() && !metadata.coreMetadata.author.empty()) {
+    return metadata.coreMetadata.author;
+  }
+  return {};
+}
+
 std::string cachePathForBookPath(const std::string& bookPath) {
   return "/.metadata/epub/" + std::to_string(std::hash<std::string>{}(bookPath));
 }
@@ -145,14 +212,15 @@ std::string bookPathForCachePath(const std::string& cachePath) {
 }
 
 std::string bookmarkLabel(const std::string& bookTitle, const EpubBookmark& bookmark) {
+  (void)bookTitle;
   char chapterTitle[sizeof(bookmark.chapterTitle) + 1] = {};
   std::memcpy(chapterTitle, bookmark.chapterTitle, sizeof(bookmark.chapterTitle));
   char pageLabel[24] = {};
   std::snprintf(pageLabel, sizeof(pageLabel), " p%d", static_cast<int>(bookmark.pageNumber) + 1);
   if (chapterTitle[0] == '\0') {
-    return bookTitle + pageLabel;
+    return std::string("Page") + pageLabel;
   }
-  return bookTitle + " - " + std::string(chapterTitle) + pageLabel;
+  return std::string(chapterTitle) + "," + pageLabel;
 }
 
 std::string trimText(std::string text) {
@@ -163,6 +231,19 @@ std::string trimText(std::string text) {
     text.pop_back();
   }
   return text;
+}
+
+std::string dictionaryDefinitionPreview(const std::string& definition) {
+  for (const DefinitionBlock& block : parseHtmlToBlocks(definition)) {
+    std::string preview;
+    for (const DefinitionTextRun& run : block.runs) {
+      preview += run.text;
+    }
+    std::replace(preview.begin(), preview.end(), '\n', ' ');
+    preview = trimText(std::move(preview));
+    if (!preview.empty()) return preview;
+  }
+  return {};
 }
 
 }
@@ -207,6 +288,7 @@ void HomeSubPage::onEnter() {
   descriptionAuthor_.clear();
   descriptionBodyTop_ = contentTop;
   descriptionBottom_ = renderer.getScreenHeight() - contentBottom;
+  indexBuilding_ = false;
   load();
   if (section == Section::Dictionary && !lookupWord_.empty()) {
     lookupWord_ = trimText(lookupWord_);
@@ -224,6 +306,161 @@ void HomeSubPage::onExit() {
     dictionaryPicker_.reset();
   }
   SubPage::onExit();
+}
+
+bool HomeSubPage::loadIndexedRows() {
+  if (section != Section::Bookmarks && section != Section::Highlights) return false;
+
+  FsFile file = SdMan.open(indexedPath(section), O_READ);
+  if (!file) return false;
+  char magic[sizeof(indexMagic)] = {};
+  uint8_t version = 0;
+  uint32_t count = 0;
+  const bool headerOk = file.read(magic, sizeof(indexMagic) - 1) == sizeof(indexMagic) - 1 &&
+                        file.read(&version, sizeof(version)) == sizeof(version) &&
+                        file.read(&count, sizeof(count)) == sizeof(count) &&
+                        std::memcmp(magic, indexMagic, sizeof(indexMagic) - 1) == 0 &&
+                        version == indexVersion && count <= maxIndexedRows;
+  if (!headerOk) {
+    file.close();
+    return false;
+  }
+
+  rows.reserve(static_cast<size_t>(count));
+  for (uint32_t index = 0; index < count; ++index) {
+    Row row;
+    int32_t spine = -1;
+    int32_t pageNumber = -1;
+    uint8_t flags = 0;
+    if (!readIndexString(file, row.label) || !readIndexString(file, row.title) ||
+        !readIndexString(file, row.cachePath) || file.read(&spine, sizeof(spine)) != sizeof(spine) ||
+        file.read(&pageNumber, sizeof(pageNumber)) != sizeof(pageNumber) ||
+        !readIndexString(file, row.bookPath) || file.read(&flags, sizeof(flags)) != sizeof(flags)) {
+      rows.clear();
+      file.close();
+      return false;
+    }
+    row.spine = spine;
+    row.page = pageNumber;
+    row.highlight = (flags & 0x01) != 0;
+    row.favorite = (flags & 0x02) != 0;
+    if (row.highlight) {
+      uint16_t values[8] = {};
+      if (file.read(&row.annotation.timestamp, sizeof(row.annotation.timestamp)) != sizeof(row.annotation.timestamp) ||
+          !readIndexString(file, row.annotation.text) || file.read(values, sizeof(values)) != sizeof(values) ||
+          !readIndexString(file, row.annotation.noteAudioPath) || !readIndexString(file, row.annotation.note)) {
+        rows.clear();
+        file.close();
+        return false;
+      }
+      row.annotation.startSpine = values[0];
+      row.annotation.startPage = values[1];
+      row.annotation.endSpine = values[2];
+      row.annotation.endPage = values[3];
+      row.annotation.pageWordLo = values[4];
+      row.annotation.pageWordHi = values[5];
+      row.annotation.startPageWordLo = values[6];
+      row.annotation.startPageWordHi = values[7];
+    }
+    rows.push_back(std::move(row));
+  }
+  file.close();
+  for (size_t index = 0; index < rows.size(); ++index) {
+    rows[index].groupStart = index == 0 || rows[index].cachePath != rows[index - 1].cachePath;
+  }
+  indexMissing_ = false;
+  return true;
+}
+
+bool HomeSubPage::writeIndexedRows() const {
+  if (section != Section::Bookmarks && section != Section::Highlights) return false;
+  if (rows.size() > maxIndexedRows) return false;
+
+  const std::string path = indexedPath(section);
+  const std::string temporaryPath = path + ".tmp";
+  SdMan.remove(temporaryPath.c_str());
+  FsFile file = SdMan.open(temporaryPath.c_str(), O_WRITE | O_CREAT | O_TRUNC);
+  if (!file) return false;
+  const uint32_t count = static_cast<uint32_t>(rows.size());
+  bool written = file.write(indexMagic, sizeof(indexMagic) - 1) == sizeof(indexMagic) - 1 &&
+                 file.write(&indexVersion, sizeof(indexVersion)) == sizeof(indexVersion) &&
+                 file.write(&count, sizeof(count)) == sizeof(count);
+  for (const Row& row : rows) {
+    const int32_t spine = row.spine;
+    const int32_t pageNumber = row.page;
+    const uint8_t flags = static_cast<uint8_t>((row.highlight ? 0x01 : 0) | (row.favorite ? 0x02 : 0));
+    written = written && writeIndexString(file, row.label) && writeIndexString(file, row.title) &&
+              writeIndexString(file, row.cachePath) && file.write(&spine, sizeof(spine)) == sizeof(spine) &&
+              file.write(&pageNumber, sizeof(pageNumber)) == sizeof(pageNumber) &&
+              writeIndexString(file, row.bookPath) && file.write(&flags, sizeof(flags)) == sizeof(flags);
+    if (!written) break;
+    if (row.highlight) {
+      const uint16_t values[] = {row.annotation.startSpine, row.annotation.startPage, row.annotation.endSpine,
+                                 row.annotation.endPage, row.annotation.pageWordLo, row.annotation.pageWordHi,
+                                 row.annotation.startPageWordLo, row.annotation.startPageWordHi};
+      written = file.write(&row.annotation.timestamp, sizeof(row.annotation.timestamp)) == sizeof(row.annotation.timestamp) &&
+                writeIndexString(file, row.annotation.text) && file.write(values, sizeof(values)) == sizeof(values) &&
+                writeIndexString(file, row.annotation.noteAudioPath) && writeIndexString(file, row.annotation.note);
+      if (!written) break;
+    }
+  }
+  file.close();
+  if (!written) {
+    SdMan.remove(temporaryPath.c_str());
+    return false;
+  }
+  SdMan.remove(path.c_str());
+  if (!SdMan.rename(temporaryPath.c_str(), path.c_str())) {
+    SdMan.remove(temporaryPath.c_str());
+    return false;
+  }
+  return true;
+}
+
+void HomeSubPage::rebuildIndex() {
+  if (section != Section::Bookmarks && section != Section::Highlights) return;
+  rows.clear();
+  pages.clear();
+  page = 0;
+  scanRowsFromStorage();
+  indexMissing_ = !writeIndexedRows();
+  makePages();
+  updateRequired = true;
+}
+
+void HomeSubPage::scanRowsFromStorage() {
+  FsFile root = SdMan.open("/.metadata/epub");
+  if (!root || !root.isDirectory()) {
+    if (root) root.close();
+    return;
+  }
+  int scanned = 0;
+  char name[96] = {};
+  root.rewindDirectory();
+  while (true) {
+    FsFile entry = root.openNextFile();
+    if (!entry) break;
+    const bool directory = entry.isDirectory();
+    if (directory) entry.getName(name, sizeof(name));
+    entry.close();
+    if (!directory) continue;
+    const std::string cachePath = std::string("/.metadata/epub/") + name;
+    if (section == Section::Bookmarks) {
+      loadBookmarks(cachePath, cachedTitle(cachePath));
+    } else if (section == Section::Highlights && SdMan.exists((cachePath + "/ann").c_str())) {
+      loadHighlights(cachePath, cachedTitle(cachePath));
+    }
+    if ((++scanned & 7) == 0) yield();
+  }
+  root.close();
+  std::stable_sort(rows.begin(), rows.end(), [](const Row& left, const Row& right) {
+    if (left.cachePath != right.cachePath) return left.cachePath < right.cachePath;
+    if (left.spine != right.spine) return left.spine < right.spine;
+    return left.page < right.page;
+  });
+  for (size_t index = 0; index < rows.size(); ++index) {
+    rows[index].groupStart = index == 0 || rows[index].cachePath != rows[index - 1].cachePath;
+  }
 }
 
 void HomeSubPage::loop() {
@@ -307,6 +544,25 @@ void HomeSubPage::loop() {
     }
   }
 
+  if (showsRefreshAction() && mappedInput.hasTouch()) {
+    float tapNx = 0.0f;
+    float tapNy = 0.0f;
+    if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
+      const int x = static_cast<int>(tapNx * renderer.getScreenWidth());
+      const int y = static_cast<int>(tapNy * renderer.getScreenHeight());
+      const ButtonBounds refresh = openPageActionBounds(renderer);
+      if (x >= refresh.x && x < refresh.x + refresh.width && y >= refresh.y && y < refresh.y + refresh.height) {
+        indexBuilding_ = true;
+        updateRequired = true;
+        renderPage();
+        rebuildIndex();
+        indexBuilding_ = false;
+        return;
+      }
+      mappedInput.restoreTouchTapInScreen(renderer, tapNx, tapNy);
+    }
+  }
+
   if (mappedInput.hasTouch() && mappedInput.wasTouchSwipeLeft() && page + 1 < static_cast<int>(pages.size())) {
     ++page;
     updateRequired = true;
@@ -319,27 +575,24 @@ void HomeSubPage::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY)) {
       const int x = static_cast<int>(tapX * renderer.getScreenWidth());
       const int y = static_cast<int>(tapY * renderer.getScreenHeight());
-      if (!selectedBookPath_.empty() && y >= contentTop && y < contentTop + bookGroupHeaderHeight) {
-        selectedBookPath_.clear();
-        page = 0;
-        makePages();
-        updateRequired = true;
-        return;
-      }
       const int start = pages.empty() ? 0 : pages[static_cast<size_t>(page)];
       const int end = page + 1 < static_cast<int>(pages.size()) ? pages[static_cast<size_t>(page + 1)]
                                                                   : static_cast<int>(rows.size());
       int index = -1;
+      const bool dictionaryList = section == Section::Dictionary && selectedBookPath_.empty();
+      const int currentRowHeight = (showingBookList() || showingFavoriteList() || dictionaryList)
+                                       ? bookListRowHeight(renderer)
+                                       : SettingsListLayout::kRowHeight;
       int rowY = listTop();
       for (int candidate = start; candidate < end; ++candidate) {
         const Row& candidateRow = rows[static_cast<size_t>(candidate)];
         if (showingBookList() && !candidateRow.groupStart) continue;
         if (!showingBookList() && candidateRow.cachePath != selectedBookPath_) continue;
-        if (y >= rowY && y < rowY + rowHeight) {
+        if (y >= rowY && y < rowY + currentRowHeight) {
           index = candidate;
           break;
         }
-        rowY += rowHeight;
+        rowY += currentRowHeight;
       }
       if (index >= start && index < end) {
         const Row& row = rows[static_cast<size_t>(index)];
@@ -357,9 +610,13 @@ void HomeSubPage::loop() {
           openReaderFromCallback(row.bookPath, [] { onGoToHome(); });
         } else {
           selected = index;
-          if (section == Section::Dictionary) {
+          if (section == Section::Dictionary || section == Section::Bookmarks || section == Section::Highlights) {
             headerName_ = renderer.text.truncate(systemFontIdForPointSize(16), row.label.c_str(),
                                                  renderer.getScreenWidth() - 100, EpdFontFamily::BOLD);
+            if (section == Section::Bookmarks || section == Section::Highlights) {
+              headerName_ = renderer.text.truncate(systemFontIdForPointSize(16), row.title.c_str(),
+                                                   renderer.getScreenWidth() - 100, EpdFontFamily::BOLD);
+            }
           }
           updateRequired = true;
         }
@@ -373,6 +630,7 @@ void HomeSubPage::load() {
   rows.clear();
   pages.clear();
   page = 0;
+  indexMissing_ = false;
 
   if (section == Section::Description) {
     loadDescription();
@@ -386,6 +644,7 @@ void HomeSubPage::load() {
       Row row;
       row.label = SAVED_WORDS.wordAt(index);
       row.title = row.label;
+      row.description = dictionaryDefinitionPreview(SAVED_WORDS.definitionAt(index));
       row.dictionaryIndex = index;
       row.groupStart = true;
       rows.push_back(std::move(row));
@@ -399,6 +658,7 @@ void HomeSubPage::load() {
       Row row;
       row.label = book.title.empty() ? book.path : book.title;
       row.title = row.label;
+      row.description = book.author.empty() ? cachedAuthor(cachePathForBookPath(book.path)) : book.author;
       row.favorite = true;
       row.bookPath = book.path;
       rows.push_back(std::move(row));
@@ -407,45 +667,7 @@ void HomeSubPage::load() {
     return;
   }
 
-  FsFile root = SdMan.open("/.metadata/epub");
-  if (!root || !root.isDirectory()) {
-    if (root) root.close();
-    makePages();
-    return;
-  }
-
-  int scanned = 0;
-  char name[96] = {};
-  root.rewindDirectory();
-  while (true) {
-    FsFile entry = root.openNextFile();
-    if (!entry) break;
-    const bool directory = entry.isDirectory();
-    if (directory) entry.getName(name, sizeof(name));
-    entry.close();
-    if (!directory) continue;
-
-    const std::string cachePath = std::string("/.metadata/epub/") + name;
-    if (section == Section::Bookmarks) {
-      loadBookmarks(cachePath, cachedTitle(cachePath));
-    } else if (section == Section::Highlights && SdMan.exists((cachePath + "/ann").c_str())) {
-      loadHighlights(cachePath, cachedTitle(cachePath));
-    }
-
-    if ((++scanned & 7) == 0) {
-      yield();
-    }
-  }
-  root.close();
-
-  std::stable_sort(rows.begin(), rows.end(), [](const Row& left, const Row& right) {
-    if (left.cachePath != right.cachePath) return left.cachePath < right.cachePath;
-    if (left.spine != right.spine) return left.spine < right.spine;
-    return left.page < right.page;
-  });
-  for (size_t index = 0; index < rows.size(); ++index) {
-    rows[index].groupStart = index == 0 || rows[index].cachePath != rows[index - 1].cachePath;
-  }
+  indexMissing_ = !loadIndexedRows();
   makePages();
 }
 
@@ -595,7 +817,11 @@ bool HomeSubPage::remove(const int index) {
   if (!removed) {
     return false;
   }
-  load();
+  if (section == Section::Bookmarks || section == Section::Highlights) {
+    rebuildIndex();
+  } else {
+    load();
+  }
   if (!selectedBookPath_.empty()) {
     const bool bookStillPresent = std::any_of(rows.begin(), rows.end(), [this](const Row& candidate) {
       return candidate.cachePath == selectedBookPath_;
@@ -679,22 +905,39 @@ void HomeSubPage::menu() {
       Button::render(renderer, choose, "Choose", false, systemFontId());
       Button::render(renderer, lookup, "Look up", true, systemFontId());
     }
+    if (showsRefreshAction()) {
+      const ButtonBounds refresh = openPageActionBounds(renderer);
+      constexpr int radius = openPageActionSize / 2;
+      const int centerX = refresh.x + radius;
+      const int centerY = refresh.y + radius;
+      renderer.circle.render(centerX, centerY, radius, true);
+      renderer.circle.render(centerX, centerY, radius - 2, false);
+      renderer.bitmap.icon(Refresh, centerX - openPageIconSize / 2, centerY - openPageIconSize / 2,
+                           openPageIconSize, openPageIconSize);
+    }
     return;
   }
   if (section == Section::Dictionary) {
     SubPage::menu();
     return;
   }
-  renderer.bitmap.icon(Close, renderer.getScreenWidth() - 60, 20, 40, 40);
+  if (section == Section::Bookmarks || section == Section::Highlights) {
+    SubPage::header(renderer, name());
+  } else {
+    renderer.bitmap.icon(Close, renderer.getScreenWidth() - 60, 20, 40, 40);
+  }
   if ((section == Section::Bookmarks || section == Section::Highlights) && selected >= 0 &&
       selected < static_cast<int>(rows.size())) {
     const Row& row = rows[static_cast<size_t>(selected)];
     if (!row.bookPath.empty() && row.spine >= 0 && row.page >= 0) {
       const ButtonBounds openPage = openPageActionBounds(renderer);
-      renderer.rectangle.fill(openPage.x, openPage.y, openPage.width, openPage.height, true);
-      renderer.bitmap.iconScaled(Download, openPage.x + openPageActionPadding, openPage.y + openPageActionPadding,
-                                 openPageIconSize, openPageIconSize, openPageIconSize, openPageIconSize,
-                                 BitmapRender::Orientation::Rotate270CW, true);
+      constexpr int radius = openPageActionSize / 2;
+      const int centerX = openPage.x + radius;
+      const int centerY = openPage.y + radius;
+      renderer.circle.render(centerX, centerY, radius, true);
+      renderer.circle.render(centerX, centerY, radius - 2, false);
+      renderer.bitmap.icon(ArrowLeft, centerX - openPageIconSize / 2, centerY - openPageIconSize / 2,
+                           openPageIconSize, openPageIconSize, BitmapRender::Orientation::Rotate180);
     }
   }
 }
@@ -711,7 +954,19 @@ bool HomeSubPage::showingBookList() const {
   return section != Section::Favorites && section != Section::Dictionary && selectedBookPath_.empty();
 }
 
+bool HomeSubPage::showingFavoriteList() const {
+  return section == Section::Favorites && selectedBookPath_.empty();
+}
+
+bool HomeSubPage::showsRefreshAction() const {
+  return !indexBuilding_ && selected < 0 && selectedBookPath_.empty() &&
+         (section == Section::Bookmarks || section == Section::Highlights);
+}
+
 int HomeSubPage::listTop() const {
+  if ((section == Section::Bookmarks || section == Section::Highlights) && !selectedBookPath_.empty()) {
+    return contentTop;
+  }
   return selectedBookPath_.empty() ? contentTop : contentTop + bookGroupHeaderHeight;
 }
 
@@ -721,13 +976,18 @@ void HomeSubPage::makePages() {
   const int bottom = renderer.getScreenHeight() - contentBottom -
                      (section == Section::Dictionary && selectedBookPath_.empty()
                           ? Button::height + dictionaryLookupButtonGap
-                          : 0);
+                          : 0) -
+                     (showsRefreshAction() ? openPageActionSize + 10 : 0);
+  const bool dictionaryList = section == Section::Dictionary && selectedBookPath_.empty();
+  const int currentRowHeight = (showingBookList() || showingFavoriteList() || dictionaryList)
+                                   ? bookListRowHeight(renderer)
+                                   : SettingsListLayout::kRowHeight;
   for (int index = 0; index < static_cast<int>(rows.size()); ++index) {
     const Row& row = rows[static_cast<size_t>(index)];
     if (showingBookList() && !row.groupStart) continue;
     if (!showingBookList() && row.cachePath != selectedBookPath_) continue;
     if (pages.empty()) pages.push_back(index);
-    const int height = rowHeight;
+    const int height = currentRowHeight;
     if (y > listTop() && y + height > bottom) {
       pages.push_back(index);
       y = listTop();
@@ -739,6 +999,10 @@ void HomeSubPage::makePages() {
 void HomeSubPage::content() {
   if (section == Section::Description) {
     descriptionContent();
+    return;
+  }
+  if (indexBuilding_) {
+    renderNotesLoadingIndicator(renderer);
     return;
   }
   if (lookupShowing_) {
@@ -755,7 +1019,7 @@ void HomeSubPage::content() {
       highlightContent(row);
       return;
     }
-    if (home::preview(renderer, row.cachePath, row.spine, row.page)) {
+    if (home::preview(renderer, row.cachePath, row.spine, row.page, contentTop)) {
       return;
     }
     renderer.text.centered(systemFontId(), renderer.getScreenHeight() / 2, "Preview unavailable", true,
@@ -764,7 +1028,8 @@ void HomeSubPage::content() {
   }
 
   if (rows.empty()) {
-    renderer.text.centered(systemFontId(), (contentTop + renderer.getScreenHeight()) / 2, emptyState(section));
+    renderer.text.centered(systemFontId(), (contentTop + renderer.getScreenHeight()) / 2,
+                           LanguageManager::translateText(emptyState(section)));
     return;
   }
 
@@ -772,62 +1037,81 @@ void HomeSubPage::content() {
   const int bottom = renderer.getScreenHeight() - contentBottom -
                      (section == Section::Dictionary && selectedBookPath_.empty()
                           ? Button::height + dictionaryLookupButtonGap
-                          : 0);
+                          : 0) -
+                     (showsRefreshAction() ? openPageActionSize + 10 : 0);
   const int start = pages.empty() ? 0 : pages[static_cast<size_t>(page)];
   const int end = page + 1 < static_cast<int>(pages.size()) ? pages[static_cast<size_t>(page + 1)]
                                                               : static_cast<int>(rows.size());
   const bool bookList = showingBookList();
+  const bool favoriteList = showingFavoriteList();
+  const bool dictionaryList = section == Section::Dictionary && selectedBookPath_.empty();
+  const bool listWithSubtitle = bookList || favoriteList || dictionaryList;
   const bool noteList = !selectedBookPath_.empty();
+  const int currentRowHeight = listWithSubtitle ? bookListRowHeight(renderer) : SettingsListLayout::kRowHeight;
   constexpr int left = 20;
-  if (noteList) {
-    std::string bookTitle = "Untitled book";
-    for (const Row& row : rows) {
-      if (row.cachePath == selectedBookPath_) {
-        bookTitle = row.title;
-        break;
-      }
-    }
-    const int backCaretWidth = renderer.text.getWidth(font, "‹");
-    const int titleLeft = left + backCaretWidth + 12;
-    const std::string breadcrumbText =
-        renderer.text.truncate(font, bookTitle.c_str(), renderer.getScreenWidth() - titleLeft - 20,
-                               EpdFontFamily::BOLD);
-    const int breadcrumbY = contentTop + (bookGroupHeaderHeight - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, left, breadcrumbY, "‹", true, EpdFontFamily::REGULAR);
-    renderer.text.render(font, titleLeft, breadcrumbY, breadcrumbText.c_str(), true, EpdFontFamily::BOLD);
-  }
-
   int y = listTop();
   for (int index = start; index < end; ++index) {
     const Row& row = rows[static_cast<size_t>(index)];
     if (bookList && !row.groupStart) continue;
     if (noteList && row.cachePath != selectedBookPath_) continue;
     const int rightActionX = renderer.getScreenWidth() - 20 - deleteSize;
-    const int caretWidth = renderer.text.getWidth(font, "›");
-    const int available = bookList ? renderer.getScreenWidth() - left - caretWidth - 30 : rightActionX - left - 14;
-    const char* textSource = bookList ? row.title.c_str() : row.label.c_str();
+    constexpr int caretSize = 30;
+    const int caretX = renderer.getScreenWidth() - 20 - caretSize;
+    const int available = bookList ? caretX - left - 12 : rightActionX - left - 14;
+    const char* textSource = (bookList || favoriteList) ? row.title.c_str() : row.label.c_str();
     const std::string text = renderer.text.truncate(font, textSource, std::max(40, available), EpdFontFamily::REGULAR);
-    const int textY = y + (rowHeight - renderer.text.getLineHeight(font)) / 2;
+    const int titleLineHeight = renderer.text.getLineHeight(font);
+    const int subtitleFont = systemFontIdForPointSize(8);
+    const int textY = listWithSubtitle
+                          ? y + std::max(0, 20 - renderer.text.getFontTopInset(font))
+                          : y + (currentRowHeight - titleLineHeight) / 2;
     renderer.text.render(font, left, textY, text.c_str(), true, EpdFontFamily::REGULAR);
     if (bookList) {
-      renderer.text.render(font, renderer.getScreenWidth() - caretWidth - 30, textY, "›", true,
-                           EpdFontFamily::REGULAR);
+      int itemCount = 0;
+      for (int countIndex = index; countIndex < static_cast<int>(rows.size()); ++countIndex) {
+        if (rows[static_cast<size_t>(countIndex)].cachePath != row.cachePath) break;
+        ++itemCount;
+      }
+      const char* itemName = LanguageManager::translateText(itemCount == 1 ? "Item" : "Items");
+      const char* fallbackName = itemCount == 1 ? "Item" : "Items";
+      const std::string subtitle = std::to_string(itemCount) + " " + (itemName ? itemName : fallbackName);
+      const std::string shownSubtitle = renderer.text.truncate(subtitleFont, subtitle.c_str(), std::max(40, available),
+                                                               EpdFontFamily::REGULAR);
+      renderer.text.renderGray(subtitleFont, left, textY + titleLineHeight + listSubtitleGap, shownSubtitle.c_str(),
+                               true, EpdFontFamily::REGULAR);
+    } else if (favoriteList) {
+      const std::string shownSubtitle = renderer.text.truncate(subtitleFont, row.description.c_str(),
+                                                               std::max(40, available), EpdFontFamily::REGULAR);
+      renderer.text.renderGray(subtitleFont, left, textY + titleLineHeight + listSubtitleGap, shownSubtitle.c_str(),
+                               true, EpdFontFamily::REGULAR);
+    } else if (dictionaryList) {
+      const std::string shownSubtitle = renderer.text.truncate(subtitleFont, row.description.c_str(),
+                                                               std::max(40, available), EpdFontFamily::REGULAR);
+      renderer.text.renderGray(subtitleFont, left, textY + titleLineHeight + listSubtitleGap, shownSubtitle.c_str(),
+                               true, EpdFontFamily::REGULAR);
+    }
+    if (bookList) {
+      renderer.bitmap.iconScaled(LibraryFilterRight, caretX, y + (currentRowHeight - caretSize) / 2, 32, 30, caretSize,
+                                 caretSize);
     } else {
-      renderer.bitmap.icon(Trash, rightActionX, y + (rowHeight - deleteSize) / 2, deleteSize, deleteSize);
+      renderer.bitmap.icon(Trash, rightActionX, y + (currentRowHeight - deleteSize) / 2, deleteSize, deleteSize);
     }
     bool hasNextVisibleRow = false;
     for (int next = index + 1; next < end; ++next) {
       const Row& nextRow = rows[static_cast<size_t>(next)];
-      if ((bookList && nextRow.groupStart) || (noteList && nextRow.cachePath == selectedBookPath_)) {
+      if ((bookList && nextRow.groupStart) || favoriteList || dictionaryList ||
+          (noteList && nextRow.cachePath == selectedBookPath_)) {
         hasNextVisibleRow = true;
         break;
       }
     }
-    if (hasNextVisibleRow && y + rowHeight <= bottom) {
-      renderer.line.render(0, y + rowHeight - 1, renderer.getScreenWidth(), y + rowHeight - 1, true,
+    if (hasNextVisibleRow && y + currentRowHeight <= bottom) {
+      renderer.line.render(SettingsListLayout::kDividerInset, y + currentRowHeight - 1,
+                           renderer.getScreenWidth() - SettingsListLayout::kDividerInset,
+                           y + currentRowHeight - 1, true,
                            LineRender::Style::Dotted);
     }
-    y += rowHeight;
+    y += currentRowHeight;
   }
 }
 
@@ -879,7 +1163,7 @@ void HomeSubPage::performDictionaryLookup() {
   if (lookupWord_.empty()) {
     lookupDefinition_ = "Nothing to look up.";
   } else if (READER_SETTINGS.dictionaryFolder[0] == '\0') {
-    lookupDefinition_ = "No dictionary selected. Pick one in Settings > Reader > Choose dictionary.";
+    lookupDefinition_ = LanguageManager::translateText("Go to 'Apps' > 'Dictionary' to set the dictionary.");
   } else {
     StarDictLookup dictionary;
     const std::string folder = std::string("/dictionaries/") + READER_SETTINGS.dictionaryFolder;
@@ -1043,9 +1327,9 @@ void HomeSubPage::highlightContent(const Row& row) {
   constexpr int left = 20;
   constexpr int right = 20;
   const int width = renderer.getScreenWidth() - left - right;
-  int y = contentTop;
   const int bottom = renderer.getScreenHeight() - contentBottom;
   const int lineHeight = renderer.text.getLineHeight(font);
+  int y = contentTop;
   const bool hasNote = !row.annotation.note.empty();
   const bool hasVoiceNote = !row.annotation.noteAudioPath.empty() && !hasNote;
   const int noteButtonY = bottom - Button::height;
@@ -1053,10 +1337,6 @@ void HomeSubPage::highlightContent(const Row& row) {
   const int noteReserve = hasNote ? lineHeight * 3 + 20 : 0;
   const int contentBottomForActions = bottom - openPageActionSize - 10;
   const int textBottom = hasVoiceNote ? noteLabelY - 14 : contentBottomForActions - noteReserve;
-
-  const std::string title = renderer.text.truncate(font, row.title.c_str(), width, EpdFontFamily::BOLD);
-  renderer.text.render(font, left, y, title.c_str(), true, EpdFontFamily::BOLD);
-  y += renderer.text.getLineHeight(font) + 20;
 
   std::string remaining = row.annotation.text.empty() ? row.label : row.annotation.text;
   while (!remaining.empty() && y + lineHeight <= textBottom) {

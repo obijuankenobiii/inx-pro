@@ -18,6 +18,7 @@
 #include "images/Phone.h"
 #include "images/Transfer.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/ScreenComponents.h"
 
@@ -314,14 +315,14 @@ void LocalNetworkActivity::render() const {
 
     int centerY = contentStart + (screenHeight - contentStart - BOTTOM_AREA_HEIGHT) / 2;
 
-    renderer.text.centered(systemFontId(), centerY, "Please wait...");
+    renderer.text.centered(systemFontId(), centerY, LanguageManager::translateText("Please wait..."));
   } else if (state == LocalNetworkState::ERROR) {
     const int contentStart = renderActivityHeader(renderer, startY, "File Transfer");
 
     int centerY = contentStart + (screenHeight - contentStart - BOTTOM_AREA_HEIGHT) / 2;
 
-    renderer.text.centered(systemFontId(), centerY - 20, "Could not start server");
-    renderer.text.centered(systemFontId(), centerY + 10, "Press Back to try again");
+    renderer.text.centered(systemFontId(), centerY - 20, LanguageManager::translateText("Could not start server"));
+    renderer.text.centered(systemFontId(), centerY + 10, LanguageManager::translateText("Press Back to try again"));
   }
 
   auto labels = mappedInput.mapLabels("« Back", "", "", "");
@@ -338,7 +339,7 @@ void LocalNetworkActivity::renderServerRunning() const {
   const int screenHeight = renderer.getScreenHeight();
   const int sideMargin = 20;
   const int labelFont = systemFontIdForPointSize(8);
-  const int bodyFont = systemFontId();
+  const int bodyFont = systemFontIdForPointSize(12);
   const int iconGroupWidth = ICON_SIZE * 3 + ICON_GAP * 2;
   const int iconX = (screenWidth - iconGroupWidth) / 2;
   const int iconY = contentStart + 58;
@@ -349,6 +350,11 @@ void LocalNetworkActivity::renderServerRunning() const {
 
   const std::string ipUrl = "http://" + connectedIP + "/";
   const std::string hostnameUrl = std::string("http://") + AP_HOSTNAME + ".local/";
+  const int detailsWidth = std::max(1, screenWidth - sideMargin * 2);
+  const std::string shownHostname = renderer.text.truncate(bodyFont, hostnameUrl.c_str(), detailsWidth,
+                                                           EpdFontFamily::BOLD);
+  const std::string shownIp = renderer.text.truncate(bodyFont, ipUrl.c_str(), detailsWidth,
+                                                     EpdFontFamily::REGULAR);
   const int availableTop = iconY + ICON_SIZE;
   const int availableBottom = screenHeight - BOTTOM_AREA_HEIGHT;
   const int bodyLineHeight = renderer.text.getLineHeight(bodyFont);
@@ -360,14 +366,19 @@ void LocalNetworkActivity::renderServerRunning() const {
   const int detailsTop = qrY + QR_SIZE + 20;
 
   drawQRCode(qrX, qrY, hostnameUrl);
-  renderer.text.centered(labelFont, detailsTop, "OPEN TRANSFER", true, EpdFontFamily::BOLD);
-  renderer.text.centered(bodyFont, detailsTop + labelLineHeight + 12, hostnameUrl.c_str(), true,
+  renderer.text.centered(labelFont, detailsTop, LanguageManager::translateText("OPEN TRANSFER"), true,
+                         EpdFontFamily::BOLD);
+  renderer.text.centered(bodyFont, detailsTop + labelLineHeight + 12, shownHostname.c_str(), true,
                          EpdFontFamily::BOLD);
   renderer.text.centered(bodyFont, detailsTop + labelLineHeight + 12 + bodyLineHeight + 8,
-                         ipUrl.c_str());
+                         shownIp.c_str());
 
   const int hintY = screenHeight - 92;
-  renderer.text.centered(systemFontIdForPointSize(8), hintY, "Keep this screen open while transferring");
+  const int hintFont = systemFontIdForPointSize(8);
+  const std::string hint = renderer.text.truncate(
+      hintFont, LanguageManager::translateText("Keep this screen open while transferring"),
+      std::max(1, screenWidth - sideMargin * 2));
+  renderer.text.centered(hintFont, hintY, hint.c_str());
 }
 
 void LocalNetworkActivity::drawQRCode(const int x, const int y, const std::string& data) const {

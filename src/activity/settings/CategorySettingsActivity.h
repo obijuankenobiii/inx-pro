@@ -37,6 +37,7 @@ enum class GroupType {
   DEVICE_DISPLAY,
   CLOCK,
   DEVICE_ADVANCED,
+  BUTTONS,
   DEVICE_ACTIONS,
   IMAGE,
   THEME,

@@ -57,12 +57,17 @@ void HalGPIO::serviceTouchGestures() {
     return;
   }
 
+  const bool homeDoubleTapEnabled =
+      SETTINGS.x4proHomeDoubleTap != SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE;
   if (SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_BACK) {
-    if (inputMgr.wasHomeKeyPressed()) {
+    if ((!homeDoubleTapEnabled && inputMgr.wasHomeKeyPressed()) || homeKeyTapEvent) {
       touchPressedEvents |= (1 << BTN_BACK);
     }
-    if (inputMgr.wasHomeKeyTapped()) {
+    if ((!homeDoubleTapEnabled && wasHomeKeyTapped()) || homeKeyTapEvent) {
       touchReleasedEvents |= (1 << BTN_BACK);
+    }
+    if (homeKeyTapEvent) {
+      INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro single tap -> Back\n", millis());
     }
   }
 
@@ -92,6 +97,35 @@ void HalGPIO::serviceTouchGestures() {
   }
 }
 
+void HalGPIO::updateHomeKeyTapEvents() {
+  homeKeyTapEvent = false;
+  homeKeyDoubleTapEvent = false;
+
+  const bool rawTap = inputMgr.wasHomeKeyTapped();
+  if (SETTINGS.x4proHomeDoubleTap == SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE) {
+    homeKeyTapPending = false;
+    homeKeyTapEvent = rawTap;
+    return;
+  }
+
+  const unsigned long now = millis();
+  if (rawTap) {
+    if (homeKeyTapPending && now - homeKeyTapPendingAtMs <= HOME_DOUBLE_TAP_WINDOW_MS) {
+      homeKeyTapPending = false;
+      homeKeyDoubleTapEvent = true;
+      INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro double tap\n", now);
+    } else {
+      homeKeyTapPending = true;
+      homeKeyTapPendingAtMs = now;
+    }
+  }
+
+  if (homeKeyTapPending && now - homeKeyTapPendingAtMs > HOME_DOUBLE_TAP_WINDOW_MS) {
+    homeKeyTapPending = false;
+    homeKeyTapEvent = true;
+  }
+}
+
 void HalGPIO::update() {
   if (touchSwipeLatchedDuringDisplay) {
 
@@ -104,6 +138,7 @@ void HalGPIO::update() {
 
   postSwipeTapBlockedThisFrame = false;
   inputMgr.update();
+  updateHomeKeyTapEvents();
   const auto& touch = BoardConfig::ACTIVE.touch;
   touchGesture.update(inputMgr, touch.rawMaxX - touch.rawMinX, touch.rawMaxY - touch.rawMinY);
   float pressedNx = 0.0f;
@@ -141,7 +176,9 @@ bool HalGPIO::isTouchHeldAt(float& nx, float& ny) const { return inputMgr.isTouc
 
 bool HalGPIO::wasTouchActivity() const { return inputMgr.wasTouchActivity(); }
 
-bool HalGPIO::wasHomeKeyTapped() const { return inputMgr.wasHomeKeyTapped(); }
+bool HalGPIO::wasHomeKeyTapped() const { return homeKeyTapEvent; }
+
+bool HalGPIO::wasHomeKeyDoubleTapped() const { return homeKeyDoubleTapEvent; }
 
 bool HalGPIO::wasTouchTap(float& nx, float& ny) const {
   if (suppressTouchUntilRelease || inputMgr.isTouchPressed() || !inputMgr.wasTouchReleased()) return false;

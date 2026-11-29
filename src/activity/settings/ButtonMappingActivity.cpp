@@ -21,6 +21,7 @@
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/UiLayout.h"
 
@@ -67,10 +68,8 @@ constexpr int kTapGridTopPadding = 10;
 constexpr int kTapGridBottomPadding = 20;
 constexpr int kTapGridGap = 0;
 constexpr int kTapGridDotSpacing = 4;
-constexpr int kHeaderToListGap = 10;
-
 int buttonMappingContentTop() {
-  return navigation::Menu::topPadding + navigation::Menu::iconSize + 20 + kHeaderToListGap;
+  return SettingsListLayout::kHeaderContentTop;
 }
 
 int tapGridBodyTop() {
@@ -150,11 +149,12 @@ void drawTapZoneDither(const GfxRenderer& renderer, const TapGridCellBounds& bou
 void renderCenteredRotatedLabel(const GfxRenderer& renderer, const TapGridCellBounds& bounds, const int font,
                                 const int centerX, const int centerY, const char* label) {
   if (!label || *label == '\0') return;
-  const int sourceWidth = renderer.text.getWidth(font, label);
+  const char* translatedLabel = LanguageManager::translateText(label);
+  const int sourceWidth = renderer.text.getWidth(font, translatedLabel);
   const int textHeight = renderer.text.getLineHeight(font);
   const int topInset = renderer.text.getFontTopInset(font);
   renderer.text.rotated90CW(font, centerX - textHeight / 2 - topInset, centerY + sourceWidth / 2,
-                            label, true, EpdFontFamily::REGULAR);
+                            translatedLabel, true, EpdFontFamily::REGULAR);
 }
 
 void drawVerticalSwipeAction(const GfxRenderer& renderer, const TapGridCellBounds& bounds, const int font,
@@ -180,11 +180,12 @@ void drawVerticalSwipeAction(const GfxRenderer& renderer, const TapGridCellBound
   const char* label = action == SystemSetting::BTN_ACTION_NONE
                           ? fallbackLabel
                           : SystemSetting::readerButtonActionLabel(action);
-  const int labelWidth = renderer.text.getWidth(font, label);
+  const char* translatedLabel = LanguageManager::translateText(label);
+  const int labelWidth = renderer.text.getWidth(font, translatedLabel);
 
   const int labelCenterY = up ? bounds.y + bounds.height - 20 - labelWidth / 2
                               : bounds.y + 20 + labelWidth / 2;
-  renderCenteredRotatedLabel(renderer, bounds, font, labelCenterX, labelCenterY, label);
+  renderCenteredRotatedLabel(renderer, bounds, font, labelCenterX, labelCenterY, translatedLabel);
 }
 
 void drawHorizontalSwipeAction(const GfxRenderer& renderer, const TapGridCellBounds& bounds, const int font,
@@ -197,6 +198,7 @@ void drawHorizontalSwipeAction(const GfxRenderer& renderer, const TapGridCellBou
   const char* label = action == SystemSetting::BTN_ACTION_NONE
                           ? fallbackLabel
                           : SystemSetting::readerButtonActionLabel(action);
+  const char* translatedLabel = LanguageManager::translateText(label);
   const int labelLineHeight = renderer.text.getLineHeight(font);
 
   const int arrowY = rowCenterY + labelLineHeight / 2 + 20 + arrowSize;
@@ -217,12 +219,12 @@ void drawHorizontalSwipeAction(const GfxRenderer& renderer, const TapGridCellBou
     renderer.line.render(bounds.x + 12, arrowY, baseX, arrowY, true);
   }
 
-  const int labelWidth = renderer.text.getWidth(font, label);
+  const int labelWidth = renderer.text.getWidth(font, translatedLabel);
 
 
 
   const int labelX = left ? bounds.x + bounds.width - labelInset - labelWidth : bounds.x + labelInset;
-  renderer.text.render(font, labelX, rowCenterY - labelLineHeight / 2, label, true,
+  renderer.text.render(font, labelX, rowCenterY - labelLineHeight / 2, translatedLabel, true,
                        EpdFontFamily::REGULAR);
 }
 
@@ -283,7 +285,7 @@ std::vector<std::string> actionLabels(const std::vector<uint8_t>& actions) {
   std::vector<std::string> labels;
   labels.reserve(actions.size());
   for (const uint8_t action : actions) {
-    labels.emplace_back(SystemSetting::readerButtonActionLabel(action));
+    labels.emplace_back(LanguageManager::translateText(SystemSetting::readerButtonActionLabel(action)));
   }
   return labels;
 }
@@ -771,6 +773,10 @@ void ButtonMappingActivity::handleGestureInput(const int row) {
     READER_SETTINGS.disableHighlight = !READER_SETTINGS.disableHighlight;
     READER_SETTINGS.saveToFile();
     render();
+  } else if (section_ == Section::Main && row == kMainDisableSwipeHighlightRow) {
+    READER_SETTINGS.disableSwipeHighlight = !READER_SETTINGS.disableSwipeHighlight;
+    READER_SETTINGS.saveToFile();
+    render();
   } else if (section_ == Section::Buttons) {
     openSelector(mappedRow);
   } else if (section_ == Section::Gestures && row == 0) {
@@ -813,7 +819,7 @@ void ButtonMappingActivity::renderSelector() {
                           : (selectorRow_ == kSwipeZoneSelectorRow
                                  ? swipeTitle
                                  : buttonLabel(selectorRow_ - kButtonStartRow));
-  PopUp::title(renderer, box, title);
+  PopUp::title(renderer, box, LanguageManager::translateText(title));
   PopUp::list(renderer, box, labels, -1, selectorScroll_);
   PopUp::border(renderer, box);
 }
@@ -895,7 +901,7 @@ void ButtonMappingActivity::renderSwipeGrid() {
 }
 
 void ButtonMappingActivity::renderMain() {
-  const int bodyTop = SubPage::header(renderer, "Button & Gestures") + kHeaderToListGap;
+  const int bodyTop = SubPage::header(renderer, "Button & Gestures") + SettingsListLayout::kHeaderToContentGap;
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
   constexpr int rowCount = kMainRowCount;
@@ -910,13 +916,18 @@ void ButtonMappingActivity::renderMain() {
                                  : (row == 1 ? "Buttons"
                                              : (row == 2 ? "Gestures"
                                                          : (row == kMainDisableLightRow ? "Disable light control"
-                                                                                         : "Disable highlight")));
-    renderer.text.render(font, 20, textY, label, true, EpdFontFamily::REGULAR);
-    if (row == kMainDisableLightRow || row == kMainDisableHighlightRow) {
+                                                                                         : (row == kMainDisableHighlightRow
+                                                                                                ? "Disable highlight"
+                                                                                                : "Disable swipe highlight"))));
+    renderer.text.render(font, 20, textY, LanguageManager::translateText(label), true, EpdFontFamily::REGULAR);
+    if (row == kMainDisableLightRow || row == kMainDisableHighlightRow ||
+        row == kMainDisableSwipeHighlightRow) {
       ReaderFontSettingsDraw::drawToggleCheckbox(
           renderer, screenW - rightInset, y, kRowHeight, false,
-          row == kMainDisableLightRow ? READER_SETTINGS.disableLightControl != 0
-                                       : READER_SETTINGS.disableHighlight != 0);
+          row == kMainDisableLightRow
+              ? READER_SETTINGS.disableLightControl != 0
+              : (row == kMainDisableHighlightRow ? READER_SETTINGS.disableHighlight != 0
+                                                  : READER_SETTINGS.disableSwipeHighlight != 0));
     } else {
       const int iconX = screenW - rightInset - caretWidth;
       const int iconY = y + (kRowHeight - caretHeight) / 2;
@@ -932,7 +943,7 @@ void ButtonMappingActivity::renderMain() {
 
 void ButtonMappingActivity::renderSection() {
   const char* title = section_ == Section::Buttons ? "Buttons" : "Gestures";
-  const int bodyTop = SubPage::header(renderer, title) + kHeaderToListGap;
+  const int bodyTop = SubPage::header(renderer, title) + SettingsListLayout::kHeaderToContentGap;
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
   const int valueRight = screenW - 30;
@@ -949,7 +960,7 @@ void ButtonMappingActivity::renderSection() {
     const char* label = section_ == Section::Buttons
                             ? buttonLabel(row)
                             : (isTapZones ? "Tap" : (isDoubleTapZones ? "Double tap" : "Swipe"));
-    renderer.text.render(font, 20, textY, label, true, EpdFontFamily::REGULAR);
+    renderer.text.render(font, 20, textY, LanguageManager::translateText(label), true, EpdFontFamily::REGULAR);
 
     const uint8_t* action = actionSlot(mappedRow);
     const char* value = nullptr;
@@ -963,7 +974,8 @@ void ButtonMappingActivity::renderSection() {
       value = action ? SystemSetting::readerButtonActionLabel(*action) : "None";
     }
     if (value) {
-      const std::string clippedValue = renderer.text.truncate(font, value, valueMaxW);
+      const char* translatedValue = LanguageManager::translateText(value);
+      const std::string clippedValue = renderer.text.truncate(font, translatedValue, valueMaxW);
       const int valueW = renderer.text.getWidth(font, clippedValue.c_str());
       renderer.text.render(font, valueRight - valueW, textY, clippedValue.c_str(), true, EpdFontFamily::REGULAR);
     }

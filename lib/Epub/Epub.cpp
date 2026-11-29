@@ -1610,7 +1610,7 @@ const CssParser* Epub::getParsedCssParser(const CssParser::UsageFilter* usageFil
       if (cssEntry.content.empty()) {
         continue;
       }
-      if (cssEntry.content.size() > 64 * 1024) {
+      if (cssEntry.content.size() > 128 * 1024) {
         INX_SERIAL.printf("[EBP] Skipping large CSS file: %s (%d bytes)\n", cssEntry.path.c_str(),
                       static_cast<int>(cssEntry.content.size()));
         continue;

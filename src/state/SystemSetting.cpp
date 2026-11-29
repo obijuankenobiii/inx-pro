@@ -45,7 +45,7 @@ void readAndValidate(FsFile& file, uint8_t& member, const uint8_t maxValue) {
 
 namespace {
 constexpr uint8_t SETTINGS_FILE_VERSION = 1;
-constexpr uint8_t SETTINGS_COUNT = 48;
+constexpr uint8_t SETTINGS_COUNT = 49;
 constexpr uint8_t RESERVED_THUMBNAIL_TITLE_SETTING = 0;
 constexpr uint8_t RESERVED_SLEEP_COVER_FILTER_SETTING = 0;
 constexpr char SETTINGS_FILE[] = "/.system/settings.bin";
@@ -236,6 +236,7 @@ uint32_t settingsHash(const SystemSetting& settings) {
   hashPod(hash, settings.disableStatistics);
   hashPod(hash, settings.systemFontFamily);
   hashPod(hash, settings.x4proHomeButton);
+  hashPod(hash, settings.x4proHomeDoubleTap);
   return hash;
 }
 
@@ -365,6 +366,7 @@ bool SystemSetting::saveToFile() const {
   serialization::writePod(outputFile, disableStatistics);
   serialization::writePod(outputFile, systemFontFamily);
   serialization::writePod(outputFile, x4proHomeButton);
+  serialization::writePod(outputFile, x4proHomeDoubleTap);
 
   outputFile.close();
 
@@ -628,6 +630,13 @@ bool SystemSetting::loadFromFile() {
       if (x4proHomeButton >= X4PRO_HOME_BUTTON_COUNT) x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
       ++settingsRead;
     }
+    if (settingsRead < fileSettingsCount) {
+      serialization::readPod(inputFile, x4proHomeDoubleTap);
+      if (x4proHomeDoubleTap >= X4PRO_HOME_DOUBLE_TAP_COUNT) {
+        x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
+      }
+      ++settingsRead;
+    }
 
   } while (false);
 
@@ -639,6 +648,9 @@ bool SystemSetting::loadFromFile() {
   if (exitAnimation > 1) exitAnimation = 1;
   if (disableStatistics > 1) disableStatistics = 0;
   if (x4proHomeButton >= X4PRO_HOME_BUTTON_COUNT) x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
+  if (x4proHomeDoubleTap >= X4PRO_HOME_DOUBLE_TAP_COUNT) {
+    x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
+  }
   if (keyboardLayout >= KEYBOARD_LAYOUT_COUNT) keyboardLayout = KEYBOARD_QWERTY;
   if (systemTextSize >= SYSTEM_TEXT_SIZE_COUNT) systemTextSize = SYSTEM_TEXT_SMALL;
 #ifndef INX_SIMULATOR_WEB_ONLY

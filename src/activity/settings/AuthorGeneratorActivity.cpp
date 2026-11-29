@@ -10,6 +10,7 @@
 #include "activity/page/SubPage.h"
 #include "activity/page/components/global/Button.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "util/AuthorIndex.h"
 
@@ -111,8 +112,9 @@ void AuthorGeneratorActivity::render() {
                            EpdFontFamily::REGULAR);
     renderer.text.centered(font, centerY + 12, "Existing metadata is replaced.", true, EpdFontFamily::REGULAR);
     progressBar(renderer, centerY + 48, 0, 0);
-    Button::render(renderer, buttonBounds(renderer), "Generate", true, font);
-    mappedInput.mapLabels("\xC2\xAB Back", "Generate", "", "");
+    const char* generateLabel = LanguageManager::translateText("Generate");
+    Button::render(renderer, buttonBounds(renderer), generateLabel, true, font);
+    mappedInput.mapLabels("\xC2\xAB Back", generateLabel, "", "");
   } else if (state == RUNNING) {
     renderer.text.centered(font, centerY - 58, "GENERATING AUTHORS", true, EpdFontFamily::BOLD);
     renderer.text.centered(font, centerY - 18, "Scanning library", true, EpdFontFamily::BOLD);

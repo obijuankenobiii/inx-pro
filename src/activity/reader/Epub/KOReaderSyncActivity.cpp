@@ -22,6 +22,7 @@
 #include "images/Phone.h"
 #include "images/Transfer.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/TimeZoneAutoDetect.h"
 
@@ -33,7 +34,7 @@ namespace {
 constexpr uint32_t kDisplayTaskStack = 8192;
 
 ButtonBounds startButtonBounds(const GfxRenderer& renderer, const int font) {
-  const int width = Button::width(renderer, "Start Sync", font);
+  const int width = Button::width(renderer, LanguageManager::translateText("Start Sync"), font);
   return {(renderer.getScreenWidth() - width) / 2, renderer.getScreenHeight() - Button::height - 30, width,
           Button::height};
 }
@@ -385,14 +386,15 @@ void KOReaderSyncActivity::render() {
   if (state == IDLE) {
     renderer.text.centered(font, contentCenterY - 30, "Ready to sync this book", true,
                            EpdFontFamily::BOLD);
-    Button::render(renderer, startButtonBounds(renderer, font), "Start Sync", true, font);
+    Button::render(renderer, startButtonBounds(renderer, font), LanguageManager::translateText("Start Sync"), true,
+                   font);
     renderer.displayBuffer();
     return;
   }
 
   if (state == SYNCING || state == UPLOADING) {
     const int rowY = contentCenterY - 33;
-    renderCenteredListRow(renderer, rowY, 66, font, statusMessage.c_str(), true);
+    renderCenteredListRow(renderer, rowY, 66, font, LanguageManager::translateText(statusMessage.c_str()), true);
     renderer.displayBuffer();
     return;
   }

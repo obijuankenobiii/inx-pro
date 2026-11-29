@@ -62,7 +62,9 @@ void HalGPIO::restoreTouchBusSettings() {
   const uint8_t detectedAddress = picco_charger::findAddress(Wire, expectedAddress);
   if (detectedAddress != 0) {
     config.chargerAddr = detectedAddress;
-    LOG_INF("PICCO-I2C", "charger identified addr=0x%02X profile_addr=0x%02X", detectedAddress, expectedAddress);
+    alternateCharger_ = detectedAddress == 0x49;
+    LOG_INF("PICCO-I2C", "charger identified addr=0x%02X profile_addr=0x%02X variant=%s", detectedAddress,
+            expectedAddress, alternateCharger_ ? "AW3200x" : "SGM41562");
   } else {
     LOG_ERR("PICCO-I2C", "charger identity not found at factory addresses 0x01..0x07; profile_addr=0x%02X",
             expectedAddress);

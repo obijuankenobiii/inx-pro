@@ -66,6 +66,7 @@ class ChapterHtmlSlimParser {
   int maxFontId;
 
   bool inHeader = false;
+  bool currentDecorativeDivider_ = false;
 
   bool inDropCap = false;
   int dropCapDepth = INT_MAX;
@@ -203,6 +204,8 @@ class ChapterHtmlSlimParser {
   int16_t currentBlockBorderBoxW = 0;
   /** CSS min-height for the current block (px); content is padded out to this if shorter. 0 = none. */
   int currentBlockMinHeightPx = 0;
+  /** CSS line-height override for the current block; 0 means use the reader line height. */
+  int currentBlockLineHeightPx = 0;
   /** Font id override for the current block when its CSS font-size is large (e.g. a big centered title <p>).
    *  -1 = no override (use header/body font as usual). */
   int currentBlockFontId = -1;
@@ -258,9 +261,7 @@ class ChapterHtmlSlimParser {
                         const std::string& idAttr, const std::string& styleAttr);
   /** Marks bold/italic/anchor-underline runs active for this element's subtree (until its end depth). */
   void applyInlineFormattingTags(const XML_Char* name, const XML_Char** atts);
-  /** Classifies an `<a>` tag's attributes as a footnote/endnote link. Returns "" if not one, otherwise
-   * "S:<resolvedPath>#<fragmentId>" (high-confidence: epub:type/role/class noteref markers) or
-   * "F:<resolvedPath>#<fragmentId>" (fallback: fragment id looks note-related, no semantic markup). */
+  /** Classifies an internal `<a>` target. Returns S/F for footnotes and L for other internal page/chapter links. */
   std::string classifyFootnoteLink(const XML_Char** atts) const;
   /** Captures <table>/<tr>/<td>/<th> structure during the main pass. Returns true if the tag was consumed
    *  (the caller should then return), false if it is not table-related. */

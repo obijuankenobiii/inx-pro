@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "util/LibraryIndex.h"
@@ -25,9 +26,10 @@ class ThumbnailList final {
 
   void reset();
   bool handleInput();
-  void render() const;
+  bool render() const;
   int currentPage() const { return page; }
   int totalPages() const { return pageCount(); }
+  void setPage(int value);
 
  private:
 
@@ -48,6 +50,8 @@ class ThumbnailList final {
   std::function<void(int, int)> outsideTap;
   std::function<std::string(const LibraryIndex::Book&)> customThumbnail;
   std::function<bool()> stripLeadingFolderSlash;
+  mutable std::unordered_map<std::string, std::string> resolvedThumbnailPaths_;
+  mutable std::unordered_map<std::string, std::vector<std::string>> candidatePaths_;
   int page = 0;
 
   int top() const;
@@ -57,7 +61,7 @@ class ThumbnailList final {
   int itemAt(int x, int y) const;
   static std::string titleFor(const LibraryIndex::Book& book);
   std::string thumbnailPathFor(const LibraryIndex::Book& book) const;
-  void renderThumbnail(const LibraryIndex::Book& book, int x, int y, bool favorite) const;
+  bool renderThumbnail(const LibraryIndex::Book& book, int x, int y, bool favorite) const;
 };
 
 }

@@ -11,9 +11,6 @@
 #include <cstdint>
 
 const uint8_t* grayscaleCodeTable() {
-
-
-
   static constexpr uint8_t kTable[4] = {
       0b00,
       0b11,

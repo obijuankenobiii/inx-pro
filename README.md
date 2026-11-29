@@ -205,7 +205,7 @@ Only uncompressed `.dict` files are supported. Compressed `.dict.dz` dictionarie
 
 ## Fonts
 
-Inx includes the built-in **Montserrat** reader font.
+Inx includes the built-in **Libron** reader font.
 
 You can also install fonts on the SD card:
 

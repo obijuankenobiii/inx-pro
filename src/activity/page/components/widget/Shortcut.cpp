@@ -17,6 +17,7 @@
 #include "images/Sync.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 
 namespace {
 
@@ -65,7 +66,9 @@ const ShortcutItem& itemAt(const int index) {
 
 }
 
-const char* Shortcut::itemLabel(const int index) { return itemAt(index).label; }
+const char* Shortcut::itemLabel(const int index) {
+  return LanguageManager::translateText(itemAt(index).label);
+}
 
 int Shortcut::itemForVisibleIndex(const int visibleIndex, const uint8_t* selectedItemsConfig) const {
   int visible[HomeTheme::kShortcutSlotCount] = {};
@@ -98,7 +101,7 @@ void Shortcut::render(const int x, const int y, const int width, const int heigh
     const int compactIconSize = std::max(1, (sourceIconSize * iconScale + 50) / 100);
     int maxFullLabelWidth = 1;
     for (int index = 0; index < itemCount; ++index) {
-      maxFullLabelWidth = std::max(maxFullLabelWidth, renderer_.text.getWidth(font, itemAt(visible[index]).label));
+      maxFullLabelWidth = std::max(maxFullLabelWidth, renderer_.text.getWidth(font, itemLabel(visible[index])));
     }
     const int labelMaxWidth = std::max(1, cellWidth - compactIconSize - compactIconLabelGap);
     const int maxLabelHeight = std::max(1, cellHeight - 2);
@@ -108,12 +111,13 @@ void Shortcut::render(const int x, const int y, const int width, const int heigh
     int groupLabelWidth = 1;
     for (int index = 0; index < itemCount; ++index) {
       groupLabelWidth = std::max(groupLabelWidth,
-                                 renderer_.text.getScaledWidth(font, itemAt(visible[index]).label, labelScale));
+                                 renderer_.text.getScaledWidth(font, itemLabel(visible[index]), labelScale));
     }
     const int contentWidth = compactIconSize + compactIconLabelGap + groupLabelWidth;
     const int scaledLineHeight = std::max(1, (lineHeight * labelScale + 50) / 100);
     for (int index = 0; index < itemCount; ++index) {
       const ShortcutItem& item = itemAt(visible[index]);
+      const char* label = itemLabel(visible[index]);
       const int cellX = x + compactPadding + (index % kColumns) * (cellWidth + gap);
       const int cellY = y + compactTopPadding + (index / kColumns) * (cellHeight + compactGap);
       const int contentX = cellX + std::max(0, (cellWidth - contentWidth) / 2);
@@ -121,7 +125,7 @@ void Shortcut::render(const int x, const int y, const int width, const int heigh
       renderer_.bitmap.iconScaled(item.icon, contentX, centerY - compactIconSize / 2,
                                   sourceIconSize, sourceIconSize, compactIconSize, compactIconSize);
       renderer_.text.renderScaled(font, contentX + compactIconSize + compactIconLabelGap,
-                                  centerY - scaledLineHeight / 2, item.label, labelScale, true);
+                                  centerY - scaledLineHeight / 2, label, labelScale, true);
     }
     return;
   }
@@ -131,13 +135,14 @@ void Shortcut::render(const int x, const int y, const int width, const int heigh
   const int lineHeight = renderer_.text.getLineHeight(font);
   for (int index = 0; index < itemCount; ++index) {
     const ShortcutItem& item = itemAt(visible[index]);
+    const char* label = itemLabel(visible[index]);
     const int cellX = x + innerPadding + (index % kColumns) * (cellWidth + gap);
     const int cellY = y + topPadding + (index / kColumns) * (cellHeight + gap);
     const int iconX = cellX + (cellWidth - iconSize) / 2;
     const int iconY = cellY + std::max(8, (cellHeight - iconSize - lineHeight - 12) / 2);
     renderer_.bitmap.icon(item.icon, iconX, iconY, iconSize, iconSize);
-    const int textWidth = renderer_.text.getWidth(font, item.label);
-    renderer_.text.render(font, cellX + (cellWidth - textWidth) / 2, iconY + iconSize + 12, item.label, true);
+    const int textWidth = renderer_.text.getWidth(font, label);
+    renderer_.text.render(font, cellX + (cellWidth - textWidth) / 2, iconY + iconSize + 12, label, true);
   }
 }
 

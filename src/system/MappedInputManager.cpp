@@ -354,7 +354,11 @@ bool MappedInputManager::consumeHeaderBackTap(const GfxRenderer& renderer) const
 
   const int tapX = static_cast<int>(nx * renderer.getScreenWidth());
   const int tapY = static_cast<int>(ny * renderer.getScreenHeight());
-  if (ScreenComponents::pageHeaderBackButtonHit(tapX, tapY)) {
+  const bool readerHit = ScreenComponents::readerLinkBackButtonHit(renderer, tapX, tapY);
+  const bool headerHit = ScreenComponents::pageHeaderBackButtonHit(tapX, tapY);
+  INX_SERIAL.printf("[%lu] [INPUT][READER-LINK] tap native=(%.3f,%.3f) screen=(%d,%d) reader_hit=%d header_hit=%d\n",
+                    millis(), nativeNx, nativeNy, tapX, tapY, readerHit ? 1 : 0, headerHit ? 1 : 0);
+  if (readerHit || headerHit) {
     injectButtonEdge(Button::Back);
     return true;
   }

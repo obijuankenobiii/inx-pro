@@ -30,9 +30,14 @@ namespace library {
 
 namespace {
 
-int contentBottomInset() {
+constexpr int kThumbnailVerticalInset = 5;
+constexpr int kThumbnailBottomInset = 0;
+constexpr int kThumbnailOverlayHeightExtra = 5;
 
-
+int contentBottomInset(const ThumbLayout& layout) {
+  if (layout.columns == 2 && layout.rows == 2) {
+    return navigation::Menu::bottomHeight;
+  }
   return SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT : navigation::Menu::bottomInset();
 }
 
@@ -66,36 +71,164 @@ void drawTitle(const GfxRenderer& renderer, const std::string& value, const int 
   renderer.text.render(font, x, y, title.c_str(), true, style);
 }
 
-void drawFavoriteBadge(const GfxRenderer& renderer, const int x, const int y, const int width, const bool favorite,
-                       const bool topRight = true) {
+void drawFavoriteBadge(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
+                       const bool favorite,
+                       const bool topRight = true, const bool bottomRight = false) {
   if (!favorite) return;
   constexpr int iconSize = 24;
   constexpr int badgePadding = 5;
   constexpr int badgeMargin = 5;
   constexpr int badgeSize = iconSize + badgePadding * 2;
   const int badgeX = topRight ? x + std::max(0, width - badgeSize - badgeMargin) : x + badgeMargin;
-  const int badgeY = y + badgeMargin;
+  const int badgeY = bottomRight ? y + std::max(0, height - badgeSize - badgeMargin) : y + badgeMargin;
   renderer.rectangle.fill(badgeX, badgeY, badgeSize, badgeSize, static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  renderer.rectangle.render(badgeX, badgeY, badgeSize, badgeSize, false, true);
   renderer.bitmap.icon(Star, badgeX + badgePadding, badgeY + badgePadding, iconSize, iconSize,
                        BitmapRender::Orientation::None, true);
 }
 
+void drawFavoriteBadgeAt(const GfxRenderer& renderer, const int x, const int y) {
+  constexpr int iconSize = 24;
+  constexpr int badgePadding = 5;
+  constexpr int badgeSize = iconSize + badgePadding * 2;
+  renderer.rectangle.fill(x, y, badgeSize, badgeSize, static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  renderer.rectangle.render(x, y, badgeSize, badgeSize, false, true);
+  renderer.bitmap.icon(Star, x + badgePadding, y + badgePadding, iconSize, iconSize,
+                       BitmapRender::Orientation::None, true);
+}
+
 void drawFolderBookCountBadge(const GfxRenderer& renderer, const int x, const int y, const int width,
-                              const int height, const int bookCount) {
+                              const int height, const int bookCount, const bool fixedMedium = false) {
   if (bookCount <= 0 || width < 8 || height < 8) return;
-  constexpr int paddingX = 6;
-  constexpr int paddingY = 4;
   constexpr int margin = 5;
+  const int font = fixedMedium ? systemFontIdForPointSize(12) : systemFontId();
+  const std::string label = std::to_string(bookCount);
+  const int textWidth = renderer.text.getWidth(font, label.c_str());
+  const int diameter = std::max(renderer.text.getLineHeight(font) + 8, textWidth + 12);
+  const int radius = diameter / 2;
+  const int centerX = x + width - radius - margin;
+  const int centerY = y + margin + radius;
+  renderer.circle.render(centerX, centerY, radius, false);
+  renderer.circle.render(centerX, centerY, std::max(1, radius - 2), true);
+  renderer.text.render(font, centerX - textWidth / 2, centerY - renderer.text.getLineHeight(font) / 2,
+                       label.c_str(), false);
+}
+
+int imageHeightForLayout(const ThumbLayout& layout, const int cellHeight, const int titleHeight, const int padding) {
+  const int availableHeight = std::max(8, cellHeight - padding * 2);
+  if (layout.fixedImageHeight > 0) return std::min(availableHeight, layout.fixedImageHeight);
+  if (layout.thumbnailTitleOverlay) {
+    return std::max(8, cellHeight - kThumbnailVerticalInset - kThumbnailBottomInset +
+                           kThumbnailOverlayHeightExtra);
+  }
+  return std::max(8, cellHeight - titleHeight - padding * 2 - layout.imageHeightReduction);
+}
+
+int imageWidthForLayout(const ThumbLayout& layout, const int cellWidth, const int padding) {
+  return std::max(8, cellWidth - padding * 2 - layout.imageWidthReduction);
+}
+
+int bookImageWidthForLayout(const ThumbLayout& layout, const int cellWidth, const int padding) {
+  return std::max(8, cellWidth - padding * 2 - layout.bookImageWidthReduction);
+}
+
+int imageTopForLayout(const ThumbLayout& layout, const int cellY, const int padding) {
+  return layout.thumbnailTitleOverlay ? cellY + kThumbnailVerticalInset : cellY + padding;
+}
+
+void adjustStackedImageGeometry(const bool stacked, int& imageX) {
+  if (!stacked) return;
+  constexpr int leftMargin = 20;
+  constexpr int stackExtent = 14;
+  const int minimumImageX = leftMargin + stackExtent;
+  if (imageX >= minimumImageX) return;
+  imageX = minimumImageX;
+}
+
+bool insideLeftRoundedRect(const int pixelX, const int pixelY, const int x, const int y, const int width,
+                           const int height) {
+  if (width < 3 || height < 3) return true;
+  constexpr int radius = 2;
+  if (pixelY < y + radius) {
+    const int dy = radius - 1 - (pixelY - y);
+    const int span = static_cast<int>(std::sqrt(static_cast<double>(radius * radius - dy * dy)));
+    return pixelX >= x + radius - span;
+  }
+  if (pixelY >= y + height - radius) {
+    const int dy = radius - 1 - (y + height - 1 - pixelY);
+    const int span = static_cast<int>(std::sqrt(static_cast<double>(radius * radius - dy * dy)));
+    return pixelX >= x + radius - span;
+  }
+  return true;
+}
+
+void drawBlackDitherRect(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
+                         const bool roundedLeft) {
+  if (width < 1 || height < 1) return;
+  constexpr int ditherSpacing = 1;
+  const int x1 = std::max(0, x);
+  const int y1 = std::max(0, y);
+  const int x2 = std::min(renderer.getScreenWidth(), x + width);
+  const int y2 = std::min(renderer.getScreenHeight(), y + height);
+  for (int pixelY = y1; pixelY < y2; ++pixelY) {
+    for (int pixelX = x1; pixelX < x2; ++pixelX) {
+      if (roundedLeft && !insideLeftRoundedRect(pixelX, pixelY, x, y, width, height)) {
+        renderer.drawPixel(pixelX, pixelY, false);
+      } else if (pixelX == x || pixelX == x + width - 1 || pixelY == y || pixelY == y + height - 1) {
+        renderer.drawPixel(pixelX, pixelY, true);
+      } else {
+        renderer.drawPixel(pixelX, pixelY,
+                           (((pixelX - x) / ditherSpacing) + ((pixelY - y) / ditherSpacing)) % 2 == 0);
+      }
+    }
+  }
+}
+
+void drawThumbnailStack(const GfxRenderer& renderer, const int x, const int y, const int width, const int height) {
+  if (width < 8 || height < 8) return;
+  constexpr int stackWidth = 5;
+  constexpr int stackOffset = 7;
+  constexpr int sideInset = 8;
+  constexpr int leftMargin = 20;
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  drawBlackDitherRect(renderer, std::max(leftMargin, x - stackOffset * 2), y + sideInset * 2, stackWidth,
+                      height - sideInset * 4, rounded);
+  drawBlackDitherRect(renderer, std::max(leftMargin, x - stackOffset), y + sideInset, stackWidth,
+                      height - sideInset * 2, rounded);
+}
+
+void drawThumbnailTitleOverlay(const GfxRenderer& renderer, const std::string& value, const int x, const int y,
+                               const int width, const int height) {
+  if (width < 8 || height < 8) return;
   const int font = systemFontId();
-  const std::string label = std::string("+") + std::to_string(bookCount);
-  const int badgeWidth = renderer.text.getWidth(font, label.c_str()) + paddingX * 2;
-  const int badgeHeight = renderer.text.getLineHeight(font) + paddingY * 2;
-  const int badgeX = x + std::max(0, width - badgeWidth - margin);
-  const int badgeY = y + margin;
-  renderer.rectangle.fill(badgeX, badgeY, badgeWidth, badgeHeight,
-                          static_cast<int>(GfxRenderer::FillTone::Ink), true);
-  renderer.rectangle.render(badgeX, badgeY, badgeWidth, badgeHeight, false, true);
-  renderer.text.render(font, badgeX + paddingX, badgeY + paddingY, label.c_str(), false);
+  const int lineHeight = renderer.text.getLineHeight(font);
+  const int panelHeight = std::min(height / 2, std::max(lineHeight + 12, 44));
+  const int panelY = y + height - panelHeight;
+  const bool whitePixel = renderer.isDarkMode() && !renderer.isImageRendering();
+  for (int pixelY = panelY; pixelY < panelY + panelHeight; ++pixelY) {
+    for (int pixelX = x; pixelX < x + width; ++pixelX) {
+      if ((pixelX & 1) == (pixelY & 1)) renderer.drawPixel(pixelX, pixelY, whitePixel);
+    }
+  }
+  constexpr int horizontalMargin = 10;
+  const int textWidth = std::max(8, width - horizontalMargin * 2);
+  const std::string title = renderer.text.truncate(font, value.c_str(), textWidth);
+  const int textY = panelY + std::max(0, (panelHeight - lineHeight) / 2);
+  renderer.text.render(font, x + horizontalMargin, textY, title.c_str(), true);
+}
+
+void drawThumbnailPlaceholderTitle(const GfxRenderer& renderer, const std::string& value, const int x, const int y,
+                                   const int width, const int height) {
+  if (width < 8 || height < 8) return;
+  const int font = systemFontId();
+  const int lineHeight = renderer.text.getLineHeight(font);
+  constexpr int horizontalMargin = 10;
+  const int textWidth = std::max(8, width - horizontalMargin * 2);
+  const std::string title = renderer.text.truncate(font, value.c_str(), textWidth);
+  const int renderedWidth = renderer.text.getWidth(font, title.c_str());
+  const int textX = x + std::max(0, (width - renderedWidth) / 2);
+  const int textY = y + std::max(0, (height - lineHeight) / 2);
+  renderer.text.render(font, textX, textY, title.c_str(), true);
 }
 
 void drawItemBadge(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
@@ -116,6 +249,30 @@ void drawItemBadge(const GfxRenderer& renderer, const int x, const int y, const 
   renderer.rectangle.render(badgeX, badgeY, badgeWidth, badgeHeight, false, true);
   renderer.text.render(font, badgeX + std::min(paddingX, badgeWidth / 2),
                        badgeY + std::max(0, (badgeHeight - renderer.text.getLineHeight(font)) / 2), shown.c_str(), false);
+}
+
+void drawProgressAndFavoriteBadges(const GfxRenderer& renderer, const int x, const int y, const int width,
+                                   const std::string& label, const bool favorite) {
+  if (label.empty() || width < 8) return;
+  constexpr int badgeSize = 35;
+  constexpr int favoriteBadgeSize = 34;
+  constexpr int gap = 4;
+  constexpr int margin = 5;
+  constexpr int paddingX = 6;
+  const int font = systemFontIdForPointSize(8);
+  const std::string shown = renderer.text.truncate(font, label.c_str(), std::max(1, width - paddingX * 2));
+  const int badgeWidth = std::max(badgeSize, renderer.text.getWidth(font, shown.c_str()) + paddingX * 2);
+  const int progressX = x + std::max(0, width - badgeWidth - margin);
+  const int badgeY = y + margin;
+  if (favorite) {
+    const int favoriteX = progressX - gap - favoriteBadgeSize;
+    if (favoriteX >= x) drawFavoriteBadgeAt(renderer, favoriteX, badgeY);
+  }
+  renderer.rectangle.fill(progressX, badgeY, badgeWidth, badgeSize,
+                          static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  renderer.rectangle.render(progressX, badgeY, badgeWidth, badgeSize, false, true);
+  renderer.text.render(font, progressX + paddingX,
+                       badgeY + std::max(0, (badgeSize - renderer.text.getLineHeight(font)) / 2), shown.c_str(), false);
 }
 
 std::string parent(const std::string& path) {
@@ -141,6 +298,11 @@ std::string imagePathForBook(const std::string& bookPath) {
       const std::string path = directory + "/" + name;
       if (SdMan.exists(path.c_str()) && failedThumbnailPaths().find(path) == failedThumbnailPaths().end()) return path;
     }
+    const std::string displayCache = directory + "/library.idrc";
+    const std::string coverCache = directory + "/cover.idrc";
+    if (SdMan.exists(displayCache.c_str()) || SdMan.exists(coverCache.c_str())) {
+      return directory + "/cover.jpg";
+    }
   }
   return {};
 }
@@ -149,6 +311,16 @@ bool isGeneratedThumbnailPath(const std::string& path) {
   const size_t slash = path.find_last_of('/');
   const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
   return name == "thumb.jpg" || name == "thumb.png" || name == "thumb.bmp";
+}
+
+bool isPngPath(const std::string& path) {
+  const size_t dot = path.find_last_of('.');
+  if (dot == std::string::npos) return false;
+  std::string extension = path.substr(dot);
+  std::transform(extension.begin(), extension.end(), extension.begin(), [](const unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return extension == ".png";
 }
 
 std::unordered_set<std::string>& failedThumbnailPaths() {
@@ -225,7 +397,8 @@ int folderChildCount(const std::string& folder, const std::vector<LibraryIndex::
 }
 
 bool cover(GfxRenderer& renderer, const std::string& path, const int x, const int y, const int width,
-           const int height, const bool rounded, const bool frame = true, const bool cropToFill = false) {
+           const int height, const bool rounded, const bool frame = true, const bool cropToFill = false,
+           const uint8_t cacheVariant = 0, const bool persistTargetCache = false) {
   if (path.empty() || width < 8 || height < 8) return false;
   const unsigned long renderStartedAt = micros();
   unsigned long targetCacheUs = 0;
@@ -233,7 +406,6 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
   unsigned long directDecodeUs = 0;
   unsigned long fallbackDecodeUs = 0;
   const bool deferredAtStart = renderer.shouldDeferImageDecode();
-  renderer.rectangle.fill(x, y, width, height, false, rounded);
   ImageRender::Options options;
   options.cropToFill = cropToFill;
   options.cropAnchorX = 0.5f;
@@ -243,6 +415,7 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
   options.useDisplayCache = true;
   options.asyncDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Library;
+  options.cacheVariant = cacheVariant;
   options.roundedOutside = rounded ? BitmapRender::RoundedOutside::PaperOutside
                                    : BitmapRender::RoundedOutside::None;
   const ImageRender image = ImageRender::create(renderer, path);
@@ -250,14 +423,22 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
   unsigned long stageStartedAt = micros();
   bool rendered = image.renderDisplayCacheOnly(x, y, width, height, options);
   targetCacheUs = micros() - stageStartedAt;
+  INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-CACHE] path=%s rect=%d,%d %dx%d exact=%d deferred=%d generated=%d\n",
+                    millis(), path.c_str(), x, y, width, height, rendered ? 1 : 0, deferredAtStart ? 1 : 0,
+                    generatedThumbnail ? 1 : 0);
   bool resizedFromCache = false;
-  if (!rendered && generatedThumbnail && !renderer.shouldDeferImageDecode()) {
+  if (!rendered && generatedThumbnail && (!renderer.shouldDeferImageDecode() || isPngPath(path))) {
+    const bool wasDeferred = renderer.shouldDeferImageDecode();
+    INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-CACHE] decode-fallback path=%s png=%d deferred-now=%d forced=%d\n",
+                      millis(), path.c_str(), isPngPath(path) ? 1 : 0, wasDeferred ? 1 : 0, wasDeferred ? 1 : 0);
     ImageRender::Options directOptions = options;
     stageStartedAt = micros();
+    if (wasDeferred) renderer.setDeferImageDecode(false);
     rendered = image.render(x, y, width, height, directOptions);
+    if (wasDeferred) renderer.setDeferImageDecode(true);
     directDecodeUs += micros() - stageStartedAt;
   }
-  if (!rendered && !generatedThumbnail) {
+  if (!rendered) {
     stageStartedAt = micros();
     ImageDisplayCacheOptions sourceOptions;
     sourceOptions.cropToFill = true;
@@ -276,6 +457,7 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
     targetOptions.mode = options.mode;
     targetOptions.renderPlane = static_cast<uint8_t>(renderer.getRenderMode());
     targetOptions.roundedOutside = options.roundedOutside;
+    targetOptions.cacheVariant = cacheVariant;
     targetOptions.quality = options.quality;
     targetOptions.cacheNamespace = ImageDisplayCacheNamespace::Library;
 
@@ -284,7 +466,7 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
     sourcePaths.insert(sourcePaths.end(), siblings.begin(), siblings.end());
     for (const std::string& sourcePath : sourcePaths) {
       if (ImageDisplayCache::renderResizedFromCache(renderer, sourcePath, path, x, y, width, height,
-                                                     sourceOptions, targetOptions, false)) {
+                                                     sourceOptions, targetOptions, persistTargetCache)) {
         rendered = true;
         resizedFromCache = true;
         break;
@@ -293,6 +475,8 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
     sourceCacheUs = micros() - stageStartedAt;
   }
   if (!rendered) {
+    INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-CACHE] final-fallback path=%s deferred-now=%d\n", millis(), path.c_str(),
+                      renderer.shouldDeferImageDecode() ? 1 : 0);
     // Preserve the existing decoder as the final fallback when no display
     // cache exists for this image.
     stageStartedAt = micros();
@@ -319,11 +503,13 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
 
 bool coverWithFallback(GfxRenderer& renderer, const std::string& path, const int x, const int y, const int width,
                        const int height, const bool rounded, const bool frame = true,
-                       const bool cropToFill = false) {
-  if (cover(renderer, path, x, y, width, height, rounded, frame, cropToFill)) return true;
-  if (renderer.shouldDeferImageDecode()) return false;
+                       const bool cropToFill = false, const uint8_t cacheVariant = 0,
+                       const bool persistTargetCache = false) {
+  if (cover(renderer, path, x, y, width, height, rounded, frame, cropToFill, cacheVariant,
+            persistTargetCache)) return true;
   for (const std::string& candidate : siblingImagePaths(path)) {
-    if (cover(renderer, candidate, x, y, width, height, rounded, frame, cropToFill)) return true;
+    if (cover(renderer, candidate, x, y, width, height, rounded, frame, cropToFill, cacheVariant,
+              persistTargetCache)) return true;
   }
   return false;
 }
@@ -343,7 +529,8 @@ void folderLabel(GfxRenderer& renderer, const std::string& value, const int labe
 }
 
 void folderLabelWithCount(GfxRenderer& renderer, const std::string& value, const int labelX,
-                          const int labelWidthAvailable, const int y, const int height, const int itemCount) {
+                          const int labelWidthAvailable, const int y, const int height, const int itemCount,
+                          const int titleYOverride = -1) {
   const int font = systemFontId();
   const int lineHeight = renderer.text.getLineHeight(font);
   constexpr int horizontalMargin = 10;
@@ -352,8 +539,8 @@ void folderLabelWithCount(GfxRenderer& renderer, const std::string& value, const
   const int textWidth = std::max(8, labelWidthAvailable - horizontalMargin * 2);
   const std::string title = renderer.text.truncate(font, value.c_str(), textWidth);
   const std::string count = itemCount == 1 ? "1 item" : std::to_string(itemCount) + " items";
-  const int countY = y + height - lineHeight - 5;
-  const int titleY = countY - lineHeight - lineGap;
+  const int titleY = titleYOverride >= 0 ? titleYOverride : y + height - (lineHeight * 2) - 5 - lineGap;
+  const int countY = titleYOverride >= 0 ? titleY + lineHeight + lineGap : y + height - lineHeight - 5;
   renderer.text.render(font, textX, titleY, title.c_str(), true);
   if (itemCount > 0) renderer.text.renderGray(font, textX, countY, count.c_str(), true, EpdFontFamily::REGULAR);
 }
@@ -370,7 +557,7 @@ void bookLabelAfterThumbnail(GfxRenderer& renderer, const std::string& value, co
 
 void bookLabelWithProgress(GfxRenderer& renderer, const std::string& value, const int labelX,
                            const int labelWidthAvailable, const int imageY, const int imageHeight,
-                           const int progressPercent) {
+                           const int progressPercent, const int thumbnailLabelGap = 2) {
   const int font = systemFontId();
   const int lineHeight = renderer.text.getLineHeight(font);
   constexpr int horizontalMargin = 10;
@@ -380,7 +567,7 @@ void bookLabelWithProgress(GfxRenderer& renderer, const std::string& value, cons
   const std::string title = renderer.text.truncate(font, value.c_str(), textWidth);
   const int clampedProgress = std::max(0, std::min(100, progressPercent));
   const std::string progress = std::to_string(clampedProgress) + "%";
-  const int titleY = imageY + imageHeight + 2;
+  const int titleY = imageY + imageHeight + thumbnailLabelGap;
   renderer.text.render(font, textX, titleY, title.c_str(), true);
   renderer.text.renderGray(font, textX, titleY + lineHeight + lineGap, progress.c_str(), true,
                            EpdFontFamily::REGULAR);
@@ -454,24 +641,44 @@ void placeholder(const GfxRenderer& renderer, const int x, const int y, const in
 void drawFolderPlaceholder(GfxRenderer& renderer, const LibraryIndex::Book& item, const int x, const int y,
                            const int width, const int height, const bool favorite, const int bookCount,
                            const int folderCount = 0, const std::string& titleOverride = {},
-                           const bool inlineCount = false) {
+                           const bool inlineCount = false, const int fixedImageHeight = 0,
+                           const int thumbnailLabelGap = 2, const int imageWidthReduction = 0,
+                           const bool thumbnailTitleOverlay = false) {
+  INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-PLACEHOLDER] type=folder item=%s\n", millis(), item.path.c_str());
   constexpr int padding = 3;
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
   const int titleLines = inlineCount ? 2 : 1;
   const int titleHeight = lineHeight * titleLines + kFolderLabelGap;
-  const int imageY = y + padding;
-  const int imageHeight = std::max(8, height - titleHeight - padding * 2);
-  const int emptyWidth = std::max(8, width - padding * 2);
-  const int emptyX = x + (width - emptyWidth) / 2;
+  const int imageY = thumbnailTitleOverlay ? y + kThumbnailVerticalInset : y + padding;
+  const int imageHeight = thumbnailTitleOverlay
+                              ? std::max(8, height - kThumbnailVerticalInset - kThumbnailBottomInset +
+                                             kThumbnailOverlayHeightExtra)
+                              : fixedImageHeight > 0
+                                    ? std::min(std::max(8, height - padding * 2), fixedImageHeight)
+                                    : std::max(8, height - titleHeight - padding * 2);
+  const int emptyWidth = imageWidthReduction > 0
+                             ? std::max(8, width - padding * 2 - imageWidthReduction)
+                             : std::max(8, width - padding * 2);
+  int emptyX = thumbnailTitleOverlay ? x + width - emptyWidth : x + (width - emptyWidth) / 2;
+  int adjustedEmptyWidth = emptyWidth;
+  adjustStackedImageGeometry(thumbnailTitleOverlay, emptyX);
+  const int labelWidth = std::max(8, width - padding * 2);
   const std::string title = titleOverride.empty() ? folderTitle(item) : titleOverride;
-  placeholder(renderer, emptyX, imageY, emptyWidth, imageHeight, "");
-  if (inlineCount) {
-    folderLabelWithCount(renderer, title, emptyX, emptyWidth, y, height, bookCount + folderCount);
+  if (thumbnailTitleOverlay) drawThumbnailStack(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight);
+  placeholder(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight, "");
+  if (thumbnailTitleOverlay) {
+    drawThumbnailTitleOverlay(renderer, title, emptyX, imageY, adjustedEmptyWidth, imageHeight);
+  } else if (inlineCount) {
+    folderLabelWithCount(renderer, title, x + padding, labelWidth, y, height, bookCount + folderCount,
+                         imageY + imageHeight + thumbnailLabelGap);
   } else {
-    folderLabel(renderer, title, emptyX, emptyWidth, y, height);
+    folderLabel(renderer, title, x + padding, labelWidth, y, height);
   }
-  drawFavoriteBadge(renderer, emptyX, imageY, emptyWidth, favorite, false);
-  if (!inlineCount) drawFolderBookCountBadge(renderer, emptyX, imageY, emptyWidth, imageHeight, bookCount);
+  drawFavoriteBadge(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight, favorite, false);
+  if (!inlineCount) {
+    drawFolderBookCountBadge(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight, bookCount,
+                             thumbnailTitleOverlay);
+  }
 }
 
 }
@@ -486,10 +693,42 @@ Thumb::Thumb(GfxRenderer& renderer, MappedInputManager& mappedInput,
       isFavorite(std::move(isFavorite)),
       outsideTap(std::move(outsideTap)), customFolderCovers(std::move(folderCovers)) {}
 
+void Thumb::buildSingleBookFolderCache() {
+  firstBookFolderCache_.clear();
+  singleBookFolderCache_.clear();
+  std::unordered_map<std::string, uint8_t> counts;
+  for (const LibraryIndex::Book& book : books) {
+    if (book.type != LibraryIndex::Book::Type::BOOK) continue;
+    std::string folder = parent(book.path);
+    while (true) {
+      firstBookFolderCache_.try_emplace(folder, &book);
+      uint8_t& count = counts[folder];
+      if (count < 2) ++count;
+      if (count == 1) {
+        singleBookFolderCache_[folder] = &book;
+      } else {
+        singleBookFolderCache_[folder] = nullptr;
+      }
+      if (folder == "/") break;
+      folder = parent(folder);
+    }
+  }
+}
+
+const LibraryIndex::Book* Thumb::firstBookForFolder(const std::string& folder) const {
+  const auto cached = firstBookFolderCache_.find(folder);
+  return cached == firstBookFolderCache_.end() ? nullptr : cached->second;
+}
+
+const LibraryIndex::Book* Thumb::singleBookForFolder(const std::string& folder) const {
+  const auto cached = singleBookFolderCache_.find(folder);
+  return cached == singleBookFolderCache_.end() ? nullptr : cached->second;
+}
+
 std::string Thumb::thumbnailPathForBook(const std::string& bookPath) {
   const auto cached = thumbnailPathCache_.find(bookPath);
   if (cached != thumbnailPathCache_.end()) {
-    if (cached->second.empty() || SdMan.exists(cached->second.c_str())) {
+    if (!cached->second.empty() && failedThumbnailPaths().find(cached->second) == failedThumbnailPaths().end()) {
       return cached->second;
     }
     thumbnailPathCache_.erase(cached);
@@ -510,6 +749,15 @@ std::vector<std::string> Thumb::coversForFolder(const LibraryIndex::Book& folder
   }
   std::vector<std::string> covers;
   if (limit <= 0) return covers;
+
+  for (const std::string& bookPath : folder.coverBookPaths) {
+    if (bookPath.empty()) continue;
+    const std::string path = thumbnailPathForBook(bookPath);
+    if (path.empty()) continue;
+    covers.push_back(path);
+    if (static_cast<int>(covers.size()) >= limit) return covers;
+  }
+  if (!covers.empty()) return covers;
 
   auto collect = [&](const bool directOnly, const int maxChecked) {
     int checked = 0;
@@ -536,9 +784,9 @@ std::vector<std::string> Thumb::coversForFolder(const LibraryIndex::Book& folder
 void Thumb::getThumbnailSize(GfxRenderer& renderer, int& width, int& height) {
   constexpr int gridMargin = 0;
   const int availableWidth = renderer.getScreenWidth() - sideMargin * 2;
-  const int availableHeight = renderer.getScreenHeight() - navigation::Menu::height -
-                              contentBottomInset() - gridMargin * 2;
   const ThumbLayout standard = standardThumbLayout();
+  const int availableHeight = renderer.getScreenHeight() - navigation::Menu::height -
+                              contentBottomInset(standard) - gridMargin * 2 - standard.bottomGap;
   const int cellWidth = (availableWidth - standard.columnGap * (standard.columns - 1)) / standard.columns;
   const int cellHeight = (availableHeight - standard.rowGap * (standard.rows - 1)) / standard.rows;
   width = std::max(40, cellWidth);
@@ -552,6 +800,7 @@ int Thumb::itemsPerPage() const { return columnCount() * rowCount(); }
 void Thumb::load() {
   if (page > 0 && page >= pageCount()) page = std::max(0, pageCount() - 1);
   calculate();
+  if (singleBookFolderCache_.empty() && !books.empty()) buildSingleBookFolderCache();
   loadAt = millis() + 20;
   thumbnails.clear();
   const int start = page * itemsPerPage();
@@ -564,18 +813,34 @@ void Thumb::load() {
     std::string folderImage;
     if (item.type == LibraryIndex::Book::Type::FOLDER) {
       SdIoMutex::Lock lock;
-      folderImage = folderImagePath(item.path);
-      thumbnail.pathResolved = true;
-      if (folderImage.empty()) {
-        const std::vector<std::string> covers = coversForFolder(item, 1);
-        if (!covers.empty()) thumbnail.first = covers[0];
+      const auto cachedFolderImage = thumbnailPathCache_.find(item.path);
+      if (cachedFolderImage != thumbnailPathCache_.end()) {
+        folderImage = cachedFolderImage->second;
+      } else if (!item.thumbnailPath.empty()) {
+        // folder.idx already contains the first usable cover for this folder.
+        // Avoid probing every possible folder image name on the SD card.
+        thumbnail.first = item.thumbnailPath;
+      } else {
+        folderImage = folderImagePath(item.path);
+        thumbnailPathCache_[item.path] = folderImage;
       }
+      thumbnail.pathResolved = true;
+      if (folderImage.empty() && thumbnail.first.empty()) {
+        if (!item.firstBookPath.empty()) {
+          thumbnail.first = thumbnailPathForBook(item.firstBookPath);
+        } else if (const LibraryIndex::Book* firstBook = firstBookForFolder(item.path)) {
+          thumbnail.first = thumbnailPathForBook(firstBook->path);
+        }
+      }
+      thumbnail.folderCoverPending = folderImage.empty() && thumbnail.first.empty();
     }
     if (item.type == LibraryIndex::Book::Type::FOLDER) {
       thumbnail.bookCount = folderBookCount(item, books);
       thumbnail.folderCount = item.hasMetadata ? item.folderCount : folderChildCount(item.path, books);
       if (thumbnail.bookCount == 1) {
-        if (const LibraryIndex::Book* book = singleBookInFolder(item.path, books)) {
+        if (!item.singleBookTitle.empty()) {
+          thumbnail.singleBookTitle = item.singleBookTitle;
+        } else if (const LibraryIndex::Book* book = singleBookForFolder(item.path)) {
           thumbnail.singleBookTitle = bookTitle(*book);
         }
       }
@@ -583,9 +848,13 @@ void Thumb::load() {
 
 
 
-      thumbnail.image = thumbnailPathForBook(item.path);
+      thumbnail.image = !item.thumbnailPath.empty() ? item.thumbnailPath : thumbnailPathForBook(item.path);
       thumbnail.pathResolved = true;
-      if (layout.titleLines > 1) thumbnail.progressPercent = progressPercentForBook(item.path);
+      if (layout.titleLines > 1 || (layout.columns == 2 && layout.rows == 2)) {
+        thumbnail.progressPercent = item.progressCached
+                                      ? std::max(0, std::min(100, static_cast<int>(std::lround(item.progressPercent))))
+                                      : progressPercentForBook(item.path);
+      }
     }
     thumbnail.loaded = true;
     const auto cached = resolvedCache_.find(item.path);
@@ -612,9 +881,6 @@ void Thumb::load() {
       thumbnail.loaded = true;
       resolvedCache_[thumbnail.item] = thumbnail;
     } else if (!thumbnail.first.empty()) {
-
-
-
       thumbnail.loaded = true;
       resolvedCache_[thumbnail.item] = thumbnail;
     }
@@ -637,30 +903,52 @@ bool Thumb::loadNext() {
   {
     SdIoMutex::Lock lock;
     for (Thumbnail& thumbnail : thumbnails) {
-      if (thumbnail.loaded) continue;
+      if (thumbnail.loaded && !thumbnail.folderCoverPending) continue;
       const auto item = std::find_if(items.begin(), items.end(), [&thumbnail](const LibraryIndex::Book& book) {
         return book.path == thumbnail.item;
       });
       if (item != items.end()) {
         if (item->type == LibraryIndex::Book::Type::FOLDER) {
-          const std::string folderImage = folderImagePath(item->path);
+          std::string folderImage;
+          const auto cachedFolderImage = thumbnailPathCache_.find(item->path);
+          if (cachedFolderImage != thumbnailPathCache_.end()) {
+            folderImage = cachedFolderImage->second;
+          } else if (!item->thumbnailPath.empty()) {
+            // folder.idx already contains the first usable cover for this folder.
+            thumbnail.first = item->thumbnailPath;
+          } else {
+            folderImage = folderImagePath(item->path);
+            thumbnailPathCache_[item->path] = folderImage;
+          }
           thumbnail.pathResolved = true;
           if (!folderImage.empty()) {
             thumbnail.first.clear();
             thumbnail.image = folderImage;
+            thumbnail.folderCoverPending = false;
           } else {
-            const std::vector<std::string> covers = coversForFolder(*item, 1);
-            if (!covers.empty()) thumbnail.first = covers[0];
+            if (thumbnail.first.empty() && !item->firstBookPath.empty()) {
+              thumbnail.first = thumbnailPathForBook(item->firstBookPath);
+            } else if (thumbnail.first.empty()) {
+              const std::vector<std::string> covers = coversForFolder(*item, 1);
+              if (!covers.empty()) thumbnail.first = covers[0];
+            }
+            thumbnail.folderCoverPending = false;
           }
           if (thumbnail.bookCount == 1) {
-            if (const LibraryIndex::Book* book = singleBookInFolder(item->path, books)) {
+            if (!item->singleBookTitle.empty()) {
+              thumbnail.singleBookTitle = item->singleBookTitle;
+            } else if (const LibraryIndex::Book* book = singleBookForFolder(item->path)) {
               thumbnail.singleBookTitle = bookTitle(*book);
             }
           }
         } else {
-          thumbnail.image = thumbnailPathForBook(item->path);
+          thumbnail.image = !item->thumbnailPath.empty() ? item->thumbnailPath : thumbnailPathForBook(item->path);
           thumbnail.pathResolved = true;
-          if (layout.titleLines > 1) thumbnail.progressPercent = progressPercentForBook(item->path);
+          if (layout.titleLines > 1 || (layout.columns == 2 && layout.rows == 2)) {
+            thumbnail.progressPercent = item->progressCached
+                                          ? std::max(0, std::min(100, static_cast<int>(std::lround(item->progressPercent))))
+                                          : progressPercentForBook(item->path);
+          }
         }
       }
       thumbnail.loaded = true;
@@ -680,6 +968,8 @@ bool Thumb::loadNext() {
 void Thumb::reset() {
   page = 0;
   thumbnailPathCache_.clear();
+  firstBookFolderCache_.clear();
+  singleBookFolderCache_.clear();
 
 
 
@@ -691,14 +981,15 @@ int Thumb::pageCount() const {
   return std::max(1, (static_cast<int>(items.size()) + perPage - 1) / perPage);
 }
 
-int Thumb::top() const { return navigation::Menu::height; }
+int Thumb::top() const { return navigation::Menu::height + 5; }
 
 void Thumb::calculate() {
 
 
   constexpr int gridMargin = 0;
   const int availableWidth = renderer.getScreenWidth() - sideMargin * 2;
-  const int availableHeight = renderer.getScreenHeight() - top() - contentBottomInset() - gridMargin * 2 - layout.topGap;
+  const int availableHeight = renderer.getScreenHeight() - top() - contentBottomInset(layout) - gridMargin * 2 -
+                              layout.topGap - layout.bottomGap;
   const int columns = columnCount();
   const int rows = rowCount();
   const int width = std::max(40, (availableWidth - gap * (columns - 1)) / columns + layout.cellWidthExtra);
@@ -722,7 +1013,6 @@ void Thumb::calculate() {
 void Thumb::preloadImageCache(const std::string& path, const int x, const int y, const int width, const int height,
                               const bool cropToFill, const float cropAnchorX) const {
   if (path.empty() || width < 8 || height < 8) return;
-  if (isGeneratedThumbnailPath(path)) return;
   ImageRender::Options options;
   options.cropToFill = cropToFill;
   options.cropAnchorX = cropAnchorX;
@@ -731,6 +1021,7 @@ void Thumb::preloadImageCache(const std::string& path, const int x, const int y,
   options.roundedOutside = SETTINGS.bitmapRoundedCorners != 0
                                ? BitmapRender::RoundedOutside::PaperOutside
                                : BitmapRender::RoundedOutside::None;
+  options.cacheVariant = layout.thumbnailTitleOverlay ? 2 : 0;
   ImageRender::create(renderer, path).preloadDisplayCache(x, y, width, height, options);
 }
 
@@ -740,10 +1031,11 @@ void Thumb::preloadBookCache(const Thumbnail& thumbnail, const int x, const int 
   constexpr int padding = 3;
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
   const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
-  const int imageAreaY = y + padding;
-  const int imageAreaWidth = std::max(8, width - padding * 2);
-  const int imageAreaHeight = std::max(8, height - titleHeight - padding * 2);
-  preloadImageCache(thumbnail.image, x + padding, imageAreaY, imageAreaWidth, imageAreaHeight, true, 0.5f);
+  const int imageAreaY = imageTopForLayout(layout, y, padding);
+  const int imageAreaWidth = bookImageWidthForLayout(layout, width, padding);
+  const int imageAreaHeight = imageHeightForLayout(layout, height, titleHeight, padding);
+  const int imageX = x + (width - imageAreaWidth) / 2;
+  preloadImageCache(thumbnail.image, imageX, imageAreaY, imageAreaWidth, imageAreaHeight, true, 0.5f);
 }
 
 void Thumb::preloadFolderCache(const Thumbnail& thumbnail, const int x, const int y, const int width,
@@ -754,10 +1046,12 @@ void Thumb::preloadFolderCache(const Thumbnail& thumbnail, const int x, const in
   constexpr int padding = 3;
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
   const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
-  const int imageY = y + padding;
-  const int imageHeight = std::max(8, height - titleHeight - padding * 2);
-  const int imageWidth = std::max(12, width - padding * 2);
-  preloadImageCache(frontPath, x + padding, imageY, imageWidth, imageHeight, true, 0.5f);
+  const int imageY = imageTopForLayout(layout, y, padding);
+  const int imageHeight = imageHeightForLayout(layout, height, titleHeight, padding);
+  int imageWidth = std::max(12, imageWidthForLayout(layout, width, padding));
+  int imageX = layout.thumbnailTitleOverlay ? x + width - imageWidth : x + (width - imageWidth) / 2;
+  adjustStackedImageGeometry(layout.thumbnailTitleOverlay, imageX);
+  preloadImageCache(frontPath, imageX, imageY, imageWidth, imageHeight, true, 0.5f);
 }
 
 const Thumb::Thumbnail* Thumb::find(const std::string& item) const {
@@ -777,8 +1071,8 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     constexpr int padding = 3;
     const int lineHeight = renderer.text.getLineHeight(systemFontId());
     const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
-    const int imageY = y + padding;
-    const int imageHeight = std::max(8, height - titleHeight - padding * 2);
+    const int imageY = imageTopForLayout(layout, y, padding);
+    const int imageHeight = imageHeightForLayout(layout, height, titleHeight, padding);
   std::string liveFolderImage;
   if (thumbnail && thumbnail->pathResolved) {
     if (!thumbnail->image.empty() && failedThumbnailPaths().find(thumbnail->image) == failedThumbnailPaths().end()) {
@@ -791,17 +1085,27 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
   }
     bool needsDecode = false;
     if (thumbnail && thumbnail->loaded && !thumbnail->first.empty()) {
-      const int imageWidth = std::max(12, width - padding * 2);
-      if (coverWithFallback(renderer, thumbnail->first, x + padding, imageY, imageWidth, imageHeight, rounded, true,
-                            true)) {
-        if (inlineCount) {
-          folderLabelWithCount(renderer, folderTitle(item), x + padding, imageWidth, y, height,
-                               thumbnail->bookCount + thumbnail->folderCount);
+      int imageWidth = std::max(12, imageWidthForLayout(layout, width, padding));
+      int imageX = layout.thumbnailTitleOverlay ? x + width - imageWidth : x + (width - imageWidth) / 2;
+      adjustStackedImageGeometry(layout.thumbnailTitleOverlay, imageX);
+      const int labelWidth = std::max(12, width - padding * 2);
+      if (layout.thumbnailTitleOverlay) drawThumbnailStack(renderer, imageX, imageY, imageWidth, imageHeight);
+      if (coverWithFallback(renderer, thumbnail->first, imageX, imageY, imageWidth, imageHeight, rounded, true,
+                            true, layout.thumbnailTitleOverlay ? 2 : 0, true)) {
+        if (layout.thumbnailTitleOverlay) {
+          drawThumbnailTitleOverlay(renderer, folderTitle(item), imageX, imageY, imageWidth, imageHeight);
+        } else if (inlineCount) {
+          folderLabelWithCount(renderer, folderTitle(item), x + padding, labelWidth, y, height,
+                               thumbnail->bookCount + thumbnail->folderCount,
+                               imageY + imageHeight + layout.thumbnailLabelGap);
         } else {
-          folderLabel(renderer, folderTitle(item), x + padding, imageWidth, y, height, evenThumbnails ? 5 : 10);
+          folderLabel(renderer, folderTitle(item), x + padding, labelWidth, y, height, evenThumbnails ? 5 : 10);
         }
-        drawFavoriteBadge(renderer, x + padding, imageY, imageWidth, favorite, false);
-        if (!inlineCount) drawFolderBookCountBadge(renderer, x + padding, imageY, imageWidth, imageHeight, thumbnail->bookCount);
+        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite, false);
+        if (!inlineCount) {
+          drawFolderBookCountBadge(renderer, imageX, imageY, imageWidth, imageHeight, thumbnail->bookCount,
+                                   layout.thumbnailTitleOverlay);
+        }
         return false;
       }
       needsDecode = true;
@@ -809,19 +1113,27 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
 
     const bool singleBook = thumbnail && thumbnail->bookCount == 1;
     if (!liveFolderImage.empty()) {
-      const int imageWidth = std::max(12, width - padding * 2);
-      if (coverWithFallback(renderer, liveFolderImage, x + padding, imageY, imageWidth, imageHeight, rounded, true,
-                            true)) {
+      int imageWidth = std::max(12, imageWidthForLayout(layout, width, padding));
+      int imageX = layout.thumbnailTitleOverlay ? x + width - imageWidth : x + (width - imageWidth) / 2;
+      adjustStackedImageGeometry(layout.thumbnailTitleOverlay, imageX);
+      const int labelWidth = std::max(12, width - padding * 2);
+      if (layout.thumbnailTitleOverlay) drawThumbnailStack(renderer, imageX, imageY, imageWidth, imageHeight);
+      if (coverWithFallback(renderer, liveFolderImage, imageX, imageY, imageWidth, imageHeight, rounded, true,
+                            true, layout.thumbnailTitleOverlay ? 2 : 0, true)) {
         const std::string title = folderTitle(item);
-        if (inlineCount) {
-          folderLabelWithCount(renderer, title, x + padding, imageWidth, y, height,
-                               thumbnail->bookCount + thumbnail->folderCount);
+        if (layout.thumbnailTitleOverlay) {
+          drawThumbnailTitleOverlay(renderer, title, imageX, imageY, imageWidth, imageHeight);
+        } else if (inlineCount) {
+          folderLabelWithCount(renderer, title, x + padding, labelWidth, y, height,
+                               thumbnail->bookCount + thumbnail->folderCount,
+                               imageY + imageHeight + layout.thumbnailLabelGap);
         } else {
-          folderLabel(renderer, title, x + padding, imageWidth, y, height, evenThumbnails ? 5 : 10);
+          folderLabel(renderer, title, x + padding, labelWidth, y, height, evenThumbnails ? 5 : 10);
         }
-        drawFavoriteBadge(renderer, x + padding, imageY, imageWidth, favorite, false);
+        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite, false);
         if (!singleBook && !inlineCount) {
-          drawFolderBookCountBadge(renderer, x + padding, imageY, imageWidth, imageHeight, thumbnail->bookCount);
+          drawFolderBookCountBadge(renderer, imageX, imageY, imageWidth, imageHeight, thumbnail->bookCount,
+                                   layout.thumbnailTitleOverlay);
         }
         return false;
       }
@@ -830,7 +1142,9 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
 
     const int count = thumbnail ? thumbnail->bookCount : folderBookCount(item, books);
     const int folderCount = thumbnail ? thumbnail->folderCount : folderChildCount(item.path, books);
-    drawFolderPlaceholder(renderer, item, x, y, width, height, favorite, count, folderCount, {}, inlineCount);
+    drawFolderPlaceholder(renderer, item, x, y, width, height, favorite, count, folderCount, {}, inlineCount,
+                          layout.fixedImageHeight, layout.thumbnailLabelGap, layout.imageWidthReduction,
+                          layout.thumbnailTitleOverlay);
     return needsDecode;
   }
 
@@ -848,22 +1162,29 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     constexpr int padding = 3;
     const int lineHeight = renderer.text.getLineHeight(systemFontId());
     const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
-    const int imageAreaY = y + padding;
-    const int imageAreaWidth = std::max(8, width - padding * 2);
-    const int imageAreaHeight = std::max(8, height - titleHeight - padding * 2);
-    const int imageX = x + padding;
+    const int imageAreaY = imageTopForLayout(layout, y, padding);
+    const int imageAreaWidth = bookImageWidthForLayout(layout, width, padding);
+    const int labelWidth = std::max(8, width - padding * 2);
+    const int imageAreaHeight = imageHeightForLayout(layout, height, titleHeight, padding);
+    const int imageX = x + (width - imageAreaWidth) / 2;
     const int imageY = imageAreaY;
     const int imageWidth = imageAreaWidth;
     const int imageHeight = imageAreaHeight;
-    renderer.rectangle.fill(x + padding, imageAreaY, imageAreaWidth, imageAreaHeight, false, rounded);
-    if (coverWithFallback(renderer, liveBookImage, imageX, imageY, imageWidth, imageHeight, rounded, true, true)) {
-      if (layout.titleLines > 1) {
-        bookLabelWithProgress(renderer, bookTitle(item), x + padding, imageAreaWidth, imageAreaY, imageAreaHeight,
-                              thumbnail ? thumbnail->progressPercent : 0);
-      } else {
-        folderLabel(renderer, bookTitle(item), x + padding, imageAreaWidth, y, height);
+    if (coverWithFallback(renderer, liveBookImage, imageX, imageY, imageWidth, imageHeight, rounded, true, true,
+                          layout.thumbnailTitleOverlay ? 2 : 0)) {
+      if (!layout.thumbnailTitleOverlay && layout.titleLines > 1) {
+        bookLabelWithProgress(renderer, bookTitle(item), x + padding, labelWidth, imageAreaY, imageAreaHeight,
+                              thumbnail ? thumbnail->progressPercent : 0, layout.thumbnailLabelGap);
+      } else if (!layout.thumbnailTitleOverlay) {
+        folderLabel(renderer, bookTitle(item), x + padding, labelWidth, y, height);
       }
-      drawFavoriteBadge(renderer, imageX, imageY, imageWidth, favorite);
+      const bool showProgressTag = layout.columns == 2 && layout.rows == 2 && item.badge.empty();
+      if (showProgressTag) {
+        drawProgressAndFavoriteBadges(renderer, imageX, imageY, imageWidth,
+                                      std::to_string(thumbnail ? thumbnail->progressPercent : 0) + "%", favorite);
+      } else {
+        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
+      }
       drawItemBadge(renderer, imageX, imageY, imageWidth, imageHeight, item.badge);
       return false;
     }
@@ -871,19 +1192,28 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
   constexpr int padding = 3;
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
   const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
-  const int imageAreaY = y + padding;
-  const int imageAreaHeight = std::max(8, height - titleHeight - padding * 2);
-  const int placeholderWidth = std::max(8, width - padding * 2);
+  const int imageAreaY = imageTopForLayout(layout, y, padding);
+  const int imageAreaHeight = imageHeightForLayout(layout, height, titleHeight, padding);
+  const int placeholderWidth = bookImageWidthForLayout(layout, width, padding);
   const int placeholderX = x + (width - placeholderWidth) / 2;
+  INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-PLACEHOLDER] type=book item=%s source=%s deferred=%d rect=%d,%d %dx%d\n",
+                    millis(), item.path.c_str(), liveBookImage.c_str(), renderer.shouldDeferImageDecode() ? 1 : 0,
+                    placeholderX, imageAreaY, placeholderWidth, imageAreaHeight);
   placeholder(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, "");
-  const int labelWidth = std::max(8, width - padding * 2);
-  if (layout.titleLines > 1) {
-    bookLabelWithProgress(renderer, bookTitle(item), x + padding, labelWidth, imageAreaY, imageAreaHeight,
-                          thumbnail ? thumbnail->progressPercent : 0);
+  if (!layout.thumbnailTitleOverlay && layout.titleLines > 1) {
+    bookLabelWithProgress(renderer, bookTitle(item), x + padding, std::max(8, width - padding * 2), imageAreaY,
+                          imageAreaHeight, thumbnail ? thumbnail->progressPercent : 0, layout.thumbnailLabelGap);
   } else {
-    folderLabel(renderer, bookTitle(item), x + padding, labelWidth, y, height);
+    drawThumbnailPlaceholderTitle(renderer, bookTitle(item), placeholderX, imageAreaY, placeholderWidth,
+                                  imageAreaHeight);
   }
-  drawFavoriteBadge(renderer, placeholderX, imageAreaY, placeholderWidth, favorite);
+  const bool showProgressTag = layout.columns == 2 && layout.rows == 2 && item.badge.empty();
+  if (showProgressTag) {
+    drawProgressAndFavoriteBadges(renderer, placeholderX, imageAreaY, placeholderWidth,
+                                  std::to_string(thumbnail ? thumbnail->progressPercent : 0) + "%", favorite);
+  } else {
+    drawFavoriteBadge(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, favorite);
+  }
   drawItemBadge(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, item.badge);
   return !liveBookImage.empty();
 }

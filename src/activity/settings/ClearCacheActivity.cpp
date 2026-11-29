@@ -146,7 +146,7 @@ void ClearCacheActivity::render() {
     constexpr const char* names[GROUP_COUNT] = {"Display", "Book", "Thumbnails", "Recent", "Library index",
                                                  "Network", "Daily Reading", "Statistics"};
     constexpr int rowH = kListItemHeight;
-    const int listTop = bodyTop + 1;
+    const int listTop = SettingsListLayout::kHeaderContentTop;
     const int left = 20;
     for (int i = 0; i < GROUP_COUNT; ++i) {
       const int y = listTop + i * rowH;
@@ -536,7 +536,7 @@ void ClearCacheActivity::loop() {
       if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
         const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
         const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-        const int listTop = UiLayout::PAGE_HEADER_HEIGHT + 1;
+        const int listTop = SettingsListLayout::kHeaderContentTop;
         const int tappedRow = (tapY - listTop) / kListItemHeight;
         const ButtonBounds actionBounds = actionButtonBounds(renderer.getScreenWidth(), renderer.getScreenHeight());
 

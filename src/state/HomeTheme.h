@@ -25,6 +25,17 @@ enum class Layout : uint8_t {
   HalfMiddle50Bottom30 = 17,
   HalfBottom50Top30 = 18,
   HalfBottom50Middle30 = 19,
+  OneByFour = 20,
+  OneByFourTop40 = 21,
+  OneByFourSecond40 = 22,
+  OneByFourThird40 = 23,
+  OneByFourBottom40 = 24,
+  OneByFourFirstSecond30 = 25,
+  OneByFourFirstThird30 = 26,
+  OneByFourFirstBottom30 = 27,
+  OneByFourSecondThird30 = 28,
+  OneByFourSecondBottom30 = 29,
+  OneByFourThirdBottom30 = 30,
 };
 
 enum class Widget : uint8_t {

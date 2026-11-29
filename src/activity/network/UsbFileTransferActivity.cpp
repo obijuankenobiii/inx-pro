@@ -17,6 +17,7 @@
 #include "state/HomeTheme.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/UiLayout.h"
 
@@ -40,7 +41,8 @@ bool contains(const ButtonBounds& bounds, const int x, const int y) {
 }
 
 ButtonBounds usbActionButtonBounds(const GfxRenderer& renderer, const char* label) {
-  const int width = Button::width(renderer, label, systemFontId());
+  const char* displayLabel = LanguageManager::translateText(label);
+  const int width = Button::width(renderer, displayLabel, systemFontId());
   return {renderer.getScreenWidth() - kActionMargin - width,
           renderer.getScreenHeight() - kActionMargin - Button::height, width, Button::height};
 }
@@ -220,8 +222,12 @@ void UsbFileTransferActivity::render() const {
 
   const char* status = message;
   if (state == State::Connected || state == State::Accessed) status = "USB transfer connected";
+  const char* translatedMessage = LanguageManager::translateText(message);
+  const char* translatedDetail = LanguageManager::translateText(detail);
+  const char* translatedStatus = LanguageManager::translateText(status);
   const int panelY = illustrationY + kIllustrationHeight + kPanelGap;
   const char* actionLabel = state == State::WaitingForHost ? "Cancel" : "Disconnect";
+  const char* displayActionLabel = LanguageManager::translateText(actionLabel);
   const ButtonBounds disconnectButton = usbActionButtonBounds(renderer, actionLabel);
   const int panelBottom = showDisconnectButton
                               ? disconnectButton.y - kPanelButtonGap
@@ -256,20 +262,23 @@ void UsbFileTransferActivity::render() const {
   renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, rounded);
 
   if (state == State::WaitingForHost) {
-    const int tagWidth = renderer.text.getWidth(tagFont, "Not connected", EpdFontFamily::BOLD) + 24;
+    const char* notConnected = LanguageManager::translateText("Not connected");
+    const int tagWidth = renderer.text.getWidth(tagFont, notConnected, EpdFontFamily::BOLD) + 24;
     const int tagX = cardX + cardWidth - kCardPadding - tagWidth;
     const int tagY = cardY + kCardPadding;
     renderer.rectangle.fill(tagX, tagY, tagWidth, tagLine + 8, true);
-    renderer.text.render(tagFont, tagX + 12, tagY + 4, "Not connected", false, EpdFontFamily::BOLD);
+    renderer.text.render(tagFont, tagX + 12, tagY + 4, notConnected, false, EpdFontFamily::BOLD);
 
     const int instructionY = tagY + tagLine + 10;
-    renderer.text.render(instructionFont, cardX + kCardPadding, instructionY, "Instruction", true,
+    renderer.text.render(instructionFont, cardX + kCardPadding, instructionY,
+                         LanguageManager::translateText("Instruction"), true,
                          EpdFontFamily::BOLD);
     renderer.text.render(instructionFont, cardX + kCardPadding, instructionY + instructionLine + 4,
-                         "1. Connect cable to device.", true, EpdFontFamily::REGULAR);
+                         LanguageManager::translateText("1. Connect cable to device."), true, EpdFontFamily::REGULAR);
     renderer.text.render(instructionFont, cardX + kCardPadding,
                          instructionY + 2 * instructionLine + 8,
-                         "2. Connect the device to your PC.", true, EpdFontFamily::REGULAR);
+                         LanguageManager::translateText("2. Connect the device to your PC."), true,
+                         EpdFontFamily::REGULAR);
   } else if (state == State::Connected || state == State::Accessed) {
     const int connectedTagWidth = renderer.text.getWidth(tagFont, "Connected", EpdFontFamily::BOLD) + 24;
     const int connectedTagX = cardX + cardWidth - kCardPadding - connectedTagWidth;
@@ -280,25 +289,25 @@ void UsbFileTransferActivity::render() const {
                          "Connected", false, EpdFontFamily::BOLD);
 
     const int progressY = connectedTagY + (tagHeight - lineHeight) / 2;
-    renderer.text.render(font, cardX + kCardPadding, progressY, "Transfer data", true,
+    renderer.text.render(font, cardX + kCardPadding, progressY, LanguageManager::translateText("Transfer data"), true,
                          EpdFontFamily::REGULAR);
   } else {
     const int messageY = detail[0] == '\0'
                              ? cardY + (cardHeight - lineHeight) / 2
                              : cardY + (cardHeight - 2 * lineHeight - 4) / 2;
-    renderer.text.centered(font, messageY, status, true);
-    if (detail[0] != '\0') renderer.text.centered(font, messageY + lineHeight + 4, detail, true);
+    renderer.text.centered(font, messageY, translatedStatus, true);
+    if (detail[0] != '\0') renderer.text.centered(font, messageY + lineHeight + 4, translatedDetail, true);
   }
   if (showDisconnectButton) {
-    Button::render(renderer, disconnectButton, actionLabel, true, font);
+    Button::render(renderer, disconnectButton, displayActionLabel, true, font);
   }
 #else
-  renderer.text.centered(systemFontId(), centerY - 24, message, true);
-  if (detail[0] != '\0') renderer.text.centered(systemFontId(), centerY + 10, detail, true);
+  renderer.text.centered(systemFontId(), centerY - 24, translatedMessage, true);
+  if (detail[0] != '\0') renderer.text.centered(systemFontId(), centerY + 10, translatedDetail, true);
   renderer.text.centered(systemFontIdForPointSize(8), screenHeight - 30,
-                         state == State::Connected || state == State::Accessed
-                             ? "Eject the drive before unplugging"
-                             : "Swipe up or press Back to cancel",
+                         LanguageManager::translateText(state == State::Connected || state == State::Accessed
+                                                           ? "Eject the drive before unplugging"
+                                                           : "Swipe up or press Back to cancel"),
                          true);
 #endif
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);

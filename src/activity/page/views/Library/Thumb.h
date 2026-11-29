@@ -50,6 +50,7 @@ class Thumb final {
     int bookCount = 0;
     int folderCount = 0;
     int progressPercent = 0;
+    bool folderCoverPending = false;
     bool loaded = false;
     bool pathResolved = false;
   };
@@ -73,6 +74,8 @@ class Thumb final {
   const std::vector<LibraryIndex::Book>& books;
   std::vector<Thumbnail> thumbnails;
   std::unordered_map<std::string, Thumbnail> resolvedCache_;
+  std::unordered_map<std::string, const LibraryIndex::Book*> firstBookFolderCache_;
+  std::unordered_map<std::string, const LibraryIndex::Book*> singleBookFolderCache_;
   std::array<Rect, maxItemsPerPage> cells;
   std::function<void(int, bool)> select;
   std::function<bool(const LibraryIndex::Book&)> isFavorite;
@@ -94,6 +97,9 @@ class Thumb final {
   void itemBounds(int index, int& x, int& y, int& width, int& height) const;
   int itemAt(int x, int y) const;
   std::string thumbnailPathForBook(const std::string& bookPath);
+  void buildSingleBookFolderCache();
+  const LibraryIndex::Book* firstBookForFolder(const std::string& folder) const;
+  const LibraryIndex::Book* singleBookForFolder(const std::string& folder) const;
   std::vector<std::string> coversForFolder(const LibraryIndex::Book& folder, int limit);
   void preloadBookCache(const Thumbnail& thumbnail, int x, int y, int width, int height) const;
   void preloadFolderCache(const Thumbnail& thumbnail, int x, int y, int width, int height) const;

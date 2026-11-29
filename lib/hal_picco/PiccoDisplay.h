@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <EInkDisplay.h>
 
+#include "PiccoSsd2677Driver.h"
 #include "PiccoSsd2677WindowedGray.h"
 
 /**
@@ -26,6 +27,7 @@ class PiccoDisplay final {
   void manualRefresh();
   void displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
   void displayBufferAsync(RefreshMode mode);
+  void serviceIdle();
   bool refreshBusy();
   void refreshDisplay(RefreshMode mode, bool turnOffScreen);
   void syncWriteBufferFromActive() const;
@@ -49,9 +51,12 @@ class PiccoDisplay final {
 
  private:
   EInkDisplay display;
+  freeink::PiccoSsd2677Driver copiedDriver;
   PiccoSsd2677WindowedGray windowedGray;
 
-
-
   mutable bool writeBufferDirty_ = false;
+  unsigned long lastDisplayMs_ = 0;
+  unsigned long asyncRefreshStartedAt_ = 0;
+  bool deferredDisplay_ = false;
+  RefreshMode deferredDisplayMode_ = RefreshMode::FAST_REFRESH;
 };

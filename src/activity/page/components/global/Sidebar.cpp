@@ -3,10 +3,12 @@
 #include <GfxRenderer.h>
 
 #include <algorithm>
+#include <string>
 
 #include "../../navigation/Menu.h"
 #include "activity/page/SubPage.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/ScreenComponents.h"
 
 namespace {
@@ -37,9 +39,13 @@ void Sidebar::renderFrame(const GfxRenderer& renderer, const char* title) {
   const int font = systemFontIdForPointSize(16);
   const int textY = navigation::Menu::topPadding +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, navigation::Menu::leftMargin, textY, title ? title : "", true,
-                       EpdFontFamily::BOLD);
+  const char* translatedTitle = LanguageManager::translateText(title ? title : "");
   const int closeX = drawerWidth - kHeaderRightPadding - kHeaderIconSize;
+  const int titleWidth = std::max(8, closeX - 20 - navigation::Menu::leftMargin);
+  const std::string shownTitle = renderer.text.truncate(font, translatedTitle ? translatedTitle : "", titleWidth,
+                                                        EpdFontFamily::BOLD);
+  renderer.text.render(font, navigation::Menu::leftMargin, textY, shownTitle.c_str(), true,
+                       EpdFontFamily::BOLD);
   const int closeY = navigation::Menu::topPadding + (navigation::Menu::iconSize - kHeaderIconSize) / 2;
   SubPage::closeIcon(renderer, closeX, closeY, kHeaderIconSize);
 }
@@ -53,8 +59,11 @@ void Sidebar::renderTextList(const GfxRenderer& renderer, const char* const* lab
   scrollOffset = std::max(0, std::min(scrollOffset, std::max(0, static_cast<int>(count) - rows)));
   for (int row = 0; row < rows && scrollOffset + row < static_cast<int>(count); ++row) {
     const int y = listTop() + kTopPadding + row * (rowHeight + kRowGap);
-    const char* label = labels[scrollOffset + row];
-    renderer.text.render(font, x, y + (rowHeight - lineHeight) / 2, label ? label : "", true);
+    const char* label = LanguageManager::translateText(labels[scrollOffset + row]);
+    const int maxWidth = std::max(8, width(renderer) - x - 20);
+    const std::string shown = renderer.text.truncate(font, label ? label : "", maxWidth,
+                                                     EpdFontFamily::REGULAR);
+    renderer.text.render(font, x, y + (rowHeight - lineHeight) / 2, shown.c_str(), true);
   }
   if (static_cast<int>(count) > rows) {
     const int top = listTop() + kTopPadding;

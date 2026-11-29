@@ -30,7 +30,7 @@ void readAndValidate(FsFile& file, uint8_t& member, uint8_t maxValue);
 ReaderSetting ReaderSetting::instance;
 
 namespace {
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 9;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = 10;
 constexpr uint8_t READER_SETTINGS_LEGACY_VERSION = 1;
 constexpr uint8_t READER_SETTINGS_VERSION_2 = 2;
 constexpr uint8_t READER_SETTINGS_VERSION_2_COUNT = 38;
@@ -46,7 +46,9 @@ constexpr uint8_t READER_SETTINGS_VERSION_7 = 7;
 constexpr uint8_t READER_SETTINGS_VERSION_7_COUNT = 74;
 constexpr uint8_t READER_SETTINGS_VERSION_8 = 8;
 constexpr uint8_t READER_SETTINGS_VERSION_8_COUNT = 75;
-constexpr uint8_t READER_SETTINGS_COUNT = 76;
+constexpr uint8_t READER_SETTINGS_VERSION_9 = 9;
+constexpr uint8_t READER_SETTINGS_VERSION_9_COUNT = 76;
+constexpr uint8_t READER_SETTINGS_COUNT = 77;
 constexpr uint8_t READER_SETTINGS_LEGACY_COUNT = 35;
 constexpr char READER_SETTINGS_FILE[] = "/.system/reader_settings.bin";
 constexpr char READER_FONT_FAMILY_FILE[] = "/.system/reader_font_family.txt";
@@ -178,6 +180,7 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
   for (int i = 0; i < ReaderSetting::SWIPE_ZONE_COUNT; ++i) hashPod(hash, settings.swipeLeftZoneActions[i]);
   for (int i = 0; i < ReaderSetting::SWIPE_ZONE_COUNT; ++i) hashPod(hash, settings.swipeRightZoneActions[i]);
   hashPod(hash, settings.disableHighlight);
+  hashPod(hash, settings.disableSwipeHighlight);
   hashPod(hash, settings.seamlessChapters);
   return hash;
 }
@@ -276,6 +279,7 @@ bool ReaderSetting::saveToFile() const {
     serialization::writePod(outputFile, swipeRightZoneActions[i]);
   }
   serialization::writePod(outputFile, disableHighlight);
+  serialization::writePod(outputFile, disableSwipeHighlight);
   serialization::writePod(outputFile, seamlessChapters);
 
   outputFile.close();
@@ -325,7 +329,9 @@ bool ReaderSetting::loadFromFile() {
                                                                                                                         ? READER_SETTINGS_VERSION_7_COUNT
                                                                                                                         : (version == READER_SETTINGS_VERSION_8
                                                                                                                                ? READER_SETTINGS_VERSION_8_COUNT
-                                                                                                                               : READER_SETTINGS_COUNT)))))));
+                                                                                                                               : (version == READER_SETTINGS_VERSION_9
+                                                                                                                                      ? READER_SETTINGS_VERSION_9_COUNT
+                                                                                                                                      : READER_SETTINGS_COUNT))))))));
   if (fileSettingsCount != expectedSettingsCount) {
     INX_SERIAL.printf("[%lu] [CPR] Deserialization failed: Expected %u settings, found %u\n", millis(),
                       expectedSettingsCount, fileSettingsCount);
@@ -337,6 +343,7 @@ bool ReaderSetting::loadFromFile() {
   uint8_t settingsRead = 0;
 
   disableHighlight = 0;
+  disableSwipeHighlight = 0;
   seamlessChapters = 1;
 
   do {
@@ -595,6 +602,11 @@ bool ReaderSetting::loadFromFile() {
       if (disableHighlight > 1) disableHighlight = 0;
       ++settingsRead;
     }
+    if (version >= READER_SETTINGS_FILE_VERSION && settingsRead < fileSettingsCount) {
+      serialization::readPod(inputFile, disableSwipeHighlight);
+      if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
+      ++settingsRead;
+    }
     if (settingsRead < fileSettingsCount) {
       serialization::readPod(inputFile, seamlessChapters);
       if (seamlessChapters > 1) seamlessChapters = 1;
@@ -637,6 +649,7 @@ bool ReaderSetting::loadFromFile() {
   if (pageTurnMode > PAGE_TURN_TAP) pageTurnMode = PAGE_TURN_TAP;
   if (disableLightControl > 1) disableLightControl = 0;
   if (disableHighlight > 1) disableHighlight = 0;
+  if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
   if (seamlessChapters > 1) seamlessChapters = 1;
   if (doubleTapAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
     doubleTapAction = SystemSetting::BTN_ACTION_NONE;
@@ -746,7 +759,7 @@ int ReaderSetting::getReaderFontIdForSettingsUi(uint8_t familySlot, uint8_t size
   if (familySlot < SystemSetting::FONT_FAMILY_BUILTIN_COUNT) {
     return getReaderFontIdForFamilyAndSize(familySlot, sizeIndex);
   }
-  return getReaderFontIdForFamilyAndSize(SystemSetting::MONTSERRAT, sizeIndex);
+  return getReaderFontIdForFamilyAndSize(SystemSetting::LIBRON, sizeIndex);
 #endif
 }
 
@@ -779,22 +792,22 @@ int ReaderSetting::getReaderFontIdForFamilyAndSize(uint8_t family, uint8_t size)
   }
 
   switch (family) {
-    case SystemSetting::MONTSERRAT:
+    case SystemSetting::LIBRON:
       switch (size) {
         case SystemSetting::EXTRA_SMALL:
-          return MONTSERRAT_10_FONT_ID;
+          return LIBRON_10_FONT_ID;
         case SystemSetting::SMALL:
-          return MONTSERRAT_12_FONT_ID;
+          return LIBRON_12_FONT_ID;
         case SystemSetting::MEDIUM:
         default:
-          return MONTSERRAT_14_FONT_ID;
+          return LIBRON_14_FONT_ID;
         case SystemSetting::LARGE:
-          return MONTSERRAT_16_FONT_ID;
+          return LIBRON_16_FONT_ID;
         case SystemSetting::EXTRA_LARGE:
-          return MONTSERRAT_18_FONT_ID;
+          return LIBRON_18_FONT_ID;
       }
     default:
-      return getReaderFontIdForFamilyAndSize(SystemSetting::MONTSERRAT, size);
+      return getReaderFontIdForFamilyAndSize(SystemSetting::LIBRON, size);
   }
 #endif
 }

@@ -10,6 +10,7 @@
 #include "activity/page/components/global/PopUp.h"
 #include "activity/page/components/global/Toggle.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -40,7 +41,8 @@ void BaseCarouselActivity::render() {
         renderer.text.render(font, 20, textY, "Style", true, EpdFontFamily::REGULAR);
         const char* value = recentStyle_ ? (style_ == HomeTheme::CarouselStyle::Right ? "Right" : "Left")
                                          : HomeTheme::carouselStyleLabel(style_);
-        renderer.text.render(font, width - renderer.text.getWidth(font, value) - 20, textY, value, true,
+        const char* translatedValue = LanguageManager::translateText(value);
+        renderer.text.render(font, width - renderer.text.getWidth(font, translatedValue) - 20, textY, translatedValue, true,
                              EpdFontFamily::REGULAR);
         break;
       }
@@ -118,8 +120,11 @@ void BaseCarouselActivity::render() {
 }
 
 void BaseCarouselActivity::renderStylePopup() {
-  const std::vector<std::string> values = recentStyle_ ? std::vector<std::string>{"Left", "Right"}
-                                                       : std::vector<std::string>{"Centered", "Left"};
+  const std::vector<std::string> values =
+      recentStyle_ ? std::vector<std::string>{LanguageManager::translateText("Left"),
+                                              LanguageManager::translateText("Right")}
+                   : std::vector<std::string>{LanguageManager::translateText("Centered"),
+                                              LanguageManager::translateText("Left")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Style");
@@ -130,7 +135,8 @@ void BaseCarouselActivity::renderStylePopup() {
 }
 
 void BaseCarouselActivity::renderLabelColorPopup() {
-  const std::vector<std::string> values = {"Black", "Gray"};
+  const std::vector<std::string> values = {LanguageManager::translateText("Black"),
+                                           LanguageManager::translateText("Gray")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Label color");
@@ -139,7 +145,9 @@ void BaseCarouselActivity::renderLabelColorPopup() {
 }
 
 void BaseCarouselActivity::renderShadowStylePopup() {
-  const std::vector<std::string> values = {"None", "Black", "Gray"};
+  const std::vector<std::string> values = {LanguageManager::translateText("None"),
+                                           LanguageManager::translateText("Black"),
+                                           LanguageManager::translateText("Gray")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Shadow style");

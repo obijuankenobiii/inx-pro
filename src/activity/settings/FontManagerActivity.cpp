@@ -417,7 +417,7 @@ void FontManagerActivity::removeSelected() {
   }
 
   if (wasSelectedReaderFont) {
-    READER_SETTINGS.fontFamily = SystemSetting::MONTSERRAT;
+    READER_SETTINGS.fontFamily = SystemSetting::LIBRON;
     READER_SETTINGS.saveToFile();
   }
   selectedVisible_ = false;

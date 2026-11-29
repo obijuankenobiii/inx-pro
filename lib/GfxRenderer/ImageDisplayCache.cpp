@@ -54,8 +54,8 @@ std::string bookMetadataFolder(const std::string& sourcePath) {
 
 std::string fixedBookCachePath(const std::string& sourcePath, const ImageDisplayCacheOptions& options,
                                const bool combined) {
-  if (options.cacheNamespace != ImageDisplayCacheNamespace::Library &&
-      options.cacheNamespace != ImageDisplayCacheNamespace::Widgets) {
+  if (options.cacheNamespace != ImageDisplayCacheNamespace::Library ||
+      options.roundedOutside != BitmapRender::RoundedOutside::None || options.cacheVariant != 0) {
     return "";
   }
 
@@ -410,6 +410,7 @@ uint32_t cacheHashFor(const std::string& sourcePath, const int width, const int 
   hash = fnv1aAdd(hash, static_cast<uint8_t>(options.mode));
   hash = fnv1aAdd(hash, options.renderPlane);
   hash = fnv1aAdd(hash, static_cast<uint8_t>(options.roundedOutside));
+  hash = fnv1aAdd(hash, options.cacheVariant);
   hash = fnv1aAdd(hash, options.quality ? 1 : 0);
   if (includeWidgetVersion && options.cacheNamespace == ImageDisplayCacheNamespace::Widgets) {
     hash = fnv1aAdd(hash, kWidgetCacheContentVersion);
@@ -448,6 +449,7 @@ uint32_t cacheHashCombined(const std::string& sourcePath, const int width, const
     hash = fnv1aAdd(hash, options.cropAnchorY);
   }
   hash = fnv1aAdd(hash, static_cast<uint8_t>(options.roundedOutside));
+  hash = fnv1aAdd(hash, options.cacheVariant);
   hash = fnv1aAdd(hash, options.quality ? 1 : 0);
   return hash;
 }
@@ -842,6 +844,12 @@ std::string ImageDisplayCache::legacyPathFor(GfxRenderer& renderer, const std::s
   if (!fixedBookCachePath(sourcePath, options, false).empty()) {
     return "";
   }
+  if (options.roundedOutside != BitmapRender::RoundedOutside::None && options.cacheVariant == 0) {
+    ImageDisplayCacheOptions unroundedOptions = options;
+    unroundedOptions.roundedOutside = BitmapRender::RoundedOutside::None;
+    const std::string fixedPath = fixedBookCachePath(sourcePath, unroundedOptions, false);
+    if (!fixedPath.empty()) return fixedPath;
+  }
   VisibleRect visible;
   if (!visibleBounds(renderer, x, y, width, height, visible)) {
     return "";
@@ -885,6 +893,12 @@ std::string ImageDisplayCache::legacyPathForCombined(GfxRenderer& renderer, cons
   if (!fixedBookCachePath(sourcePath, options, true).empty()) {
     return "";
   }
+  if (options.roundedOutside != BitmapRender::RoundedOutside::None && options.cacheVariant == 0) {
+    ImageDisplayCacheOptions unroundedOptions = options;
+    unroundedOptions.roundedOutside = BitmapRender::RoundedOutside::None;
+    const std::string fixedPath = fixedBookCachePath(sourcePath, unroundedOptions, true);
+    if (!fixedPath.empty()) return fixedPath;
+  }
   VisibleRect visible;
   if (!visibleBounds(renderer, x, y, width, height, visible)) {
     return "";
@@ -910,17 +924,24 @@ bool ImageDisplayCache::renderIfAvailable(GfxRenderer& renderer, const std::stri
     return false;
   }
 
-  if (drawRamCache(renderer, requestedPath, visible)) {
+  const auto renderAndApplyRoundedMask = [&]() {
+    if (options.roundedOutside != BitmapRender::RoundedOutside::None) {
+      renderer.bitmap.maskRoundedOutside(x, y, width, height, options.roundedOutside);
+    }
     return true;
+  };
+
+  if (drawRamCache(renderer, requestedPath, visible)) {
+    return renderAndApplyRoundedMask();
   }
-  if (renderSdCacheDirect(renderer, requestedPath, visible)) return true;
+  if (renderSdCacheDirect(renderer, requestedPath, visible)) return renderAndApplyRoundedMask();
 
   const std::string legacyPath = legacyPathFor(renderer, sourcePath, x, y, width, height, options);
   if (!legacyPath.empty() && legacyPath != requestedPath) {
     if (drawRamCache(renderer, legacyPath, visible)) {
-      return true;
+      return renderAndApplyRoundedMask();
     }
-    if (renderSdCacheDirect(renderer, legacyPath, visible)) return true;
+    if (renderSdCacheDirect(renderer, legacyPath, visible)) return renderAndApplyRoundedMask();
   }
   return false;
 }

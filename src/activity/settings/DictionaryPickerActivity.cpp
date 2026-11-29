@@ -12,6 +12,7 @@
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "util/SdIoMutex.h"
 #include "util/StringUtils.h"
@@ -183,8 +184,10 @@ void DictionaryPickerActivity::render() {
   const int total = static_cast<int>(folders_.size());
   if (total == 0) {
     const int centerY = bodyTop + (screenH - bodyTop - 80) / 2;
-    renderer.text.centered(systemFontId(), centerY, "No dictionaries found.", true, EpdFontFamily::BOLD);
-    renderer.text.centered(systemFontId(), centerY + 32, "Put StarDict folders under /dictionaries/", true,
+    renderer.text.centered(systemFontId(), centerY, LanguageManager::translateText("No dictionaries found."), true,
+                           EpdFontFamily::BOLD);
+    renderer.text.centered(systemFontId(), centerY + 32,
+                           LanguageManager::translateText("Put StarDict folders under /dictionaries/"), true,
                            EpdFontFamily::REGULAR);
     const auto hints = mappedInput.mapLabels("\xC2\xAB Back", "", "", "");
     renderer.displayBuffer();

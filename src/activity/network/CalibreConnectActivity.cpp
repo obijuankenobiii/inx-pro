@@ -28,6 +28,7 @@
 #include "state/SystemSetting.h"
 #include "state/HomeTheme.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/UiLayout.h"
 
@@ -55,7 +56,8 @@ const uint8_t* const kWifiTransferSetup = WifiTransferSetup;
 #endif
 
 ButtonBounds disconnectBounds(const GfxRenderer& renderer) {
-  const int width = Button::width(renderer, "Disconnect", systemFontId());
+  const char* label = LanguageManager::translateText("Disconnect");
+  const int width = Button::width(renderer, label, systemFontId());
   return {renderer.getScreenWidth() - ACTION_MARGIN - width,
           renderer.getScreenHeight() - ACTION_MARGIN - Button::height, width, Button::height};
 }
@@ -357,7 +359,7 @@ void CalibreConnectActivity::render() const {
     renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, rounded);
     const int font = systemFontId();
     const int textY = cardY + (cardHeight - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.centered(font, textY, "Please wait...");
+    renderer.text.centered(font, textY, LanguageManager::translateText("Please wait..."));
 
     auto labels = mappedInput.mapLabels("« Back", "", "", "");
   } else if (state == CalibreConnectState::ERROR) {
@@ -365,8 +367,8 @@ void CalibreConnectActivity::render() const {
 
     int centerY = contentStart + (screenHeight - contentStart) / 2;
 
-    renderer.text.centered(systemFontId(), centerY - 20, "Could not start server");
-    renderer.text.centered(systemFontId(), centerY + 10, "Press Back to return");
+    renderer.text.centered(systemFontId(), centerY - 20, LanguageManager::translateText("Could not start server"));
+    renderer.text.centered(systemFontId(), centerY + 10, LanguageManager::translateText("Press Back to return"));
 
     auto labels = mappedInput.mapLabels("« Back", "", "", "");
   }
@@ -401,23 +403,28 @@ void CalibreConnectActivity::renderServerRunning(int screenWidth, int screenHeig
   const int cardWidth = screenWidth - 2 * CARD_PADDING;
   const int font = systemFontId();
   const int lineHeight = renderer.text.getLineHeight(font);
+  const int instructionFont = systemFontIdForPointSize(12);
+  const int instructionLine = renderer.text.getLineHeight(instructionFont);
   const int contentX = cardX + CARD_PADDING;
   const bool uploadActive = lastProgressTotal > 0 && lastProgressReceived <= lastProgressTotal;
   const int totalFiles = static_cast<int>(receivedFiles.size()) + (uploadActive ? 1 : 0);
   const bool showInstructions = receivedFiles.empty() && !uploadActive;
   const int instructionCardY = panelY + CARD_PADDING;
   const int instructionWidth = cardWidth - 2 * CARD_PADDING;
-  const int listIndent = renderer.text.getWidth(font, "1. ");
+  const int listIndent = renderer.text.getWidth(instructionFont, "1. ");
+  const std::string installInstruction = LanguageManager::translateText(
+      "1. Download and install the CrossPoint Calibre plugin.");
+  const std::string sendInstruction = LanguageManager::translateText("2. Choose Send to device in Calibre.");
   const std::vector<WrappedInstructionLine> installLines = wrapInstruction(
-      renderer, font, "1. Download and install the CrossPoint Calibre plugin.", instructionWidth, listIndent);
+      renderer, instructionFont, installInstruction, instructionWidth, listIndent);
   const std::vector<WrappedInstructionLine> sendLines = wrapInstruction(
-      renderer, font, "2. Choose Send to device in Calibre.", instructionWidth, listIndent);
+      renderer, instructionFont, sendInstruction, instructionWidth, listIndent);
   const int instructionLineCount = static_cast<int>(installLines.size() + sendLines.size());
   const int statusTagFont = systemFontIdForPointSize(12);
   const int statusTagLine = renderer.text.getLineHeight(statusTagFont);
   const int statusTagHeight = statusTagLine + 8;
-  const int instructionCardHeight = CARD_PADDING * 2 + std::max(lineHeight, statusTagHeight) + 8 +
-                                    instructionLineCount * lineHeight;
+  const int instructionCardHeight = CARD_PADDING * 2 + std::max(instructionLine, statusTagHeight) + 8 +
+                                    instructionLineCount * instructionLine;
   const int listStartY = showInstructions ? instructionCardY + instructionCardHeight + CARD_GAP
                                           : panelY + CARD_PADDING;
   const int rowHeight = UiLayout::LIST_ITEM_HEIGHT;
@@ -431,27 +438,29 @@ void CalibreConnectActivity::renderServerRunning(int screenWidth, int screenHeig
                                HomeTheme::CarouselShadowStyle::Gray);
     renderer.rectangle.fill(cardX, instructionCardY, cardWidth, instructionCardHeight, false, rounded);
     renderer.rectangle.render(cardX, instructionCardY, cardWidth, instructionCardHeight, true, rounded);
-    renderer.text.render(font, contentX, instructionCardY + CARD_PADDING, "Instructions", true,
+    renderer.text.render(instructionFont, contentX, instructionCardY + CARD_PADDING,
+                         LanguageManager::translateText("Instructions"), true,
                          EpdFontFamily::BOLD);
     constexpr int statusTagPaddingX = 12;
-    const int statusTagWidth = renderer.text.getWidth(statusTagFont, "Ready", EpdFontFamily::BOLD) +
+    const char* ready = LanguageManager::translateText("Ready");
+    const int statusTagWidth = renderer.text.getWidth(statusTagFont, ready, EpdFontFamily::BOLD) +
                                statusTagPaddingX * 2;
     const int statusTagX = cardX + cardWidth - CARD_PADDING - statusTagWidth;
     const int statusTagY = instructionCardY + CARD_PADDING;
     renderer.rectangle.fill(statusTagX, statusTagY, statusTagWidth, statusTagHeight,
                             static_cast<int>(GfxRenderer::FillTone::Ink), true);
     renderer.text.render(statusTagFont, statusTagX + statusTagPaddingX,
-                         statusTagY + (statusTagHeight - statusTagLine) / 2, "Ready", false,
+                         statusTagY + (statusTagHeight - statusTagLine) / 2, ready, false,
                          EpdFontFamily::BOLD);
-    int instructionY = instructionCardY + CARD_PADDING + lineHeight + 4;
+    int instructionY = instructionCardY + CARD_PADDING + instructionLine + 4;
     for (const auto& line : installLines) {
-      renderer.text.render(font, contentX + line.indent, instructionY, line.text.c_str());
-      instructionY += lineHeight;
+      renderer.text.render(instructionFont, contentX + line.indent, instructionY, line.text.c_str());
+      instructionY += instructionLine;
     }
     instructionY += 4;
     for (const auto& line : sendLines) {
-      renderer.text.render(font, contentX + line.indent, instructionY, line.text.c_str());
-      instructionY += lineHeight;
+      renderer.text.render(instructionFont, contentX + line.indent, instructionY, line.text.c_str());
+      instructionY += instructionLine;
     }
   }
 
@@ -487,6 +496,7 @@ void CalibreConnectActivity::renderServerRunning(int screenWidth, int screenHeig
       }
   }
 
-  Button::render(renderer, disconnect, "Disconnect", true, systemFontId());
-  mappedInput.mapLabels("« Back", "Disconnect", "", "");
+  const char* disconnectLabel = LanguageManager::translateText("Disconnect");
+  Button::render(renderer, disconnect, disconnectLabel, true, systemFontId());
+  mappedInput.mapLabels("« Back", disconnectLabel, "", "");
 }

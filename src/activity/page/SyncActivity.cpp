@@ -14,6 +14,7 @@
 #include "activity/settings/DeviceInfoActivity.h"
 #include "activity/settings/KOReaderSettingsActivity.h"
 #include "activity/settings/OtaUpdateActivity.h"
+#include "activity/settings/WifiManagerActivity.h"
 #if FREEINK_CAP_BLE_HID_HOST
 #include "activity/settings/BluetoothActivity.h"
 #endif
@@ -22,8 +23,10 @@
 #endif
 #include "images/DeviceManagementIcons.h"
 #include "images/DeviceManagementCustomIcons.h"
+#include "images/DeviceManagementWifi.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 extern void onGoToHome();
@@ -67,23 +70,27 @@ constexpr DeviceItem fileTransferItems[] = {
 #endif
 
 #if FREEINK_CAP_BLE_HID_HOST
-constexpr int kBluetoothIndex = 1;
-constexpr int kKoReaderSyncIndex = 2;
-constexpr int kCheckForUpdatesIndex = 3;
-constexpr int kDeviceInformationIndex = 4;
+constexpr int kWifiIndex = 1;
+constexpr int kBluetoothIndex = 2;
+constexpr int kKoReaderSyncIndex = 3;
+constexpr int kCheckForUpdatesIndex = 4;
+constexpr int kDeviceInformationIndex = 5;
 constexpr DeviceItem menuItems[] = {
     {"File Transfer", "Wi-fi, Calibre, USB, and hotspot", DeviceManagementFileTransfer, nullptr},
+    {"Wifi", "Manage saved WiFi networks", DeviceManagementWifi, nullptr},
     {"Bluetooth", "Connect BLE remotes and map buttons", DeviceManagementBluetooth, nullptr},
     {"KOReader Sync", "Synchronize reading progress with KOReader", DeviceManagementKoreaderSync, nullptr},
     {"Check for updates", "Check for firmware updates", DeviceManagementUpdates, nullptr},
     {"Device Information", "View device and firmware information", DeviceManagementDeviceInfo, nullptr},
 };
 #else
-constexpr int kKoReaderSyncIndex = 1;
-constexpr int kCheckForUpdatesIndex = 2;
-constexpr int kDeviceInformationIndex = 3;
+constexpr int kWifiIndex = 1;
+constexpr int kKoReaderSyncIndex = 2;
+constexpr int kCheckForUpdatesIndex = 3;
+constexpr int kDeviceInformationIndex = 4;
 constexpr DeviceItem menuItems[] = {
     {"File Transfer", "Wi-fi, Calibre, USB, and hotspot", DeviceManagementFileTransfer, nullptr},
+    {"Wifi", "Manage saved WiFi networks", DeviceManagementWifi, nullptr},
     {"KOReader Sync", "Synchronize reading progress with KOReader", DeviceManagementKoreaderSync, nullptr},
     {"Check for updates", "Check for firmware updates", DeviceManagementUpdates, nullptr},
     {"Device Information", "View device and firmware information", DeviceManagementDeviceInfo, nullptr},
@@ -121,6 +128,13 @@ void SyncActivity::activateItem(const int index) {
       return;
     }
 #endif
+    if (index == kWifiIndex) {
+      enter(new WifiManagerActivity(renderer, mappedInput, [this] {
+        exit();
+        updateRequired = true;
+      }));
+      return;
+    }
   }
 
   NetworkMode mode = NetworkMode::JOIN_NETWORK;
@@ -234,7 +248,6 @@ void SyncActivity::content() {
   const int currentRowHeight = rowHeight();
   const int titleFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
-  const int maxTextWidth = std::max(1, screenWidth - kTextX - kSideMargin);
   const int titleHeight = renderer.text.getLineHeight(titleFont);
   const int subtitleHeight = renderer.text.getLineHeight(subtitleFont);
   const int contentHeight = titleHeight + kSubtitleGap + subtitleHeight;
@@ -248,18 +261,35 @@ void SyncActivity::content() {
     const int itemY = listStartY + index * currentRowHeight;
     if (itemY >= contentBottom || itemY + currentRowHeight <= listStartY) continue;
 
+    const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin);
+
     const int titleY = itemY + (currentRowHeight - contentHeight) / 2;
     renderer.bitmap.icon(items[index].icon, kIconX,
                          itemY + (currentRowHeight - kIconSize) / 2, kIconSize,
                          kIconSize);
-    renderer.text.render(titleFont, kTextX, titleY, items[index].label, true, EpdFontFamily::REGULAR);
-    if (items[index].tag != nullptr) {
-      const int labelWidth = renderer.text.getWidth(titleFont, items[index].label);
-      renderer.text.renderGray(tagFont, kTextX + labelWidth + 12,
-                               titleY + (titleHeight - tagLineHeight) / 2, items[index].tag, true,
+    const char* label = LanguageManager::translateText(items[index].label);
+    const char* description = LanguageManager::translateText(items[index].description);
+    const char* tag = items[index].tag ? LanguageManager::translateText(items[index].tag) : nullptr;
+
+    int titleWidth = maxTextWidth;
+    if (tag != nullptr && tag[0] != '\0') {
+      const int tagWidth = renderer.text.getWidth(tagFont, tag, EpdFontFamily::REGULAR);
+      titleWidth = std::max(8, maxTextWidth - tagWidth - 12);
+    }
+    const std::string title = renderer.text.truncate(titleFont, label ? label : "", titleWidth,
+                                                     EpdFontFamily::REGULAR);
+    renderer.text.render(titleFont, kTextX, titleY, title.c_str(), true, EpdFontFamily::REGULAR);
+    if (tag != nullptr && tag[0] != '\0') {
+      const int labelWidth = renderer.text.getWidth(titleFont, title.c_str(), EpdFontFamily::REGULAR);
+      const int tagX = kTextX + labelWidth + 12;
+      const int tagWidth = std::max(8, screenWidth - kSideMargin - tagX);
+      const std::string shownTag = renderer.text.truncate(tagFont, tag, tagWidth, EpdFontFamily::REGULAR);
+      renderer.text.renderGray(tagFont, tagX,
+                               titleY + (titleHeight - tagLineHeight) / 2, shownTag.c_str(), true,
                                EpdFontFamily::REGULAR);
     }
-    const std::string subtitle = renderer.text.truncate(subtitleFont, items[index].description, maxTextWidth);
+    const std::string subtitle = renderer.text.truncate(subtitleFont, description ? description : "",
+                                                        maxTextWidth, EpdFontFamily::REGULAR);
     renderer.text.render(subtitleFont, kTextX, titleY + titleHeight + kSubtitleGap, subtitle.c_str(), true,
                          EpdFontFamily::REGULAR);
 

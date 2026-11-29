@@ -111,6 +111,9 @@ class CssParser {
   /** True when font-size is explicitly present inline or in a matching stylesheet rule. */
   bool hasFontSizeSpecified(const std::string& elementTagLower, const std::string& className,
                             const std::string& id, const std::string& styleAttr) const;
+  /** Resolved unitless line-height multiplier for a normal element. */
+  float getLineHeightEm(const std::string& elementTagLower, const std::string& className, const std::string& id,
+                        const std::string& styleAttr) const;
   bool resolveFontItalic(const std::string& elementTagLower, const std::string& className, const std::string& id,
                          const std::string& styleAttr, bool inheritedItalic) const;
   bool resolveSmallCaps(const std::string& elementTagLower, const std::string& className, const std::string& id,

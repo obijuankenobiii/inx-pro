@@ -22,8 +22,16 @@ class ScreenComponents {
 
   /** Draws the page-header back icon and records its hit box. */
   static void drawPageHeaderBackButton(const GfxRenderer& renderer, int startY, int headerHeight);
+  /** Draws the reader link-return button in the bottom-right corner and records its hit box. */
+  static void drawReaderLinkBackButton(const GfxRenderer& renderer);
+  /** Registers the reader link-return hit box before a cached page is presented. */
+  static void setReaderLinkBackButtonActive(const GfxRenderer& renderer);
   /** True if the most recently rendered frame drew that icon. */
   static bool pageHeaderBackButtonVisible();
+  /** True while the reader link-return control owns the shared hit target. */
+  static bool readerLinkBackButtonVisible();
+  /** Hit-tests the reader link-return control, including its forgiving touch target. */
+  static bool readerLinkBackButtonHit(const GfxRenderer& renderer, int x, int y);
   /** Clears the recorded icon; call on activity transitions so a stale box is not hit. */
   static void resetPageHeaderBackButton();
   /** Hit-test a tap against the recorded icon (with a small touch margin). */

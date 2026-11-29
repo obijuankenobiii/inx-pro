@@ -33,7 +33,7 @@ constexpr uint8_t kImageMetadataVersion = 1;
 constexpr uint16_t kMaxImageMetadataEntries = 256;
 constexpr uint16_t kMaxImageMetadataPathBytes = 384;
 constexpr size_t kMaxOpfCssScanBytes = 64 * 1024;
-constexpr size_t kMaxParsedCssBytes = 50 * 1024;
+constexpr size_t kMaxParsedCssBytes = 128 * 1024;
 constexpr uint16_t kMaxMetadataTags = 256;
 constexpr uint16_t kMaxMetadataFields = 128;
 constexpr uint8_t kMaxMetadataAttributes = 16;
@@ -73,6 +73,16 @@ bool readMetadataString(FsFile& file, std::string& value) {
   uint32_t length = 0;
   if (file.read(reinterpret_cast<uint8_t*>(&length), sizeof(length)) != sizeof(length) ||
       length > kMaxMetadataStringBytes || file.position() + length > file.size()) {
+    return false;
+  }
+  value.resize(length);
+  return length == 0 || file.read(reinterpret_cast<uint8_t*>(&value[0]), length) == length;
+}
+
+bool readCssString(FsFile& file, std::string& value, const uint32_t maxLength) {
+  uint32_t length = 0;
+  if (file.read(reinterpret_cast<uint8_t*>(&length), sizeof(length)) != sizeof(length) || length > maxLength) {
+    value.clear();
     return false;
   }
   value.resize(length);
@@ -246,14 +256,6 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
       INX_SERIAL.printf("[%lu] [BMC] Warning: Could not open CSS temp file\n", millis());
     } else {
       hasCss = true;
-
-      cssFile.seek(0);
-      cssCount = 0;
-      while (cssFile.available()) {
-        auto cssEntry = readCssEntry(cssFile);
-        cssCount++;
-        delay(1);
-      }
       cssFile.seek(0);
     }
   }
@@ -1099,8 +1101,12 @@ BookMetadataCache::TocEntry BookMetadataCache::readTocEntry(FsFile& file) const 
 
 BookMetadataCache::CssEntry BookMetadataCache::readCssEntry(FsFile& file) const {
   CssEntry entry;
-  serialization::readString(file, entry.path);
-  serialization::readString(file, entry.content);
+  if (!readCssString(file, entry.path, 1024) || !readCssString(file, entry.content, kMaxParsedCssBytes)) {
+    entry.path.clear();
+    entry.content.clear();
+    entry.size = 0;
+    return entry;
+  }
   serialization::readPod(file, entry.size);
   return entry;
 }

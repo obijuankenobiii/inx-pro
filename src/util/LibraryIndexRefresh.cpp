@@ -14,6 +14,7 @@
 
 #include "../activity/Activity.h"
 #include "../state/SystemSetting.h"
+#include "../system/LanguageManager.h"
 #include "../system/ScreenComponents.h"
 #include "LibraryIndex.h"
 
@@ -54,7 +55,8 @@ void LibraryIndexRefresh::start(GfxRenderer& renderer, Activity* currentScreen, 
     memcpy(frame, renderer.getFrameBuffer(), frameSize);
   }
 
-  layout = ScreenComponents::LoadingProgress::show(renderer, message ? message : "Updating", 0);
+  const char* translatedMessage = LanguageManager::translateText(message ? message : "Updating");
+  layout = ScreenComponents::LoadingProgress::show(renderer, translatedMessage ? translatedMessage : "", 0);
   displayedProgress = 0;
   running = true;
   popup = true;

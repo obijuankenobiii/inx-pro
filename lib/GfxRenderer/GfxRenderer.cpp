@@ -361,7 +361,9 @@ void GfxRenderer::drawPackedRow1bpp(const int x, const int y, const int width, c
 }
 
 void GfxRenderer::clearScreen(const uint8_t color) const {
-  ScreenComponents::resetPageHeaderBackButton();
+  if (!ScreenComponents::readerLinkBackButtonVisible()) {
+    ScreenComponents::resetPageHeaderBackButton();
+  }
   const uint8_t outputColor = darkMode && !imageRendering && renderMode == BW ? static_cast<uint8_t>(~color) : color;
   display.clearScreen(outputColor);
 }

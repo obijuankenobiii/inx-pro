@@ -157,6 +157,8 @@ Grid::Grid(GfxRenderer& renderer, MappedInputManager& mappedInput,
 
 void Grid::reset() { page = 0; }
 
+void Grid::setPage(const int value) { page = std::max(0, std::min(value, pageCount() - 1)); }
+
 int Grid::top() const { return navigation::Menu::height - 10; }
 
 int Grid::visibleHeight() const {

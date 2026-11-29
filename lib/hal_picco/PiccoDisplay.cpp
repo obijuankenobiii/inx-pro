@@ -6,6 +6,8 @@
 extern HalGPIO gpio;
 
 namespace {
+constexpr unsigned long kDisplayIdlePowerOffMs = 1500;
+
 EInkDisplay::RefreshMode convertRefreshMode(const uint8_t mode) {
   switch (mode) {
     case 0: return EInkDisplay::FULL_REFRESH;
@@ -37,6 +39,10 @@ void PiccoDisplay::begin() {
   display.setBusyWaitSliceHook(piccoBusyWaitSlice);
   display.begin();
 
+  // Replace only Picco's selected SSD2677 instance with the project-local
+  // copy of the known-good driver. The vendored driver remains untouched.
+  windowedGray.installDriver(copiedDriver);
+
 
 
   display.requestResync();
@@ -56,9 +62,9 @@ void PiccoDisplay::drawImage(const uint8_t* imageData, const uint16_t x, const u
 }
 
 void PiccoDisplay::displayBuffer(const RefreshMode mode) {
+  deferredDisplay_ = false;
   display.displayBuffer(convertRefreshMode(mode));
-
-
+  lastDisplayMs_ = millis();
   writeBufferDirty_ = false;
 }
 
@@ -66,28 +72,77 @@ void PiccoDisplay::manualRefresh() {
 
 
 
+  deferredDisplay_ = false;
   display.syncWriteBufferFromActive();
   writeBufferDirty_ = false;
   display.displayBuffer(EInkDisplay::HALF_REFRESH);
+  lastDisplayMs_ = millis();
   writeBufferDirty_ = false;
 }
 
 void PiccoDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h) {
+  deferredDisplay_ = false;
   display.displayWindow(x, y, w, h);
 }
 
 void PiccoDisplay::displayBufferAsync(const RefreshMode mode) {
+  if (display.isRefreshPending()) {
+    deferredDisplay_ = true;
+    deferredDisplayMode_ = mode;
+    INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-coalesced mode=%d\n", millis(), static_cast<int>(mode));
+    return;
+  }
+  const unsigned long requestedAt = millis();
   display.displayBufferAsync(convertRefreshMode(mode));
+  const unsigned long submittedAt = millis();
+  lastDisplayMs_ = submittedAt;
+  asyncRefreshStartedAt_ = submittedAt;
   writeBufferDirty_ = false;
+  INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-submit mode=%d pending=%d prior-wait=%lu ms\n", submittedAt,
+                    static_cast<int>(mode), display.isRefreshPending() ? 1 : 0,
+                    static_cast<unsigned long>(submittedAt - requestedAt));
+}
+
+void PiccoDisplay::serviceIdle() {
+  if (display.isRefreshPending()) {
+    const unsigned long age = millis() - asyncRefreshStartedAt_;
+    if (age >= 30 && !display.refreshBusy()) {
+      const unsigned long finishStartedAt = millis();
+      display.waitRefreshComplete();
+      INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-complete age=%lu ms finish=%lu ms total=%lu ms\n", millis(),
+                        age, static_cast<unsigned long>(millis() - finishStartedAt),
+                        static_cast<unsigned long>(millis() - asyncRefreshStartedAt_));
+      if (deferredDisplay_) {
+        const RefreshMode mode = deferredDisplayMode_;
+        deferredDisplay_ = false;
+        const unsigned long requestedAt = millis();
+        display.displayBufferAsync(convertRefreshMode(mode));
+        const unsigned long submittedAt = millis();
+        lastDisplayMs_ = submittedAt;
+        asyncRefreshStartedAt_ = submittedAt;
+        INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-submit-coalesced mode=%d pending=%d prior-wait=%lu ms\n",
+                          submittedAt, static_cast<int>(mode), display.isRefreshPending() ? 1 : 0,
+                          static_cast<unsigned long>(submittedAt - requestedAt));
+      }
+    } else {
+      return;
+    }
+  }
+  if (lastDisplayMs_ == 0 || millis() - lastDisplayMs_ < kDisplayIdlePowerOffMs) return;
+  display.powerOffBetweenFrames();
+  lastDisplayMs_ = millis();
 }
 
 bool PiccoDisplay::refreshBusy() { return display.refreshBusy(); }
 
 void PiccoDisplay::refreshDisplay(const RefreshMode mode, const bool turnOffScreen) {
+  deferredDisplay_ = false;
   display.refreshDisplay(convertRefreshMode(mode), turnOffScreen);
+  lastDisplayMs_ = millis();
 }
 
 void PiccoDisplay::syncWriteBufferFromActive() const {
+  const_cast<PiccoDisplay*>(this)->deferredDisplay_ = false;
   const_cast<EInkDisplay&>(display).waitRefreshComplete();
   display.syncWriteBufferFromActive();
   writeBufferDirty_ = false;
@@ -123,25 +178,37 @@ void PiccoDisplay::displayGrayBuffer(const bool quality) {
 
 
 
+  deferredDisplay_ = false;
   display.displayGrayBuffer(false, nullptr, quality);
+  lastDisplayMs_ = millis();
 }
 
-void PiccoDisplay::displayGrayBufferFastQuality() { display.displayGrayBuffer(false, nullptr, true); }
+void PiccoDisplay::displayGrayBufferFastQuality() {
+  deferredDisplay_ = false;
+  display.displayGrayBuffer(false, nullptr, true);
+  lastDisplayMs_ = millis();
+}
 
 void PiccoDisplay::displayGrayBufferWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                            const bool quality, const bool fastQuality) {
+  deferredDisplay_ = false;
   if (!quality || !windowedGray.displayWindow(x, y, w, h, fastQuality)) display.displayGrayBuffer(false, nullptr, quality);
+  lastDisplayMs_ = millis();
 }
 
 bool PiccoDisplay::supportsWindowedGray() const { return windowedGray.supports(); }
 
 void PiccoDisplay::displayGrayscaleBase(const RefreshMode mode, const bool turnOffScreen) {
+  deferredDisplay_ = false;
   display.displayGrayscaleBase(convertRefreshMode(mode), turnOffScreen);
+  lastDisplayMs_ = millis();
 }
 
 void PiccoDisplay::prepareQualityGrayscale() {
   const unsigned long startedAt = millis();
   unsigned long bwCommitMs = 0;
+
+  deferredDisplay_ = false;
 
 
 
@@ -149,7 +216,7 @@ void PiccoDisplay::prepareQualityGrayscale() {
 
   if (writeBufferDirty_) {
     INX_SERIAL.printf("[PICCO][BUFFER] commit prepared B/W page before HQ\n");
-    display.displayBuffer(EInkDisplay::FAST_REFRESH);
+    displayBuffer(EInkDisplay::FAST_REFRESH);
     writeBufferDirty_ = false;
     bwCommitMs = millis() - startedAt;
   }
@@ -166,6 +233,7 @@ void PiccoDisplay::prepareQualityGrayscale() {
 
 
   display.displayGrayscaleBase(freeink::GrayscaleMode::Absolute, EInkDisplay::HALF_REFRESH, false);
+  lastDisplayMs_ = millis();
   const unsigned long grayscaleBaseMs = millis() - startedAt - bwCommitMs;
   INX_SERIAL.printf("[PICCO][HQ-TIMING] prepare bw_commit=%lu ms grayscale_base=%lu ms total=%lu ms\n", bwCommitMs,
                     grayscaleBaseMs, millis() - startedAt);

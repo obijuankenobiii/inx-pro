@@ -40,7 +40,9 @@ class WifiCredentialStore {
 
   bool addCredential(const std::string& ssid, const std::string& password);
   bool removeCredential(const std::string& ssid);
+  bool setDefaultCredential(const std::string& ssid);
   const WifiCredential* findCredential(const std::string& ssid) const;
+  const char* defaultSSID() const;
 
   const std::vector<WifiCredential>& getCredentials() const { return credentials; }
 

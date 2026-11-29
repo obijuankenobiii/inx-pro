@@ -7,18 +7,32 @@
 #include <cctype>
 #include <cstring>
 #include <strings.h>
+#include <unordered_map>
+#include <cmath>
 
 #include "SdIoMutex.h"
+#include "state/BookProgress.h"
+#include "state/RecentBooks.h"
 
 namespace {
 
 constexpr char indexPath[] = "/.metadata/library/library.idx";
+constexpr char folderIndexPath[] = "/.metadata/library/folder.idx";
+constexpr char thumbnailIndexPath[] = "/.metadata/library/thumb3x2.idx";
 constexpr char searchPath[] = "/.metadata/library/search";
 constexpr char searchMagic[] = "LIXS";
+constexpr char folderIndexMagic[] = "FLDX";
+constexpr char thumbnailIndexMagic[] = "T3IX";
 constexpr uint8_t indexVersion = 2;
 constexpr uint8_t legacyIndexVersion = 1;
 constexpr uint8_t searchVersion = 1;
+constexpr uint8_t folderIndexVersion = 3;
+constexpr uint8_t thumbnailIndexVersion = 2;
+constexpr uint8_t folderRecordMarker = 0xFD;
 constexpr int bucketCount = 26;
+
+uint32_t cachedThumbnailSourceSize = 0;
+std::vector<LibraryIndex::Book> cachedThumbnailBooks;
 
 bool readText(FsFile& file, const size_t length, std::string& value) {
   value.clear();
@@ -40,6 +54,34 @@ std::string lower(const std::string& value) {
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
   return out;
+}
+
+uint32_t folderHash(const std::string& value) {
+  uint32_t hash = 2166136261u;
+  for (const unsigned char c : value) {
+    hash ^= c;
+    hash *= 16777619u;
+  }
+  return hash | 1u;
+}
+
+std::string parentPath(const std::string& path) {
+  if (path.empty() || path == "/") return "/";
+  const size_t slash = path.find_last_of('/');
+  if (slash == std::string::npos || slash == 0) return "/";
+  return path.substr(0, slash);
+}
+
+bool writeSizedText(FsFile& file, const std::string& value) {
+  const uint16_t length = static_cast<uint16_t>(std::min<size_t>(value.size(), UINT16_MAX));
+  return file.write(&length, sizeof(length)) == sizeof(length) &&
+         (length == 0 || file.write(value.data(), length) == length);
+}
+
+bool readSizedText(FsFile& file, std::string& value) {
+  uint16_t length = 0;
+  if (file.read(&length, sizeof(length)) != sizeof(length)) return false;
+  return readText(file, length, value);
 }
 
 int matchScore(const std::string& query, const LibraryIndex::Book& book) {
@@ -135,6 +177,315 @@ bool readEntry(FsFile& file, const uint8_t marker, const uint8_t version, Librar
     return true;
   }
   return marker == 0xFE;
+}
+
+bool readIndexHeader(FsFile& file, uint8_t& version);
+
+bool writeFolderBook(FsFile& file, const LibraryIndex::Book& book) {
+  const uint8_t marker = book.type == LibraryIndex::Book::Type::FOLDER ? 0xFF : 0x01;
+  if (file.write(&marker, sizeof(marker)) != sizeof(marker) || !writeSizedText(file, book.path) ||
+      !writeSizedText(file, book.title) || !writeSizedText(file, book.folder) ||
+      !writeSizedText(file, book.author) || !writeSizedText(file, book.rating) ||
+      !writeSizedText(file, book.thumbnailPath)) {
+    return false;
+  }
+
+  const uint8_t hasMetadata = book.hasMetadata ? 1 : 0;
+  const uint8_t progressCached = book.progressCached ? 1 : 0;
+  if (file.write(&hasMetadata, sizeof(hasMetadata)) != sizeof(hasMetadata) ||
+      file.write(&progressCached, sizeof(progressCached)) != sizeof(progressCached) ||
+      file.write(&book.progressPercent, sizeof(book.progressPercent)) != sizeof(book.progressPercent)) {
+    return false;
+  }
+  if (book.type != LibraryIndex::Book::Type::FOLDER) return true;
+
+  if (file.write(&book.bookCount, sizeof(book.bookCount)) != sizeof(book.bookCount) ||
+      file.write(&book.folderCount, sizeof(book.folderCount)) != sizeof(book.folderCount) ||
+      !writeSizedText(file, book.firstBookPath) || !writeSizedText(file, book.singleBookTitle)) {
+    return false;
+  }
+  for (const std::string& coverBookPath : book.coverBookPaths) {
+    if (!writeSizedText(file, coverBookPath)) return false;
+  }
+  return true;
+}
+
+bool readFolderBook(FsFile& file, LibraryIndex::Book& book) {
+  uint8_t marker = 0;
+  if (file.read(&marker, sizeof(marker)) != sizeof(marker) || (marker != 0x01 && marker != 0xFF)) return false;
+
+  book = {};
+  book.type = marker == 0xFF ? LibraryIndex::Book::Type::FOLDER : LibraryIndex::Book::Type::BOOK;
+  if (!readSizedText(file, book.path) || !readSizedText(file, book.title) || !readSizedText(file, book.folder) ||
+      !readSizedText(file, book.author) || !readSizedText(file, book.rating) ||
+      !readSizedText(file, book.thumbnailPath)) {
+    return false;
+  }
+
+  uint8_t hasMetadata = 0;
+  uint8_t progressCached = 0;
+  if (file.read(&hasMetadata, sizeof(hasMetadata)) != sizeof(hasMetadata) ||
+      file.read(&progressCached, sizeof(progressCached)) != sizeof(progressCached) ||
+      file.read(&book.progressPercent, sizeof(book.progressPercent)) != sizeof(book.progressPercent)) {
+    return false;
+  }
+  book.hasMetadata = hasMetadata != 0;
+  book.progressCached = progressCached != 0;
+  if (book.type != LibraryIndex::Book::Type::FOLDER) return true;
+
+  if (file.read(&book.bookCount, sizeof(book.bookCount)) != sizeof(book.bookCount) ||
+      file.read(&book.folderCount, sizeof(book.folderCount)) != sizeof(book.folderCount) ||
+      !readSizedText(file, book.firstBookPath) || !readSizedText(file, book.singleBookTitle)) {
+    return false;
+  }
+  for (std::string& coverBookPath : book.coverBookPaths) {
+    if (!readSizedText(file, coverBookPath)) return false;
+  }
+  return true;
+}
+
+bool writeThumbnailIndex(const std::unordered_map<std::string, LibraryIndex::Book>& books,
+                         const uint32_t sourceSize) {
+  const std::string temporaryPath = std::string(thumbnailIndexPath) + ".tmp";
+  SdMan.remove(temporaryPath.c_str());
+  FsFile output = SdMan.open(temporaryPath.c_str(), O_WRITE | O_CREAT | O_TRUNC);
+  if (!output) return false;
+
+  const uint8_t version = thumbnailIndexVersion;
+  const uint32_t count = static_cast<uint32_t>(books.size());
+  bool written = output.write(thumbnailIndexMagic, 4) == 4 &&
+                 output.write(&version, sizeof(version)) == sizeof(version) &&
+                 output.write(&sourceSize, sizeof(sourceSize)) == sizeof(sourceSize) &&
+                 output.write(&count, sizeof(count)) == sizeof(count);
+  if (written) {
+    for (const auto& pair : books) {
+      if (!writeFolderBook(output, pair.second)) {
+        written = false;
+        break;
+      }
+    }
+  }
+  output.close();
+  if (!written) {
+    SdMan.remove(temporaryPath.c_str());
+    return false;
+  }
+  SdMan.remove(thumbnailIndexPath);
+  if (!SdMan.rename(temporaryPath.c_str(), thumbnailIndexPath)) {
+    SdMan.remove(temporaryPath.c_str());
+    return false;
+  }
+  return true;
+}
+
+struct FolderSummary {
+  std::string firstBookPath;
+  std::string singleBookTitle;
+  std::array<std::string, 4> coverBookPaths{};
+  uint32_t bookCount = 0;
+};
+
+std::string indexedThumbnailPath(const std::string& bookPath) {
+  std::string extension = bookPath;
+  std::transform(extension.begin(), extension.end(), extension.begin(), [](const unsigned char character) {
+    return static_cast<char>(std::tolower(character));
+  });
+  const bool xtc = extension.size() >= 4 && extension.compare(extension.size() - 4, 4, ".xtc") == 0;
+  const char* roots[] = {xtc ? "/.metadata/xtc" : "/.metadata/epub",
+                         xtc ? "/.metadata/epub" : "/.metadata/xtc"};
+  const char* names[] = {"thumb.jpg", "thumb.png", "thumb.bmp", "cover.jpg", "cover.png", "cover.bmp"};
+  for (const char* root : roots) {
+    const std::string directory = std::string(root) + "/" + std::to_string(std::hash<std::string>{}(bookPath));
+    for (const char* name : names) {
+      const std::string path = directory + "/" + name;
+      if (SdMan.exists(path.c_str())) return path;
+    }
+    if (SdMan.exists((directory + "/library.idrc").c_str()) ||
+        SdMan.exists((directory + "/cover.idrc").c_str())) {
+      return directory + "/cover.jpg";
+    }
+  }
+  return {};
+}
+
+float indexedProgressPercent(const std::string& path, bool& cached) {
+  for (const RecentBook& recent : RECENT_BOOKS.getBooks()) {
+    if (recent.path == path && recent.progress >= 0.0f) {
+      cached = true;
+      return std::max(0.0f, std::min(100.0f, recent.progress * 100.0f));
+    }
+  }
+
+  BookProgress progress("/.metadata/epub/" + std::to_string(std::hash<std::string>{}(path)));
+  BookProgress::Data data;
+  if (!progress.load(data)) {
+    cached = true;
+    return 0.0f;
+  }
+  cached = true;
+  return std::max(0.0f, std::min(100.0f, data.progressPercent));
+}
+
+bool buildFolderIndex() {
+  FsFile source = SdMan.open(indexPath, O_READ);
+  uint8_t version = 0;
+  if (!source || !readIndexHeader(source, version)) {
+    if (source) source.close();
+    return false;
+  }
+  const uint32_t sourceSize = static_cast<uint32_t>(source.size());
+
+  std::unordered_map<std::string, std::vector<LibraryIndex::Book>> children;
+  std::unordered_map<std::string, LibraryIndex::Book> books;
+  while (source.available()) {
+    uint8_t marker = 0;
+    if (source.read(&marker, sizeof(marker)) != sizeof(marker)) {
+      source.close();
+      return false;
+    }
+    LibraryIndex::Book entry;
+    bool found = false;
+    if (!readEntry(source, marker, version, entry, found)) {
+      source.close();
+      return false;
+    }
+    if (!found) continue;
+    if (entry.type == LibraryIndex::Book::Type::FOLDER) {
+      children[parentPath(entry.path)].push_back(std::move(entry));
+    } else {
+      entry.thumbnailPath = indexedThumbnailPath(entry.path);
+      entry.progressPercent = indexedProgressPercent(entry.path, entry.progressCached);
+      books[entry.path] = entry;
+      children[parentPath(entry.path)].push_back(std::move(entry));
+    }
+  }
+  source.close();
+
+  if (!writeThumbnailIndex(books, sourceSize)) {
+    INX_SERIAL.printf("[LIBRARY] Thumbnail index unavailable; using folder.idx fallback\n");
+  }
+
+  std::unordered_map<std::string, FolderSummary> summaries;
+  for (const auto& pair : books) {
+    const LibraryIndex::Book& book = pair.second;
+    std::string folder = parentPath(book.path);
+    while (true) {
+      FolderSummary& summary = summaries[folder];
+      ++summary.bookCount;
+      if (summary.firstBookPath.empty()) summary.firstBookPath = book.path;
+      if (summary.bookCount == 1) {
+        summary.singleBookTitle = book.title;
+      } else if (summary.bookCount == 2) {
+        summary.singleBookTitle.clear();
+      }
+      for (std::string& coverBookPath : summary.coverBookPaths) {
+        if (coverBookPath.empty()) {
+          coverBookPath = book.path;
+          break;
+        }
+      }
+      if (folder == "/") break;
+      folder = parentPath(folder);
+    }
+  }
+
+  for (auto& pair : children) {
+    for (LibraryIndex::Book& child : pair.second) {
+      if (child.type != LibraryIndex::Book::Type::FOLDER) continue;
+      const auto summary = summaries.find(child.path);
+      if (summary == summaries.end()) continue;
+      child.firstBookPath = summary->second.firstBookPath;
+      child.singleBookTitle = summary->second.singleBookTitle;
+      child.coverBookPaths = summary->second.coverBookPaths;
+      const auto firstBook = books.find(summary->second.firstBookPath);
+      child.thumbnailPath = firstBook == books.end() ? std::string() : firstBook->second.thumbnailPath;
+      child.bookCount = static_cast<uint16_t>(std::min<uint32_t>(summary->second.bookCount, UINT16_MAX));
+      child.hasMetadata = true;
+    }
+  }
+
+  if (children.find("/") == children.end()) children["/"] = {};
+  const size_t recordCount = children.size();
+  size_t bucketCountForFolders = 1;
+  while (bucketCountForFolders < std::max<size_t>(64, recordCount * 2)) bucketCountForFolders <<= 1;
+
+  const std::string temporaryPath = std::string(folderIndexPath) + ".tmp";
+  SdMan.remove(temporaryPath.c_str());
+  FsFile output = SdMan.open(temporaryPath.c_str(), O_WRITE | O_CREAT | O_TRUNC);
+  if (!output) return false;
+
+  const uint8_t folderVersion = folderIndexVersion;
+  const uint32_t bucketCountValue = static_cast<uint32_t>(bucketCountForFolders);
+  const uint32_t recordCountValue = static_cast<uint32_t>(recordCount);
+  bool written = output.write(folderIndexMagic, 4) == 4 &&
+                 output.write(&folderVersion, sizeof(folderVersion)) == sizeof(folderVersion) &&
+                 output.write(&sourceSize, sizeof(sourceSize)) == sizeof(sourceSize) &&
+                 output.write(&bucketCountValue, sizeof(bucketCountValue)) == sizeof(bucketCountValue) &&
+                 output.write(&recordCountValue, sizeof(recordCountValue)) == sizeof(recordCountValue);
+  const uint32_t tableOffset = output.position();
+  std::vector<std::pair<uint32_t, uint32_t>> table(bucketCountForFolders, {0, 0});
+  if (written) {
+    for (size_t i = 0; i < bucketCountForFolders; ++i) {
+      const uint32_t zero = 0;
+      written = output.write(&zero, sizeof(zero)) == sizeof(zero) &&
+                output.write(&zero, sizeof(zero)) == sizeof(zero);
+      if (!written) break;
+    }
+  }
+
+  if (written) {
+    for (const auto& pair : children) {
+      const uint32_t recordOffset = output.position();
+      const uint8_t marker = folderRecordMarker;
+      const uint16_t entryCount = static_cast<uint16_t>(std::min<size_t>(pair.second.size(), UINT16_MAX));
+      written = output.write(&marker, sizeof(marker)) == sizeof(marker) && writeSizedText(output, pair.first) &&
+                output.write(&entryCount, sizeof(entryCount)) == sizeof(entryCount);
+      if (!written) break;
+      for (size_t index = 0; index < entryCount; ++index) {
+        if (!writeFolderBook(output, pair.second[index])) {
+          written = false;
+          break;
+        }
+      }
+      if (!written) break;
+
+      const uint32_t hash = folderHash(pair.first);
+      size_t slot = hash & (bucketCountForFolders - 1);
+      bool placed = false;
+      for (size_t probe = 0; probe < bucketCountForFolders; ++probe) {
+        if (table[slot].first == 0) {
+          table[slot] = {hash, recordOffset};
+          placed = true;
+          break;
+        }
+        slot = (slot + 1) & (bucketCountForFolders - 1);
+      }
+      if (!placed) {
+        written = false;
+        break;
+      }
+    }
+  }
+
+  if (written) {
+    output.seek(tableOffset);
+    for (const auto& entry : table) {
+      written = output.write(&entry.first, sizeof(entry.first)) == sizeof(entry.first) &&
+                output.write(&entry.second, sizeof(entry.second)) == sizeof(entry.second);
+      if (!written) break;
+    }
+  }
+  output.close();
+  if (!written) {
+    SdMan.remove(temporaryPath.c_str());
+    return false;
+  }
+  SdMan.remove(folderIndexPath);
+  if (!SdMan.rename(temporaryPath.c_str(), folderIndexPath)) {
+    SdMan.remove(temporaryPath.c_str());
+    return false;
+  }
+  return true;
 }
 
 bool readIndexHeader(FsFile& file, uint8_t& version) {
@@ -296,7 +647,14 @@ bool LibraryIndex::hasIndex() { return SdMan.exists(indexPath); }
 
 bool LibraryIndex::deleteIndex() {
   removeSearchIndex();
-  return SdMan.remove(indexPath);
+  cachedThumbnailSourceSize = 0;
+  cachedThumbnailBooks.clear();
+  const bool removedIndex = SdMan.remove(indexPath);
+  SdMan.remove(folderIndexPath);
+  SdMan.remove((std::string(folderIndexPath) + ".tmp").c_str());
+  SdMan.remove(thumbnailIndexPath);
+  SdMan.remove((std::string(thumbnailIndexPath) + ".tmp").c_str());
+  return removedIndex;
 }
 
 int LibraryIndex::countBooks(FsFile& dir, const int depth) {
@@ -332,6 +690,8 @@ int LibraryIndex::countBooks(FsFile& dir, const int depth) {
 
 void LibraryIndex::indexAll(const std::function<void(int, int, const char*)>& progress) {
   SdIoMutex::Lock lock;
+  cachedThumbnailSourceSize = 0;
+  cachedThumbnailBooks.clear();
   if (!SdMan.exists("/.metadata")) {
     SdMan.mkdir("/.metadata");
   }
@@ -339,6 +699,10 @@ void LibraryIndex::indexAll(const std::function<void(int, int, const char*)>& pr
     SdMan.mkdir("/.metadata/library");
   }
   SdMan.remove(indexPath);
+  SdMan.remove(folderIndexPath);
+  SdMan.remove((std::string(folderIndexPath) + ".tmp").c_str());
+  SdMan.remove(thumbnailIndexPath);
+  SdMan.remove((std::string(thumbnailIndexPath) + ".tmp").c_str());
   removeSearchIndex();
 
   vTaskDelay(10 / portTICK_PERIOD_MS);
@@ -383,6 +747,9 @@ void LibraryIndex::indexAll(const std::function<void(int, int, const char*)>& pr
   index.close();
   if (!buildSearchIndex()) {
     INX_SERIAL.printf("[LIBRARY] Search index unavailable; using library.idx scan\n");
+  }
+  if (!buildFolderIndex()) {
+    INX_SERIAL.printf("[LIBRARY] Folder index unavailable; using library.idx scan\n");
   }
   if (progress) {
     progress(totalBooks, totalBooks, "Indexing complete!");
@@ -478,6 +845,141 @@ bool LibraryIndex::search(const std::string& query, std::vector<Book>& results, 
   for (size_t i = 0; i < count; ++i) {
     results.push_back(std::move(matches[i].book));
   }
+  return true;
+}
+
+bool LibraryIndex::loadFolder(const std::string& path, std::vector<Book>& results) {
+  SdIoMutex::Lock lock;
+  results.clear();
+
+  FsFile file = SdMan.open(folderIndexPath, O_READ);
+  if (!file) return false;
+
+  char magic[4] = {};
+  uint8_t version = 0;
+  uint32_t sourceSize = 0;
+  uint32_t bucketCountValue = 0;
+  uint32_t recordCount = 0;
+  const bool headerValid = file.read(magic, sizeof(magic)) == sizeof(magic) &&
+                           memcmp(magic, folderIndexMagic, sizeof(magic)) == 0 &&
+                           file.read(&version, sizeof(version)) == sizeof(version) &&
+                           version == folderIndexVersion && file.read(&sourceSize, sizeof(sourceSize)) == sizeof(sourceSize) &&
+                           file.read(&bucketCountValue, sizeof(bucketCountValue)) == sizeof(bucketCountValue) &&
+                           file.read(&recordCount, sizeof(recordCount)) == sizeof(recordCount);
+  FsFile libraryFile = SdMan.open(indexPath, O_READ);
+  const bool sourceValid = libraryFile && static_cast<uint32_t>(libraryFile.size()) == sourceSize;
+  if (libraryFile) libraryFile.close();
+  if (!headerValid || !sourceValid || bucketCountValue < 2 || (bucketCountValue & (bucketCountValue - 1)) != 0 ||
+      recordCount == 0) {
+    file.close();
+    return false;
+  }
+
+  const uint32_t tableOffset = file.position();
+  const uint32_t hash = folderHash(path);
+  for (uint32_t probe = 0; probe < bucketCountValue; ++probe) {
+    const uint32_t slot = (hash + probe) & (bucketCountValue - 1);
+    if (!file.seek(tableOffset + slot * sizeof(uint32_t) * 2)) {
+      file.close();
+      return false;
+    }
+
+    uint32_t storedHash = 0;
+    uint32_t recordOffset = 0;
+    if (file.read(&storedHash, sizeof(storedHash)) != sizeof(storedHash) ||
+        file.read(&recordOffset, sizeof(recordOffset)) != sizeof(recordOffset)) {
+      file.close();
+      return false;
+    }
+    if (storedHash == 0) break;
+    if (storedHash != hash) continue;
+
+    if (!file.seek(recordOffset)) {
+      file.close();
+      return false;
+    }
+    uint8_t marker = 0;
+    std::string recordPath;
+    uint16_t entryCount = 0;
+    if (file.read(&marker, sizeof(marker)) != sizeof(marker) || marker != folderRecordMarker ||
+        !readSizedText(file, recordPath) || file.read(&entryCount, sizeof(entryCount)) != sizeof(entryCount)) {
+      file.close();
+      return false;
+    }
+
+    if (recordPath != path) {
+      for (uint16_t index = 0; index < entryCount; ++index) {
+        Book ignored;
+        if (!readFolderBook(file, ignored)) {
+          file.close();
+          return false;
+        }
+      }
+      continue;
+    }
+
+    results.reserve(entryCount);
+    for (uint16_t index = 0; index < entryCount; ++index) {
+      Book entry;
+      if (!readFolderBook(file, entry)) {
+        results.clear();
+        file.close();
+        return false;
+      }
+      results.push_back(std::move(entry));
+    }
+    file.close();
+    return true;
+  }
+
+  file.close();
+  return false;
+}
+
+bool LibraryIndex::loadThumbnailBooks(std::vector<Book>& results) {
+  SdIoMutex::Lock lock;
+  results.clear();
+
+  FsFile file = SdMan.open(thumbnailIndexPath, O_READ);
+  if (!file) return false;
+
+  char magic[4] = {};
+  uint8_t version = 0;
+  uint32_t sourceSize = 0;
+  uint32_t count = 0;
+  const bool headerValid = file.read(magic, sizeof(magic)) == sizeof(magic) &&
+                           memcmp(magic, thumbnailIndexMagic, sizeof(magic)) == 0 &&
+                           file.read(&version, sizeof(version)) == sizeof(version) &&
+                           version == thumbnailIndexVersion && file.read(&sourceSize, sizeof(sourceSize)) == sizeof(sourceSize) &&
+                           file.read(&count, sizeof(count)) == sizeof(count);
+  FsFile libraryFile = SdMan.open(indexPath, O_READ);
+  const bool sourceValid = libraryFile && static_cast<uint32_t>(libraryFile.size()) == sourceSize;
+  if (libraryFile) libraryFile.close();
+  if (!headerValid || !sourceValid) {
+    file.close();
+    return false;
+  }
+
+  if (cachedThumbnailSourceSize == sourceSize && cachedThumbnailBooks.size() == count) {
+    results = cachedThumbnailBooks;
+    file.close();
+    return true;
+  }
+
+  std::vector<Book> loaded;
+  loaded.reserve(count);
+  for (uint32_t index = 0; index < count; ++index) {
+    Book book;
+    if (!readFolderBook(file, book) || book.type != Book::Type::BOOK) {
+      file.close();
+      return false;
+    }
+    loaded.push_back(std::move(book));
+  }
+  file.close();
+  cachedThumbnailSourceSize = sourceSize;
+  cachedThumbnailBooks = std::move(loaded);
+  results = cachedThumbnailBooks;
   return true;
 }
 
