@@ -60,6 +60,7 @@ class HomeSubPage final : public SubPage {
   void loadHighlights(const std::string& cachePath, const std::string& title);
   void makePages();
   bool showingBookList() const;
+  bool showingFavoriteList() const;
   int listTop() const;
   bool remove(int index);
   bool contentInput();

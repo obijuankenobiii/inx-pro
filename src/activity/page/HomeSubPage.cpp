@@ -182,6 +182,14 @@ std::string cachedTitle(const std::string& cachePath) {
   return "Untitled book";
 }
 
+std::string cachedAuthor(const std::string& cachePath) {
+  BookMetadataCache metadata(cachePath);
+  if (metadata.load() && !metadata.coreMetadata.author.empty()) {
+    return metadata.coreMetadata.author;
+  }
+  return {};
+}
+
 std::string cachePathForBookPath(const std::string& bookPath) {
   return "/.metadata/epub/" + std::to_string(std::hash<std::string>{}(bookPath));
 }
@@ -572,8 +580,9 @@ void HomeSubPage::loop() {
                                                                   : static_cast<int>(rows.size());
       int index = -1;
       const bool dictionaryList = section == Section::Dictionary && selectedBookPath_.empty();
-      const int currentRowHeight = (showingBookList() || dictionaryList) ? bookListRowHeight(renderer)
-                                                                           : SettingsListLayout::kRowHeight;
+      const int currentRowHeight = (showingBookList() || showingFavoriteList() || dictionaryList)
+                                       ? bookListRowHeight(renderer)
+                                       : SettingsListLayout::kRowHeight;
       int rowY = listTop();
       for (int candidate = start; candidate < end; ++candidate) {
         const Row& candidateRow = rows[static_cast<size_t>(candidate)];
@@ -649,6 +658,7 @@ void HomeSubPage::load() {
       Row row;
       row.label = book.title.empty() ? book.path : book.title;
       row.title = row.label;
+      row.description = book.author.empty() ? cachedAuthor(cachePathForBookPath(book.path)) : book.author;
       row.favorite = true;
       row.bookPath = book.path;
       rows.push_back(std::move(row));
@@ -944,6 +954,10 @@ bool HomeSubPage::showingBookList() const {
   return section != Section::Favorites && section != Section::Dictionary && selectedBookPath_.empty();
 }
 
+bool HomeSubPage::showingFavoriteList() const {
+  return section == Section::Favorites && selectedBookPath_.empty();
+}
+
 bool HomeSubPage::showsRefreshAction() const {
   return !indexBuilding_ && selected < 0 && selectedBookPath_.empty() &&
          (section == Section::Bookmarks || section == Section::Highlights);
@@ -965,8 +979,9 @@ void HomeSubPage::makePages() {
                           : 0) -
                      (showsRefreshAction() ? openPageActionSize + 10 : 0);
   const bool dictionaryList = section == Section::Dictionary && selectedBookPath_.empty();
-  const int currentRowHeight = (showingBookList() || dictionaryList) ? bookListRowHeight(renderer)
-                                                                       : SettingsListLayout::kRowHeight;
+  const int currentRowHeight = (showingBookList() || showingFavoriteList() || dictionaryList)
+                                   ? bookListRowHeight(renderer)
+                                   : SettingsListLayout::kRowHeight;
   for (int index = 0; index < static_cast<int>(rows.size()); ++index) {
     const Row& row = rows[static_cast<size_t>(index)];
     if (showingBookList() && !row.groupStart) continue;
@@ -1028,8 +1043,9 @@ void HomeSubPage::content() {
   const int end = page + 1 < static_cast<int>(pages.size()) ? pages[static_cast<size_t>(page + 1)]
                                                               : static_cast<int>(rows.size());
   const bool bookList = showingBookList();
+  const bool favoriteList = showingFavoriteList();
   const bool dictionaryList = section == Section::Dictionary && selectedBookPath_.empty();
-  const bool listWithSubtitle = bookList || dictionaryList;
+  const bool listWithSubtitle = bookList || favoriteList || dictionaryList;
   const bool noteList = !selectedBookPath_.empty();
   const int currentRowHeight = listWithSubtitle ? bookListRowHeight(renderer) : SettingsListLayout::kRowHeight;
   constexpr int left = 20;
@@ -1042,7 +1058,7 @@ void HomeSubPage::content() {
     constexpr int caretSize = 30;
     const int caretX = renderer.getScreenWidth() - 20 - caretSize;
     const int available = bookList ? caretX - left - 12 : rightActionX - left - 14;
-    const char* textSource = bookList ? row.title.c_str() : row.label.c_str();
+    const char* textSource = (bookList || favoriteList) ? row.title.c_str() : row.label.c_str();
     const std::string text = renderer.text.truncate(font, textSource, std::max(40, available), EpdFontFamily::REGULAR);
     const int titleLineHeight = renderer.text.getLineHeight(font);
     const int subtitleFont = systemFontIdForPointSize(8);
@@ -1063,6 +1079,11 @@ void HomeSubPage::content() {
                                                                EpdFontFamily::REGULAR);
       renderer.text.renderGray(subtitleFont, left, textY + titleLineHeight + listSubtitleGap, shownSubtitle.c_str(),
                                true, EpdFontFamily::REGULAR);
+    } else if (favoriteList) {
+      const std::string shownSubtitle = renderer.text.truncate(subtitleFont, row.description.c_str(),
+                                                               std::max(40, available), EpdFontFamily::REGULAR);
+      renderer.text.renderGray(subtitleFont, left, textY + titleLineHeight + listSubtitleGap, shownSubtitle.c_str(),
+                               true, EpdFontFamily::REGULAR);
     } else if (dictionaryList) {
       const std::string shownSubtitle = renderer.text.truncate(subtitleFont, row.description.c_str(),
                                                                std::max(40, available), EpdFontFamily::REGULAR);
@@ -1078,7 +1099,7 @@ void HomeSubPage::content() {
     bool hasNextVisibleRow = false;
     for (int next = index + 1; next < end; ++next) {
       const Row& nextRow = rows[static_cast<size_t>(next)];
-      if ((bookList && nextRow.groupStart) || dictionaryList ||
+      if ((bookList && nextRow.groupStart) || favoriteList || dictionaryList ||
           (noteList && nextRow.cachePath == selectedBookPath_)) {
         hasNextVisibleRow = true;
         break;
