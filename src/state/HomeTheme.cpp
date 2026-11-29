@@ -39,7 +39,7 @@ constexpr uint8_t kHeatmapViewVersion = 12;
 constexpr uint8_t kLegacyCarouselShadowVersion = 8;
 constexpr uint8_t kLegacyCarouselShadowStyleVersion = 9;
 constexpr uint8_t kSleepThemeVersion = 3;
-constexpr int kMaxThemes = 8;
+constexpr int kMaxThemes = 32;
 
 
 

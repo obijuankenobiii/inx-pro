@@ -802,12 +802,11 @@ void ThemePickerActivity::renderList() {
                        newThemeY + (listItemHeight - kModeCaretSize) / 2, kModeCaretSize, kModeCaretSize);
   const int themeRowHeight = listItemHeight;
   const int themeRowGap = listItemGap;
-  const int themePageCount = sleepMode_ ? 1 : std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
-  const int themePage = sleepMode_
-                            ? 0
-                            : std::min(themePageCount - 1, std::max(0, listCursor_ - 1) / kHomeThemesPerPage);
-  const int pageStart = sleepMode_ ? 0 : themePage * kHomeThemesPerPage;
-  const int pageEnd = sleepMode_ ? themeCount : std::min(themeCount, pageStart + kHomeThemesPerPage);
+  const int themePageCount = std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
+  const int themeCursor = sleepMode_ ? listCursor_ - fixedOptionCount - 1 : listCursor_ - 1;
+  const int themePage = std::min(themePageCount - 1, std::max(0, themeCursor) / kHomeThemesPerPage);
+  const int pageStart = themePage * kHomeThemesPerPage;
+  const int pageEnd = std::min(themeCount, pageStart + kHomeThemesPerPage);
   for (int i = pageStart; i < pageEnd; ++i) {
     const int visibleIndex = i - pageStart;
     const int y = themeListTop + visibleIndex * (themeRowHeight + themeRowGap);
@@ -857,7 +856,7 @@ void ThemePickerActivity::renderList() {
                          width - SettingsListLayout::kDividerInset, dividerY, true,
                          LineRender::Style::Dotted);
   }
-  if (!sleepMode_ && themePageCount > 1) {
+  if (themePageCount > 1) {
     const int indicatorHeight = kHomeThemesPerPage * themeRowHeight + (kHomeThemesPerPage - 1) * themeRowGap;
     Paginator::render(renderer, themePage, themePageCount, width - 10, themeListTop, indicatorHeight);
   }
@@ -1778,13 +1777,14 @@ void ThemePickerActivity::moveThemeActionSelection(const int delta) {
 }
 
 void ThemePickerActivity::pageThemeList(const int delta) {
-  if (sleepMode_) return;
-  const int themeCount = HomeTheme::count();
+  const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
   const int pageCount = std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
-  const int currentPage = std::min(pageCount - 1, std::max(0, listCursor_ - 1) / kHomeThemesPerPage);
+  const int fixedOptionCount = sleepMode_ ? kSleepFixedOptionCount : 0;
+  const int themeCursor = sleepMode_ ? listCursor_ - fixedOptionCount - 1 : listCursor_ - 1;
+  const int currentPage = std::min(pageCount - 1, std::max(0, themeCursor) / kHomeThemesPerPage);
   const int nextPage = std::max(0, std::min(pageCount - 1, currentPage + delta));
   if (nextPage != currentPage) {
-    listCursor_ = 1 + nextPage * kHomeThemesPerPage;
+    listCursor_ = fixedOptionCount + 1 + nextPage * kHomeThemesPerPage;
     render();
   }
 }
@@ -2311,12 +2311,11 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
     const int themeRowHeight = listItemHeight;
     const int themeRowGap = listItemGap;
     const int themeRowStep = themeRowHeight + themeRowGap;
-    const int themePageCount = sleepMode_ ? 1 : std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
-    const int themePage = sleepMode_
-                              ? 0
-                              : std::min(themePageCount - 1, std::max(0, listCursor_ - 1) / kHomeThemesPerPage);
-    const int pageStart = sleepMode_ ? 0 : themePage * kHomeThemesPerPage;
-    const int pageCount = sleepMode_ ? themeCount : std::min(themeCount, pageStart + kHomeThemesPerPage) - pageStart;
+    const int themePageCount = std::max(1, (themeCount + kHomeThemesPerPage - 1) / kHomeThemesPerPage);
+    const int themeCursor = sleepMode_ ? listCursor_ - fixedOptionCount - 1 : listCursor_ - 1;
+    const int themePage = std::min(themePageCount - 1, std::max(0, themeCursor) / kHomeThemesPerPage);
+    const int pageStart = themePage * kHomeThemesPerPage;
+    const int pageCount = std::min(themeCount, pageStart + kHomeThemesPerPage) - pageStart;
     const int themeListTop = newThemeY + listItemHeight + listItemGap;
     if (y >= themeListTop && y < themeListTop + pageCount * themeRowStep) {
       const int pageIndex = (y - themeListTop) / themeRowStep;
