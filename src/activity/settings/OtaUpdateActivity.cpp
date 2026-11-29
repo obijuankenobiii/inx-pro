@@ -30,14 +30,29 @@
 
 namespace {
 constexpr uint32_t kDisplayTaskStack = 8192;
-constexpr int kSourceItemHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
 constexpr int kFirmwareItemHeight = SettingsListLayout::kRowHeight;
 constexpr int kSourceSideMargin = 20;
-constexpr int kSourceGap = 12;
 constexpr int kSourcePadding = 20;
 constexpr int kSourceCaretSize = 30;
 constexpr int kSourceCaretGap = 8;
+constexpr int kSourceItemGap = 0;
+constexpr int kUpdateContentGap = SettingsListLayout::kHeaderToContentGap + 5;
 const std::string kEmptyPath;
+
+int sourceTextTopPadding(const GfxRenderer& renderer, const int font) {
+  return std::max(0, kSourcePadding - renderer.text.getFontTopInset(font));
+}
+
+int sourceTextBottomPadding(const GfxRenderer& renderer, const int font) {
+  return std::max(0, kSourcePadding - renderer.text.getGlyphBottomInset(font, 'g'));
+}
+
+int sourceRowHeight(const GfxRenderer& renderer) {
+  const int titleFont = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
+  const int contentHeight = renderer.text.getLineHeight(titleFont) + 4 + renderer.text.getLineHeight(subtitleFont);
+  return contentHeight + sourceTextTopPadding(renderer, titleFont) + sourceTextBottomPadding(renderer, subtitleFont);
+}
 
 bool hasBinExtension(const std::string& path) {
   if (path.length() < 4) {
@@ -144,15 +159,16 @@ void drawUpdateListRow(const GfxRenderer& renderer, const int pageWidth, const i
 void drawSourceRow(const GfxRenderer& renderer, const int itemY, const char* title, const char* description,
                    const bool selected, const bool drawDivider) {
   const int pageWidth = renderer.getScreenWidth();
+  const int itemHeight = sourceRowHeight(renderer);
   if (selected) {
-    renderer.rectangle.fill(0, itemY, pageWidth, kSourceItemHeight,
+    renderer.rectangle.fill(0, itemY, pageWidth, itemHeight,
                             static_cast<int>(GfxRenderer::FillTone::Ink));
   }
 
   const int titleFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const int titleHeight = renderer.text.getLineHeight(titleFont);
-  const int titleY = itemY + kSourcePadding;
+  const int titleY = itemY + sourceTextTopPadding(renderer, titleFont);
   const int textWidth = std::max(8, pageWidth - 2 * kSourceSideMargin - kSourceCaretSize - kSourceCaretGap);
   const char* translatedTitle = LanguageManager::translateText(title ? title : "");
   const char* translatedDescription = LanguageManager::translateText(description ? description : "");
@@ -166,10 +182,10 @@ void drawSourceRow(const GfxRenderer& renderer, const int itemY, const char* tit
   renderer.text.renderGray(subtitleFont, kSourceSideMargin, titleY + titleHeight + 4, shownDescription.c_str(),
                            !selected, EpdFontFamily::REGULAR);
   renderer.bitmap.icon(LibraryFilterRight, pageWidth - kSourceSideMargin - kSourceCaretSize,
-                       itemY + (kSourceItemHeight - kSourceCaretSize) / 2, kSourceCaretSize, kSourceCaretSize);
+                       itemY + (itemHeight - kSourceCaretSize) / 2, kSourceCaretSize, kSourceCaretSize);
 
   if (drawDivider) {
-    const int dividerY = itemY + kSourceItemHeight + kSourceGap / 2;
+    const int dividerY = itemY + itemHeight - 1;
     renderer.line.render(SettingsListLayout::kDividerInset, dividerY, pageWidth - SettingsListLayout::kDividerInset,
                          dividerY, true, LineRender::Style::Dotted);
   }
@@ -342,14 +358,15 @@ void OtaUpdateActivity::render() {
   const int startY = 0;
   const int dividerY = SubPage::header(renderer, "Update");
 
-  const int bodyTop = dividerY;
+  const int bodyTop = dividerY + kUpdateContentGap;
 
   if (state == SOURCE_SELECTION) {
     constexpr const char* titles[] = {"Online update", "SD card firmware"};
     constexpr const char* descriptions[] = {"Check for a newer firmware version online",
                                             "Install firmware from an SD card"};
+    const int itemHeight = sourceRowHeight(renderer);
     for (int i = 0; i < 2; ++i) {
-      const int itemY = bodyTop + i * (kSourceItemHeight + kSourceGap);
+      const int itemY = bodyTop + i * (itemHeight + kSourceItemGap);
       const bool selected = sourceSelectionVisible && sourceSelectedIndex == i;
       drawSourceRow(renderer, itemY, titles[i], descriptions[i], selected, i + 1 < 2);
     }
@@ -548,14 +565,14 @@ void OtaUpdateActivity::loop() {
       const int screenHeight = renderer.getScreenHeight();
       const int tapX = static_cast<int>(tapNx * screenWidth);
       const int tapY = static_cast<int>(tapNy * screenHeight);
-      const int bodyTop = UiLayout::PAGE_HEADER_HEIGHT;
+      const int bodyTop = UiLayout::PAGE_HEADER_HEIGHT + kUpdateContentGap;
 
       if (state == SOURCE_SELECTION && tapY >= bodyTop) {
         const int sourceOffset = tapY - bodyTop;
-        const int sourceRowSpan = kSourceItemHeight + kSourceGap;
+        const int sourceRowSpan = sourceRowHeight(renderer) + kSourceItemGap;
         const int sourceRow = sourceOffset / sourceRowSpan;
         const int sourceRowOffset = sourceOffset % sourceRowSpan;
-        if (sourceRow >= 2 || sourceRowOffset >= kSourceItemHeight) {
+        if (sourceRow >= 2 || sourceRowOffset >= sourceRowHeight(renderer)) {
           return;
         }
         sourceSelectedIndex = sourceRow;

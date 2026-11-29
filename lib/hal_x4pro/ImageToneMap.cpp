@@ -48,13 +48,6 @@
 
 const uint8_t* grayscaleCodeTable() {
   if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279) {
-
-
-
-
-
-
-
     static constexpr uint8_t kUc8279[4] = {
         X4PRO_IMAGE_TONE_WHITE,
         X4PRO_IMAGE_TONE_DARK,

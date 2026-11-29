@@ -1874,9 +1874,9 @@ void ChapterHtmlSlimParser::beginCssBlockBox(const std::string& tagLower, const 
   const int paddingTop = applyCssTextLayout
                              ? css().getPaddingTopPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
                              : 0;
-  const int marginLeft = applyCssTextLayout
-                             ? css().getMarginLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
-                             : 0;
+  int marginLeft = applyCssTextLayout
+                       ? css().getMarginLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
+                       : 0;
   const int marginRight = applyCssTextLayout
                               ? css().getMarginRightPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
                               : 0;
@@ -1893,6 +1893,15 @@ void ChapterHtmlSlimParser::beginCssBlockBox(const std::string& tagLower, const 
   const int borderLeft = css().getBorderLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
   int horizontalLeft = marginLeft + borderLeft + paddingLeft;
   int horizontalRight = marginRight + borderRight + paddingRight;
+  if (applyCssTextLayout && marginLeft > 0) {
+    const int inheritedWidth = static_cast<int>(viewportWidth) - std::max(0, currentCssInsetLeftPx) -
+                               std::max(0, currentCssInsetRightPx) - horizontalRight;
+    const int maximumMarginLeft = std::max(0, inheritedWidth / 2);
+    if (marginLeft > maximumMarginLeft) {
+      marginLeft = maximumMarginLeft;
+      horizontalLeft = marginLeft + borderLeft + paddingLeft;
+    }
+  }
   if (tagLower == "p" && !applyCssTextLayout) {
 
 
