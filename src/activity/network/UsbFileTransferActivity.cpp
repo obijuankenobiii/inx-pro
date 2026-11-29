@@ -302,6 +302,8 @@ void UsbFileTransferActivity::render() const {
     Button::render(renderer, disconnectButton, displayActionLabel, true, font);
   }
 #else
+  const char* translatedMessage = LanguageManager::translateText(message);
+  const char* translatedDetail = LanguageManager::translateText(detail);
   renderer.text.centered(systemFontId(), centerY - 24, translatedMessage, true);
   if (detail[0] != '\0') renderer.text.centered(systemFontId(), centerY + 10, translatedDetail, true);
   renderer.text.centered(systemFontIdForPointSize(8), screenHeight - 30,
