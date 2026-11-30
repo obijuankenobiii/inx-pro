@@ -42,7 +42,7 @@ class Statistics final : public SubPage {
   std::vector<BookReadingStats> allBooksStats;
   std::vector<uint8_t> loadedBookStatsFlags_;
   std::vector<BookListMetadata> bookListMetadata_;
-  std::vector<LibraryIndex::Book> indexedBooks_;
+  LibraryIndex::BookVector indexedBooks_;
   GlobalReadingStats globalStats;
   int64_t calendarWeekStartDay_ = 0;
   std::array<uint32_t, 7> weeklyReadingTimeMs_{};

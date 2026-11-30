@@ -9,6 +9,8 @@
 #include <vector>
 #include <cstdint>
 
+#include "Epub/PsramAllocator.h"
+
 struct RecentBook {
   std::string path;
   std::string cachePath;
@@ -33,9 +35,11 @@ struct RecentBook {
   bool operator==(const RecentBook& other) const { return path == other.path; }
 };
 
+using RecentBookVector = std::vector<RecentBook, EpubPsramAllocator<RecentBook>>;
+
 class RecentBooks {
   static RecentBooks instance;
-  std::vector<RecentBook> recentBooks;
+  RecentBookVector recentBooks;
 
  public:
   ~RecentBooks() = default;
@@ -85,7 +89,7 @@ class RecentBooks {
   /**
    * @brief Get the list of recent books (most recent first)
    */
-  const std::vector<RecentBook>& getBooks() const { return recentBooks; }
+  const RecentBookVector& getBooks() const { return recentBooks; }
 
   /**
    * @brief Get the number of recent books

@@ -997,7 +997,7 @@ void Statistics::loadIndexedBooks() {
     if (!(book.progressPercent > 0.0f)) continue;
     startedBooks.push_back(std::move(book));
   }
-  indexedBooks_ = std::move(startedBooks);
+  indexedBooks_.assign(startedBooks.begin(), startedBooks.end());
 }
 
 bool Statistics::ensureBookStatsLoaded(const int bookIdx) {
@@ -1231,7 +1231,7 @@ void Statistics::onExit() {
   std::vector<BookReadingStats>().swap(allBooksStats);
   std::vector<uint8_t>().swap(loadedBookStatsFlags_);
   std::vector<BookListMetadata>().swap(bookListMetadata_);
-  std::vector<LibraryIndex::Book>().swap(indexedBooks_);
+  LibraryIndex::BookVector().swap(indexedBooks_);
 }
 
 void Statistics::refresh() {

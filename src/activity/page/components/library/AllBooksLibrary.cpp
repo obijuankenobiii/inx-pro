@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-bool AllBooksLibrary::load(std::vector<LibraryIndex::Book>& books) {
+bool AllBooksLibrary::load(LibraryIndex::BookVector& books) {
   if (!LibraryIndex::loadThumbnailBooks(books) && !LibraryIndex::search("", books, LibraryIndex::all)) return false;
 
   books.erase(std::remove_if(books.begin(), books.end(), [](const LibraryIndex::Book& book) {

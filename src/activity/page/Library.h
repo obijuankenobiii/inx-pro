@@ -72,6 +72,16 @@ class Library final : public UiPage {
   using MetadataPathCounts = std::unordered_map<
       EpubPsramString, size_t, MetadataKeyHash, MetadataKeyEqual,
       EpubPsramAllocator<std::pair<const EpubPsramString, size_t>>>;
+  using PsramStringSet = std::unordered_set<std::string, std::hash<std::string>, std::equal_to<std::string>,
+                                             EpubPsramAllocator<std::string>>;
+  using PsramStringMap = std::unordered_map<
+      std::string, std::string, std::hash<std::string>, std::equal_to<std::string>,
+      EpubPsramAllocator<std::pair<const std::string, std::string>>>;
+  using PsramFloatMap = std::unordered_map<std::string, float, std::hash<std::string>, std::equal_to<std::string>,
+                                           EpubPsramAllocator<std::pair<const std::string, float>>>;
+  using PsramBookVectorMap = std::unordered_map<
+      std::string, LibraryIndex::BookVector, std::hash<std::string>, std::equal_to<std::string>,
+      EpubPsramAllocator<std::pair<const std::string, LibraryIndex::BookVector>>>;
 
   struct MetadataFilterSelection {
     MetadataIndex::Kind kind;
@@ -87,8 +97,8 @@ class Library final : public UiPage {
   std::string path;
   PluginManager::LibraryMenuLink pluginMenu_;
   bool pluginMode_ = false;
-  std::vector<LibraryIndex::Book> items;
-  std::vector<LibraryIndex::Book> books;
+  LibraryIndex::BookVector items;
+  LibraryIndex::BookVector books;
   views::library::Grid grid;
   views::library::List list;
   views::library::ThumbnailList listThumb;
@@ -130,12 +140,12 @@ class Library final : public UiPage {
   std::string metadataGroupKey_;
   bool metadataIndexAvailable_ = false;
   int sidebarScrollOffset_ = 0;
-  std::unordered_set<std::string> favorites;
-  std::unordered_map<std::string, std::string> pluginGroupByPath_;
-  std::unordered_map<std::string, float> pluginOrderByPath_;
-  std::unordered_map<std::string, std::vector<LibraryIndex::Book>> pluginBooksByGroup_;
-  std::unordered_map<std::string, std::string> pluginNameByGroup_;
-  std::unordered_map<std::string, std::string> metadataKeyByGroup_;
+  PsramStringSet favorites;
+  PsramStringMap pluginGroupByPath_;
+  PsramFloatMap pluginOrderByPath_;
+  PsramBookVectorMap pluginBooksByGroup_;
+  PsramStringMap pluginNameByGroup_;
+  PsramStringMap metadataKeyByGroup_;
   std::string activePluginGroup_;
 
   void load();

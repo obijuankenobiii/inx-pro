@@ -85,7 +85,10 @@ CenteredCarouselLayout twoBookBounds(const int areaX, const int areaY, const int
 }
 
 void Favorites::load() const {
-  books_ = BOOK_STATE.getFavoriteBooks();
+  const std::vector<BookState::Book> loaded = BOOK_STATE.getFavoriteBooks();
+  books_.clear();
+  books_.reserve(loaded.size());
+  for (const BookState::Book& book : loaded) books_.push_back(book);
   loaded_ = true;
 }
 

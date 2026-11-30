@@ -21,7 +21,7 @@ class Search final : public SubPage {
 
  private:
   std::string query;
-  std::vector<LibraryIndex::Book> results;
+  LibraryIndex::BookVector results;
   SearchKeyboard keyboard;
   int scroll = 0;
   bool keyboardCollapsed_ = false;

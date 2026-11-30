@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "BaseCarousel.h"
+#include "Epub/PsramAllocator.h"
 #include "state/BookState.h"
 
 /** White home widget showing favorite-book covers in a clipped horizontal carousel. */
@@ -52,5 +53,5 @@ class Favorites final : public BaseCarousel {
   int hitTestCentered(int index, int x, int y, int areaX, int areaY, int areaW, int areaH, bool fullHeight) const;
 
   mutable bool loaded_ = false;
-  mutable std::vector<BookState::Book> books_;
+  mutable std::vector<BookState::Book, EpubPsramAllocator<BookState::Book>> books_;
 };

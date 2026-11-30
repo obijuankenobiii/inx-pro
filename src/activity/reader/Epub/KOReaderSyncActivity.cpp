@@ -103,6 +103,12 @@ void wifiOff() {
 }
 
 void syncTimeWithNTP() {
+  const unsigned long startedAt = millis();
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] ntp start wifi_status=%d ip=%s heap=%u\n", startedAt,
+                    static_cast<int>(WiFi.status()), WiFi.localIP().toString().c_str(),
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
   if (esp_sntp_enabled()) {
     esp_sntp_stop();
   }
@@ -120,9 +126,16 @@ void syncTimeWithNTP() {
 
   if (retry < maxRetries) {
     INX_SERIAL.printf("[%lu] [KOSync] NTP time synced\n", millis());
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] ntp done elapsed=%lu retries=%d\n", millis(), millis() - startedAt, retry);
+#endif
     autoDetectTimeZone();
   } else {
     INX_SERIAL.printf("[%lu] [KOSync] NTP sync timeout, using fallback\n", millis());
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] ntp timeout elapsed=%lu retries=%d\n", millis(), millis() - startedAt,
+                      retry);
+#endif
   }
 }
 
@@ -160,8 +173,35 @@ void KOReaderSyncActivity::taskTrampoline(void* param) {
   self->displayTaskLoop();
 }
 
+void KOReaderSyncActivity::requestRender() {
+  updateRequired.store(true, std::memory_order_release);
+  if (displayTaskHandle) {
+    xTaskNotifyGive(displayTaskHandle);
+  }
+}
+
+void KOReaderSyncActivity::presentPendingStateNow() {
+  if (subActivity || !renderingMutex || xSemaphoreTake(renderingMutex, 0) != pdTRUE) {
+    return;
+  }
+
+  if (updateRequired.exchange(false, std::memory_order_acq_rel)) {
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] direct-state-present state=%d\n", millis(), static_cast<int>(state));
+#endif
+    render();
+  }
+  xSemaphoreGive(renderingMutex);
+}
+
 void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
   exitActivity();
+
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] wifi-complete success=%d status=%d ip=%s heap=%u\n", millis(),
+                    success ? 1 : 0, static_cast<int>(WiFi.status()), WiFi.localIP().toString().c_str(),
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
 
   if (!success) {
     INX_SERIAL.printf("[%lu] [KOSync] WiFi connection failed, exiting\n", millis());
@@ -175,49 +215,67 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
   state = SYNCING;
   statusMessage = "Syncing time...";
   xSemaphoreGive(renderingMutex);
-  updateRequired = true;
+  requestRender();
 
   syncTimeWithNTP();
 
   xSemaphoreTake(renderingMutex, portMAX_DELAY);
   statusMessage = "Calculating document hash...";
   xSemaphoreGive(renderingMutex);
-  updateRequired = true;
+  requestRender();
 
   performSync();
 }
 
 void KOReaderSyncActivity::performSync() {
+  const unsigned long startedAt = millis();
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] sync start path=%s match_method=%d heap=%u\n", startedAt, epubPath.c_str(),
+                    static_cast<int>(KOREADER_STORE.getMatchMethod()), static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
   if (KOREADER_STORE.getMatchMethod() == DocumentMatchMethod::FILENAME) {
     documentHash = KOReaderDocumentId::calculateFromFilename(epubPath);
   } else {
     documentHash = KOReaderDocumentId::calculate(epubPath);
   }
   if (documentHash.empty()) {
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] hash failed elapsed=%lu\n", millis(), millis() - startedAt);
+#endif
     xSemaphoreTake(renderingMutex, portMAX_DELAY);
     state = SYNC_FAILED;
     statusMessage = "Failed to calculate document hash";
     xSemaphoreGive(renderingMutex);
-    updateRequired = true;
+    requestRender();
     return;
   }
 
   INX_SERIAL.printf("[%lu] [KOSync] Document hash: %s\n", millis(), documentHash.c_str());
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] hash ready elapsed=%lu hash_bytes=%u\n", millis(), millis() - startedAt,
+                    static_cast<unsigned>(documentHash.size()));
+#endif
 
   xSemaphoreTake(renderingMutex, portMAX_DELAY);
   statusMessage = "Fetching remote progress...";
   xSemaphoreGive(renderingMutex);
-  updateRequired = true;
+  requestRender();
   vTaskDelay(10 / portTICK_PERIOD_MS);
 
+  const unsigned long requestStartedAt = millis();
   const auto result = KOReaderSyncClient::getProgress(documentHash, remoteProgress);
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] remote-progress done elapsed=%lu result=%d http=%d total=%lu heap=%u\n", millis(),
+                    millis() - requestStartedAt, static_cast<int>(result), KOReaderSyncClient::lastHttpCode,
+                    millis() - startedAt, static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
 
   if (result == KOReaderSyncClient::NOT_FOUND) {
     xSemaphoreTake(renderingMutex, portMAX_DELAY);
     state = NO_REMOTE_PROGRESS;
     hasRemoteProgress = false;
     xSemaphoreGive(renderingMutex);
-    updateRequired = true;
+    requestRender();
     return;
   }
 
@@ -226,7 +284,7 @@ void KOReaderSyncActivity::performSync() {
     state = SYNC_FAILED;
     statusMessage = KOReaderSyncClient::errorString(result);
     xSemaphoreGive(renderingMutex);
-    updateRequired = true;
+    requestRender();
     return;
   }
 
@@ -243,15 +301,29 @@ void KOReaderSyncActivity::performSync() {
     selectedOption = 0;
   }
   xSemaphoreGive(renderingMutex);
-  updateRequired = true;
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] result-ready state=%d subactivity=%d\n", millis(), static_cast<int>(state),
+                    subActivity ? 1 : 0);
+#endif
+  requestRender();
+
+  // The fetch can finish while the display task is asleep or still draining
+  // the previous progress frame. Present the result directly when the parent
+  // owns the screen so the state transition cannot remain visually stale.
+  presentPendingStateNow();
 }
 
 void KOReaderSyncActivity::performUpload() {
+  const unsigned long startedAt = millis();
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] upload start hash_bytes=%u heap=%u\n", startedAt,
+                    static_cast<unsigned>(documentHash.size()), static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
   xSemaphoreTake(renderingMutex, portMAX_DELAY);
   state = UPLOADING;
   statusMessage = "Uploading progress...";
   xSemaphoreGive(renderingMutex);
-  updateRequired = true;
+  requestRender();
   vTaskDelay(10 / portTICK_PERIOD_MS);
 
   KOReaderProgress progress;
@@ -263,7 +335,13 @@ void KOReaderSyncActivity::performUpload() {
   const size_t slash = epubPath.rfind('/');
   progress.filename = (slash == std::string::npos) ? epubPath : epubPath.substr(slash + 1);
 
+  const unsigned long requestStartedAt = millis();
   const auto result = KOReaderSyncClient::updateProgress(progress);
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] upload request done elapsed=%lu result=%d http=%d total=%lu heap=%u\n", millis(),
+                    millis() - requestStartedAt, static_cast<int>(result), KOReaderSyncClient::lastHttpCode,
+                    millis() - startedAt, static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
 
   if (result != KOReaderSyncClient::OK) {
     wifiOff();
@@ -271,7 +349,8 @@ void KOReaderSyncActivity::performUpload() {
     state = SYNC_FAILED;
     statusMessage = KOReaderSyncClient::errorString(result);
     xSemaphoreGive(renderingMutex);
-    updateRequired = true;
+    requestRender();
+    presentPendingStateNow();
     return;
   }
 
@@ -279,7 +358,8 @@ void KOReaderSyncActivity::performUpload() {
   xSemaphoreTake(renderingMutex, portMAX_DELAY);
   state = UPLOAD_COMPLETE;
   xSemaphoreGive(renderingMutex);
-  updateRequired = true;
+  requestRender();
+  presentPendingStateNow();
 }
 
 void KOReaderSyncActivity::onEnter() {
@@ -287,17 +367,26 @@ void KOReaderSyncActivity::onEnter() {
 
   renderingMutex = xSemaphoreCreateMutex();
 
-  xTaskCreateWithCaps(&KOReaderSyncActivity::taskTrampoline, "KOSyncTask", kDisplayTaskStack, this, 1,
-                      &displayTaskHandle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  const BaseType_t taskResult = xTaskCreateWithCaps(&KOReaderSyncActivity::taskTrampoline, "KOSyncTask",
+                                                    kDisplayTaskStack, this, 1, &displayTaskHandle,
+                                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] enter credentials=%d wifi_status=%d ssid=%s ip=%s heap=%u\n", millis(),
+                    KOREADER_STORE.hasCredentials() ? 1 : 0, static_cast<int>(WiFi.status()), WiFi.SSID().c_str(),
+                    WiFi.localIP().toString().c_str(), static_cast<unsigned>(ESP.getFreeHeap()));
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] display-task result=%d handle=%p\n", millis(), static_cast<int>(taskResult),
+                    displayTaskHandle);
+#endif
 
   if (!KOREADER_STORE.hasCredentials()) {
     state = NO_CREDENTIALS;
-    updateRequired = true;
+    requestRender();
     return;
   }
 
   state = IDLE;
-  updateRequired = true;
+  requestRender();
 }
 
 void KOReaderSyncActivity::startSync() {
@@ -308,13 +397,19 @@ void KOReaderSyncActivity::startSync() {
   INX_SERIAL.printf("[%lu] [KOSync] Turning on WiFi...\n", millis());
   WiFi.mode(WIFI_STA);
 
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] start-sync wifi_status=%d ssid=%s ip=%s sleep=%d heap=%u\n", millis(),
+                    static_cast<int>(WiFi.status()), WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(),
+                    static_cast<int>(WiFi.getSleep()), static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
+
   if (WiFi.status() == WL_CONNECTED) {
     INX_SERIAL.printf("[%lu] [KOSync] Already connected to WiFi\n", millis());
     state = SYNCING;
     statusMessage = "Syncing time...";
-    updateRequired = true;
+  requestRender();
 
-    xTaskCreate(
+      xTaskCreateWithCaps(
         [](void* param) {
           auto* self = static_cast<KOReaderSyncActivity*>(param);
 
@@ -322,11 +417,11 @@ void KOReaderSyncActivity::startSync() {
           xSemaphoreTake(self->renderingMutex, portMAX_DELAY);
           self->statusMessage = "Calculating document hash...";
           xSemaphoreGive(self->renderingMutex);
-          self->updateRequired = true;
+          self->requestRender();
           self->performSync();
           vTaskDelete(nullptr);
         },
-        "SyncTask", 4096, this, 1, nullptr);
+        "SyncTask", 4096, this, 1, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     return;
   }
 
@@ -337,6 +432,11 @@ void KOReaderSyncActivity::startSync() {
 
 void KOReaderSyncActivity::onExit() {
   ActivityWithSubactivity::onExit();
+
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] exit state=%d wifi_status=%d heap=%u\n", millis(), static_cast<int>(state),
+                    static_cast<int>(WiFi.status()), static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
 
   wifiOff();
 
@@ -351,21 +451,33 @@ void KOReaderSyncActivity::onExit() {
 
 void KOReaderSyncActivity::displayTaskLoop() {
   while (true) {
-    if (updateRequired) {
-      updateRequired = false;
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
+    if (updateRequired.exchange(false, std::memory_order_acq_rel)) {
+      if (subActivity) {
+        updateRequired.store(true, std::memory_order_release);
+        continue;
+      }
       xSemaphoreTake(renderingMutex, portMAX_DELAY);
       render();
       xSemaphoreGive(renderingMutex);
     }
-    vTaskDelay(10 / portTICK_PERIOD_MS);
   }
 }
 
 void KOReaderSyncActivity::render() {
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] render state=%d subactivity=%d\n", millis(), static_cast<int>(state),
+                    subActivity ? 1 : 0);
+#endif
   if (subActivity) {
+    updateRequired.store(true, std::memory_order_release);
     return;
   }
 
+  // Picco uses a dual framebuffer.  Re-seed the write buffer from the frame
+  // currently shown before replacing it, then submit the result asynchronously
+  // so the main loop can drain the panel refresh and present the new state.
+  renderer.syncWriteBufferFromActive();
   renderer.clearScreen();
   const int chromeBottom = renderSyncChrome(renderer);
   const int font = systemFontId();
@@ -460,7 +572,10 @@ void KOReaderSyncActivity::render() {
     renderSyncActionIcon(renderer, actions.download, BitmapRender::Orientation::None);
 
     const auto labels = mappedInput.mapLabels("Back", "Select", "Dir Up", "Dir Down");
-    renderer.displayBuffer();
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOSYNC] present result async state=%d\n", millis(), static_cast<int>(state));
+#endif
+    renderer.displayBufferAsync(HalDisplay::FAST_REFRESH);
     return;
   }
 
@@ -565,7 +680,7 @@ void KOReaderSyncActivity::loop() {
         mappedInput.wasReleased(MappedInputManager::Button::Down) ||
         mappedInput.wasReleased(MappedInputManager::Button::Right)) {
       selectedOption = (selectedOption + 1) % 2;
-      updateRequired = true;
+      requestRender();
     }
 
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {

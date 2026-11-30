@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "Epub/PsramAllocator.h"
+
 /** Builds and inspects the on-disk library.idx file. */
 class LibraryIndex {
  public:
@@ -39,15 +41,17 @@ class LibraryIndex {
     std::array<std::string, 4> coverBookPaths{};
   };
 
+  using BookVector = std::vector<Book, EpubPsramAllocator<Book>>;
+
   static bool hasIndex();
   static bool deleteIndex();
   static int countBooks(FsFile& dir, int depth = 0);
   static void indexAll(const std::function<void(int, int, const char*)>& progress);
-  static bool search(const std::string& query, std::vector<Book>& results, size_t limit = 24);
+  static bool search(const std::string& query, BookVector& results, size_t limit = 24);
   /** Loads only the direct children of a folder from the prebuilt folder.idx. */
-  static bool loadFolder(const std::string& path, std::vector<Book>& results);
+  static bool loadFolder(const std::string& path, BookVector& results);
   /** Loads the flat thumbnail book index with progress already attached. */
-  static bool loadThumbnailBooks(std::vector<Book>& results);
+  static bool loadThumbnailBooks(BookVector& results);
 
  private:
   static bool openNextEntry(FsFile& dir, FsFile& file);

@@ -1309,7 +1309,7 @@ void LocalServer::handleLibraryIndexData() const {
     return;
   }
 
-  std::vector<LibraryIndex::Book> entries;
+  LibraryIndex::BookVector entries;
   if (!LibraryIndex::search("", entries, LibraryIndex::all)) {
     server->send(500, "text/plain", "Could not read library index");
     return;

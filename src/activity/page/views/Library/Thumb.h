@@ -18,7 +18,7 @@ namespace library {
 class Thumb final {
  public:
   Thumb(GfxRenderer& renderer, MappedInputManager& mappedInput,
-        const std::vector<LibraryIndex::Book>& items, const std::vector<LibraryIndex::Book>& books,
+        const LibraryIndex::BookVector& items, const LibraryIndex::BookVector& books,
         std::function<void(int, bool)> select,
         std::function<bool(const LibraryIndex::Book&)> isFavorite,
         std::function<void(int, int)> outsideTap,
@@ -70,8 +70,8 @@ class Thumb final {
 
   GfxRenderer& renderer;
   MappedInputManager& mappedInput;
-  const std::vector<LibraryIndex::Book>& items;
-  const std::vector<LibraryIndex::Book>& books;
+  const LibraryIndex::BookVector& items;
+  const LibraryIndex::BookVector& books;
   std::vector<Thumbnail> thumbnails;
   std::unordered_map<std::string, Thumbnail> resolvedCache_;
   std::unordered_map<std::string, const LibraryIndex::Book*> firstBookFolderCache_;

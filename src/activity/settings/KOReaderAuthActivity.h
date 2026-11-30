@@ -10,6 +10,7 @@
 #include <freertos/task.h>
 
 #include <functional>
+#include <atomic>
 
 #include "activity/ActivityWithSubactivity.h"
 
@@ -36,7 +37,7 @@ class KOReaderAuthActivity final : public ActivityWithSubactivity {
 
   TaskHandle_t displayTaskHandle = nullptr;
   SemaphoreHandle_t renderingMutex = nullptr;
-  bool updateRequired = false;
+  std::atomic<bool> updateRequired{false};
 
   State state = WIFI_SELECTION;
   std::string statusMessage;
@@ -47,6 +48,8 @@ class KOReaderAuthActivity final : public ActivityWithSubactivity {
 
   void onWifiSelectionComplete(bool success);
   void performAuthentication();
+  void requestRender();
+  void presentPendingStateNow();
 
   static void taskTrampoline(void* param);
   [[noreturn]] void displayTaskLoop();

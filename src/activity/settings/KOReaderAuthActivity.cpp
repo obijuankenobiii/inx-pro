@@ -26,15 +26,43 @@ void KOReaderAuthActivity::taskTrampoline(void* param) {
   self->displayTaskLoop();
 }
 
+void KOReaderAuthActivity::requestRender() {
+  updateRequired.store(true, std::memory_order_release);
+  if (displayTaskHandle) {
+    xTaskNotifyGive(displayTaskHandle);
+  }
+}
+
+void KOReaderAuthActivity::presentPendingStateNow() {
+  if (subActivity || !renderingMutex || xSemaphoreTake(renderingMutex, 0) != pdTRUE) {
+    return;
+  }
+
+  if (updateRequired.exchange(false, std::memory_order_acq_rel)) {
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOAUTH] direct-state-present state=%d\n", millis(), static_cast<int>(state));
+#endif
+    render();
+  }
+  xSemaphoreGive(renderingMutex);
+}
+
 void KOReaderAuthActivity::onWifiSelectionComplete(const bool success) {
   exitActivity();
+
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOAUTH] wifi-complete success=%d status=%d ip=%s heap=%u\n", millis(),
+                    success ? 1 : 0, static_cast<int>(WiFi.status()), WiFi.localIP().toString().c_str(),
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
 
   if (!success) {
     xSemaphoreTake(renderingMutex, portMAX_DELAY);
     state = FAILED;
     errorMessage = "WiFi connection failed";
     xSemaphoreGive(renderingMutex);
-    updateRequired = true;
+    requestRender();
+    presentPendingStateNow();
     return;
   }
 
@@ -42,13 +70,25 @@ void KOReaderAuthActivity::onWifiSelectionComplete(const bool success) {
   state = AUTHENTICATING;
   statusMessage = mode == Mode::SIGN_UP ? "Creating account..." : "Authenticating...";
   xSemaphoreGive(renderingMutex);
-  updateRequired = true;
+  requestRender();
 
   performAuthentication();
 }
 
 void KOReaderAuthActivity::performAuthentication() {
+  const unsigned long startedAt = millis();
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOAUTH] request start mode=%s wifi_status=%d ip=%s heap=%u\n", startedAt,
+                    mode == Mode::SIGN_UP ? "signup" : "authenticate", static_cast<int>(WiFi.status()),
+                    WiFi.localIP().toString().c_str(), static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
   const auto result = mode == Mode::SIGN_UP ? KOReaderSyncClient::createUser() : KOReaderSyncClient::authenticate();
+
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOAUTH] request done elapsed=%lu result=%d http=%d wifi_status=%d heap=%u\n", millis(),
+                    millis() - startedAt, static_cast<int>(result), KOReaderSyncClient::lastHttpCode,
+                    static_cast<int>(WiFi.status()), static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
 
   xSemaphoreTake(renderingMutex, portMAX_DELAY);
   if (result == KOReaderSyncClient::OK) {
@@ -60,7 +100,8 @@ void KOReaderAuthActivity::performAuthentication() {
                                                               : KOReaderSyncClient::errorString(result);
   }
   xSemaphoreGive(renderingMutex);
-  updateRequired = true;
+  requestRender();
+  presentPendingStateNow();
 }
 
 void KOReaderAuthActivity::onEnter() {
@@ -71,12 +112,22 @@ void KOReaderAuthActivity::onEnter() {
   xTaskCreateWithCaps(&KOReaderAuthActivity::taskTrampoline, "KOAuthTask", kDisplayTaskStack, this, 1,
                       &displayTaskHandle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOAUTH] enter mode=%s credentials=%d wifi_status=%d ssid=%s ip=%s heap=%u\n", millis(),
+                    mode == Mode::SIGN_UP ? "signup" : "authenticate", KOREADER_STORE.hasCredentials() ? 1 : 0,
+                    static_cast<int>(WiFi.status()), WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(),
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
+
   WiFi.mode(WIFI_STA);
 
   if (WiFi.status() == WL_CONNECTED) {
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOAUTH] existing-wifi path\n", millis());
+#endif
     state = AUTHENTICATING;
     statusMessage = mode == Mode::SIGN_UP ? "Creating account..." : "Authenticating...";
-    updateRequired = true;
+    requestRender();
 
     xTaskCreateWithCaps(
         [](void* param) {
@@ -95,6 +146,11 @@ void KOReaderAuthActivity::onEnter() {
 void KOReaderAuthActivity::onExit() {
   ActivityWithSubactivity::onExit();
 
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOAUTH] exit state=%d wifi_status=%d heap=%u\n", millis(), static_cast<int>(state),
+                    static_cast<int>(WiFi.status()), static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
+
   WiFi.disconnect(false);
   delay(100);
   WiFi.mode(WIFI_OFF);
@@ -111,18 +167,26 @@ void KOReaderAuthActivity::onExit() {
 
 void KOReaderAuthActivity::displayTaskLoop() {
   while (true) {
-    if (updateRequired && !subActivity) {
-      updateRequired = false;
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
+    if (updateRequired.exchange(false, std::memory_order_acq_rel)) {
+      if (subActivity) {
+        updateRequired.store(true, std::memory_order_release);
+        continue;
+      }
       xSemaphoreTake(renderingMutex, portMAX_DELAY);
       render();
       xSemaphoreGive(renderingMutex);
     }
-    vTaskDelay(10 / portTICK_PERIOD_MS);
   }
 }
 
 void KOReaderAuthActivity::render() {
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOAUTH] render state=%d subactivity=%d\n", millis(), static_cast<int>(state),
+                    subActivity ? 1 : 0);
+#endif
   if (subActivity) {
+    updateRequired.store(true, std::memory_order_release);
     return;
   }
 

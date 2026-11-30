@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <memory>
+#include <atomic>
 
 #include "KOReaderSyncClient.h"
 #include "ProgressMapper.h"
@@ -78,7 +79,7 @@ class KOReaderSyncActivity final : public ActivityWithSubactivity {
 
   TaskHandle_t displayTaskHandle = nullptr;
   SemaphoreHandle_t renderingMutex = nullptr;
-  bool updateRequired = false;
+  std::atomic<bool> updateRequired{false};
 
   State state = WIFI_SELECTION;
   std::string statusMessage;
@@ -99,8 +100,10 @@ class KOReaderSyncActivity final : public ActivityWithSubactivity {
   void startSync();
   void performSync();
   void performUpload();
+  void presentPendingStateNow();
 
   static void taskTrampoline(void* param);
   [[noreturn]] void displayTaskLoop();
+  void requestRender();
   void render();
 };

@@ -9,7 +9,7 @@
 #include <esp_heap_caps.h>
 #endif
 
-/** Small STL allocator that keeps large, bounded EPUB indexes in PSRAM. */
+/** STL allocator that keeps long-lived EPUB/library containers in PSRAM. */
 template <typename T>
 class EpubPsramAllocator {
  public:
@@ -34,8 +34,6 @@ class EpubPsramAllocator {
 
   void deallocate(T* memory, std::size_t) noexcept {
 #if defined(ARDUINO_ARCH_ESP32)
-
-
     heap_caps_free(memory);
 #else
     std::free(memory);

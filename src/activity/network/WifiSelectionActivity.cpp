@@ -426,10 +426,14 @@ void WifiSelectionActivity::attemptConnection() {
 
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
+  const bool sleepDisabled = WiFi.setSleep(false);
   WiFi.disconnect(true, true);
   delay(100);
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+
+  INX_SERIAL.printf("[%lu] [WIFI][CONNECT] setup sta=1 sleep_off=%d scan=all sort=signal ssid=%s\n", millis(),
+                    sleepDisabled ? 1 : 0, selectedSSID.c_str());
 
   if (selectedRequiresPassword && !enteredPassword.empty()) {
     WiFi.begin(selectedSSID.c_str(), enteredPassword.c_str());

@@ -7,6 +7,7 @@
 
 #include <GfxRenderer.h>
 #include <SDCardManager.h>
+#include <esp_heap_caps.h>
 #include <esp_task_wdt.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -40,6 +41,18 @@ extern void onGoToHeatmapReport(HomeTheme::HeatmapView view);
 namespace {
 
 constexpr unsigned long longPressMs = 500;
+
+void logHomeHeap(const char* phase) {
+#if defined(ARDUINO_ARCH_ESP32)
+  INX_SERIAL.printf("[%lu] [HOME][RAM] phase=%s internal=%u largest=%u psram=%u recent=%d\n", millis(), phase,
+                    static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                    static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                    static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+                    RECENT_BOOKS.getCount());
+#else
+  (void)phase;
+#endif
+}
 
 std::string cachePath(const RecentBook& book) {
   if (!book.cachePath.empty()) return book.cachePath;
@@ -79,6 +92,7 @@ Home::Home(GfxRenderer& renderer, MappedInputManager& mappedInput)
 
 void Home::onEnter() {
   UiPage::onEnter();
+  logHomeHeap("enter");
   renderer.syncWriteBufferFromActive();
   carouselIndex = 0;
   favoriteIndex = 0;
@@ -95,6 +109,7 @@ void Home::onEnter() {
   heatmapPopupOpen = false;
   popupFavoritePath.clear();
   tapRejectLogged_ = false;
+  logHomeHeap("ready");
 }
 
 void Home::menu() {
@@ -555,7 +570,7 @@ bool Home::popupInput() {
       updateRequired = true;
     }
   } else if (item == 0) {
-    const std::vector<RecentBook>& books = RECENT_BOOKS.getBooks();
+    const RecentBookVector& books = RECENT_BOOKS.getBooks();
     if (popupBook >= 0 && popupBook < static_cast<int>(books.size())) {
       const RecentBook& book = books[static_cast<size_t>(popupBook)];
       const std::string bookPath = book.path;
@@ -575,7 +590,7 @@ bool Home::popupInput() {
 }
 
 void Home::markCompleted() {
-  const std::vector<RecentBook>& books = RECENT_BOOKS.getBooks();
+  const RecentBookVector& books = RECENT_BOOKS.getBooks();
   if (popupBook >= 0 && popupBook < static_cast<int>(books.size())) {
     const RecentBook& book = books[static_cast<size_t>(popupBook)];
     BOOK_STATE.setFinished(book.path, true, book.title);
@@ -586,7 +601,7 @@ void Home::markCompleted() {
 }
 
 void Home::removeRecent() {
-  const std::vector<RecentBook>& books = RECENT_BOOKS.getBooks();
+  const RecentBookVector& books = RECENT_BOOKS.getBooks();
   if (popupBook >= 0 && popupBook < static_cast<int>(books.size())) {
     RECENT_BOOKS.removeBook(books[static_cast<size_t>(popupBook)].path);
   }
@@ -599,7 +614,7 @@ void Home::removeRecent() {
 }
 
 void Home::deleteCache() {
-  const std::vector<RecentBook>& books = RECENT_BOOKS.getBooks();
+  const RecentBookVector& books = RECENT_BOOKS.getBooks();
   if (popupBook >= 0 && popupBook < static_cast<int>(books.size())) {
     const std::string path = cachePath(books[static_cast<size_t>(popupBook)]);
     if (SdMan.exists(path.c_str())) {

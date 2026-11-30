@@ -32,7 +32,7 @@ constexpr uint8_t folderRecordMarker = 0xFD;
 constexpr int bucketCount = 26;
 
 uint32_t cachedThumbnailSourceSize = 0;
-std::vector<LibraryIndex::Book> cachedThumbnailBooks;
+LibraryIndex::BookVector cachedThumbnailBooks;
 
 bool readText(FsFile& file, const size_t length, std::string& value) {
   value.clear();
@@ -756,7 +756,7 @@ void LibraryIndex::indexAll(const std::function<void(int, int, const char*)>& pr
   }
 }
 
-bool LibraryIndex::search(const std::string& query, std::vector<Book>& results, const size_t limit) {
+bool LibraryIndex::search(const std::string& query, BookVector& results, const size_t limit) {
   SdIoMutex::Lock lock;
   results.clear();
   if (!hasIndex() || limit == 0) return false;
@@ -848,7 +848,7 @@ bool LibraryIndex::search(const std::string& query, std::vector<Book>& results, 
   return true;
 }
 
-bool LibraryIndex::loadFolder(const std::string& path, std::vector<Book>& results) {
+bool LibraryIndex::loadFolder(const std::string& path, BookVector& results) {
   SdIoMutex::Lock lock;
   results.clear();
 
@@ -936,7 +936,7 @@ bool LibraryIndex::loadFolder(const std::string& path, std::vector<Book>& result
   return false;
 }
 
-bool LibraryIndex::loadThumbnailBooks(std::vector<Book>& results) {
+bool LibraryIndex::loadThumbnailBooks(BookVector& results) {
   SdIoMutex::Lock lock;
   results.clear();
 
@@ -966,7 +966,7 @@ bool LibraryIndex::loadThumbnailBooks(std::vector<Book>& results) {
     return true;
   }
 
-  std::vector<Book> loaded;
+  BookVector loaded;
   loaded.reserve(count);
   for (uint32_t index = 0; index < count; ++index) {
     Book book;

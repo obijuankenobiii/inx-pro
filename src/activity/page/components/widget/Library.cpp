@@ -164,7 +164,7 @@ std::string LibraryWidget::folderName(const std::string& folder) const {
 }
 
 std::vector<LibraryWidget::Folder> LibraryWidget::folders() {
-  std::vector<LibraryIndex::Book> entries;
+  LibraryIndex::BookVector entries;
   std::vector<Folder> result{{"/", "Library"}};
   if (!LibraryIndex::search("", entries, LibraryIndex::all)) return result;
   for (const LibraryIndex::Book& entry : entries) {

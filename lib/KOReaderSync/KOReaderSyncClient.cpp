@@ -46,6 +46,12 @@ struct KoreaderCtx {
 };
 
 esp_err_t koreaderEventHandler(esp_http_client_event_t* event) {
+#if FREEINK_DEVICE_PICCO
+  if (event->event_id == HTTP_EVENT_ERROR || event->event_id == HTTP_EVENT_ON_CONNECTED ||
+      event->event_id == HTTP_EVENT_ON_FINISH || event->event_id == HTTP_EVENT_DISCONNECTED) {
+    INX_SERIAL.printf("[%lu] [PICCO][KOSYNC][HTTP] event=%d\n", millis(), static_cast<int>(event->event_id));
+  }
+#endif
   if (event->event_id == HTTP_EVENT_ON_DATA && event->data && event->data_len > 0) {
     auto* ctx = static_cast<KoreaderCtx*>(event->user_data);
     if (ctx && ctx->responseBody) {
@@ -56,6 +62,12 @@ esp_err_t koreaderEventHandler(esp_http_client_event_t* event) {
 }
 
 int doRequest(const std::string& url, const std::string& method, const std::string* body, std::string* responseBody) {
+  const unsigned long requestStartedAt = millis();
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC][HTTP] start method=%s url=%s body_bytes=%u heap=%u\n", requestStartedAt,
+                    method.c_str(), url.c_str(), static_cast<unsigned>(body ? body->size() : 0),
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
   KoreaderCtx ctx = {responseBody};
   esp_http_client_config_t cfg = {};
   cfg.url = url.c_str();
@@ -74,6 +86,10 @@ int doRequest(const std::string& url, const std::string& method, const std::stri
   esp_http_client_handle_t client = esp_http_client_init(&cfg);
   if (!client) {
     INX_SERIAL.printf("[%lu] [KOSync] Failed to init HTTP client\n", millis());
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOSYNC][HTTP] init-failed elapsed=%lu heap=%u\n", millis(),
+                      millis() - requestStartedAt, static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
     return -1;
   }
 
@@ -99,10 +115,21 @@ int doRequest(const std::string& url, const std::string& method, const std::stri
   KOReaderSyncClient::lastHttpCode = status;
   if (err != ESP_OK) {
     INX_SERIAL.printf("[%lu] [KOSync] perform failed: %s status=%d\n", millis(), esp_err_to_name(err), status);
+#if FREEINK_DEVICE_PICCO
+    INX_SERIAL.printf("[%lu] [PICCO][KOSYNC][HTTP] failed elapsed=%lu err=%s status=%d response_bytes=%u heap=%u\n",
+                      millis(), millis() - requestStartedAt, esp_err_to_name(err), status,
+                      static_cast<unsigned>(responseBody ? responseBody->size() : 0),
+                      static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
     esp_http_client_cleanup(client);
     return -1;
   }
 
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC][HTTP] complete elapsed=%lu status=%d response_bytes=%u heap=%u\n", millis(),
+                    millis() - requestStartedAt, status, static_cast<unsigned>(responseBody ? responseBody->size() : 0),
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+#endif
   esp_http_client_cleanup(client);
   return status;
 }

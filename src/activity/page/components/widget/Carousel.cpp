@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "Epub/PsramAllocator.h"
 #include "state/RecentBooks.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
@@ -56,8 +57,11 @@ std::string thumbnailPath(const RecentBook& book) {
   return {};
 }
 
-std::unordered_set<std::string>& failedThumbnailPaths() {
-  static std::unordered_set<std::string> paths;
+using FailedThumbnailPathSet =
+    std::unordered_set<std::string, std::hash<std::string>, std::equal_to<std::string>, EpubPsramAllocator<std::string>>;
+
+FailedThumbnailPathSet& failedThumbnailPaths() {
+  static FailedThumbnailPathSet paths;
   return paths;
 }
 
@@ -226,11 +230,11 @@ struct LeftCardBounds {
   int height;
 };
 
-size_t visibleBookCount(const std::vector<RecentBook>& books, const bool hideFirst) {
+size_t visibleBookCount(const RecentBookVector& books, const bool hideFirst) {
   return hideFirst && !books.empty() ? books.size() - 1 : books.size();
 }
 
-size_t visibleBookIndex(const std::vector<RecentBook>& books, const int index, const bool hideFirst) {
+size_t visibleBookIndex(const RecentBookVector& books, const int index, const bool hideFirst) {
   const size_t first = hideFirst ? 1 : 0;
   const size_t count = visibleBookCount(books, hideFirst);
   if (count == 0) return 0;
@@ -258,7 +262,7 @@ LeftCardBounds leftCardBounds(const RecentBook& book, const int cardX, const int
   return {cardX, cardY, cardWidth, cardHeight};
 }
 
-int leftCardAlignedBottom(const std::vector<RecentBook>& books, const int current, const int visible,
+int leftCardAlignedBottom(const RecentBookVector& books, const int current, const int visible,
                           const bool hideFirst, const int y, const int width, const int height,
                           const bool fullHeight, const bool centerNoMenu) {
   const int topPadding = fullHeight ? 5 : 20;
@@ -350,7 +354,7 @@ LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, co
           rightX, sideY, rightVisibleX, rightVisibleWidth};
 }
 
-void renderLargeCenter(GfxRenderer& renderer, const std::vector<RecentBook>& books, const int index,
+void renderLargeCenter(GfxRenderer& renderer, const RecentBookVector& books, const int index,
                        const LargeCenterCarouselBounds& layout, const bool hideFirst, const bool showProgress,
                        const HomeTheme::CarouselShadowStyle shadowStyle) {
   const size_t count = visibleBookCount(books, hideFirst);
@@ -375,7 +379,7 @@ void renderLargeCenter(GfxRenderer& renderer, const std::vector<RecentBook>& boo
   }
 }
 
-void preloadLargeCenter(GfxRenderer& renderer, const std::vector<RecentBook>& books, const int index,
+void preloadLargeCenter(GfxRenderer& renderer, const RecentBookVector& books, const int index,
                         const LargeCenterCarouselBounds& layout, const bool hideFirst) {
   const size_t count = visibleBookCount(books, hideFirst);
   if (count < 3) return;
@@ -387,7 +391,7 @@ void preloadLargeCenter(GfxRenderer& renderer, const std::vector<RecentBook>& bo
                layout.centerWidth, layout.centerHeight, 0.5f, true);
 }
 
-void preloadFrame(GfxRenderer& renderer, const std::vector<RecentBook>& books, const int current,
+void preloadFrame(GfxRenderer& renderer, const RecentBookVector& books, const int current,
                   const CarouselBounds& layout, const bool hideFirst) {
   const size_t count = visibleBookCount(books, hideFirst);
   const size_t currentBook = visibleBookIndex(books, current, hideFirst);

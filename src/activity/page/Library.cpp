@@ -6,6 +6,7 @@
 #include <GfxRenderer.h>
 #include <SDCardManager.h>
 #include <Epub/BookMetadataCache.h>
+#include <esp_heap_caps.h>
 
 #include <algorithm>
 #include <cctype>
@@ -68,6 +69,22 @@ constexpr int kCaretIconSize = 30;
 constexpr int kControlListItemHeight = UiLayout::LIST_ITEM_HEIGHT + 10;
 constexpr int kSortVisibleRows = 6;
 bool gLibraryInitialLoadPending = true;
+
+void logLibraryHeap(const char* phase, const LibraryIndex::BookVector& items,
+                    const LibraryIndex::BookVector& books) {
+#if defined(ARDUINO_ARCH_ESP32)
+  INX_SERIAL.printf("[%lu] [LIBRARY][RAM] phase=%s internal=%u largest=%u psram=%u items=%u/%u books=%u/%u\n",
+                    millis(), phase, static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                    static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                    static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+                    static_cast<unsigned>(items.size()), static_cast<unsigned>(items.capacity()),
+                    static_cast<unsigned>(books.size()), static_cast<unsigned>(books.capacity()));
+#else
+  (void)phase;
+  (void)items;
+  (void)books;
+#endif
+}
 
 struct FilterDrawerLayout {
   int x;
@@ -237,7 +254,7 @@ bool isChild(const std::string& value, const std::string& base) {
 }
 
 const LibraryIndex::Book* singleBookInFolder(const std::string& folder,
-                                             const std::vector<LibraryIndex::Book>& books) {
+                                             const LibraryIndex::BookVector& books) {
   const std::string prefix = folder == "/" ? "/" : folder + "/";
   const LibraryIndex::Book* result = nullptr;
   for (const LibraryIndex::Book& book : books) {
@@ -427,6 +444,7 @@ Library::Library(GfxRenderer& renderer, MappedInputManager& mappedInput, std::st
 
 void Library::onEnter() {
   UiPage::onEnter();
+  logLibraryHeap("enter", items, books);
   switch (SETTINGS.libraryMode) {
     case SystemSetting::LIBRARY_LIST:
       view = View::List;
@@ -546,6 +564,7 @@ void Library::onEnter() {
 }
 
 void Library::load() {
+  logLibraryHeap("before-load", items, books);
   items.clear();
   resetViews();
   books.clear();
@@ -603,7 +622,7 @@ void Library::load() {
       }
       const std::string groupPath = "/.metadata/plugin-groups/" + pluginMenu_.id + "/" +
                                     std::to_string(std::hash<std::string>{}(group.first));
-      pluginBooksByGroup_[groupPath] = group.second;
+      pluginBooksByGroup_[groupPath] = LibraryIndex::BookVector(group.second.begin(), group.second.end());
       pluginNameByGroup_[groupPath] = group.first;
       if (activePluginGroup_.empty()) {
         LibraryIndex::Book folder;
@@ -615,7 +634,7 @@ void Library::load() {
         folder.hasMetadata = true;
         items.push_back(std::move(folder));
       } else if (activePluginGroup_ == groupPath) {
-        items = group.second;
+        items.assign(group.second.begin(), group.second.end());
       }
     }
     books.clear();
@@ -672,7 +691,7 @@ void Library::load() {
   } else if (stateFilter != StateFilter::None) {
     if (!LibraryIndex::search("", items, LibraryIndex::all)) return;
 
-    std::unordered_set<std::string> matchingPaths;
+    PsramStringSet matchingPaths;
     if (stateFilter == StateFilter::Favorites) {
       matchingPaths = favorites;
     } else {
@@ -728,7 +747,7 @@ void Library::load() {
   }
 
   if (SETTINGS.hideFinishedBooks != 0 && stateFilter == StateFilter::None) {
-    std::unordered_set<std::string> finishedPaths;
+    PsramStringSet finishedPaths;
     for (const BookState::Book& book : BOOK_STATE.getFinishedBooks()) {
       finishedPaths.insert(cleanPath(book.path));
     }
@@ -773,7 +792,7 @@ void Library::load() {
   if (std::none_of(items.begin(), items.end(), [](const LibraryIndex::Book& item) {
         return item.type == LibraryIndex::Book::Type::FOLDER;
       })) {
-    std::vector<LibraryIndex::Book>().swap(books);
+    LibraryIndex::BookVector().swap(books);
   }
 
   if (sort == Sort::RatingLowHigh || sort == Sort::RatingHighLow) {
@@ -846,6 +865,7 @@ void Library::load() {
                       millis(), view == View::Thumb3x2 ? "3x2" : "2x2", thumb.currentPage() + 1,
                       thumb.totalPages(), static_cast<int>(items.size()), micros() - startedAt);
   }
+  logLibraryHeap("after-load", items, books);
 }
 
 void Library::open(const int index) {

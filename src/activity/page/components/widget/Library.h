@@ -42,5 +42,5 @@ class LibraryWidget final : public BaseCarousel {
                      bool oneByThree) const;
 
   mutable bool loaded_ = false;
-  mutable std::vector<LibraryIndex::Book> books_;
+  mutable LibraryIndex::BookVector books_;
 };

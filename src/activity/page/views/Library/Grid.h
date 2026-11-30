@@ -14,7 +14,7 @@ namespace library {
 class Grid final {
  public:
   Grid(GfxRenderer& renderer, MappedInputManager& mappedInput,
-       const std::vector<LibraryIndex::Book>& items, std::function<void(int, bool)> select,
+       const LibraryIndex::BookVector& items, std::function<void(int, bool)> select,
        std::function<bool(const LibraryIndex::Book&)> isFavorite,
        std::function<void(int, int)> outsideTap);
 
@@ -38,7 +38,7 @@ class Grid final {
 
   GfxRenderer& renderer;
   MappedInputManager& mappedInput;
-  const std::vector<LibraryIndex::Book>& items;
+  const LibraryIndex::BookVector& items;
   std::function<void(int, bool)> select;
   std::function<bool(const LibraryIndex::Book&)> isFavorite;
   std::function<void(int, int)> outsideTap;

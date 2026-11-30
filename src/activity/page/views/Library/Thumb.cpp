@@ -367,19 +367,19 @@ void drawContrastFrame(GfxRenderer& renderer, const int x, const int y, const in
   }
 }
 
-int folderBookCount(const std::string& folder, const std::vector<LibraryIndex::Book>& books) {
+int folderBookCount(const std::string& folder, const LibraryIndex::BookVector& books) {
   const std::string prefix = folder == "/" ? "/" : folder + "/";
   return static_cast<int>(std::count_if(books.begin(), books.end(), [&prefix](const LibraryIndex::Book& book) {
     return book.type == LibraryIndex::Book::Type::BOOK && book.path.compare(0, prefix.size(), prefix) == 0;
   }));
 }
 
-int folderBookCount(const LibraryIndex::Book& folder, const std::vector<LibraryIndex::Book>& books) {
+int folderBookCount(const LibraryIndex::Book& folder, const LibraryIndex::BookVector& books) {
   return folder.hasMetadata ? folder.bookCount : folderBookCount(folder.path, books);
 }
 
 const LibraryIndex::Book* singleBookInFolder(const std::string& folder,
-                                             const std::vector<LibraryIndex::Book>& books) {
+                                             const LibraryIndex::BookVector& books) {
   const std::string prefix = folder == "/" ? "/" : folder + "/";
   const LibraryIndex::Book* result = nullptr;
   for (const LibraryIndex::Book& book : books) {
@@ -390,7 +390,7 @@ const LibraryIndex::Book* singleBookInFolder(const std::string& folder,
   return result;
 }
 
-int folderChildCount(const std::string& folder, const std::vector<LibraryIndex::Book>& books) {
+int folderChildCount(const std::string& folder, const LibraryIndex::BookVector& books) {
   return static_cast<int>(std::count_if(books.begin(), books.end(), [&folder](const LibraryIndex::Book& book) {
     return book.type == LibraryIndex::Book::Type::FOLDER && parent(book.path) == folder;
   }));
@@ -684,7 +684,7 @@ void drawFolderPlaceholder(GfxRenderer& renderer, const LibraryIndex::Book& item
 }
 
 Thumb::Thumb(GfxRenderer& renderer, MappedInputManager& mappedInput,
-             const std::vector<LibraryIndex::Book>& items, const std::vector<LibraryIndex::Book>& books,
+             const LibraryIndex::BookVector& items, const LibraryIndex::BookVector& books,
              std::function<void(int, bool)> select,
              std::function<bool(const LibraryIndex::Book&)> isFavorite,
              std::function<void(int, int)> outsideTap,
