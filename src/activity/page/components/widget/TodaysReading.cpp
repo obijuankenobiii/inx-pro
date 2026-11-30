@@ -314,18 +314,18 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
   if (compact) {
     constexpr int inset = 20;
     const int horizontalInset = std::min(inset, width / 2);
-    const int verticalInset = std::min(inset, height / 2);
+    const int verticalInset = std::min(compact20 ? 10 : inset, height / 2);
     const int contentX = x + horizontalInset;
     const int contentY = y + verticalInset;
     const int contentWidth = std::max(1, width - horizontalInset * 2);
     const int contentHeight = std::max(1, height - verticalInset * 2);
-    const int leftWidth = std::max(1, contentWidth * (compact20 ? 32 : 44) / 100);
-    const int detailX = contentX + leftWidth + 6;
+    const int leftWidth = std::max(1, contentWidth * (compact20 ? 40 : 44) / 100);
+    const int detailX = contentX + leftWidth + (compact20 ? 12 : 6);
     constexpr int caretSize = 30;
     constexpr int caretGap = 8;
     const int detailWidth = std::max(1, contentX + contentWidth - detailX - (compact20 ? caretSize + caretGap : 0));
     const int baseOuterRadius = compact20
-                                    ? std::max(20, std::min(leftWidth / 2 - 4, contentHeight / 2 + 10))
+                                    ? std::max(20, std::min(leftWidth / 2, contentHeight / 2 + 10) - 10)
                                     : std::max(20, std::min(leftWidth / 2 + 10, contentHeight / 2 + 10));
     const int outerRadius = compact30 ? std::max(20, baseOuterRadius - 10) : baseOuterRadius;
     const int centerX = compact20 ? contentX + outerRadius + 4 : contentX + leftWidth / 2;

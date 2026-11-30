@@ -571,7 +571,8 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                       theme.layout == HomeTheme::Layout::OneByThree && navigation::Menu::bottomInset() > 0,
                       theme.layout == HomeTheme::Layout::OneByThree ||
                           (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) < 40) ||
-                          (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) < 40));
+                          (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) < 40),
+                      mostCompactRow);
       }
       break;
     case HomeTheme::Widget::Library:

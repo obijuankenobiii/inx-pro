@@ -164,18 +164,18 @@ void Streaks::renderContent(const int x, const int y, const int width, const int
   }
 
   const int paddingX = compact20 ? 8 : std::min(20, std::max(8, width / 20));
-  const int paddingY = compact20 ? 4 : 20;
+  const int paddingY = compact20 ? 10 : 20;
   const int sectionGap = compact20 ? 8 : 40;
-  const int iconWidth = compact20 ? std::min(34, std::max(8, width / 5)) : 64;
-  const int iconHeight = compact20 ? std::min(35, std::max(8, height / 3)) : 65;
+  const int iconWidth = compact20 ? std::min(50, std::max(8, width / 5)) : 64;
+  const int iconHeight = compact20 ? std::min(51, std::max(8, height / 3)) : 65;
 
-  const int labelFont = systemFontIdForPointSize(compact20 ? 9 : 12);
+  const int labelFont = systemFontIdForPointSize(compact20 ? 10 : 12);
   const int labelLine = renderer_.text.getLineHeight(labelFont);
-  const int valueFont = systemFontIdForPointSize(compact20 ? 18 : 27);
+  const int valueFont = systemFontIdForPointSize(compact20 ? 20 : 27);
   const int valueLine = renderer_.text.getLineHeight(valueFont);
   const int topSectionHeight = std::max(iconHeight, 6 + std::max(valueLine, labelLine));
   const int circleRadius = monthly ? std::max(compact20 ? 7 : 12, std::min(compact20 ? 9 : 15, height / 14))
-                                   : compact20 ? std::max(10, std::min(12, height / 12 + 2))
+                                   : compact20 ? std::max(10, std::min(16, height / 12 + 4))
                                    : (compact ? std::max(11, std::min(17, height / 14 + 4))
                                               : std::max(9, std::min(15, height / 14 + 2)));
   const int calendarFont = systemFontIdForPointSize(10);
@@ -205,7 +205,7 @@ void Streaks::renderContent(const int x, const int y, const int width, const int
                                      ? calendarLine + 6 + monthRowCount * calendarRowStep
                                      : circleRadius * 2 + 8 + labelLine;
   const int availableGap = std::max(0, contentHeight - topSectionHeight - bottomSectionHeight);
-  const int actualGap = std::min(monthly ? 20 : sectionGap, availableGap);
+  const int actualGap = compact20 ? availableGap : std::min(monthly ? 20 : sectionGap, availableGap);
   const int contentBlockHeight = topSectionHeight + actualGap + bottomSectionHeight;
   const int blockTop = y + paddingY + std::max(0, (contentHeight - contentBlockHeight) / 2);
   const int top = blockTop;

@@ -1391,7 +1391,7 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
                        stackedHeatmapPreview || heatmapCompact,
                        compactWidgetLayout && !compact20, compact20,
                        layout_ == HomeTheme::Layout::OneByThree,
-                       sideBySideStats);
+                       sideBySideStats, compact20);
       }
       break;
     case HomeTheme::Widget::Library:
