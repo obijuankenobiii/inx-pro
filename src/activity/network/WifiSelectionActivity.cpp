@@ -181,7 +181,7 @@ void WifiSelectionActivity::onEnter() {
   }
 
   if (state != WifiSelectionState::CONNECTING) {
-    if (!usesFileTransferLayout()) {
+    if (!usesLandingLayout()) {
       startWifiScan();
     } else {
       render();
@@ -504,7 +504,7 @@ bool WifiSelectionActivity::handleTouchInput() {
     return false;
   }
 
-  if (usesFileTransferLayout() &&
+  if (usesLandingLayout() &&
       (state == WifiSelectionState::SAVED_NETWORKS || state == WifiSelectionState::SCANNING ||
        state == WifiSelectionState::NETWORK_LIST)) {
     const bool swipeUp = mappedInput.wasTouchSwipeUpForRenderer(renderer);
@@ -558,7 +558,7 @@ bool WifiSelectionActivity::handleTouchInput() {
     return true;
   }
 
-  if (!usesFileTransferLayout()) {
+  if (!usesLandingLayout()) {
     if (state == WifiSelectionState::SCANNING) {
       return true;
     }
@@ -584,7 +584,7 @@ bool WifiSelectionActivity::handleTouchInput() {
     }
   }
 
-  if (usesFileTransferLayout() &&
+  if (usesLandingLayout() &&
       (state == WifiSelectionState::SAVED_NETWORKS || state == WifiSelectionState::SCANNING ||
        state == WifiSelectionState::NETWORK_LIST)) {
     const int cardTop = dividerY + LANDING_IMAGE_GAP + LANDING_IMAGE_HEIGHT + INITIAL_PANEL_GAP;
@@ -822,35 +822,35 @@ void WifiSelectionActivity::render() const {
 
   switch (state) {
     case WifiSelectionState::SAVED_NETWORKS:
-      if (usesFileTransferLayout()) {
+      if (usesLandingLayout()) {
         renderSavedNetworks(screenWidth, screenHeight, startY);
       } else {
         renderScanning(screenWidth, screenHeight, startY);
       }
       break;
     case WifiSelectionState::SCANNING:
-      if (usesFileTransferLayout()) {
+      if (usesLandingLayout()) {
         renderSavedNetworks(screenWidth, screenHeight, startY);
       } else {
         renderScanning(screenWidth, screenHeight, startY);
       }
       break;
     case WifiSelectionState::NETWORK_LIST:
-      if (usesFileTransferLayout()) {
+      if (usesLandingLayout()) {
         renderSavedNetworks(screenWidth, screenHeight, startY);
       } else {
         renderNetworkList(screenWidth, screenHeight, startY);
       }
       break;
     case WifiSelectionState::CONNECTING:
-      if (usesFileTransferLayout()) {
+      if (usesLandingLayout()) {
         renderConnectionCard(screenWidth, screenHeight);
       } else {
         renderConnecting(screenWidth, screenHeight, startY);
       }
       break;
     case WifiSelectionState::CONNECTED:
-      if (usesFileTransferLayout()) {
+      if (usesLandingLayout()) {
         renderConnectionCard(screenWidth, screenHeight);
       } else {
         renderNetworkList(screenWidth, screenHeight, startY);

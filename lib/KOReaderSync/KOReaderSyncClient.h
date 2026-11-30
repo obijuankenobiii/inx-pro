@@ -6,6 +6,8 @@
  */
 
 #include <string>
+#include <cstdint>
+#include <vector>
 
 /**
  * Progress data from KOReader sync server.
@@ -20,6 +22,48 @@ struct KOReaderProgress {
   std::string title;
   std::string authors;
   std::string filename;
+};
+
+/** One CrossPoint clipping/highlight record. */
+struct KOReaderClipping {
+  std::string id;
+  uint16_t spine = 0;
+  uint16_t startPage = 0;
+  uint16_t endPage = 0;
+  uint16_t startWord = 0xFFFF;
+  uint16_t endWord = 0xFFFF;
+  std::string chapter;
+  std::string text;
+  std::string note;
+  uint32_t createdAt = 0;
+  uint32_t updatedAt = 0;
+  bool deleted = false;
+};
+
+/** Snapshot of the local book counters accepted by CrossPoint's stats API. */
+struct KOReaderBookStats {
+  std::string document;
+  uint32_t sessions = 0;
+  uint32_t seconds = 0;
+  uint32_t pages = 0;
+  bool completed = false;
+  uint32_t averageForwardSeconds = 0;
+  uint32_t paceSampleCount = 0;
+  uint32_t etaSeconds = 0;
+  uint32_t startDate = 0;
+  uint32_t finishedDate = 0;
+  uint32_t timeOfDaySeconds[4] = {};
+  uint32_t dayOfWeekSeconds[7] = {};
+};
+
+/** Snapshot of the local aggregate counters accepted by CrossPoint's stats API. */
+struct KOReaderGlobalStats {
+  uint32_t sessions = 0;
+  uint32_t seconds = 0;
+  uint32_t pages = 0;
+  uint32_t completed = 0;
+  uint32_t timeOfDaySeconds[4] = {};
+  uint32_t dayOfWeekSeconds[7] = {};
 };
 
 /**
@@ -73,6 +117,22 @@ class KOReaderSyncClient {
    * @return OK on success, error code on failure
    */
   static Error updateProgress(const KOReaderProgress& progress);
+
+  /** Fetch all clippings changed on the server for a document. */
+  static Error getClippings(const std::string& documentHash, std::vector<KOReaderClipping>& outClippings);
+
+  /** Upload local clipping snapshots in server-sized batches. */
+  static Error updateClippings(const std::string& documentHash,
+                               const std::vector<KOReaderClipping>& clippings);
+
+  /** Return the deterministic CrossPoint clipping id for a clipping payload. */
+  static std::string clippingIdFor(const KOReaderClipping& clipping);
+
+  /** Upload this device's global reading-statistics snapshot. */
+  static Error updateGlobalStats(const KOReaderGlobalStats& stats);
+
+  /** Upload this device's per-book reading-statistics snapshot. */
+  static Error updateBookStats(const KOReaderBookStats& stats);
 
   /**
    * Get human-readable error message.

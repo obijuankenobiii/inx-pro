@@ -11,20 +11,33 @@
 #include <esp_sntp.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
+#include "EpubAnnotations.h"
+#include "EpubAnnotationStorage.h"
 #include "activity/network/WifiSelectionActivity.h"
 #include "activity/page/components/global/Button.h"
+#include "activity/page/components/widget/BaseCarousel.h"
 #include "activity/page/SubPage.h"
-#include "images/Computer.h"
+#include "activity/page/navigation/Menu.h"
+#include "images/ArrowLeft.h"
 #include "images/Download.h"
-#include "images/Phone.h"
-#include "images/Transfer.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/TimeZoneAutoDetect.h"
+#include "state/Statistics.h"
+#include "state/HomeTheme.h"
+
+#if FREEINK_DEVICE_X4PRO
+#include "images/X4ProWifiTransferSetup.h"
+#elif FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
+#include "images/MurphyStickyWifiTransferSetup.h"
+#else
+#include "images/WifiTransferSetup.h"
+#endif
 
 namespace {
 
@@ -32,16 +45,105 @@ namespace {
 
 
 constexpr uint32_t kDisplayTaskStack = 8192;
+constexpr int kSyncImageWidth = 400;
+constexpr int kSyncImageHeight = 200;
+constexpr int kSyncImageGap = 15;
+constexpr int kSyncCardPadding = 20;
+constexpr int kSyncCardBottomMargin = 20;
+constexpr int kSyncActionRightMargin = 20;
+constexpr int kSyncStateLineGap = 8;
+
+#if FREEINK_DEVICE_X4PRO
+const uint8_t* const kSyncSetupImage = X4ProWifiTransferSetup;
+#elif FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
+const uint8_t* const kSyncSetupImage = MurphyStickyWifiTransferSetup;
+#else
+const uint8_t* const kSyncSetupImage = WifiTransferSetup;
+#endif
+
+struct SyncCardLayout {
+  int x;
+  int y;
+  int width;
+  int height;
+};
+
+int syncContentTop();
+int syncArtworkBottom() { return syncContentTop() + kSyncImageHeight; }
+
+int syncFooterTop(const GfxRenderer& renderer) {
+  return renderer.getScreenHeight() - kSyncCardBottomMargin - Button::height - kSyncCardPadding;
+}
+
+SyncCardLayout syncCardLayout(const GfxRenderer& renderer) {
+  const int panelY = syncArtworkBottom() + kSyncImageGap;
+  const int x = kSyncCardPadding;
+  const int y = panelY + kSyncCardPadding;
+  const int width = renderer.getScreenWidth() - kSyncCardPadding * 2;
+  const int bottom = renderer.getScreenHeight() - kSyncCardBottomMargin;
+  return {x, y, width, std::max(1, bottom - y)};
+}
+
+SyncCardLayout syncStatusCardLayout(const GfxRenderer& renderer, const bool multiline) {
+  const int panelY = syncArtworkBottom() + kSyncImageGap;
+  const int panelBottom = syncFooterTop(renderer);
+  const int width = renderer.getScreenWidth() - kSyncCardPadding * 2;
+  const int y = panelY + kSyncCardPadding;
+  const int lineHeight = renderer.text.getLineHeight(systemFontId());
+  const int contentHeight = lineHeight * (multiline ? 2 : 1) + (multiline ? kSyncStateLineGap : 0);
+  const int desiredHeight = contentHeight + kSyncCardPadding * 2;
+  const int height = std::min(desiredHeight, std::max(1, panelBottom - y));
+  return {kSyncCardPadding, y, width, height};
+}
+
+struct SyncResultCardLayouts {
+  SyncCardLayout download;
+  SyncCardLayout upload;
+};
+
+SyncResultCardLayouts syncResultCardLayouts(const GfxRenderer& renderer) {
+  const int panelY = syncArtworkBottom() + kSyncImageGap;
+  const int top = panelY + kSyncCardPadding;
+  const int bottom = syncFooterTop(renderer);
+  const int width = renderer.getScreenWidth() - kSyncCardPadding * 2;
+  const int gap = 12;
+  const int height = std::max(1, (bottom - top - gap) / 2);
+  return {{kSyncCardPadding, top, width, height},
+          {kSyncCardPadding, top + height + gap, width, height}};
+}
+
+void renderSyncPanelBackdrop(GfxRenderer& renderer) {
+  const int panelY = syncArtworkBottom() + kSyncImageGap;
+  const int footerTop = syncFooterTop(renderer);
+  for (int py = panelY; py < footerTop; py += 2) {
+    const int offset = ((py - panelY) & 2) != 0 ? 0 : 1;
+    for (int px = offset; px < renderer.getScreenWidth(); px += 2) renderer.drawPixel(px, py, true);
+  }
+  renderer.rectangle.fill(0, footerTop, renderer.getScreenWidth(), renderer.getScreenHeight() - footerTop, false, false);
+}
+
+void renderSyncCard(GfxRenderer& renderer, const SyncCardLayout& card) {
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  BaseCarousel::renderShadow(renderer, card.x + 4, card.y + 4, card.width, card.height,
+                             HomeTheme::CarouselShadowStyle::Gray);
+  renderer.rectangle.fill(card.x, card.y, card.width, card.height, false, rounded);
+  renderer.rectangle.render(card.x, card.y, card.width, card.height, true, rounded);
+}
 
 ButtonBounds startButtonBounds(const GfxRenderer& renderer, const int font) {
   const int width = Button::width(renderer, LanguageManager::translateText("Start Sync"), font);
-  return {(renderer.getScreenWidth() - width) / 2, renderer.getScreenHeight() - Button::height - 30, width,
-          Button::height};
+  return {renderer.getScreenWidth() - kSyncActionRightMargin - width,
+          renderer.getScreenHeight() - kSyncCardBottomMargin - Button::height, width, Button::height};
+}
+
+ButtonBounds cancelButtonBounds(const GfxRenderer& renderer, const int font) {
+  const int width = Button::width(renderer, LanguageManager::translateText("Cancel"), font);
+  return {renderer.getScreenWidth() - kSyncActionRightMargin - width,
+          renderer.getScreenHeight() - kSyncCardBottomMargin - Button::height, width, Button::height};
 }
 
 int syncContentTop() {
-  constexpr int headerTop = FREEINK_DEVICE_X4PRO ? 20 : 10;
-  return headerTop + 40 + 20;
+  return navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
 }
 
 struct SyncActionButtons {
@@ -50,25 +152,16 @@ struct SyncActionButtons {
 };
 
 constexpr int kSyncActionIconSize = 40;
-constexpr int kSyncActionRightMargin = 20;
-constexpr int kSyncActionBottomMargin = 20;
-constexpr int kSyncIconSize = 72;
-constexpr int kSyncIconGap = 28;
-constexpr int kResultLabelHeight = 26;
-constexpr int kResultLabelBottomMargin = 20;
-constexpr int kResultDetailSpacing = 30;
 
-SyncActionButtons syncActionButtons(const GfxRenderer& renderer, const int remoteY, const int localY) {
-  const int width = renderer.getScreenWidth() - kSyncActionRightMargin * 2;
-  const int bottom = renderer.getScreenHeight() - kSyncActionBottomMargin;
-  return {{kSyncActionRightMargin, localY - 12, width, std::max(0, bottom - (localY - 12))},
-          {kSyncActionRightMargin, remoteY, width, std::max(0, localY - 12 - remoteY)}};
+SyncActionButtons syncActionButtons(const SyncResultCardLayouts& cards) {
+  return {{cards.upload.x, cards.upload.y, cards.upload.width, cards.upload.height},
+          {cards.download.x, cards.download.y, cards.download.width, cards.download.height}};
 }
 
 ButtonBounds singleUploadButton(const GfxRenderer& renderer, const int font) {
   (void)font;
   return {renderer.getScreenWidth() - kSyncActionRightMargin - kSyncActionIconSize,
-          renderer.getScreenHeight() - kSyncActionBottomMargin - kSyncActionIconSize, kSyncActionIconSize,
+          renderer.getScreenHeight() - kSyncCardBottomMargin - kSyncActionIconSize, kSyncActionIconSize,
           kSyncActionIconSize};
 }
 
@@ -77,6 +170,17 @@ void renderSyncActionIcon(const GfxRenderer& renderer, const ButtonBounds& bound
   const int iconX = bounds.x + bounds.width - kSyncActionRightMargin - kSyncActionIconSize;
   const int iconY = bounds.y + std::max(0, (bounds.height - kSyncActionIconSize) / 2) + yOffset;
   renderer.bitmap.icon(Download, iconX, iconY, kSyncActionIconSize, kSyncActionIconSize, iconOrientation);
+}
+
+void renderSyncResultArrow(const GfxRenderer& renderer, const SyncCardLayout& card, const bool pointsUp) {
+  constexpr int radius = 35;
+  const int centerX = card.x + card.width - kSyncCardPadding - radius;
+  const int centerY = card.y + card.height / 2;
+  renderer.circle.render(centerX, centerY, radius, true);
+  renderer.circle.render(centerX, centerY, radius - 2, false);
+  const auto orientation = pointsUp ? BitmapRender::Orientation::Rotate90CW
+                                   : BitmapRender::Orientation::Rotate270CW;
+  renderer.bitmap.icon(ArrowLeft, centerX - 20, centerY - 20, 40, 40, orientation, false);
 }
 
 bool touchPointInBounds(MappedInputManager& input, const GfxRenderer& renderer, const ButtonBounds& bounds, int& x,
@@ -141,31 +245,27 @@ void syncTimeWithNTP() {
 
 int renderSyncChrome(const GfxRenderer& renderer) {
   const int contentTop = SubPage::header(renderer, "KOReader Sync");
-  const int iconGroupWidth = kSyncIconSize * 3 + kSyncIconGap * 2;
-  const int iconX = (renderer.getScreenWidth() - iconGroupWidth) / 2;
-  const int iconY = contentTop + 58;
-
-  renderer.bitmap.icon(Phone, iconX, iconY, kSyncIconSize, kSyncIconSize);
-  renderer.bitmap.icon(Transfer, iconX + kSyncIconSize + kSyncIconGap, iconY, kSyncIconSize, kSyncIconSize);
-  renderer.bitmap.icon(Computer, iconX + (kSyncIconSize + kSyncIconGap) * 2, iconY, kSyncIconSize, kSyncIconSize);
-  renderer.text.centered(systemFontIdForPointSize(8), iconY + kSyncIconSize + 12, "KOREADER", true,
-                         EpdFontFamily::BOLD);
-  return iconY + kSyncIconSize + 12;
+  const int imageX = (renderer.getScreenWidth() - kSyncImageWidth) / 2;
+  renderer.bitmap.icon(kSyncSetupImage, imageX, contentTop, kSyncImageWidth, kSyncImageHeight);
+  return contentTop + kSyncImageHeight;
 }
 
-void renderCenteredListRow(const GfxRenderer& renderer, const int y, const int height, const int font,
-                           const char* text, const bool bold = false) {
-  const int textY = y + (height - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.centered(font, textY, text, true, bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
-}
-
-constexpr int kResultLeft = 20;
-void renderLeftListRow(const GfxRenderer& renderer, const int y, const int height, const int font,
-                       const char* text, const bool bold = false) {
-  const int textY = y + (height - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, kResultLeft, textY, text, true,
+void renderStatusCardLine(const GfxRenderer& renderer, const SyncCardLayout& card, const int font,
+                          const char* text, const int y, const bool bold = false) {
+  const int contentX = card.x + kSyncCardPadding;
+  const int contentWidth = card.width - kSyncCardPadding * 2;
+  const std::string shown = renderer.text.truncate(font, text, contentWidth,
+                                                   bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+  renderer.text.render(font, contentX, y, shown.c_str(), true,
                        bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
 }
+
+void renderStatusCardLineCenteredVertically(const GfxRenderer& renderer, const SyncCardLayout& card, const int font,
+                                            const char* text, const bool bold = false) {
+  renderStatusCardLine(renderer, card, font, text, card.y + (card.height - renderer.text.getLineHeight(font)) / 2,
+                       bold);
+}
+
 }
 
 void KOReaderSyncActivity::taskTrampoline(void* param) {
@@ -216,6 +316,7 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
   statusMessage = "Syncing time...";
   xSemaphoreGive(renderingMutex);
   requestRender();
+  presentPendingStateNow();
 
   syncTimeWithNTP();
 
@@ -354,9 +455,149 @@ void KOReaderSyncActivity::performUpload() {
     return;
   }
 
+  beginExtendedSync(false);
+}
+
+void KOReaderSyncActivity::beginExtendedSync(const bool returnToBook) {
+  extendedSyncReturnToBook = returnToBook;
+  xSemaphoreTake(renderingMutex, portMAX_DELAY);
+  state = EXTENDED_SYNC;
+  statusMessage = "Syncing highlights and statistics...";
+  xSemaphoreGive(renderingMutex);
+  requestRender();
+  presentPendingStateNow();
+
+  const BaseType_t taskResult = xTaskCreateWithCaps(
+      [](void* param) {
+        auto* self = static_cast<KOReaderSyncActivity*>(param);
+        const bool returnToBook = self->extendedSyncReturnToBook;
+        self->performExtendedSync(returnToBook);
+        self->extendedSyncTaskHandle = nullptr;
+        vTaskDelete(nullptr);
+      },
+      "KOSyncExt", kDisplayTaskStack, this, 1,
+      &extendedSyncTaskHandle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+  if (taskResult != pdPASS) {
+    INX_SERIAL.printf("[%lu] [KOSync][EXTENDED] task create failed\n", millis());
+    xSemaphoreTake(renderingMutex, portMAX_DELAY);
+    state = returnToBook ? EXTENDED_COMPLETE : UPLOAD_COMPLETE;
+    xSemaphoreGive(renderingMutex);
+    wifiOff();
+    requestRender();
+    presentPendingStateNow();
+  }
+}
+
+void KOReaderSyncActivity::performExtendedSync(const bool returnToBook) {
+  const unsigned long startedAt = millis();
+  std::vector<KOReaderClipping> remoteClippings;
+  const auto fetchResult = KOReaderSyncClient::getClippings(documentHash, remoteClippings);
+  bool clippingsSupported = fetchResult == KOReaderSyncClient::OK;
+  INX_SERIAL.printf("[%lu] [KOSync][EXTENDED] clippings-fetch result=%d http=%d count=%u\n", millis(),
+                    static_cast<int>(fetchResult), KOReaderSyncClient::lastHttpCode,
+                    static_cast<unsigned>(remoteClippings.size()));
+
+  if (clippingsSupported) {
+    std::vector<EpubAnnotationRecord> localRecords;
+    EpubAnnotationStorage::loadAll(epub->getCachePath(), localRecords);
+
+    for (const KOReaderClipping& clipping : remoteClippings) {
+      EpubAnnotationRecord probe{};
+      probe.timestamp = clipping.createdAt;
+      probe.text = clipping.text;
+      probe.startSpine = clipping.spine;
+      probe.startPage = clipping.startPage;
+      probe.endSpine = clipping.spine;
+      probe.endPage = clipping.endPage;
+      probe.pageWordLo = clipping.startWord;
+      probe.pageWordHi = clipping.endWord;
+      probe.note = clipping.note;
+
+      const auto localIt = std::find_if(localRecords.begin(), localRecords.end(), [&](const EpubAnnotationRecord& rec) {
+        KOReaderClipping local{};
+        local.createdAt = rec.timestamp;
+        local.text = rec.text;
+        return KOReaderSyncClient::clippingIdFor(local) == clipping.id;
+      });
+
+      if (clipping.deleted) {
+        if (localIt != localRecords.end()) {
+          EpubAnnotationStorage::remove(epub->getCachePath(), *localIt);
+        }
+        continue;
+      }
+
+      if (localIt == localRecords.end() && !probe.text.empty()) {
+        const int spineCount = epub->getSpineItemsCount();
+        const int spine = std::min<int>(probe.startSpine, std::max(0, spineCount - 1));
+        const int page = probe.startPage;
+        EpubAnnotations annotations;
+        annotations.appendHighlight(epub->getCachePath(), spineCount, probe, spine, page);
+        localRecords.push_back(probe);
+      }
+    }
+
+    localRecords.clear();
+    EpubAnnotationStorage::loadAll(epub->getCachePath(), localRecords);
+    std::vector<KOReaderClipping> uploadClippings;
+    uploadClippings.reserve(localRecords.size());
+    for (const EpubAnnotationRecord& rec : localRecords) {
+      KOReaderClipping clipping{};
+      clipping.spine = rec.startSpine;
+      clipping.startPage = rec.startPage;
+      clipping.endPage = rec.endPage == EpubAnnotations::kWildcard ? rec.startPage : rec.endPage;
+      clipping.startWord = rec.startPageWordLo != EpubAnnotations::kWildcard ? rec.startPageWordLo : rec.pageWordLo;
+      clipping.endWord = rec.startPageWordHi != EpubAnnotations::kWildcard ? rec.startPageWordHi : rec.pageWordHi;
+      clipping.text = rec.text;
+      clipping.note = rec.note;
+      clipping.createdAt = rec.timestamp;
+      uploadClippings.push_back(std::move(clipping));
+    }
+    const auto uploadResult = KOReaderSyncClient::updateClippings(documentHash, uploadClippings);
+    INX_SERIAL.printf("[%lu] [KOSync][EXTENDED] clippings-upload result=%d count=%u\n", millis(),
+                      static_cast<int>(uploadResult), static_cast<unsigned>(uploadClippings.size()));
+  } else if (fetchResult == KOReaderSyncClient::NOT_FOUND) {
+    INX_SERIAL.printf("[%lu] [KOSync][EXTENDED] clippings unsupported by server\n", millis());
+  }
+
+  BookReadingStats bookStats;
+  GlobalReadingStats globalStats;
+  if (loadBookStats(epub->getCachePath().c_str(), bookStats) && loadGlobalStats(globalStats)) {
+    KOReaderBookStats remoteBookStats;
+    remoteBookStats.document = documentHash;
+    remoteBookStats.sessions = bookStats.sessionCount;
+    remoteBookStats.seconds = bookStats.totalReadingTimeMs / 1000;
+    remoteBookStats.pages = bookStats.totalPagesRead;
+    remoteBookStats.completed = bookStats.progressPercent >= 99.0f;
+    remoteBookStats.averageForwardSeconds = bookStats.avgPageTimeMs / 1000;
+    remoteBookStats.paceSampleCount = bookStats.totalPagesRead;
+    remoteBookStats.etaSeconds = 0;
+    uint32_t morning = 0;
+    uint32_t noon = 0;
+    uint32_t evening = 0;
+    getBookReadingTimeOfDay(epub->getCachePath(), morning, noon, evening);
+    remoteBookStats.timeOfDaySeconds[0] = morning / 1000;
+    remoteBookStats.timeOfDaySeconds[1] = noon / 1000;
+    remoteBookStats.timeOfDaySeconds[2] = evening / 1000;
+    const auto bookResult = KOReaderSyncClient::updateBookStats(remoteBookStats);
+
+    KOReaderGlobalStats remoteGlobalStats;
+    remoteGlobalStats.sessions = globalStats.totalSessions;
+    remoteGlobalStats.seconds = globalStats.totalReadingTimeMs / 1000;
+    remoteGlobalStats.pages = globalStats.totalPagesRead;
+    remoteGlobalStats.completed = globalStats.totalBooksFinished;
+    const auto globalResult = KOReaderSyncClient::updateGlobalStats(remoteGlobalStats);
+    INX_SERIAL.printf("[%lu] [KOSync][EXTENDED] stats book=%d global=%d\n", millis(), static_cast<int>(bookResult),
+                      static_cast<int>(globalResult));
+  } else {
+    INX_SERIAL.printf("[%lu] [KOSync][EXTENDED] stats unavailable\n", millis());
+  }
+
+  INX_SERIAL.printf("[%lu] [KOSync][EXTENDED] complete elapsed=%lu\n", millis(), millis() - startedAt);
   wifiOff();
   xSemaphoreTake(renderingMutex, portMAX_DELAY);
-  state = UPLOAD_COMPLETE;
+  state = returnToBook ? EXTENDED_COMPLETE : UPLOAD_COMPLETE;
   xSemaphoreGive(renderingMutex);
   requestRender();
   presentPendingStateNow();
@@ -427,7 +668,8 @@ void KOReaderSyncActivity::startSync() {
 
   INX_SERIAL.printf("[%lu] [KOSync] Launching WifiSelectionActivity...\n", millis());
   enterNewActivity(new WifiSelectionActivity(renderer, mappedInput,
-                                             [this](const bool connected) { onWifiSelectionComplete(connected); }));
+                                             [this](const bool connected) { onWifiSelectionComplete(connected); },
+                                             "KOReader Sync", "KOReader"));
 }
 
 void KOReaderSyncActivity::onExit() {
@@ -444,6 +686,10 @@ void KOReaderSyncActivity::onExit() {
   if (displayTaskHandle) {
     vTaskDeleteWithCaps(displayTaskHandle);
     displayTaskHandle = nullptr;
+  }
+  if (extendedSyncTaskHandle) {
+    vTaskDeleteWithCaps(extendedSyncTaskHandle);
+    extendedSyncTaskHandle = nullptr;
   }
   vSemaphoreDelete(renderingMutex);
   renderingMutex = nullptr;
@@ -479,16 +725,21 @@ void KOReaderSyncActivity::render() {
   // so the main loop can drain the panel refresh and present the new state.
   renderer.syncWriteBufferFromActive();
   renderer.clearScreen();
-  const int chromeBottom = renderSyncChrome(renderer);
+  renderSyncChrome(renderer);
+  const bool multilineStatus = state == NO_CREDENTIALS || state == NO_REMOTE_PROGRESS || state == SYNC_FAILED;
+  const SyncCardLayout card = state == SHOWING_RESULT ? syncCardLayout(renderer)
+                                                      : syncStatusCardLayout(renderer, multilineStatus);
+  renderSyncPanelBackdrop(renderer);
+  if (state != SHOWING_RESULT) renderSyncCard(renderer, card);
   const int font = systemFontId();
-  const int pageWidth = renderer.getScreenWidth();
-  const int pageHeight = renderer.getScreenHeight();
-  const int contentCenterY = chromeBottom + (pageHeight - chromeBottom) / 2;
+  const int contentWidth = card.width - kSyncCardPadding * 2;
 
   if (state == NO_CREDENTIALS) {
-    renderer.text.centered(font, contentCenterY - 20, "No credentials configured", true,
-                           EpdFontFamily::BOLD);
-    renderer.text.centered(font, contentCenterY + 20, "Set up KOReader account in Settings");
+    const int lineHeight = renderer.text.getLineHeight(font);
+    const int lineGap = kSyncStateLineGap;
+    const int firstLineY = card.y + (card.height - (lineHeight * 2 + lineGap)) / 2;
+    renderStatusCardLine(renderer, card, font, "No credentials configured", firstLineY);
+    renderStatusCardLine(renderer, card, font, "Set up KOReader account in Settings", firstLineY + lineHeight + lineGap);
 
     const auto labels = mappedInput.mapLabels("Back", "", "", "");
     renderer.displayBuffer();
@@ -496,17 +747,16 @@ void KOReaderSyncActivity::render() {
   }
 
   if (state == IDLE) {
-    renderer.text.centered(font, contentCenterY - 30, "Ready to sync this book", true,
-                           EpdFontFamily::BOLD);
+    renderStatusCardLineCenteredVertically(renderer, card, font, "Ready to sync this book");
     Button::render(renderer, startButtonBounds(renderer, font), LanguageManager::translateText("Start Sync"), true,
                    font);
     renderer.displayBuffer();
     return;
   }
 
-  if (state == SYNCING || state == UPLOADING) {
-    const int rowY = contentCenterY - 33;
-    renderCenteredListRow(renderer, rowY, 66, font, LanguageManager::translateText(statusMessage.c_str()), true);
+  if (state == SYNCING || state == UPLOADING || state == EXTENDED_SYNC) {
+    renderStatusCardLineCenteredVertically(renderer, card, font,
+                                           LanguageManager::translateText(statusMessage.c_str()));
     renderer.displayBuffer();
     return;
   }
@@ -518,58 +768,46 @@ void KOReaderSyncActivity::render() {
                                           : ("Section " + std::to_string(remotePosition.spineIndex + 1));
     const std::string localChapter =
         !localChapterName.empty() ? localChapterName : ("Section " + std::to_string(currentSpineIndex + 1));
+    const SyncResultCardLayouts resultCards = syncResultCardLayouts(renderer);
+    const int resultFont = systemFontIdForPointSize(12);
+    const int detailWidth = resultCards.download.width - kSyncCardPadding * 2 - 80;
+    const int lineHeight = renderer.text.getLineHeight(resultFont);
+    const int detailGap = 6;
 
-    const bool hasDevice = !remoteProgress.device.empty();
-    const int localOffset = hasDevice ? 169 : 149;
-    const int localContentHeight = kResultLabelHeight + kResultLabelBottomMargin +
-                                   kResultDetailSpacing * 3 + renderer.text.getLineHeight(font);
-    const int blockHeight = localOffset + localContentHeight;
-    const int sectionsBottom = renderer.getScreenHeight() - kSyncActionBottomMargin;
-    const int available = sectionsBottom - chromeBottom;
-    const int remoteY = chromeBottom + (available > blockHeight ? (available - blockHeight) / 2 : 24);
-    const int downloadY = remoteY - kResultLabelBottomMargin;
+    const auto renderResultCard = [&](const SyncCardLayout& resultCard, const char* header, const std::string& chapter,
+                                      const char* page, const char* percent,
+                                      const bool arrowPointsUp) {
+      renderSyncCard(renderer, resultCard);
+      const int textX = resultCard.x + kSyncCardPadding;
+      const int headerY = resultCard.y + kSyncCardPadding;
+      const std::string shownHeader = renderer.text.truncate(resultFont, header, detailWidth, EpdFontFamily::BOLD);
+      const std::string shownChapter = renderer.text.truncate(resultFont, chapter.c_str(), detailWidth);
+      renderer.text.render(resultFont, textX, headerY, shownHeader.c_str(), true, EpdFontFamily::BOLD);
+      renderer.text.render(resultFont, textX, headerY + lineHeight + detailGap, shownChapter.c_str(), true);
+      renderer.text.render(resultFont, textX, headerY + (lineHeight + detailGap) * 2, page, true);
+      renderer.text.render(resultFont, textX, headerY + (lineHeight + detailGap) * 3, percent, true);
+      renderSyncResultArrow(renderer, resultCard, arrowPointsUp);
+    };
 
-    renderLeftListRow(renderer, downloadY, kResultLabelHeight, font, "Download", true);
-    renderer.text.render(font, kResultLeft, downloadY + kResultLabelHeight + kResultLabelBottomMargin,
-                         remoteChapter.c_str(), true);
     char remotePageStr[64];
     snprintf(remotePageStr, sizeof(remotePageStr), "Page %d", remotePosition.pageNumber + 1);
-    const int remotePageY = downloadY + kResultLabelHeight + kResultLabelBottomMargin + kResultDetailSpacing;
-    renderer.text.render(font, kResultLeft, remotePageY, remotePageStr, true);
     char remotePercentStr[64];
     snprintf(remotePercentStr, sizeof(remotePercentStr), "%.2f%% overall", remoteProgress.percentage * 100);
-    renderer.text.render(font, kResultLeft, remotePageY + kResultDetailSpacing, remotePercentStr, true);
+    const std::string remoteHeader = remoteProgress.device.empty() ? "Remote Progress" : remoteProgress.device;
+    renderResultCard(resultCards.download, remoteHeader.c_str(), remoteChapter, remotePageStr, remotePercentStr,
+                     false);
 
-    if (hasDevice) {
-      char deviceStr[64];
-      snprintf(deviceStr, sizeof(deviceStr), "From: %s", remoteProgress.device.c_str());
-      renderer.text.render(font, kResultLeft, remotePageY + kResultDetailSpacing * 2, deviceStr, true);
-    }
-
-    const int localY = remoteY + localOffset;
-    const int dividerY = localY - 12;
-    renderer.line.render(20, dividerY, pageWidth - 20, dividerY, true, LineRender::Style::Dotted);
-    renderer.line.render(20, dividerY + 1, pageWidth - 20, dividerY + 1, true, LineRender::Style::Dotted);
-    renderLeftListRow(renderer, localY, kResultLabelHeight, font, "Upload", true);
-    renderer.text.render(font, kResultLeft, localY + kResultLabelHeight + kResultLabelBottomMargin,
-                         localChapter.c_str(), true);
     char localPageStr[64];
     snprintf(localPageStr, sizeof(localPageStr), "Page %d/%d", currentPage + 1, totalPagesInSpine);
-    const int localPageY = localY + kResultLabelHeight + kResultLabelBottomMargin + kResultDetailSpacing;
-    renderer.text.render(font, kResultLeft, localPageY, localPageStr, true);
     char localPercentStr[64];
     snprintf(localPercentStr, sizeof(localPercentStr), "%.2f%% overall", localProgress.percentage * 100);
-    renderer.text.render(font, kResultLeft, localPageY + kResultDetailSpacing, localPercentStr, true);
-    renderer.text.render(font, kResultLeft, localPageY + kResultDetailSpacing * 2,
-                         "From: Current Progress", true);
+    renderResultCard(resultCards.upload, "Current Progress", localChapter, localPageStr, localPercentStr,
+                     true);
 
-    const SyncActionButtons actions = syncActionButtons(renderer, downloadY, localY);
-    const int uploadContentIconY = localY + (localContentHeight - kSyncActionIconSize) / 2;
-    const int uploadDefaultIconY = actions.upload.y +
-                                   std::max(0, (actions.upload.height - kSyncActionIconSize) / 2);
-    renderSyncActionIcon(renderer, actions.upload, BitmapRender::Orientation::Rotate180,
-                         uploadContentIconY - uploadDefaultIconY);
-    renderSyncActionIcon(renderer, actions.download, BitmapRender::Orientation::None);
+    Button::render(renderer, cancelButtonBounds(renderer, font), LanguageManager::translateText("Cancel"), false,
+                   font);
+
+    const SyncActionButtons actions = syncActionButtons(resultCards);
 
     const auto labels = mappedInput.mapLabels("Back", "Select", "Dir Up", "Dir Down");
 #if FREEINK_DEVICE_PICCO
@@ -580,9 +818,11 @@ void KOReaderSyncActivity::render() {
   }
 
   if (state == NO_REMOTE_PROGRESS) {
-    renderer.text.centered(font, contentCenterY - 20, "No remote progress found", true,
-                           EpdFontFamily::BOLD);
-    renderer.text.centered(font, contentCenterY + 20, "Upload current position?");
+    const int lineHeight = renderer.text.getLineHeight(font);
+    const int lineGap = kSyncStateLineGap;
+    const int firstLineY = card.y + (card.height - (lineHeight * 2 + lineGap)) / 2;
+    renderStatusCardLine(renderer, card, font, "No remote progress found", firstLineY);
+    renderStatusCardLine(renderer, card, font, "Upload current position?", firstLineY + lineHeight + lineGap);
     renderSyncActionIcon(renderer, singleUploadButton(renderer, font), BitmapRender::Orientation::Rotate180);
 
     const auto labels = mappedInput.mapLabels("Cancel", "Upload", "", "");
@@ -591,7 +831,7 @@ void KOReaderSyncActivity::render() {
   }
 
   if (state == UPLOAD_COMPLETE) {
-    renderer.text.centered(font, contentCenterY, "Progress uploaded!", true, EpdFontFamily::BOLD);
+    renderStatusCardLineCenteredVertically(renderer, card, font, "Progress uploaded!");
 
     const auto labels = mappedInput.mapLabels("Back", "", "", "");
     renderer.displayBuffer();
@@ -599,8 +839,12 @@ void KOReaderSyncActivity::render() {
   }
 
   if (state == SYNC_FAILED) {
-    renderer.text.centered(font, contentCenterY - 20, "Sync failed", true, EpdFontFamily::BOLD);
-    renderer.text.centered(font, contentCenterY + 20, statusMessage.c_str());
+    const std::string detail = renderer.text.truncate(font, statusMessage.c_str(), contentWidth);
+    const int lineHeight = renderer.text.getLineHeight(font);
+    const int lineGap = kSyncStateLineGap;
+    const int firstLineY = card.y + (card.height - (lineHeight * 2 + lineGap)) / 2;
+    renderStatusCardLine(renderer, card, font, "Sync failed", firstLineY);
+    renderStatusCardLine(renderer, card, font, detail.c_str(), firstLineY + lineHeight + lineGap);
 
     const auto labels = mappedInput.mapLabels("Back", "", "", "");
     renderer.displayBuffer();
@@ -641,17 +885,8 @@ void KOReaderSyncActivity::loop() {
   }
 
   if (state == SHOWING_RESULT) {
-    const int chromeBottom = syncContentTop() + 92;
-    const int font = systemFontId();
-    const bool hasDevice = !remoteProgress.device.empty();
-    const int localOffset = hasDevice ? 169 : 149;
-    const int blockHeight = localOffset + 106 + renderer.text.getLineHeight(font);
-    const int sectionsBottom = renderer.getScreenHeight() - kSyncActionBottomMargin;
-    const int available = sectionsBottom - chromeBottom;
-    const int remoteY = chromeBottom + (available > blockHeight ? (available - blockHeight) / 2 : 24);
-    const int downloadY = remoteY - kResultLabelBottomMargin;
-    const int localY = remoteY + localOffset;
-    const SyncActionButtons actions = syncActionButtons(renderer, downloadY, localY);
+    const SyncResultCardLayouts resultCards = syncResultCardLayouts(renderer);
+    const SyncActionButtons actions = syncActionButtons(resultCards);
     if (mappedInput.hasTouch()) {
       float tapNx = 0.0f;
       float tapNy = 0.0f;
@@ -662,9 +897,13 @@ void KOReaderSyncActivity::loop() {
           return tapX >= bounds.x && tapX < bounds.x + bounds.width && tapY >= bounds.y &&
                  tapY < bounds.y + bounds.height;
         };
+        if (inside(cancelButtonBounds(renderer, systemFontId()))) {
+          onCancel();
+          return;
+        }
         if (inside(actions.download)) {
           selectedOption = 0;
-          onSyncComplete(remotePosition.spineIndex, remotePosition.pageNumber);
+          beginExtendedSync(true);
           return;
         }
         if (inside(actions.upload)) {
@@ -685,7 +924,7 @@ void KOReaderSyncActivity::loop() {
 
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       if (selectedOption == 0) {
-        onSyncComplete(remotePosition.spineIndex, remotePosition.pageNumber);
+        beginExtendedSync(true);
       } else {
         performUpload();
       }
@@ -725,6 +964,11 @@ void KOReaderSyncActivity::loop() {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
       onCancel();
     }
+    return;
+  }
+
+  if (state == EXTENDED_COMPLETE) {
+    onSyncComplete(remotePosition.spineIndex, remotePosition.pageNumber);
     return;
   }
 }

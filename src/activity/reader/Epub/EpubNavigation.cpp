@@ -52,6 +52,7 @@ void EpubNavigation::openTableOfContents() {
 
   activity_.invalidatePreparedPage();
   activity_.pauseReadingStats();
+  activity_.saveBookStats();
   tocSidebar_->show(activity_.epub.get(), activity_.currentSpineIndex);
 }
 

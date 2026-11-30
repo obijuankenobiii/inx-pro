@@ -54,7 +54,9 @@ class KOReaderSyncActivity final : public ActivityWithSubactivity {
   void onEnter() override;
   void onExit() override;
   void loop() override;
-  bool preventAutoSleep() override { return state == CONNECTING || state == SYNCING; }
+  bool preventAutoSleep() override {
+    return state == CONNECTING || state == SYNCING || state == EXTENDED_SYNC;
+  }
 
  private:
   enum State {
@@ -64,6 +66,8 @@ class KOReaderSyncActivity final : public ActivityWithSubactivity {
     SYNCING,
     SHOWING_RESULT,
     UPLOADING,
+    EXTENDED_SYNC,
+    EXTENDED_COMPLETE,
     UPLOAD_COMPLETE,
     NO_REMOTE_PROGRESS,
     SYNC_FAILED,
@@ -78,6 +82,7 @@ class KOReaderSyncActivity final : public ActivityWithSubactivity {
   int totalPagesInSpine;
 
   TaskHandle_t displayTaskHandle = nullptr;
+  TaskHandle_t extendedSyncTaskHandle = nullptr;
   SemaphoreHandle_t renderingMutex = nullptr;
   std::atomic<bool> updateRequired{false};
 
@@ -92,6 +97,7 @@ class KOReaderSyncActivity final : public ActivityWithSubactivity {
   KOReaderPosition localProgress;
 
   int selectedOption = 0;
+  bool extendedSyncReturnToBook = false;
 
   OnCancelCallback onCancel;
   OnSyncCompleteCallback onSyncComplete;
@@ -100,6 +106,8 @@ class KOReaderSyncActivity final : public ActivityWithSubactivity {
   void startSync();
   void performSync();
   void performUpload();
+  void beginExtendedSync(bool returnToBook);
+  void performExtendedSync(bool returnToBook);
   void presentPendingStateNow();
 
   static void taskTrampoline(void* param);

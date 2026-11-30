@@ -11,8 +11,15 @@
 #include <Utf8.h>
 
 #include <ctime>
+#include <algorithm>
+#include <cstdio>
+#include <sstream>
 
 #include "KOReaderCredentialStore.h"
+#include <MD5Builder.h>
+#ifndef SIMULATOR
+#include "mbedtls/sha256.h"
+#endif
 #ifndef SIMULATOR
 #include "esp_http_client.h"
 
@@ -30,6 +37,64 @@ constexpr char DEVICE_ID[] = "crosspoint-reader";
 constexpr int HTTP_BUF_SIZE = 2048;
 constexpr uint32_t MIN_HEAP_FOR_TLS = 55000;
 constexpr size_t METADATA_FIELD_MAX_BYTES = 512;
+constexpr size_t CLIPPING_BATCH_SIZE = 50;
+
+std::string stableStatsDeviceId() {
+#ifdef SIMULATOR
+  return "crosspoint-simulator";
+#else
+  char id[48];
+  const uint64_t mac = ESP.getEfuseMac();
+  snprintf(id, sizeof(id), "crosspoint-%012llx", static_cast<unsigned long long>(mac & 0xFFFFFFFFFFFFULL));
+  return id;
+#endif
+}
+
+std::string md5Hex(const std::string& value) {
+  MD5Builder md5;
+  md5.begin();
+  md5.add(value.c_str());
+  md5.calculate();
+  return std::string(md5.toString().c_str());
+}
+
+std::string clippingId(const KOReaderClipping& clipping) {
+  const std::string seed = std::to_string(clipping.createdAt) + clipping.text;
+#ifdef SIMULATOR
+  return md5Hex(seed).substr(0, 16);
+#else
+  unsigned char digest[32] = {};
+  mbedtls_sha256_context context;
+  mbedtls_sha256_init(&context);
+  if (mbedtls_sha256_starts(&context, 0) != 0 ||
+      mbedtls_sha256_update(&context, reinterpret_cast<const unsigned char*>(seed.data()), seed.size()) != 0 ||
+      mbedtls_sha256_finish(&context, digest) != 0) {
+    mbedtls_sha256_free(&context);
+    return "";
+  }
+  mbedtls_sha256_free(&context);
+  char id[17] = {};
+  for (size_t i = 0; i < 8; ++i) {
+    snprintf(id + i * 2, 3, "%02x", digest[i]);
+  }
+  return id;
+#endif
+}
+
+KOReaderSyncClient::Error errorForHttpCode(const int httpCode) {
+  if (httpCode == 401) return KOReaderSyncClient::AUTH_FAILED;
+  if (httpCode == 404) return KOReaderSyncClient::NOT_FOUND;
+  if (httpCode < 0) return KOReaderSyncClient::NETWORK_ERROR;
+  return KOReaderSyncClient::SERVER_ERROR;
+}
+
+bool hasStatsCounterAck(const std::string& responseBody) {
+  JsonDocument doc;
+  if (deserializeJson(doc, responseBody)) {
+    return false;
+  }
+  return (doc["counter_ids"] | 0) == 1;
+}
 
 void addMetadataField(JsonObject& metadata, const char* key, std::string value) {
   if (value.empty()) {
@@ -311,6 +376,189 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
     return NETWORK_ERROR;
   }
   return SERVER_ERROR;
+}
+
+KOReaderSyncClient::Error KOReaderSyncClient::getClippings(const std::string& documentHash,
+                                                           std::vector<KOReaderClipping>& outClippings) {
+  outClippings.clear();
+  lastHttpCode = 0;
+  if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
+  if (ESP.getFreeHeap() < MIN_HEAP_FOR_TLS) return LOW_MEMORY;
+
+  uint64_t cursor = 0;
+  for (int request = 0; request < 64; ++request) {
+    const std::string url = KOREADER_STORE.getBaseUrl() + "/api/v1/clippings/" + documentHash +
+                            "?cursor=" + std::to_string(cursor) + "&limit=50&format=reader";
+    std::string responseBody;
+    const int httpCode = doRequest(url, "GET", nullptr, &responseBody);
+    if (httpCode != 200) {
+      INX_SERIAL.printf("[%lu] [KOSync][CLIPPINGS] fetch response=%d cursor=%llu\n", millis(), httpCode,
+                        static_cast<unsigned long long>(cursor));
+      return errorForHttpCode(httpCode);
+    }
+
+    JsonDocument doc;
+    const DeserializationError parseError = deserializeJson(doc, responseBody);
+    if (parseError) {
+      INX_SERIAL.printf("[%lu] [KOSync][CLIPPINGS] fetch JSON error=%s\n", millis(), parseError.c_str());
+      return JSON_ERROR;
+    }
+
+    JsonArray items = doc["items"].as<JsonArray>();
+    for (JsonObject item : items) {
+      KOReaderClipping clipping;
+      clipping.id = item["id"].as<std::string>();
+      clipping.spine = item["spine"] | 0;
+      clipping.startPage = item["start_page"] | 0;
+      clipping.endPage = item["end_page"] | clipping.startPage;
+      clipping.startWord = item["start_word"] | 0xFFFF;
+      clipping.endWord = item["end_word"] | 0xFFFF;
+      clipping.chapter = item["chapter"].as<std::string>();
+      clipping.text = item["text"].as<std::string>();
+      clipping.note = item["note"].as<std::string>();
+      clipping.createdAt = item["created_at"] | 0;
+      clipping.updatedAt = item["updated_at"] | clipping.createdAt;
+      clipping.deleted = (item["deleted"] | 0) != 0;
+      if (!clipping.id.empty() || !clipping.text.empty()) {
+        outClippings.push_back(std::move(clipping));
+      }
+    }
+
+    const bool more = (doc["more"] | false);
+    if (!more) break;
+    const uint64_t nextCursor = doc["cursor"] | (doc["until"] | cursor);
+    if (nextCursor <= cursor) break;
+    cursor = nextCursor;
+  }
+
+  INX_SERIAL.printf("[%lu] [KOSync][CLIPPINGS] fetched=%u\n", millis(),
+                    static_cast<unsigned>(outClippings.size()));
+  return OK;
+}
+
+std::string KOReaderSyncClient::clippingIdFor(const KOReaderClipping& clipping) {
+  return clippingId(clipping);
+}
+
+KOReaderSyncClient::Error KOReaderSyncClient::updateClippings(
+    const std::string& documentHash, const std::vector<KOReaderClipping>& clippings) {
+  lastHttpCode = 0;
+  if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
+  if (ESP.getFreeHeap() < MIN_HEAP_FOR_TLS) return LOW_MEMORY;
+
+  if (clippings.empty()) {
+    return OK;
+  }
+
+  const std::string url = KOREADER_STORE.getBaseUrl() + "/api/v1/clippings/" + documentHash;
+  for (size_t offset = 0; offset < clippings.size(); offset += CLIPPING_BATCH_SIZE) {
+    JsonDocument doc;
+    JsonArray items = doc["items"].to<JsonArray>();
+    const size_t end = std::min(clippings.size(), offset + CLIPPING_BATCH_SIZE);
+    for (size_t i = offset; i < end; ++i) {
+      const KOReaderClipping& clipping = clippings[i];
+      JsonObject item = items.add<JsonObject>();
+      const std::string id = clipping.id.empty() ? clippingId(clipping) : clipping.id;
+      if (id.empty()) continue;
+      item["id"] = id;
+      if (clipping.deleted) {
+        item["deleted"] = 1;
+        continue;
+      }
+      item["spine"] = clipping.spine;
+      item["start_page"] = clipping.startPage;
+      item["end_page"] = clipping.endPage;
+      if (clipping.startWord != 0xFFFF) item["start_word"] = clipping.startWord;
+      if (clipping.endWord != 0xFFFF) item["end_word"] = clipping.endWord;
+      item["text"] = clipping.text;
+      if (!clipping.chapter.empty()) item["chapter"] = clipping.chapter;
+      if (!clipping.note.empty()) item["note"] = clipping.note;
+      item["created_at"] = clipping.createdAt;
+    }
+
+    std::string body;
+    serializeJson(doc, body);
+    std::string responseBody;
+    const int httpCode = doRequest(url, "PUT", &body, &responseBody);
+    if (httpCode != 200 && httpCode != 202) {
+      INX_SERIAL.printf("[%lu] [KOSync][CLIPPINGS] upload response=%d batch=%u\n", millis(), httpCode,
+                        static_cast<unsigned>(items.size()));
+      return errorForHttpCode(httpCode);
+    }
+  }
+
+  INX_SERIAL.printf("[%lu] [KOSync][CLIPPINGS] uploaded=%u\n", millis(),
+                    static_cast<unsigned>(clippings.size()));
+  return OK;
+}
+
+KOReaderSyncClient::Error KOReaderSyncClient::updateGlobalStats(const KOReaderGlobalStats& stats) {
+  lastHttpCode = 0;
+  if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
+  if (ESP.getFreeHeap() < MIN_HEAP_FOR_TLS) return LOW_MEMORY;
+
+  JsonDocument doc;
+  doc["device_id"] = stableStatsDeviceId();
+  doc["device"] = DEVICE_NAME;
+  doc["counter_id"] = md5Hex(stableStatsDeviceId() + ":global");
+  doc["v"] = 5;
+  doc["sessions"] = stats.sessions;
+  doc["seconds"] = stats.seconds;
+  doc["pages"] = stats.pages;
+  doc["completed"] = stats.completed;
+  JsonArray tod = doc["tod"].to<JsonArray>();
+  for (uint32_t value : stats.timeOfDaySeconds) tod.add(value);
+  JsonArray dow = doc["dow"].to<JsonArray>();
+  for (uint32_t value : stats.dayOfWeekSeconds) dow.add(value);
+
+  std::string body;
+  serializeJson(doc, body);
+  std::string responseBody;
+  const int httpCode = doRequest(KOREADER_STORE.getBaseUrl() + "/api/v1/stats/counters/global", "PUT", &body,
+                                 &responseBody);
+  INX_SERIAL.printf("[%lu] [KOSync][STATS] global response=%d bytes=%u\n", millis(), httpCode,
+                    static_cast<unsigned>(responseBody.size()));
+  if (httpCode != 200 && httpCode != 202) return errorForHttpCode(httpCode);
+  return hasStatsCounterAck(responseBody) ? OK : JSON_ERROR;
+}
+
+KOReaderSyncClient::Error KOReaderSyncClient::updateBookStats(const KOReaderBookStats& stats) {
+  lastHttpCode = 0;
+  if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
+  if (ESP.getFreeHeap() < MIN_HEAP_FOR_TLS) return LOW_MEMORY;
+
+  JsonDocument doc;
+  doc["device_id"] = stableStatsDeviceId();
+  JsonArray items = doc["items"].to<JsonArray>();
+  JsonObject item = items.add<JsonObject>();
+  item["document"] = stats.document;
+  item["counter_id"] = md5Hex(stableStatsDeviceId() + ":book:" + stats.document);
+  item["v"] = 5;
+  item["sessions"] = stats.sessions;
+  item["seconds"] = stats.seconds;
+  item["pages"] = stats.pages;
+  item["completed"] = stats.completed;
+  item["avg_fwd"] = stats.averageForwardSeconds;
+  item["pace_n"] = stats.paceSampleCount;
+  item["eta"] = stats.etaSeconds;
+  item["start_manual"] = false;
+  item["finish_manual"] = false;
+  item["start_date"] = stats.startDate;
+  item["finished_date"] = stats.finishedDate;
+  JsonArray tod = item["tod"].to<JsonArray>();
+  for (uint32_t value : stats.timeOfDaySeconds) tod.add(value);
+  JsonArray dow = item["dow"].to<JsonArray>();
+  for (uint32_t value : stats.dayOfWeekSeconds) dow.add(value);
+
+  std::string body;
+  serializeJson(doc, body);
+  std::string responseBody;
+  const int httpCode = doRequest(KOREADER_STORE.getBaseUrl() + "/api/v1/stats/counters/books", "PUT", &body,
+                                 &responseBody);
+  INX_SERIAL.printf("[%lu] [KOSync][STATS] book response=%d document=%s bytes=%u\n", millis(), httpCode,
+                    stats.document.c_str(), static_cast<unsigned>(responseBody.size()));
+  if (httpCode != 200 && httpCode != 202) return errorForHttpCode(httpCode);
+  return hasStatsCounterAck(responseBody) ? OK : JSON_ERROR;
 }
 
 const char* KOReaderSyncClient::errorString(Error error) {

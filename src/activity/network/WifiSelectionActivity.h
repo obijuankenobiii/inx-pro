@@ -116,7 +116,9 @@ class WifiSelectionActivity final : public ActivityWithSubactivity {
   const bool autoConnectDefault;
 
   /** @brief Returns whether this caller should use the file-transfer landing UI. */
-  bool usesFileTransferLayout() const { return headerTitle == "File Transfer" || headerTitle == "Download"; }
+  bool usesLandingLayout() const {
+    return headerTitle == "File Transfer" || headerTitle == "Download" || headerTitle == "KOReader Sync";
+  }
 
   std::string selectedSSID;
   bool selectedRequiresPassword = false;

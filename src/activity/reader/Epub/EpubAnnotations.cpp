@@ -401,6 +401,36 @@ bool EpubAnnotationStorage::load(const std::string& cachePath, const int spine, 
   return loadAnn3(pageShardPath(cachePath, spine, page), records);
 }
 
+bool EpubAnnotationStorage::loadAll(const std::string& cachePath,
+                                    std::vector<EpubAnnotationRecord>& records) {
+  records.clear();
+  const std::string directory = cachePath + "/ann";
+  size_t scanned = 0;
+  for (const String& file : SdMan.listFiles(directory.c_str())) {
+    if ((++scanned & 15u) == 0u) {
+      yield();
+    }
+    int spine = 0;
+    int page = 0;
+    if (std::sscanf(file.c_str(), "s_%d_p_%d.bin", &spine, &page) != 2) {
+      continue;
+    }
+    std::vector<EpubAnnotationRecord> shard;
+    if (!loadAnn3(pageShardPath(cachePath, spine, page), shard)) {
+      continue;
+    }
+    for (const EpubAnnotationRecord& candidate : shard) {
+      const auto duplicate = std::find_if(records.begin(), records.end(), [&](const EpubAnnotationRecord& existing) {
+        return sameRecord(existing, candidate);
+      });
+      if (duplicate == records.end()) {
+        records.push_back(candidate);
+      }
+    }
+  }
+  return !records.empty();
+}
+
 bool EpubAnnotationStorage::remove(const std::string& cachePath, const EpubAnnotationRecord& record) {
   const std::string directory = cachePath + "/ann";
   bool removed = false;
