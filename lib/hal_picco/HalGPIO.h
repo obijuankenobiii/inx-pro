@@ -60,8 +60,8 @@ class HalGPIO {
   /** Enter deep sleep; in toggle-power mode also wake when the slide switch returns on. */
   void startDeepSleep(bool wakeOnToggle = false);
 
-  /** True when the slide switch is in its locked (off) position. */
-  bool isSliderLocked() const { return hasToggleSwitch() && !isToggleSwitchOn(); }
+  /** True when the slide switch is in its locked position: down, which reads as "on". */
+  bool isSliderLocked() const { return hasToggleSwitch() && isToggleSwitchOn(); }
 
   /**
    * Deep sleep for the slider Lock mode. With the slider locked only the slider moving

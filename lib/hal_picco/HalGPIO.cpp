@@ -43,18 +43,19 @@ RTC_DATA_ATTR uint32_t sliderLockSleepMarker = 0;
 
 /**
  * Reads the slide switch until it has held one level for 30 ms (500 ms cap), so a
- * bouncing contact cannot arm the wrong wake source. The switch is on (unlocked)
- * when the pin reads LOW, matching InputManager::updateToggleSwitch().
+ * bouncing contact cannot arm the wrong wake source. Locked is the switch's "on"
+ * position (slider down), where the pin reads LOW, matching
+ * InputManager::updateToggleSwitch(). Up/off reads HIGH through the pull-up.
  */
 bool readSliderLockedDebounced(const int8_t pin) {
   rtc_gpio_deinit(static_cast<gpio_num_t>(pin));
   pinMode(pin, INPUT_PULLUP);
   const unsigned long start = millis();
-  bool locked = digitalRead(pin) == HIGH;
+  bool locked = digitalRead(pin) == LOW;
   unsigned long stableSince = start;
   while (millis() - stableSince < 30 && millis() - start < 500) {
     delay(2);
-    const bool now = digitalRead(pin) == HIGH;
+    const bool now = digitalRead(pin) == LOW;
     if (now != locked) {
       locked = now;
       stableSince = millis();
@@ -68,16 +69,25 @@ bool readSliderLockedDebounced(const int8_t pin) {
   const int8_t togglePin = BoardConfig::ACTIVE.input.toggleSwitch;
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
   if (locked) {
-    // Power button deliberately not armed: only the slider going to unlocked (LOW) wakes.
-    freeink::PowerManager::armWakeOnPins(1ULL << togglePin, /*wakeLow=*/true);
-  } else {
-    freeink::PowerManager::armPowerButtonWakeup();
-    // ext1 is taken by the active-low power button, so the slider going to locked
-    // (HIGH) uses ext0. armWakeOnPins() already keeps the RTC domain powered for the pull.
+    // Power button deliberately not armed: only the slider going up to unlocked wakes.
+    // That edge is LOW -> HIGH, so it needs ext0 with the pull-up kept on (ext1's
+    // high mode would switch the pad to a pull-down and the open switch would never
+    // read HIGH again).
     const auto toggle = static_cast<gpio_num_t>(togglePin);
     esp_sleep_enable_ext0_wakeup(toggle, 1);
+    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
     rtc_gpio_pulldown_dis(toggle);
     rtc_gpio_pullup_en(toggle);
+  } else {
+    // Both the power button and the slider going down to locked pull their pin LOW,
+    // so one ext1 any-low source covers them; handleSliderLockWake() tells them apart.
+    const int8_t powerPin = BoardConfig::ACTIVE.input.power;
+    uint64_t wakeMask = 1ULL << togglePin;
+    if (powerPin >= 0) {
+      pinMode(powerPin, INPUT_PULLUP);
+      wakeMask |= 1ULL << powerPin;
+    }
+    freeink::PowerManager::armWakeOnPins(wakeMask, /*wakeLow=*/true);
   }
   sliderLockSleepMarker = kSliderLockSleepMagic;
   freeink::PowerManager::deepSleep();
