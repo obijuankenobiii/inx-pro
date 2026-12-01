@@ -8,6 +8,7 @@
 #include <Rtc.h>
 #include <Wire.h>
 #include <driver/gpio.h>
+#include <driver/rtc_io.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
 
@@ -35,6 +36,72 @@ freeink::Imu& imu() {
   static freeink::Imu value;
   return value;
 }
+
+/** Set while the chip sleeps in slider Lock mode; RTC memory survives deep sleep only. */
+constexpr uint32_t kSliderLockSleepMagic = 0x4C4F434B;  // "LOCK"
+RTC_DATA_ATTR uint32_t sliderLockSleepMarker = 0;
+
+/**
+ * Reads the slide switch until it has held one level for 30 ms (500 ms cap), so a
+ * bouncing contact cannot arm the wrong wake source. The switch is on (unlocked)
+ * when the pin reads LOW, matching InputManager::updateToggleSwitch().
+ */
+bool readSliderLockedDebounced(const int8_t pin) {
+  rtc_gpio_deinit(static_cast<gpio_num_t>(pin));
+  pinMode(pin, INPUT_PULLUP);
+  const unsigned long start = millis();
+  bool locked = digitalRead(pin) == HIGH;
+  unsigned long stableSince = start;
+  while (millis() - stableSince < 30 && millis() - start < 500) {
+    delay(2);
+    const bool now = digitalRead(pin) == HIGH;
+    if (now != locked) {
+      locked = now;
+      stableSince = millis();
+    }
+  }
+  return locked;
+}
+
+/** Arms the Lock-mode wake sources for the given slider position and enters deep sleep. */
+[[noreturn]] void deepSleepWithSliderLock(const bool locked) {
+  const int8_t togglePin = BoardConfig::ACTIVE.input.toggleSwitch;
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  if (locked) {
+    // Power button deliberately not armed: only the slider going to unlocked (LOW) wakes.
+    freeink::PowerManager::armWakeOnPins(1ULL << togglePin, /*wakeLow=*/true);
+  } else {
+    freeink::PowerManager::armPowerButtonWakeup();
+    // ext1 is taken by the active-low power button, so the slider going to locked
+    // (HIGH) uses ext0. armWakeOnPins() already keeps the RTC domain powered for the pull.
+    const auto toggle = static_cast<gpio_num_t>(togglePin);
+    esp_sleep_enable_ext0_wakeup(toggle, 1);
+    rtc_gpio_pulldown_dis(toggle);
+    rtc_gpio_pullup_en(toggle);
+  }
+  sliderLockSleepMarker = kSliderLockSleepMagic;
+  freeink::PowerManager::deepSleep();
+}
+}  // namespace
+
+void HalGPIO::handleSliderLockWake() {
+  if (sliderLockSleepMarker != kSliderLockSleepMagic) return;
+  sliderLockSleepMarker = 0;
+  if (esp_reset_reason() != ESP_RST_DEEPSLEEP) return;
+
+  const int8_t togglePin = BoardConfig::ACTIVE.input.toggleSwitch;
+  if (togglePin < 0) return;
+  const auto cause = esp_sleep_get_wakeup_cause();
+  bool sliderWake = cause == ESP_SLEEP_WAKEUP_EXT0;
+  if (cause == ESP_SLEEP_WAKEUP_EXT1) {
+    sliderWake = ((esp_sleep_get_ext1_wakeup_status() >> togglePin) & 1ULL) != 0;
+  }
+  // A power-button wake (only possible while unlocked) boots normally.
+  if (!sliderWake) return;
+
+  // GPIO holds from the previous sleep (rails, SD bus, panel RESET) are still latched,
+  // so nothing needs powering down again before re-entering sleep.
+  deepSleepWithSliderLock(readSliderLockedDebounced(togglePin));
 }
 
 void HalGPIO::begin() {
@@ -263,7 +330,7 @@ HalGPIO::MotionGesture HalGPIO::readMotionGesture(const uint8_t orientation, con
   return MotionGesture::None;
 }
 
-void HalGPIO::startDeepSleep(const bool wakeOnToggle) {
+void HalGPIO::prepareDeepSleepRails() {
   const auto& power = BoardConfig::ACTIVE.power;
   if (power.latch0 >= 0) {
     const auto pin = static_cast<gpio_num_t>(power.latch0);
@@ -273,6 +340,24 @@ void HalGPIO::startDeepSleep(const bool wakeOnToggle) {
     gpio_hold_en(pin);
   }
   freeink::PowerManager::powerDownRailsForSleep();
+}
+
+void HalGPIO::startSliderLockDeepSleep() {
+  const int8_t togglePin = BoardConfig::ACTIVE.input.toggleSwitch;
+  if (togglePin < 0 || BoardConfig::ACTIVE.input.powerActiveHigh) {
+    startDeepSleep();
+    return;
+  }
+  prepareDeepSleepRails();
+  freeink::PowerManager::waitForPowerButtonRelease();
+  const bool locked = readSliderLockedDebounced(togglePin);
+  INX_SERIAL.printf("[PICCO][SLIDER-LOCK] deep sleep %s\n", locked ? "locked" : "unlocked");
+  INX_SERIAL.flush();
+  deepSleepWithSliderLock(locked);
+}
+
+void HalGPIO::startDeepSleep(const bool wakeOnToggle) {
+  prepareDeepSleepRails();
   if (wakeOnToggle && hasToggleSwitch() && !BoardConfig::ACTIVE.input.powerActiveHigh) {
     const int8_t powerPin = BoardConfig::ACTIVE.input.power;
     const int8_t togglePin = BoardConfig::ACTIVE.input.toggleSwitch;

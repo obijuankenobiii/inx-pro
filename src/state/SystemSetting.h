@@ -243,6 +243,8 @@ class SystemSetting {
     PICCO_TOGGLE_POWER = 1,
     PICCO_TOGGLE_DARK_MODE = 2,
     PICCO_TOGGLE_FLICK_PAGE = 3,
+    /** Slider down locks the power button so it cannot wake the device from sleep. */
+    PICCO_TOGGLE_LOCK = 4,
     PICCO_TOGGLE_MODE_COUNT
   };
 
