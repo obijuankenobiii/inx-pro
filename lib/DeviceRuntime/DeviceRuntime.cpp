@@ -127,9 +127,8 @@ void poll(HalGPIO& gpio, const std::function<void()>& enterDeepSleep) {
       INX_SERIAL.printf("[INPUT][FLICK-SWITCH] %s\n", switchOn ? "on" : "off");
       break;
     case SystemSetting::PICCO_TOGGLE_LOCK:
-      // The lock only matters during sleep; awake, the frontlight keeps its normal controls.
-      INX_SERIAL.printf("[INPUT][LOCK-SWITCH] %s\n", switchOn ? "locked" : "unlocked");
-      break;
+      // Awake, Lock mode is a light switch; the slider position only becomes the lock
+      // when the device goes to sleep (down/on = locked, see startDeepSleep()).
     case SystemSetting::PICCO_TOGGLE_LIGHT:
     default:
       if (switchOn) {

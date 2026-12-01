@@ -131,7 +131,8 @@ std::vector<SettingInfo> buildSystemSettings() {
                                        GroupType::BUTTONS));
 #if FREEINK_DEVICE_PICCO
   settings.push_back(SettingInfo::Enum("Toggle", &SystemSetting::piccoToggleMode,
-                                       {"Light", "Power", "Dark mode", "Flick to turn", "Lock"}, GroupType::BUTTONS));
+                                       {"Light", "Power", "Dark mode", "Flick to turn", "Light + Lock"},
+                                       GroupType::BUTTONS));
 #endif
 
   settings.push_back(SettingInfo::Separator("Actions", GroupType::DEVICE_ACTIONS));
