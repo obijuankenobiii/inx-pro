@@ -23,3 +23,4 @@ class TodaysReading final {
   GfxRenderer& renderer_;
   mutable uint64_t renderedKey_ = 0;
 };
+

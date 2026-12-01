@@ -12,7 +12,7 @@ namespace HomeTheme {
 namespace {
 
 constexpr char kThemeFile[] = "/.system/home_themes.bin";
-constexpr uint8_t kVersion = 35;
+constexpr uint8_t kVersion = 36;
 constexpr uint8_t kSleepThemesVersion = 27;
 constexpr uint8_t kDescriptionOptionsVersion = 17;
 constexpr uint8_t kRecentOptionsVersion = 18;
@@ -27,6 +27,7 @@ constexpr uint8_t kImageCropAnchorVersion = 32;
 constexpr uint8_t kSleepScreenModeVersion = 33;
 constexpr uint8_t kSleepSettingsVersion = 34;
 constexpr uint8_t kShortcutItemsVersion = 35;
+constexpr uint8_t kTodaysReadingStyleVersion = 36;
 constexpr uint8_t kBookDetailsOptionsVersion = 20;
 constexpr uint8_t kLegacyFavoriteIconOptionVersion = 20;
 constexpr uint8_t kVersionBeforeRecentRatingOptions = 21;
@@ -184,7 +185,7 @@ void ensureLoaded() {
 
 bool validLayout(const uint8_t value) { return value <= static_cast<uint8_t>(Layout::OneByFourThirdBottom30); }
 
-bool validWidget(const uint8_t value) { return value <= static_cast<uint8_t>(Widget::Image); }
+bool validWidget(const uint8_t value) { return value <= static_cast<uint8_t>(Widget::TodaysStat); }
 
 bool validBorder(const uint8_t value) {
   return value <= static_cast<uint8_t>(Border::Thick);
@@ -313,7 +314,7 @@ void load() {
        version != kSleepThemesVersion && version != kStreakCompactVersion && version != kImagePathsVersion &&
        version != kImageCropToFillVersion &&
        version != kImagePaddingVersion && version != kImageCropAnchorVersion &&
-       version != kSleepScreenModeVersion && version != kSleepSettingsVersion &&
+       version != kSleepScreenModeVersion && version != kSleepSettingsVersion && version != kShortcutItemsVersion &&
        version != kVersion) || storedCount == 0 ||
       storedCount > kMaxThemes) {
     file.close();
@@ -495,6 +496,15 @@ void load() {
       serialization::readPod(file, theme.streakCompact[i]);
       theme.streakCompact[i] = theme.streakCompact[i] != 0 ? 1 : 0;
     }
+    for (TodaysReadingStyle& style : theme.todaysReadingStyles) {
+      if (version < kTodaysReadingStyleVersion) {
+        style = TodaysReadingStyle::Activity;
+        continue;
+      }
+      uint8_t value = 0;
+      serialization::readPod(file, value);
+      style = TodaysReadingStyle::Activity;
+    }
     for (int i = 0; i < 4; ++i) {
       if (version < kHeatmapViewVersion) {
         theme.heatmapViews[i] = HeatmapView::Weekly;
@@ -592,6 +602,7 @@ void load() {
       for (uint8_t& value : theme.carouselFullHeight) value = 0;
       for (uint8_t& value : theme.statisticsSummary) value = 1;
       for (uint8_t& value : theme.streakCompact) value = 0;
+      for (TodaysReadingStyle& style : theme.todaysReadingStyles) style = TodaysReadingStyle::Activity;
       for (HeatmapView& view : theme.heatmapViews) view = HeatmapView::Weekly;
       setDefaultLibraryFolders(theme);
     }
@@ -706,6 +717,9 @@ bool save() {
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.carouselFullHeight[i]);
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.statisticsSummary[i]);
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.streakCompact[i]);
+    for (const TodaysReadingStyle style : theme.todaysReadingStyles) {
+      serialization::writePod(file, static_cast<uint8_t>(style));
+    }
     for (const HeatmapView view : theme.heatmapViews) {
       serialization::writePod(file, static_cast<uint8_t>(view));
     }
@@ -1128,6 +1142,18 @@ void updateStreakCompact(const int index, const bool sleepMode, const uint8_t* v
   save();
 }
 
+void setTodaysReadingStyles(const int index, const bool sleepMode, const TodaysReadingStyle* values) {
+  ensureLoaded();
+  Theme* themeList = sleepMode ? sleepThemes : themes;
+  const int themeCountValue = sleepMode ? sleepThemeCount : themeCount;
+  if (values == nullptr || index < 0 || index >= themeCountValue) return;
+  for (int slot = 0; slot < 4; ++slot) {
+    themeList[index].todaysReadingStyles[slot] =
+        values[slot] == TodaysReadingStyle::Activity ? values[slot] : TodaysReadingStyle::Activity;
+  }
+  save();
+}
+
 void setImageSettings(const int index, const bool sleepMode, const char (*paths)[128], const uint8_t* cropToFill,
                       const uint8_t* padding, const uint8_t* cropAnchorX, const uint8_t* cropAnchorY) {
   ensureLoaded();
@@ -1293,6 +1319,8 @@ const char* widgetLabel(const Widget widget) {
       return "Humidity";
     case Widget::TodaysReading:
       return "Today's Reading";
+    case Widget::TodaysStat:
+      return "Today's Stat";
     case Widget::Favorites:
       return "Favorite Carousel";
     case Widget::Heatmap:
@@ -1369,6 +1397,8 @@ const char* heatmapViewLabel(const HeatmapView view) {
       return "Weekly";
   }
 }
+
+const char* todaysReadingStyleLabel(const TodaysReadingStyle /*style*/) { return "Activity"; }
 
 int slotCount(const Layout layout) {
   return layout == Layout::TwoByTwo || layout == Layout::OneByOne || layout == Layout::OneByFour ||

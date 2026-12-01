@@ -43,6 +43,7 @@ constexpr int kHomeThemesPerPage = 6;
 
 constexpr int kThemeContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
 constexpr int kThemeModeListGap = SettingsListLayout::kHeaderToContentGap + 5;
+constexpr int kWidgetPopupOffsetY = -50;
 
 int modeTextTopPadding(const GfxRenderer& renderer, const int font) {
   return std::max(0, kModePadding - renderer.text.getFontTopInset(font));
@@ -142,6 +143,10 @@ bool supportsDescriptionSettings(const HomeTheme::Widget widget) {
 
 bool supportsStatisticsSettings(const HomeTheme::Widget widget) {
   return widget == HomeTheme::Widget::Statistics;
+}
+
+bool supportsTodaysReadingSettings(const HomeTheme::Widget widget) {
+  return widget == HomeTheme::Widget::TodaysReading || widget == HomeTheme::Widget::TodaysStat;
 }
 
 bool supportsStreaksSettings(const HomeTheme::Widget widget) {
@@ -440,7 +445,7 @@ int widgetOptionCount(const HomeTheme::Layout layout, const bool sleepTheme) {
 #if FREEINK_DEVICE_STICKY
       HomeTheme::Widget::Humidity,
 #endif
-      HomeTheme::Widget::TodaysReading, HomeTheme::Widget::Favorites, HomeTheme::Widget::Heatmap,
+      HomeTheme::Widget::TodaysReading, HomeTheme::Widget::TodaysStat, HomeTheme::Widget::Favorites, HomeTheme::Widget::Heatmap,
       HomeTheme::Widget::Library, HomeTheme::Widget::Statistics, HomeTheme::Widget::Streaks,
       HomeTheme::Widget::Image,
   };
@@ -481,6 +486,7 @@ HomeTheme::Widget widgetOptionAt(const HomeTheme::Layout layout, const bool slee
       HomeTheme::Widget::Humidity,
 #endif
     HomeTheme::Widget::TodaysReading,
+    HomeTheme::Widget::TodaysStat,
     HomeTheme::Widget::Favorites,
     HomeTheme::Widget::Heatmap,
     HomeTheme::Widget::Library,
@@ -1162,6 +1168,12 @@ void ThemePickerActivity::renderWidgetPicker() {
       renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
       renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
     }
+    if (supportsTodaysReadingSettings(widgets_[slot])) {
+      const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
+      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
+      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
+      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+    }
     if (supportsStreaksSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
       renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
@@ -1324,10 +1336,24 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
       break;
 #endif
     case HomeTheme::Widget::TodaysReading:
-      todaysReading_.preview(x, y, width, height, compactWidgetLayout, compact20,
+      todaysReading_.preview(x, y, width, height,
+                             layout_ == HomeTheme::Layout::OneByThree ||
+                                 (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, layoutSlot) < 40) ||
+                                 (isFourStackLayout(layout_) && fourStackRowPercent(layout_, layoutSlot) < 40),
+                             compact20,
                              layout_ == HomeTheme::Layout::OneByThree ||
                                  (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, layoutSlot) == 30) ||
                                  (isFourStackLayout(layout_) && fourStackRowPercent(layout_, layoutSlot) == 30));
+      break;
+    case HomeTheme::Widget::TodaysStat:
+      todaysStat_.preview(x, y, width, height,
+                          layout_ == HomeTheme::Layout::OneByThree ||
+                              (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, layoutSlot) < 40) ||
+                              (isFourStackLayout(layout_) && fourStackRowPercent(layout_, layoutSlot) < 40),
+                          compact20,
+                          layout_ == HomeTheme::Layout::OneByThree ||
+                              (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, layoutSlot) == 30) ||
+                              (isFourStackLayout(layout_) && fourStackRowPercent(layout_, layoutSlot) == 30));
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.preview(x, y, width, height, compactWidgetLayout,
@@ -1421,7 +1447,7 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
 
 void ThemePickerActivity::renderWidgetPopup() {
   const int options = widgetOptionCount(layout_, editingSleep_);
-  const int contentTop = SubPage::header(renderer, "Choose widget") + kThemeModeListGap;
+  const int contentTop = SubPage::header(renderer, "Choose widget") + kThemeModeListGap + kWidgetPopupOffsetY;
   const WidgetGridBounds box = widgetGridBounds(renderer, contentTop);
   const int font = systemFontId();
 
@@ -1530,6 +1556,7 @@ void ThemePickerActivity::editTheme() {
     carouselFullHeight_[i] = theme.carouselFullHeight[i];
     statisticsSummary_[i] = theme.statisticsSummary[i];
     streakCompact_[i] = theme.streakCompact[i];
+    todaysReadingStyles_[i] = theme.todaysReadingStyles[i];
     carouselLabelColors_[i] = theme.carouselLabelColors[i];
     carouselShadowStyles_[i] = theme.carouselShadowStyles[i];
     heatmapViews_[i] = theme.heatmapViews[i];
@@ -1579,6 +1606,9 @@ void ThemePickerActivity::editTheme() {
     for (uint8_t& value : carouselFullHeight_) value = 0;
     for (uint8_t& value : statisticsSummary_) value = 1;
     for (uint8_t& value : streakCompact_) value = 0;
+    for (HomeTheme::TodaysReadingStyle& style : todaysReadingStyles_) {
+      style = HomeTheme::TodaysReadingStyle::Activity;
+    }
     for (HomeTheme::CarouselLabelColor& color : carouselLabelColors_) color = HomeTheme::CarouselLabelColor::Black;
     for (HomeTheme::CarouselShadowStyle& style : carouselShadowStyles_) {
       style = HomeTheme::CarouselShadowStyle::None;
@@ -1630,6 +1660,7 @@ void ThemePickerActivity::initializeNewThemeEditor() {
     carouselFullHeight_[i] = 0;
     statisticsSummary_[i] = 1;
     streakCompact_[i] = 0;
+    todaysReadingStyles_[i] = HomeTheme::TodaysReadingStyle::Activity;
     heatmapViews_[i] = HomeTheme::HeatmapView::Weekly;
     imagePaths_[i][0] = '\0';
     imageCropToFill_[i] = 0;
@@ -1815,6 +1846,7 @@ void ThemePickerActivity::promoteSelectedOneByOneWidget() {
   std::swap(carouselFullHeight_[0], carouselFullHeight_[selectedSlot]);
   std::swap(statisticsSummary_[0], statisticsSummary_[selectedSlot]);
   std::swap(streakCompact_[0], streakCompact_[selectedSlot]);
+  std::swap(todaysReadingStyles_[0], todaysReadingStyles_[selectedSlot]);
   std::swap(carouselLabelColors_[0], carouselLabelColors_[selectedSlot]);
   std::swap(carouselShadowStyles_[0], carouselShadowStyles_[selectedSlot]);
   std::swap(heatmapViews_[0], heatmapViews_[selectedSlot]);
@@ -1841,6 +1873,7 @@ void ThemePickerActivity::saveEditorState() {
                              recentRatings_, carouselProgress_, carouselFullHeight_, statisticsSummary_, libraryFolders_,
                              HomeTheme::slotCount(layout_));
       HomeTheme::updateStreakCompact(selected_, true, streakCompact_);
+      HomeTheme::setTodaysReadingStyles(selected_, true, todaysReadingStyles_);
       HomeTheme::setImageSettings(selected_, true, imagePaths_, imageCropToFill_, imagePadding_, imageCropAnchorX_,
                                   imageCropAnchorY_);
       HomeTheme::setSleepSettings(selected_, sleepScreenMode_, SETTINGS.sleepCustomBmp, SETTINGS.sleepImageQuality);
@@ -1853,6 +1886,7 @@ void ThemePickerActivity::saveEditorState() {
                         recentRatings_, carouselProgress_, carouselFullHeight_, statisticsSummary_, libraryFolders_,
                         HomeTheme::slotCount(layout_));
       HomeTheme::updateStreakCompact(selected_, false, streakCompact_);
+      HomeTheme::setTodaysReadingStyles(selected_, false, todaysReadingStyles_);
       HomeTheme::setImageSettings(selected_, false, imagePaths_, imageCropToFill_, imagePadding_, imageCropAnchorX_,
                                   imageCropAnchorY_);
       HomeTheme::setShortcutItems(selected_, false, shortcutItems_);
@@ -1880,6 +1914,7 @@ void ThemePickerActivity::commitEditor() {
     if (index >= 0) {
       selected_ = index;
       HomeTheme::updateStreakCompact(selected_, editingSleep_, streakCompact_);
+      HomeTheme::setTodaysReadingStyles(selected_, editingSleep_, todaysReadingStyles_);
       HomeTheme::setImageSettings(selected_, editingSleep_, imagePaths_, imageCropToFill_, imagePadding_,
                                   imageCropAnchorX_, imageCropAnchorY_);
       if (editingSleep_) {
@@ -1894,6 +1929,7 @@ void ThemePickerActivity::commitEditor() {
                            recentAuthors_, recentProgress_, recentRatings_, carouselProgress_, carouselFullHeight_,
                            statisticsSummary_, libraryFolders_, HomeTheme::slotCount(layout_));
     HomeTheme::updateStreakCompact(selected_, true, streakCompact_);
+    HomeTheme::setTodaysReadingStyles(selected_, true, todaysReadingStyles_);
     HomeTheme::setImageSettings(selected_, true, imagePaths_, imageCropToFill_, imagePadding_, imageCropAnchorX_,
                                 imageCropAnchorY_);
     HomeTheme::setSleepSettings(selected_, sleepScreenMode_, SETTINGS.sleepCustomBmp, SETTINGS.sleepImageQuality);
@@ -1905,6 +1941,7 @@ void ThemePickerActivity::commitEditor() {
                      recentProgress_, recentRatings_, carouselProgress_, carouselFullHeight_, statisticsSummary_,
                      libraryFolders_, HomeTheme::slotCount(layout_));
     HomeTheme::updateStreakCompact(selected_, false, streakCompact_);
+    HomeTheme::setTodaysReadingStyles(selected_, false, todaysReadingStyles_);
     HomeTheme::setImageSettings(selected_, false, imagePaths_, imageCropToFill_, imagePadding_, imageCropAnchorX_,
                                 imageCropAnchorY_);
     HomeTheme::setShortcutItems(selected_, false, shortcutItems_);
@@ -2061,6 +2098,18 @@ void ThemePickerActivity::openStatisticsSettings(const int slot) {
         carouselStyles_[slot] = lineChart ? HomeTheme::CarouselStyle::Left : HomeTheme::CarouselStyle::Centered;
         statisticsSummary_[slot] = showSummary ? 1 : 0;
         statisticsSettingsFinished_ = true;
+      },
+      [] {}));
+}
+
+void ThemePickerActivity::openTodaysReadingSettings(const int slot) {
+  widgetSlot_ = slot;
+  todaysReadingSettingsFinished_ = false;
+  enterNewActivity(new BaseTodaysReadingActivity(
+      renderer, mappedInput, todaysReadingStyles_[slot],
+      [this, slot](const HomeTheme::TodaysReadingStyle style) {
+        todaysReadingStyles_[slot] = style;
+        todaysReadingSettingsFinished_ = true;
       },
       [] {}));
 }
@@ -2395,7 +2444,8 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
     }
     if (widgetPopup_) {
       const int options = widgetOptionCount(layout_, editingSleep_);
-      const WidgetGridBounds box = widgetGridBounds(renderer, kThemeContentTop + kThemeModeListGap);
+      const WidgetGridBounds box =
+          widgetGridBounds(renderer, kThemeContentTop + kThemeModeListGap + kWidgetPopupOffsetY);
       if (!inside(x, y, box.x, box.y, box.width, box.height)) {
         widgetPopup_ = false;
         render();
@@ -2596,6 +2646,13 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
         if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
           openStatisticsSettings(slot);
+          return;
+        }
+      }
+      if (supportsTodaysReadingSettings(widgets_[slot])) {
+        const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
+        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+          openTodaysReadingSettings(slot);
           return;
         }
       }

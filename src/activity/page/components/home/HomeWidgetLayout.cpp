@@ -168,6 +168,13 @@ bool useOneByTwoWidgetLayout(const HomeTheme::Layout layout, const int slot) {
   return isCompactLayout(layout) && !isHalfStack50Row(layout, slot);
 }
 
+bool todaysReadingUsesCompactLayout(const HomeTheme::Layout layout, const int slot) {
+  if (layout == HomeTheme::Layout::OneByThree) return true;
+  if (isHalfStackLayout(layout)) return halfStackRowPercent(layout, slot) < 40;
+  if (isFourStackLayout(layout)) return fourStackRowPercent(layout, slot) < 40;
+  return false;
+}
+
 bool useLargeCenterCarousel(const HomeTheme::Theme& theme, const int slot,
                             const HomeTheme::CarouselStyle style) {
   if (style != HomeTheme::CarouselStyle::Centered) return false;
@@ -199,6 +206,7 @@ HomeWidgetLayout::HomeWidgetLayout(GfxRenderer& renderer)
       humidity_(renderer),
       imageWidget_(renderer),
       todaysReading_(renderer),
+      todaysStat_(renderer),
       weeklyStatistics_(renderer),
       streaks_(renderer),
       favorites_(renderer),
@@ -280,6 +288,7 @@ bool HomeWidgetLayout::needsRefresh(const HomeTheme::Theme& theme) const {
     if (theme.widgets[slot] == HomeTheme::Widget::Humidity && humidity_.needsRefresh()) return true;
 #endif
     if (theme.widgets[slot] == HomeTheme::Widget::TodaysReading && todaysReading_.needsRefresh()) return true;
+    if (theme.widgets[slot] == HomeTheme::Widget::TodaysStat && todaysStat_.needsRefresh()) return true;
     if (theme.widgets[slot] == HomeTheme::Widget::Heatmap && heatmap_.needsRefresh(HomeTheme::HeatmapView::Monthly))
       return true;
     if (theme.widgets[slot] == HomeTheme::Widget::Streaks && streaks_.needsRefresh()) return true;
@@ -523,10 +532,18 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
     case HomeTheme::Widget::Humidity: humidity_.render(bounds.x, bounds.y, bounds.width, bounds.height); break;
 #endif
     case HomeTheme::Widget::TodaysReading:
-      todaysReading_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout, mostCompactRow,
+      todaysReading_.render(bounds.x, bounds.y, bounds.width, bounds.height,
+                            todaysReadingUsesCompactLayout(theme.layout, slot), mostCompactRow,
                             theme.layout == HomeTheme::Layout::OneByThree ||
                                 (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
                                 (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30));
+      break;
+    case HomeTheme::Widget::TodaysStat:
+      todaysStat_.render(bounds.x, bounds.y, bounds.width, bounds.height,
+                         todaysReadingUsesCompactLayout(theme.layout, slot), mostCompactRow,
+                         theme.layout == HomeTheme::Layout::OneByThree ||
+                             (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
+                             (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30));
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout,

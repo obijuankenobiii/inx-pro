@@ -16,6 +16,7 @@
 #include "../widget/Shortcut.h"
 #include "../widget/Temperature.h"
 #include "../widget/TodaysReading.h"
+#include "../widget/TodaysStat.h"
 #include "../widget/WeeklyStatistics.h"
 #include "../widget/Streaks.h"
 #include "state/HomeTheme.h"
@@ -124,6 +125,7 @@ class HomeWidgetLayout final {
   Humidity humidity_;
   ImageWidget imageWidget_;
   TodaysReading todaysReading_;
+  TodaysStat todaysStat_;
   WeeklyStatistics weeklyStatistics_;
   Streaks streaks_;
   Favorites favorites_;

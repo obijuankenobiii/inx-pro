@@ -400,3 +400,4 @@ bool TodaysReading::needsRefresh() const {
                        static_cast<uint64_t>(status.readingTimeMs / 60000ULL) * 10ULL + status.goalMinutes;
   return key != renderedKey_;
 }
+

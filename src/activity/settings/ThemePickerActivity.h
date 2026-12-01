@@ -6,6 +6,7 @@
 #include "activity/ActivityWithSubactivity.h"
 #include "activity/settings/BaseDescriptionActivity.h"
 #include "activity/settings/BaseStatisticsActivity.h"
+#include "activity/settings/BaseTodaysReadingActivity.h"
 #include "activity/settings/BaseStreaksActivity.h"
 #include "activity/settings/SleepImagePickerActivity.h"
 #include "activity/settings/SleepWallpaperActivity.h"
@@ -23,6 +24,7 @@
 #include "activity/page/components/widget/Humidity.h"
 #include "activity/page/components/widget/ImageWidget.h"
 #include "activity/page/components/widget/TodaysReading.h"
+#include "activity/page/components/widget/TodaysStat.h"
 #include "activity/page/components/widget/Favorites.h"
 #include "activity/page/components/widget/Heatmap.h"
 #include "activity/page/components/widget/Library.h"
@@ -39,7 +41,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
       : ActivityWithSubactivity("ThemePicker", renderer, mappedInput), carousel_(renderer), shortcut_(renderer),
         clock_(renderer), calendar_(renderer), recent_(renderer), temperature_(renderer),
         humidity_(renderer), todaysReading_(renderer),
-        favorites_(renderer), heatmap_(renderer), library_(renderer), description_(renderer), recentGrid_(renderer),
+        todaysStat_(renderer), favorites_(renderer), heatmap_(renderer), library_(renderer), description_(renderer), recentGrid_(renderer),
         flow_(renderer), weeklyStatistics_(renderer), streaks_(renderer), imageWidget_(renderer),
         homeWidgetLayout_(renderer),
         onBack_(std::move(onBack)), openSleepTheme_(openSleepTheme) {}
@@ -75,6 +77,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   uint8_t carouselFullHeight_[4] = {};
   uint8_t statisticsSummary_[4] = {};
   uint8_t streakCompact_[4] = {};
+  HomeTheme::TodaysReadingStyle todaysReadingStyles_[4] = {};
   HomeTheme::CarouselLabelColor carouselLabelColors_[4] = {};
   HomeTheme::CarouselShadowStyle carouselShadowStyles_[4] = {};
   HomeTheme::HeatmapView heatmapViews_[4] = {};
@@ -106,6 +109,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   bool librarySettingsFinished_ = false;
   bool descriptionSettingsFinished_ = false;
   bool statisticsSettingsFinished_ = false;
+  bool todaysReadingSettingsFinished_ = false;
   bool streaksSettingsFinished_ = false;
   bool imageSettingsFinished_ = false;
   bool shortcutSettingsFinished_ = false;
@@ -130,6 +134,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   Temperature temperature_;
   Humidity humidity_;
   TodaysReading todaysReading_;
+  TodaysStat todaysStat_;
   Favorites favorites_;
   Heatmap heatmap_;
   LibraryWidget library_;
@@ -194,6 +199,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   void activateSleepTheme(int index);
   void applySelectedSleepScreenMode();
   void openStatisticsSettings(int slot);
+  void openTodaysReadingSettings(int slot);
   void openStreaksSettings(int slot);
   void renderBorderPopup();
   void moveWidgetPopupSelection(int delta);

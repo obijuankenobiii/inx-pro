@@ -1138,6 +1138,8 @@ void EpubActivity::onEnter() {
   readerSuggestionLabel_.clear();
   btnBindings_.reset();
   epub->setupCacheDir();
+  // Load the per-book touch state after the cache directory is initialized.
+  loadReaderTouchSetting();
   if (!readerLayoutMutex_) readerLayoutMutex_ = xSemaphoreCreateMutex();
 
   syncSettingsFromGlobalIfNeeded();
@@ -1929,6 +1931,7 @@ void EpubActivity::onExit() {
 
   if (epub) {
     saveBookStats();
+    saveReaderTouchSetting();
 
     if (section) {
       float spineProgress = static_cast<float>(section->currentPage) / static_cast<float>(section->pageCount);
@@ -3618,7 +3621,6 @@ void EpubActivity::loadBookSettings() {
   if (epub) {
     FontManager::scanSDFonts("/fonts");
     bool loaded = bookSettings.loadFromFile(epub->getCachePath());
-    loadReaderTouchSetting();
     if (!loaded) {
       READER_PRESETS.applyToBook(READER_PRESETS.defaultPresetIndex(), bookSettings);
 

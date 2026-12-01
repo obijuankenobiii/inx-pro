@@ -59,6 +59,7 @@ enum class Widget : uint8_t {
   Statistics = 17,
   Streaks = 18,
   Image = 19,
+  TodaysStat = 20,
 };
 
 enum class ShortcutItem : uint8_t {
@@ -100,6 +101,10 @@ enum class CarouselShadowStyle : uint8_t {
   Gray = 2,
 };
 
+enum class TodaysReadingStyle : uint8_t {
+  Activity = 0,
+};
+
 enum class Border : uint8_t {
   None = 0,
   Subtle = 1,
@@ -129,6 +134,7 @@ struct Theme {
   uint8_t carouselFullHeight[4];
   uint8_t statisticsSummary[4];
   uint8_t streakCompact[4];
+  TodaysReadingStyle todaysReadingStyles[4];
   HeatmapView heatmapViews[4];
   char libraryFolders[4][3][128];
   char imagePaths[4][128];
@@ -206,6 +212,7 @@ void updateSleepAt(int index, Layout layout, const Widget* widgets, const Border
                    const uint8_t* carouselFullHeight, const uint8_t* statisticsSummary,
                    const char (*libraryFolders)[3][128], int slotCount);
 void updateStreakCompact(int index, bool sleepMode, const uint8_t* values);
+void setTodaysReadingStyles(int index, bool sleepMode, const TodaysReadingStyle* values);
 bool removeSleep(int index);
 bool remove(int index);
 bool rename(int index, const char* name);
@@ -221,6 +228,7 @@ const char* carouselLabelColorLabel(CarouselLabelColor color);
 const char* carouselShadowStyleLabel(CarouselShadowStyle style);
 CarouselStyle defaultCarouselStyle(Widget widget);
 const char* heatmapViewLabel(HeatmapView view);
+const char* todaysReadingStyleLabel(TodaysReadingStyle style);
 int slotCount(Layout layout);
 
 }
