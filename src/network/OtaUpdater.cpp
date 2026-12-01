@@ -258,13 +258,23 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdateWorker() {
 
   latestVersion = doc["tag_name"].as<std::string>();
 
+  // Each device must name its own release asset: falling back to another board's
+  // image would flash firmware built for different hardware.
   constexpr const char* expectedAssetName =
 #if FREEINK_DEVICE_STICKY
       "sticky.bin";
 #elif FREEINK_DEVICE_LILYGO
       "t5s3.bin";
-#else
+#elif FREEINK_DEVICE_X4PRO
       "x4pro.bin";
+#elif FREEINK_DEVICE_MURPHY_M4
+      "murphy_m4.bin";
+#elif FREEINK_DEVICE_PICCO && INX_PICCO_RECOVERY_LAYOUT
+      "picco-recovery.bin";
+#elif FREEINK_DEVICE_PICCO
+      "picco.bin";
+#else
+#error "OtaUpdater: no release asset name for this device"
 #endif
 
   for (int i = 0; i < doc["assets"].size(); i++) {
