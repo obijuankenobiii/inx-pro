@@ -2406,7 +2406,7 @@ uint32_t EpubActivity::preparedPageRenderSignature() {
   hash = addPreparedPageSignature(hash, static_cast<uint32_t>(bookSettings.darkMode));
   hash = addPreparedPageSignature(hash, static_cast<uint32_t>(READER_SETTINGS.readerImageGrayscale));
   hash = addPreparedPageSignature(hash, static_cast<uint32_t>(READER_SETTINGS.textAntiAliasing));
-  hash = addPreparedPageSignature(hash, static_cast<uint32_t>(READER_SETTINGS.getRefreshFrequency()));
+  hash = addPreparedPageSignature(hash, static_cast<uint32_t>(refreshFrequencyPages()));
   return hash;
 }
 
@@ -2504,7 +2504,7 @@ bool EpubActivity::composePreparedForwardPage() {
   const bool hasImages = pageHasImages;
   const bool hasLargeImage =
       hasImages && pageImageFootprintAtLeastHalfScreen(*page, renderer, info.totalMarginLeft, info.totalMarginTop);
-  const int refreshFrequency = READER_SETTINGS.getRefreshFrequency();
+  const int refreshFrequency = refreshFrequencyPages();
   const bool smartImageRefreshEnabled =
       READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH && !isBookmarking && !annUi_.isActive();
   const bool smartRefreshAfterQualityImage = lastPageHadHighQualityImage;
@@ -3636,8 +3636,14 @@ void EpubActivity::loadBookSettings() {
 
     LanguageManager::setBookLanguage("");
     renderer.setDarkMode(bookSettings.darkMode != 0);
-    pagesUntilFullRefresh = READER_SETTINGS.getRefreshFrequency();
+    pagesUntilFullRefresh = refreshFrequencyPages();
   }
+}
+
+int EpubActivity::refreshFrequencyPages() const {
+  // Refresh Frequency is a reader-wide setting. Do not let a custom book
+  // profile's default Off value suppress the selected global cadence.
+  return READER_SETTINGS.getRefreshFrequency();
 }
 
 /**
@@ -3730,6 +3736,7 @@ void EpubActivity::applyBookSettings() {
   setupOrientation();
 
   bookSettings.normalize();
+  pagesUntilFullRefresh = refreshFrequencyPages();
 
   LanguageManager::setBookLanguage("");
   const int targetFontId = bookSettings.getReaderFontId();

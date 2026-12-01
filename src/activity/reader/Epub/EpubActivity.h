@@ -362,6 +362,7 @@ class EpubActivity final : public ActivityWithSubactivity {
 
   void saveBookSettings();
   void loadBookSettings();
+  int refreshFrequencyPages() const;
   void saveReaderTouchSetting();
   void loadReaderTouchSetting();
 

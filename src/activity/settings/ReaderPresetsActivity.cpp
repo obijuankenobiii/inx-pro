@@ -522,6 +522,19 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
     return;
   }
 
+  if (mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
+    if (selectorOnCommit_) {
+      selectorOnCommit_(actionSelectorSel_);
+    }
+    actionSelectorOpen_ = false;
+    if (embedded_) {
+      updateRequired_ = true;
+    } else {
+      render();
+    }
+    return;
+  }
+
   if (mappedInput.hasTouch()) {
     float tapNx = 0.0f, tapNy = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
