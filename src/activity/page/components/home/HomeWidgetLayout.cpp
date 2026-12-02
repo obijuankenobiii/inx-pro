@@ -84,21 +84,13 @@ void halfStackRowHeights(const HomeTheme::Layout layout, const int areaH, const 
 
 
 
-  const int smallestPercent = std::min({halfStackRowPercent(layout, 0), halfStackRowPercent(layout, 1),
-                                        halfStackRowPercent(layout, 2)});
-  int largeRowCount = 0;
-  for (int index = 0; index < 3; ++index) {
-    if (halfStackRowPercent(layout, index) > smallestPercent) ++largeRowCount;
-  }
-
   int remainingInset = bottomInset;
-  int remainingLargeRows = largeRowCount;
+  int remainingRows = 3;
   for (int index = 0; index < 3; ++index) {
-    if (halfStackRowPercent(layout, index) <= smallestPercent) continue;
-    const int reduction = (remainingInset + remainingLargeRows - 1) / remainingLargeRows;
+    const int reduction = (remainingInset + remainingRows - 1) / remainingRows;
     heights[index] = std::max(0, heights[index] - reduction);
     remainingInset -= reduction;
-    --remainingLargeRows;
+    --remainingRows;
   }
 }
 

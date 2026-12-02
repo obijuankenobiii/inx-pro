@@ -49,6 +49,7 @@ constexpr int INITIAL_PANEL_GAP = 15;
 constexpr int CONNECTION_PANEL_GAP = 15;
 constexpr int LANDING_CARD_PADDING = 20;
 constexpr int LANDING_CARD_HEIGHT = 120;
+constexpr int LANDING_CONNECTING_CARD_HEIGHT = 120;
 constexpr int LANDING_CARD_GAP = 12;
 constexpr int LANDING_ACTION_MARGIN = 20;
 constexpr int LANDING_BUTTON_GAP = 20;
@@ -993,7 +994,7 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   const int instructionLine = renderer.text.getLineHeight(instructionFont);
   const int connectedCardHeight = LANDING_CARD_PADDING + TRANSFER_QR_SIZE +
                                   (instructionLine * 4) + 14 + LANDING_CARD_PADDING;
-  const int desiredCardHeight = state == WifiSelectionState::CONNECTING ? LIST_ITEM_HEIGHT
+  const int desiredCardHeight = state == WifiSelectionState::CONNECTING ? LANDING_CONNECTING_CARD_HEIGHT
                                                                          : connectedCardHeight;
   const int cardHeight = std::max(1, std::min(panelHeight - LANDING_CARD_PADDING, desiredCardHeight));
   const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
@@ -1005,15 +1006,11 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   if (state == WifiSelectionState::CONNECTING) {
     const std::string prefix = LanguageManager::translateText("Connecting to ");
     const int innerWidth = std::max(1, cardWidth - 2 * LANDING_CARD_PADDING);
-    const int prefixWidth = renderer.text.getWidth(bodyFont, prefix.c_str(), EpdFontFamily::REGULAR);
-    const int ssidWidth = std::max(1, innerWidth - prefixWidth);
-    const std::string ssid = renderer.text.truncate(bodyFont, selectedSSID.c_str(), ssidWidth,
-                                                    EpdFontFamily::BOLD);
-    const int totalWidth = prefixWidth + renderer.text.getWidth(bodyFont, ssid.c_str(), EpdFontFamily::BOLD);
-    const int textX = cardX + (cardWidth - totalWidth) / 2;
-    const int textY = cardY + (cardHeight - bodyLine) / 2;
-    renderer.text.render(bodyFont, textX, textY, prefix.c_str(), true, EpdFontFamily::REGULAR);
-    renderer.text.render(bodyFont, textX + prefixWidth, textY, ssid.c_str(), true, EpdFontFamily::BOLD);
+    const std::string status = prefix + selectedSSID;
+    const std::string shownStatus = renderer.text.truncate(bodyFont, status.c_str(), innerWidth,
+                                                            EpdFontFamily::REGULAR);
+    ScreenComponents::drawThreeToneLoadingIndicator(renderer, cardX + cardWidth / 2, cardY + 38);
+    renderer.text.centered(bodyFont, cardY + 82, shownStatus.c_str(), true, EpdFontFamily::REGULAR);
     mappedInput.mapLabels("« Back", "", "", "");
     return;
   }
@@ -1193,14 +1190,11 @@ void WifiSelectionActivity::renderConnecting(const int screenWidth, const int sc
 
   const int centerY = dividerY + (screenHeight - dividerY - 80) / 2;
 
-  std::string ssidInfo = selectedSSID;
-  std::string connect = "Connecting to";
-  if (ssidInfo.length() > 25) {
-    ssidInfo.replace(22, ssidInfo.length() - 22, "...");
-  }
-  renderer.text.centered(systemFontId(), centerY - 50, connect.c_str());
-  renderer.text.centered(systemFontId(), centerY - 20, ssidInfo.c_str());
-  renderer.text.centered(systemFontId(), centerY + 20, "Please wait...");
+  const std::string status = std::string(LanguageManager::translateText("Connecting to ")) + selectedSSID;
+  const std::string shownStatus = renderer.text.truncate(systemFontId(), status.c_str(), screenWidth - 40,
+                                                         EpdFontFamily::REGULAR);
+  ScreenComponents::drawThreeToneLoadingIndicator(renderer, screenWidth / 2, centerY - 28);
+  renderer.text.centered(systemFontId(), centerY + 20, shownStatus.c_str(), true, EpdFontFamily::REGULAR);
 
   const auto labels = mappedInput.mapLabels("", "", "", "");
 }

@@ -11,6 +11,7 @@
 #include <esp_heap_caps.h>
 
 #include "images/Close.h"
+#include "activity/page/navigation/Menu.h"
 #include "images/Delete.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
@@ -273,9 +274,12 @@ void KeyboardEntryActivity::loop() {
       const int tapX = std::max(0, std::min(pageWidth - 1, static_cast<int>(tapNx * pageWidth)));
       const int tapY = static_cast<int>(tapNy * pageHeight);
 
-      constexpr int closeSize = 40;
-      if (tapX >= pageWidth - PAGE_MARGIN - closeSize && tapX < pageWidth - PAGE_MARGIN && tapY >= 20 &&
-          tapY < 20 + closeSize) {
+      constexpr int closeTouchPadding = 10;
+      const int closeLeft = pageWidth - 60 - closeTouchPadding;
+      const int closeRight = pageWidth - 20 + closeTouchPadding;
+      const int closeTop = navigation::Menu::topPadding - closeTouchPadding;
+      const int closeBottom = navigation::Menu::topPadding + navigation::Menu::iconSize + closeTouchPadding;
+      if (tapX >= closeLeft && tapX < closeRight && tapY >= closeTop && tapY < closeBottom) {
         if (onCancel) onCancel();
         return;
       }
@@ -457,10 +461,11 @@ void KeyboardEntryActivity::render() const {
   const int keyFont = systemFontId();
   const int hintFont = systemFontId();
 
-  renderer.text.render(titleFont, PAGE_MARGIN, 22, title.c_str(), true, EpdFontFamily::BOLD);
-  constexpr int closeSize = 40;
-  renderer.bitmap.icon(Close, pageWidth - PAGE_MARGIN - closeSize, 20, closeSize, closeSize,
-                       BitmapRender::Orientation::None, false);
+  const int headerTop = navigation::Menu::topPadding;
+  const int headerSize = navigation::Menu::iconSize;
+  const int titleY = headerTop + (headerSize - renderer.text.getLineHeight(titleFont)) / 2 - 2;
+  renderer.text.render(titleFont, navigation::Menu::leftMargin, titleY, title.c_str(), true, EpdFontFamily::BOLD);
+  renderer.bitmap.iconScaled(Close, pageWidth - 60, headerTop, 40, 40, headerSize, headerSize);
 
   std::string displayText;
   if (isPassword) {

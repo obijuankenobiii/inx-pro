@@ -297,6 +297,7 @@ class CategorySettingsActivity final : public ActivityWithSubactivity, public na
     const int contentBottom = renderer.getScreenHeight() - navigation::Menu::bottomInset() - 10;
     itemsPerPage = (contentBottom - contentTop) / SettingsListLayout::kRowHeight;
     if (itemsPerPage < 1) itemsPerPage = 1;
+    if (SETTINGS.hiddenMenu == 0) ++itemsPerPage;
 
     groupExpanded_.fill(false);
   }

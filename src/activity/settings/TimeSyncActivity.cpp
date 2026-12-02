@@ -35,6 +35,7 @@
 #include "system/ClockTime.h"
 #include "system/NtpTimeSync.h"
 #include "system/TimeZoneAutoDetect.h"
+#include "system/ScreenComponents.h"
 
 namespace {
 constexpr int NTP_TIMEOUT_MS = 20000;
@@ -371,6 +372,15 @@ void TimeSyncActivity::render() {
     title = "Time sync failed";
   }
 
+  if (state == State::LOADING_TIMEZONES || state == State::SYNCING) {
+    const char* status = LanguageManager::translateText(message.c_str());
+    ScreenComponents::drawThreeToneLoadingIndicator(renderer, renderer.getScreenWidth() / 2, centerY - 20);
+    renderer.text.centered(systemFontId(), centerY + 24, status ? status : message.c_str(), true,
+                           EpdFontFamily::REGULAR);
+    renderer.displayBuffer();
+    return;
+  }
+
   renderer.text.centered(systemFontId(), titleY, title, true, EpdFontFamily::BOLD);
   renderer.text.centered(systemFontId(), bodyY, message.c_str(), true);
 
@@ -414,7 +424,7 @@ void TimeSyncActivity::onWifiComplete(const bool connected) {
 
 void TimeSyncActivity::startTimezoneSelection() {
   state = State::LOADING_TIMEZONES;
-  message = "Downloading complete timezone list";
+  message = "Loading timezone";
   render();
   if (!loadTimezoneOptions()) {
     state = State::FAILED;

@@ -1458,17 +1458,42 @@ void Library::center() const {
   const int bottomBarButtonCount = 3;
   const int containerWidth = std::min(screenWidth - x, bottomBar ? buttonSize * bottomBarButtonCount : buttonSize);
   const int containerHeight = bottomBar ? bottomBarHeight : buttonSize * 2 + buttonGap;
-  renderer.rectangle.fill(x, y, containerWidth, containerHeight, false);
+  if (bottomBar) renderer.rectangle.fill(x, y, containerWidth, containerHeight, false);
 
 
-  constexpr int rightCornerRestore = 4;
   if (!bottomBar) {
-    renderer.rectangle.render(x, y, containerWidth, containerHeight, true, true);
-    renderer.line.render(x + std::max(0, containerWidth - rightCornerRestore), y,
-                         x + containerWidth - 1, y, true);
-    renderer.line.render(x + std::max(0, containerWidth - rightCornerRestore), y + containerHeight - 1,
-                         x + containerWidth - 1, y + containerHeight - 1, true);
-    renderer.line.render(x, y + buttonSize, x + containerWidth, y + buttonSize, true);
+    constexpr int circleRadius = 31;
+    constexpr int circleGap = 20;
+    constexpr int controlIconSize = 30;
+    const int searchCenterX = screenWidth - navigation::Menu::leftMargin - navigation::Menu::iconSize / 2;
+    const int searchCenterY = renderer.getScreenHeight() - navigation::Menu::bottomPadding -
+                              navigation::Menu::bottomSize / 2 + 5;
+    const int searchRadius = navigation::Menu::bottomSize / 2;
+    const int refreshCenterY = searchCenterY - searchRadius - circleRadius - circleGap;
+    const int caretCenterY = refreshCenterY - circleRadius * 2 - circleGap;
+    const auto drawCircleOutline = [&](const int centerX, const int centerY) {
+      for (int dy = -circleRadius; dy <= circleRadius; ++dy) {
+        for (int dx = -circleRadius; dx <= circleRadius; ++dx) {
+          const int distance = dx * dx + dy * dy;
+          if (distance <= circleRadius * circleRadius && distance > (circleRadius - 2) * (circleRadius - 2)) {
+            renderer.drawPixel(centerX + dx, centerY + dy, true);
+          }
+        }
+      }
+    };
+
+    renderer.circle.render(searchCenterX, caretCenterY, circleRadius, true);
+    renderer.circle.render(searchCenterX, caretCenterY, circleRadius - 2, false);
+    renderer.icon.render(LibraryFilterRight, searchCenterX - kCaretIconSize / 2,
+                         caretCenterY - kCaretIconSize / 2, kCaretSourceWidth, kCaretSourceHeight,
+                         IconRender::Orientation::Rotate180, true);
+    drawCircleOutline(searchCenterX, caretCenterY);
+
+    renderer.circle.render(searchCenterX, refreshCenterY, circleRadius, true);
+    renderer.circle.render(searchCenterX, refreshCenterY, circleRadius - 2, false);
+    renderer.icon.render(Refresh, searchCenterX - kRefreshIconSize / 2, refreshCenterY - kRefreshIconSize / 2,
+                         kRefreshIconSize, kRefreshIconSize, IconRender::Orientation::None, true);
+    drawCircleOutline(searchCenterX, refreshCenterY);
   } else {
     constexpr LineRender::Style borderStyle = LineRender::Style::Dotted;
     renderer.line.render(x + buttonSize, y, x + buttonSize, y + containerHeight, true, borderStyle);
@@ -1508,20 +1533,17 @@ void Library::center() const {
                          y + (containerHeight - renderer.text.getLineHeight(paginationFont)) / 2,
                          pagination.c_str(), true, EpdFontFamily::REGULAR);
   }
-  const int caretX = x + (buttonSize - kCaretIconSize) / 2;
-  const int caretY = y + (bottomBar ? (containerHeight - kCaretIconSize) / 2
-                                    : (buttonSize - kCaretIconSize) / 2);
-  renderer.bitmap.iconScaled(LibraryFilterRight, caretX, caretY, kCaretSourceWidth, kCaretSourceHeight,
-                             kCaretIconSize, kCaretIconSize,
-                             bottomBar ? BitmapRender::Orientation::Rotate270CW : BitmapRender::Orientation::Rotate180);
   if (bottomBar) {
+    const int caretX = x + (buttonSize - kCaretIconSize) / 2;
+    const int caretY = y + (containerHeight - kCaretIconSize) / 2;
+    renderer.bitmap.iconScaled(LibraryFilterRight, caretX, caretY, kCaretSourceWidth, kCaretSourceHeight,
+                               kCaretIconSize, kCaretIconSize, BitmapRender::Orientation::Rotate270CW);
     renderer.bitmap.icon(Search, x + buttonSize + (buttonSize - kRefreshIconSize) / 2,
                          y + (containerHeight - kRefreshIconSize) / 2, kRefreshIconSize, kRefreshIconSize);
+    const int refreshX = x + buttonSize * 2 + (buttonSize - kRefreshIconSize) / 2;
+    const int refreshY = y + (containerHeight - kRefreshIconSize) / 2;
+    renderer.bitmap.icon(Refresh, refreshX, refreshY, kRefreshIconSize, kRefreshIconSize);
   }
-  const int refreshX = x + (bottomBar ? buttonSize * 2 : 0) + (buttonSize - kRefreshIconSize) / 2;
-  const int refreshY = y + (bottomBar ? (containerHeight - kRefreshIconSize) / 2
-                                      : buttonSize + buttonGap + (buttonSize - kRefreshIconSize) / 2);
-  renderer.bitmap.icon(Refresh, refreshX, refreshY, kRefreshIconSize, kRefreshIconSize);
 }
 
 bool Library::handleSidebarTap() {
@@ -1708,13 +1730,24 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
     }
     return navigation::Menu::Action::None;
   }
-  if (tapX >= x - touchPadding && tapX < x + buttonSize + touchPadding && tapY >= y &&
-      tapY < y + buttonSize) {
+  constexpr int circleRadius = 31;
+  constexpr int circleGap = 20;
+  const int searchCenterX = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize / 2;
+  const int searchCenterY = renderer.getScreenHeight() - navigation::Menu::bottomPadding -
+                            navigation::Menu::bottomSize / 2 + 5;
+  const int searchRadius = navigation::Menu::bottomSize / 2;
+  const int refreshCenterY = searchCenterY - searchRadius - circleRadius - circleGap;
+  const int caretCenterY = refreshCenterY - circleRadius * 2 - circleGap;
+  const int hitRadius = circleRadius + touchPadding;
+  const auto circleHit = [&](const int centerY) {
+    const int dx = tapX - searchCenterX;
+    const int dy = tapY - centerY;
+    return dx * dx + dy * dy <= hitRadius * hitRadius;
+  };
+  if (circleHit(caretCenterY)) {
     return navigation::Menu::Action::Filter;
   }
-  const int refreshY = y + buttonSize + buttonGap;
-  if (tapX >= x - touchPadding && tapX < x + buttonSize + touchPadding && tapY >= refreshY &&
-      tapY < refreshY + buttonSize) {
+  if (circleHit(refreshCenterY)) {
     return navigation::Menu::Action::Refresh;
   }
   return navigation::Menu::Action::None;
