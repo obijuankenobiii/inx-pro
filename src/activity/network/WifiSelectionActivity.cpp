@@ -49,7 +49,6 @@ constexpr int INITIAL_PANEL_GAP = 15;
 constexpr int CONNECTION_PANEL_GAP = 15;
 constexpr int LANDING_CARD_PADDING = 20;
 constexpr int LANDING_CARD_HEIGHT = 120;
-constexpr int LANDING_CONNECTING_CARD_HEIGHT = 120;
 constexpr int LANDING_CARD_GAP = 12;
 constexpr int LANDING_ACTION_MARGIN = 20;
 constexpr int LANDING_BUTTON_GAP = 20;
@@ -912,8 +911,7 @@ void WifiSelectionActivity::renderSavedNetworks(const int screenWidth, const int
     const std::string searching = renderer.text.truncate(
         font, searchingText, std::max(1, cardWidth - 2 * LANDING_CARD_PADDING));
     const int itemCenterY = listStartY + itemHeight / 2;
-    ScreenComponents::drawThreeToneLoadingIndicator(renderer, cardX + cardWidth / 2, itemCenterY - 16);
-    const int textY = itemCenterY + 14;
+    const int textY = itemCenterY - renderer.text.getLineHeight(font) / 2;
     renderer.text.centered(font, textY, searching.c_str());
   } else if (networks.empty()) {
     BaseCarousel::renderShadow(renderer, cardX + 4, listStartY + 4, cardWidth, itemHeight,
@@ -994,7 +992,7 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   const int instructionLine = renderer.text.getLineHeight(instructionFont);
   const int connectedCardHeight = LANDING_CARD_PADDING + TRANSFER_QR_SIZE +
                                   (instructionLine * 4) + 14 + LANDING_CARD_PADDING;
-  const int desiredCardHeight = state == WifiSelectionState::CONNECTING ? LANDING_CONNECTING_CARD_HEIGHT
+  const int desiredCardHeight = state == WifiSelectionState::CONNECTING ? LIST_ITEM_HEIGHT
                                                                          : connectedCardHeight;
   const int cardHeight = std::max(1, std::min(panelHeight - LANDING_CARD_PADDING, desiredCardHeight));
   const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
@@ -1009,8 +1007,8 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
     const std::string status = prefix + selectedSSID;
     const std::string shownStatus = renderer.text.truncate(bodyFont, status.c_str(), innerWidth,
                                                             EpdFontFamily::REGULAR);
-    ScreenComponents::drawThreeToneLoadingIndicator(renderer, cardX + cardWidth / 2, cardY + 38);
-    renderer.text.centered(bodyFont, cardY + 82, shownStatus.c_str(), true, EpdFontFamily::REGULAR);
+    renderer.text.centered(bodyFont, cardY + (cardHeight - bodyLine) / 2, shownStatus.c_str(), true,
+                           EpdFontFamily::REGULAR);
     mappedInput.mapLabels("« Back", "", "", "");
     return;
   }
