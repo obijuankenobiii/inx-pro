@@ -357,13 +357,13 @@ On the device, **BOOT** is the power button (hold to sleep, press to wake), the 
 
 ### Firmware installation links
 
-Use the appropriate external installation page for the device. For Picco, use the recovery-compatible firmware image when restoring or replacing the complete installation:
+Use the appropriate external installation page for the device.
 
 - [BOOX / Onyx Picco firmware and recovery images](https://www.booxtiles.com/firmware)
 - [Seeed reTerminal Sticky official firmware](https://www.seeedstudio.com/sticky/playground/official-firmware/)
 - [Xteink X4 Pro, Murphy M4, and LilyGo T5 S3 installation](https://crosspointreader.com/install)
 
-For an OTA update from an already-running Inx Pro installation, use the target's `firmware.bin` release asset. For a blank or recovery flash, use the target's merged factory image when one is published; it includes the bootloader, partition table, OTA metadata, and application.
+Use the target's `firmware.bin` release asset.
 
 Tagged GitHub releases publish images for the supported targets:
 
@@ -377,6 +377,8 @@ picco-recovery.bin           <- Picco recovery-layout application image
 picco-recovery-merged.bin    <- Picco recovery-layout complete image
 t5s3.bin                      <- LilyGo T5 S3 application image
 ```
+
+For Picco, if you broke your device's partition, use the recovery-compatible firmware image [available upon request].
 
 To return the Sticky to official firmware, use the recovery or boot-partition instructions in Seeed's [reTerminal Sticky documentation](https://www.seeedstudio.com/sticky/docs/).
 
