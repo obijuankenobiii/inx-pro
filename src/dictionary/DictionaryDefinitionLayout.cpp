@@ -143,7 +143,7 @@ std::vector<DefinitionStyledLine> wrapAtomsToWidth(const GfxRenderer& renderer,
       flushLine();
       continue;
     }
-    const int atomW = renderer.text.getWidth(fontId, atom.text.c_str(), atom.style);
+    const int atomW = renderer.text.getUntranslatedWidth(fontId, atom.text.c_str(), atom.style);
     const int extra = (atom.spaceBefore && !current.atoms.empty()) ? spaceW : 0;
     if (!current.atoms.empty() && currentWidth + extra + atomW > maxWidth) {
       flushLine();
@@ -341,8 +341,8 @@ void renderStyledLines(GfxRenderer& renderer, const std::vector<DefinitionStyled
       if (ai > 0 && atom.spaceBefore) {
         lineX += spaceW;
       }
-      renderer.text.render(sl.fontId, lineX, y, atom.text.c_str(), true, atom.style);
-      lineX += renderer.text.getWidth(sl.fontId, atom.text.c_str(), atom.style);
+      renderer.text.renderUntranslated(sl.fontId, lineX, y, atom.text.c_str(), true, atom.style);
+      lineX += renderer.text.getUntranslatedWidth(sl.fontId, atom.text.c_str(), atom.style);
     }
     y += lineH;
   }

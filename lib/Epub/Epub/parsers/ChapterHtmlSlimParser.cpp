@@ -1131,7 +1131,7 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
         new PageDropCap(dropCapText, 0, currentPageNextY, dropCapFontId, inlineFirstLine, dropCapStyle,
                         dropCapTextTone));
 
-    int dropCapWidth = renderer.text.getWidth(dropCapFontId, dropCapText.c_str(), dropCapStyle) + 3;
+    int dropCapWidth = renderer.text.getUntranslatedWidth(dropCapFontId, dropCapText.c_str(), dropCapStyle) + 3;
 
     if (currentTextBlock) {
       currentTextBlock->setLeftIndent(dropCapWidth, inlineFirstLine ? 1 : dropCapLineCount);
@@ -1320,7 +1320,7 @@ void ChapterHtmlSlimParser::addTableToPage() {
         continue;
       }
       const auto style = first.header ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-      const int w = renderer.text.getWidth(fontId, first.text.c_str(), style) + 2 * kCellPadX;
+      const int w = renderer.text.getUntranslatedWidth(fontId, first.text.c_str(), style) + 2 * kCellPadX;
       col0 = std::max(col0, w);
     }
     const int maxCol0 = std::max(24, (tableWidth * 2) / 5);
@@ -1354,15 +1354,15 @@ void ChapterHtmlSlimParser::addTableToPage() {
       const size_t next = text.find(' ', pos);
       const std::string word = text.substr(pos, next == std::string::npos ? std::string::npos : next - pos);
       const std::string candidate = current.empty() ? word : current + " " + word;
-      if (!current.empty() && renderer.text.getWidth(fontId, candidate.c_str(), style) > maxTextWidth) {
+      if (!current.empty() && renderer.text.getUntranslatedWidth(fontId, candidate.c_str(), style) > maxTextWidth) {
         lines.push_back(current);
         current = word;
-      } else if (current.empty() && renderer.text.getWidth(fontId, word.c_str(), style) > maxTextWidth) {
+      } else if (current.empty() && renderer.text.getUntranslatedWidth(fontId, word.c_str(), style) > maxTextWidth) {
         std::string chunk;
         for (const char c : word) {
           std::string tryChunk = chunk;
           tryChunk.push_back(c);
-          if (!chunk.empty() && renderer.text.getWidth(fontId, tryChunk.c_str(), style) > maxTextWidth) {
+          if (!chunk.empty() && renderer.text.getUntranslatedWidth(fontId, tryChunk.c_str(), style) > maxTextWidth) {
             lines.push_back(chunk);
             chunk.assign(1, c);
           } else {
@@ -2803,7 +2803,7 @@ void ChapterHtmlSlimParser::addLineToPage(TextBlock&& line) {
       ++firstTextWord;
     }
     if (firstTextWord < line.getWordCount()) {
-      const int dropCapWidth = renderer.text.getWidth(dropCap->getDropCapFontId(), dropCap->getDropCapText().c_str(),
+      const int dropCapWidth = renderer.text.getUntranslatedWidth(dropCap->getDropCapFontId(), dropCap->getDropCapText().c_str(),
                                                       dropCap->getStyle()) + 3;
       const int firstWordX = currentTextBlockContentX + line.getWordXAt(firstTextWord);
       dropCap->xPos = static_cast<int16_t>(std::max(0, firstWordX - dropCapWidth));

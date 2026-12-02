@@ -3510,14 +3510,16 @@ void EpubActivity::displayBookTitle() {
 
   int maxWidth = renderer.getScreenWidth() * 0.6;
 
-  int titleWidth = renderer.text.getWidth(systemFontIdForPointSize(12), bookTitle.c_str());
+  const int titleFont = systemFontIdForPointSize(12);
+  int titleWidth = renderer.text.getUntranslatedWidth(titleFont, bookTitle.c_str());
 
   if (titleWidth > maxWidth) {
-    bookTitle = renderer.text.truncate(systemFontIdForPointSize(12), bookTitle.c_str(), maxWidth);
+    bookTitle = renderer.text.truncateUntranslated(titleFont, bookTitle.c_str(), maxWidth);
+    titleWidth = renderer.text.getUntranslatedWidth(titleFont, bookTitle.c_str());
   }
 
-  renderer.text.centered(systemFontIdForPointSize(12), renderer.getScreenHeight() / 2, bookTitle.c_str(), true,
-                         EpdFontFamily::BOLD);
+  renderer.text.renderUntranslated(titleFont, (renderer.getScreenWidth() - titleWidth) / 2,
+                                   renderer.getScreenHeight() / 2, bookTitle.c_str(), true, EpdFontFamily::BOLD);
   renderer.displayBuffer();
 }
 
@@ -3761,7 +3763,7 @@ void EpubActivity::applyBookSettings() {
   }
 
   bool layoutBuildOk = true;
-  auto layout = loadingProgressShow("Updating layout", 20);
+  auto layout = loadingProgressShow(LanguageManager::translateText("Updating layout"), 20);
   vTaskDelay(pdMS_TO_TICKS(50));
   if (!buildSection(currentSpine, info, false, true)) {
     layoutBuildOk = false;
@@ -3789,7 +3791,7 @@ void EpubActivity::applyBookSettings() {
     suppressNextSectionLoadProgress_ = true;
     hasSettingsDrawerSnapshot_ = false;
     saveBookSettings();
-    readerPopup("Error updating layout");
+    readerPopup(LanguageManager::translateText("Error updating layout"));
     updateRequired = true;
     return;
   }

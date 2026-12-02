@@ -444,9 +444,9 @@ void PageDropCap::render(GfxRenderer& renderer, const int fontId, const int xOff
     alignY += -dropInset + PageDropCap::VERTICAL_ADJUSTMENT;
   }
   if (textTone == 2) {
-    renderer.text.renderGray(renderDropCapFontId, xPos + xOffset, alignY, text.c_str(), true, style);
+    renderer.text.renderGrayUntranslated(renderDropCapFontId, xPos + xOffset, alignY, text.c_str(), true, style);
   } else {
-    renderer.text.render(renderDropCapFontId, xPos + xOffset, alignY, text.c_str(), textTone != 0, style);
+    renderer.text.renderUntranslated(renderDropCapFontId, xPos + xOffset, alignY, text.c_str(), textTone != 0, style);
   }
 }
 
@@ -743,7 +743,7 @@ void PageTable::render(GfxRenderer& renderer, const int fontId, const int xOffse
       const auto style = cell.header ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
       int textY = yCursor + kCellPadY;
       for (const auto& line : cell.lines) {
-        renderer.text.render(fontId, xCursor + kCellPadX, textY, line.c_str(), true, style);
+        renderer.text.renderUntranslated(fontId, xCursor + kCellPadX, textY, line.c_str(), true, style);
         textY += lineHeight;
         if (textY > yCursor + rowHeight - kCellPadY) {
           break;

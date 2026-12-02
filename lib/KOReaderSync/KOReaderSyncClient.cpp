@@ -34,7 +34,9 @@ namespace {
 
 constexpr char DEVICE_NAME[] = "CrossPoint";
 constexpr char DEVICE_ID[] = "crosspoint-reader";
-constexpr int HTTP_BUF_SIZE = 2048;
+// KOReader responses are accumulated by the event handler, so the transport
+// buffers can stay small and leave more internal DRAM available for TLS.
+constexpr int HTTP_BUF_SIZE = 1024;
 constexpr uint32_t MIN_HEAP_FOR_TLS = 55000;
 constexpr size_t METADATA_FIELD_MAX_BYTES = 512;
 constexpr size_t CLIPPING_BATCH_SIZE = 50;

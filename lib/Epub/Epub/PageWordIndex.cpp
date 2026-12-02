@@ -28,10 +28,10 @@ EpdFontFamily::Style bionicStyle(const EpdFontFamily::Style style) {
 int segmentWidth(const GfxRenderer& renderer, const int fontId, const std::string& text,
                  const EpdFontFamily::Style style, const bool smallCaps, const uint8_t verticalAlign) {
   if (verticalAlign == TextBlock::SUPERSCRIPT || verticalAlign == TextBlock::SUBSCRIPT) {
-    return renderer.text.getScaledWidth(fontId, text.c_str(), scriptScale, style);
+    return renderer.text.getUntranslatedScaledWidth(fontId, text.c_str(), scriptScale, style);
   }
-  return smallCaps ? renderer.text.getSmallCapsWidth(fontId, text.c_str(), style)
-                   : renderer.text.getWidth(fontId, text.c_str(), style);
+  return smallCaps ? renderer.text.getUntranslatedSmallCapsWidth(fontId, text.c_str(), style)
+                   : renderer.text.getUntranslatedWidth(fontId, text.c_str(), style);
 }
 
 int wordWidth(const GfxRenderer& renderer, const int fontId, const std::string& text,
@@ -169,7 +169,7 @@ void buildPageWordIndex(const Page& page, GfxRenderer& renderer, const int bodyF
 
             h.screenY = dc->yPos + marginTop + PageDropCap::VERTICAL_ADJUSTMENT;
           }
-        h.screenW = std::max(1, renderer.text.getWidth(df, dct.c_str(), dc->getStyle()));
+        h.screenW = std::max(1, renderer.text.getUntranslatedWidth(df, dct.c_str(), dc->getStyle()));
         }
         h.screenH = renderer.text.getLineHeight(df);
         h.isDropCap = true;

@@ -25,6 +25,7 @@
 #include "images/ArrowLeft.h"
 #include "images/Download.h"
 #include "system/Fonts.h"
+#include "system/FontManager.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/TimeZoneAutoDetect.h"
@@ -52,6 +53,7 @@ constexpr int kSyncCardPadding = 20;
 constexpr int kSyncCardBottomMargin = 20;
 constexpr int kSyncActionRightMargin = 20;
 constexpr int kSyncStateLineGap = 8;
+constexpr uint32_t kSyncFontTrimHeapThreshold = 70000;
 
 #if FREEINK_DEVICE_X4PRO
 const uint8_t* const kSyncSetupImage = X4ProWifiTransferSetup;
@@ -70,6 +72,29 @@ struct SyncCardLayout {
 
 int syncContentTop();
 int syncArtworkBottom() { return syncContentTop() + kSyncImageHeight; }
+
+void trimFontsBeforeTls(SemaphoreHandle_t renderingMutex) {
+  if (FontManager::getLoadedFontCount() == 0 ||
+      heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= kSyncFontTrimHeapThreshold) {
+    return;
+  }
+
+  // Language fallback fonts and reader SD fonts keep small control structures in
+  // internal DRAM. TLS cannot use PSRAM for those allocations, so release them
+  // while the sync request is in flight. The reader reloads its selected font
+  // when the book is drawn again.
+  if (renderingMutex) {
+    xSemaphoreTake(renderingMutex, portMAX_DELAY);
+  }
+  INX_SERIAL.printf("[%lu] [KOSYNC][RAM] trimming %d SD fonts before TLS internal=%u psram=%u\n", millis(),
+                    FontManager::getLoadedFontCount(),
+                    static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                    static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  FontManager::unloadAllSDFonts();
+  if (renderingMutex) {
+    xSemaphoreGive(renderingMutex);
+  }
+}
 
 int syncFooterTop(const GfxRenderer& renderer) {
   return renderer.getScreenHeight() - kSyncCardBottomMargin - Button::height - kSyncCardPadding;
@@ -244,7 +269,7 @@ void syncTimeWithNTP() {
 }
 
 int renderSyncChrome(const GfxRenderer& renderer) {
-  const int contentTop = SubPage::header(renderer, "KOReader Sync");
+  const int contentTop = SubPage::header(renderer, LanguageManager::translateText("KOReader Sync"));
   const int imageX = (renderer.getScreenWidth() - kSyncImageWidth) / 2;
   renderer.bitmap.icon(kSyncSetupImage, imageX, contentTop, kSyncImageWidth, kSyncImageHeight);
   return contentTop + kSyncImageHeight;
@@ -254,10 +279,11 @@ void renderStatusCardLine(const GfxRenderer& renderer, const SyncCardLayout& car
                           const char* text, const int y, const bool bold = false) {
   const int contentX = card.x + kSyncCardPadding;
   const int contentWidth = card.width - kSyncCardPadding * 2;
-  const std::string shown = renderer.text.truncate(font, text, contentWidth,
-                                                   bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
-  renderer.text.render(font, contentX, y, shown.c_str(), true,
-                       bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+  const char* localized = LanguageManager::translateText(text);
+  const std::string shown = renderer.text.truncateUntranslated(font, localized, contentWidth,
+                                                               bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+  renderer.text.renderUntranslated(font, contentX, y, shown.c_str(), true,
+                                   bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
 }
 
 void renderStatusCardLineCenteredVertically(const GfxRenderer& renderer, const SyncCardLayout& card, const int font,
@@ -363,6 +389,7 @@ void KOReaderSyncActivity::performSync() {
   requestRender();
   vTaskDelay(10 / portTICK_PERIOD_MS);
 
+  trimFontsBeforeTls(renderingMutex);
   const unsigned long requestStartedAt = millis();
   const auto result = KOReaderSyncClient::getProgress(documentHash, remoteProgress);
 #if FREEINK_DEVICE_PICCO
@@ -427,6 +454,7 @@ void KOReaderSyncActivity::performUpload() {
   requestRender();
   vTaskDelay(10 / portTICK_PERIOD_MS);
 
+  trimFontsBeforeTls(renderingMutex);
   KOReaderProgress progress;
   progress.document = documentHash;
   progress.progress = localProgress.xpath;
@@ -755,8 +783,7 @@ void KOReaderSyncActivity::render() {
   }
 
   if (state == SYNCING || state == UPLOADING || state == EXTENDED_SYNC) {
-    renderStatusCardLineCenteredVertically(renderer, card, font,
-                                           LanguageManager::translateText(statusMessage.c_str()));
+    renderStatusCardLineCenteredVertically(renderer, card, font, statusMessage.c_str());
     renderer.displayBuffer();
     return;
   }
@@ -774,35 +801,40 @@ void KOReaderSyncActivity::render() {
     const int lineHeight = renderer.text.getLineHeight(resultFont);
     const int detailGap = 6;
 
-    const auto renderResultCard = [&](const SyncCardLayout& resultCard, const char* header, const std::string& chapter,
-                                      const char* page, const char* percent,
+    const auto renderResultCard = [&](const SyncCardLayout& resultCard, const char* header, const bool translateHeader,
+                                      const std::string& chapter, const char* page, const char* percent,
                                       const bool arrowPointsUp) {
       renderSyncCard(renderer, resultCard);
       const int textX = resultCard.x + kSyncCardPadding;
       const int headerY = resultCard.y + kSyncCardPadding;
-      const std::string shownHeader = renderer.text.truncate(resultFont, header, detailWidth, EpdFontFamily::BOLD);
-      const std::string shownChapter = renderer.text.truncate(resultFont, chapter.c_str(), detailWidth);
-      renderer.text.render(resultFont, textX, headerY, shownHeader.c_str(), true, EpdFontFamily::BOLD);
-      renderer.text.render(resultFont, textX, headerY + lineHeight + detailGap, shownChapter.c_str(), true);
-      renderer.text.render(resultFont, textX, headerY + (lineHeight + detailGap) * 2, page, true);
-      renderer.text.render(resultFont, textX, headerY + (lineHeight + detailGap) * 3, percent, true);
+      const char* localizedHeader = translateHeader ? LanguageManager::translateText(header) : header;
+      const std::string shownHeader =
+          renderer.text.truncateUntranslated(resultFont, localizedHeader, detailWidth, EpdFontFamily::BOLD);
+      const std::string shownChapter = renderer.text.truncateUntranslated(resultFont, chapter.c_str(), detailWidth);
+      renderer.text.renderUntranslated(resultFont, textX, headerY, shownHeader.c_str(), true, EpdFontFamily::BOLD);
+      renderer.text.renderUntranslated(resultFont, textX, headerY + lineHeight + detailGap, shownChapter.c_str(), true);
+      renderer.text.renderUntranslated(resultFont, textX, headerY + (lineHeight + detailGap) * 2, page, true);
+      renderer.text.renderUntranslated(resultFont, textX, headerY + (lineHeight + detailGap) * 3, percent, true);
       renderSyncResultArrow(renderer, resultCard, arrowPointsUp);
     };
 
     char remotePageStr[64];
-    snprintf(remotePageStr, sizeof(remotePageStr), "Page %d", remotePosition.pageNumber + 1);
+    snprintf(remotePageStr, sizeof(remotePageStr), LanguageManager::translateText("Page %d"),
+             remotePosition.pageNumber + 1);
     char remotePercentStr[64];
-    snprintf(remotePercentStr, sizeof(remotePercentStr), "%.2f%% overall", remoteProgress.percentage * 100);
+    snprintf(remotePercentStr, sizeof(remotePercentStr), LanguageManager::translateText("%.2f%% overall"),
+             remoteProgress.percentage * 100);
     const std::string remoteHeader = remoteProgress.device.empty() ? "Remote Progress" : remoteProgress.device;
-    renderResultCard(resultCards.download, remoteHeader.c_str(), remoteChapter, remotePageStr, remotePercentStr,
-                     false);
+    renderResultCard(resultCards.download, remoteHeader.c_str(), remoteProgress.device.empty(), remoteChapter,
+                     remotePageStr, remotePercentStr, false);
 
     char localPageStr[64];
-    snprintf(localPageStr, sizeof(localPageStr), "Page %d/%d", currentPage + 1, totalPagesInSpine);
+    snprintf(localPageStr, sizeof(localPageStr), LanguageManager::translateText("Page %d/%d"), currentPage + 1,
+             totalPagesInSpine);
     char localPercentStr[64];
-    snprintf(localPercentStr, sizeof(localPercentStr), "%.2f%% overall", localProgress.percentage * 100);
-    renderResultCard(resultCards.upload, "Current Progress", localChapter, localPageStr, localPercentStr,
-                     true);
+    snprintf(localPercentStr, sizeof(localPercentStr), LanguageManager::translateText("%.2f%% overall"),
+             localProgress.percentage * 100);
+    renderResultCard(resultCards.upload, "Current Progress", true, localChapter, localPageStr, localPercentStr, true);
 
     Button::render(renderer, cancelButtonBounds(renderer, font), LanguageManager::translateText("Cancel"), false,
                    font);

@@ -8,6 +8,7 @@
 #include "activity/page/SubPage.h"
 #include "activity/page/components/global/PopUp.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -26,21 +27,23 @@ void BaseTodaysReadingActivity::render() {
   const int lineHeight = renderer.text.getLineHeight(font);
   renderer.rectangle.fill(0, contentTop_, width, SettingsListLayout::kRowHeight,
                           static_cast<int>(GfxRenderer::FillTone::Paper));
-  renderer.text.render(font, 20, contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2, "Styles", true,
-                       EpdFontFamily::REGULAR);
+  renderer.text.render(font, 20, contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2,
+                       LanguageManager::translateText("Styles"), true, EpdFontFamily::REGULAR);
   const char* value = HomeTheme::todaysReadingStyleLabel(style_);
-  renderer.text.render(font, width - renderer.text.getWidth(font, value) - 20,
-                       contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2, value, true,
+  const char* translatedValue = LanguageManager::translateText(value);
+  renderer.text.render(font, width - renderer.text.getWidth(font, translatedValue) - 20,
+                       contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2, translatedValue, true,
                        EpdFontFamily::REGULAR);
   if (stylePopup_) renderStylePopup();
   renderer.displayBuffer();
 }
 
 void BaseTodaysReadingActivity::renderStylePopup() {
-  const std::vector<std::string> values = {"Activity", "Goal summary"};
+  const std::vector<std::string> values = {LanguageManager::translateText("Activity"),
+                                          LanguageManager::translateText("Goal summary")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
-  PopUp::title(renderer, box, "Styles");
+  PopUp::title(renderer, box, LanguageManager::translateText("Styles"));
   PopUp::list(renderer, box, values, static_cast<int>(style_), 0);
   PopUp::border(renderer, box);
 }

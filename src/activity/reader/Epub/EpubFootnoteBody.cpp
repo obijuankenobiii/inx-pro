@@ -320,9 +320,9 @@ void EpubFootnoteBody::drawBodyPanel(EpubActivity& act) {
   closeSize_ = closeSize;
   closeX_ = panelX + panelW - pad - closeSize;
   closeY_ = panelTop + pad + (headerH - closeSize) / 2 - 8;
-  const std::string title = act.renderer.text.truncate(titleFontId, markerText_.c_str(),
-                                                        closeX_ - (panelX + pad) - 8, EpdFontFamily::BOLD);
-  act.renderer.text.render(titleFontId, panelX + pad, titleY, title.c_str(), true, EpdFontFamily::BOLD);
+  const std::string title = act.renderer.text.truncateUntranslated(titleFontId, markerText_.c_str(),
+                                                                    closeX_ - (panelX + pad) - 8, EpdFontFamily::BOLD);
+  act.renderer.text.renderUntranslated(titleFontId, panelX + pad, titleY, title.c_str(), true, EpdFontFamily::BOLD);
   act.renderer.bitmap.icon(Close, closeX_, closeY_, closeSize, closeSize);
   y += kTitleGapPx;
   act.renderer.line.render(panelX + pad, y, panelX + panelW - pad, y, true, LineRender::Style::Dotted);

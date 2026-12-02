@@ -37,7 +37,7 @@ int renderSmallCapsSegment(const GfxRenderer& renderer, const int fontId, const 
   if (text.empty()) {
     return x;
   }
-  return renderer.text.renderSmallCaps(fontId, x, y, text.c_str(), black, style);
+  return renderer.text.renderSmallCapsUntranslated(fontId, x, y, text.c_str(), black, style);
 }
 
 int renderWordSegment(const GfxRenderer& renderer, const int fontId, const int x, const int y, const std::string& text,
@@ -51,24 +51,24 @@ int renderWordSegment(const GfxRenderer& renderer, const int fontId, const int x
     const int scriptY =
         verticalAlign == TextBlock::SUPERSCRIPT ? y - std::max(1, lineHeight / 3) : y + std::max(1, lineHeight / 5);
     if (smallCaps) {
-      return renderer.text.renderScaled(fontId, x, scriptY, text.c_str(), kScriptScalePct, black, style);
+      return renderer.text.renderScaledUntranslated(fontId, x, scriptY, text.c_str(), kScriptScalePct, black, style);
     }
-    return renderer.text.renderScaled(fontId, x, scriptY, text.c_str(), kScriptScalePct, black, style);
+    return renderer.text.renderScaledUntranslated(fontId, x, scriptY, text.c_str(), kScriptScalePct, black, style);
   }
   if (smallCaps) {
     return renderSmallCapsSegment(renderer, fontId, x, y, text, style, black);
   }
-  renderer.text.render(fontId, x, y, text.c_str(), black, style);
-  return x + renderer.text.getWidth(fontId, text.c_str(), style);
+  renderer.text.renderUntranslated(fontId, x, y, text.c_str(), black, style);
+  return x + renderer.text.getUntranslatedWidth(fontId, text.c_str(), style);
 }
 
 int measureWordSegment(const GfxRenderer& renderer, const int fontId, const std::string& text,
                        const EpdFontFamily::Style style, const bool smallCaps, const uint8_t verticalAlign) {
   if (verticalAlign == TextBlock::SUPERSCRIPT || verticalAlign == TextBlock::SUBSCRIPT) {
-    return renderer.text.getScaledWidth(fontId, text.c_str(), kScriptScalePct, style);
+    return renderer.text.getUntranslatedScaledWidth(fontId, text.c_str(), kScriptScalePct, style);
   }
-  return smallCaps ? renderer.text.getSmallCapsWidth(fontId, text.c_str(), style)
-                   : renderer.text.getWidth(fontId, text.c_str(), style);
+  return smallCaps ? renderer.text.getUntranslatedSmallCapsWidth(fontId, text.c_str(), style)
+                   : renderer.text.getUntranslatedWidth(fontId, text.c_str(), style);
 }
 
 }

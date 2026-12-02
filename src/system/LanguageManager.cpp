@@ -8,17 +8,23 @@
 #include <string>
 #include <vector>
 
+#include "Epub/PsramAllocator.h"
 #include "state/SystemSetting.h"
 #include "util/SdIoMutex.h"
 
 namespace {
 
 struct Translation {
-  std::string key;
-  std::string value;
+  EpubPsramString key;
+  EpubPsramString value;
+
+  Translation() = default;
+  Translation(const std::string& keyIn, const std::string& valueIn) : key(keyIn.c_str()), value(valueIn.c_str()) {}
 };
 
-std::vector<Translation> translations;
+using TranslationVector = std::vector<Translation, EpubPsramAllocator<Translation>>;
+
+TranslationVector translations;
 std::string activeCode;
 std::string activeName;
 std::string bookCode;
@@ -51,6 +57,8 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Presets", "nav.presets"},
     {"Updating", "status.updating"},
     {"Updating...", "status.updating_ellipsis"},
+    {"Updating layout", "status.updating_layout"},
+    {"Not enough memory for sync - please retry", "status.not_enough_memory_for_sync_-_please_retry"},
     {"Font", "menu.font_manager"},
     {"Language", "menu.language_manager"},
     {"System font", "settings.system_font"},
@@ -382,6 +390,11 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"KOReader sync is ready to use", "koreader.ready"},
     {"Sign-up failed", "koreader.sign_up_failed"},
     {"Authentication Failed", "koreader.auth_failed"},
+    {"Authentication failed", "koreader.authentication_failed"},
+    {"Server error (try again later)", "koreader.server_error"},
+    {"JSON parse error", "koreader.json_error"},
+    {"No progress found (first time reading this book?)", "koreader.no_progress_found"},
+    {"Unknown error", "koreader.unknown_error"},
     {"Done", "action.done"},
     {"Update", "ota.update"},
     {"INSTALLING UPDATE", "ota.installing_title"},
@@ -505,6 +518,7 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Thumbnail size", "settings.thumbnail_size"},
     {"Face", "settings.clock_face"},
     {"Format", "settings.clock_format"},
+    {"Hide", "settings.clock_hide"},
     {"Cover Mode", "settings.cover_mode"},
     {"Thumbnail corners", "settings.thumbnail_corners"},
     {"Flick page turn", "settings.flick_page_turn"},
@@ -592,7 +606,10 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Default", "action.default"},
     {"Retry", "action.retry"},
     {"Download", "action.download"},
+    {"Upload", "action.upload"},
     {"Back", "action.back"},
+    {"Dir Up", "action.dir_up"},
+    {"Dir Down", "action.dir_down"},
     {"Prev", "action.previous"},
     {"Up", "action.up"},
     {"Down", "action.down"},
@@ -640,7 +657,16 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Indent", "reader_setting.indent"},
     {"Margins", "reader_setting.margins"},
     {"Syncing time...", "sync.syncing_time"},
+    {"Calculating document hash...", "sync.calculating_document_hash"},
     {"Fetching remote progress...", "sync.fetching_remote_progress"},
+    {"Uploading progress...", "sync.uploading_progress"},
+    {"Syncing highlights and statistics...", "sync.syncing_highlights_statistics"},
+    {"Failed to calculate document hash", "sync.document_hash_failed"},
+    {"Remote Progress", "sync.remote_progress"},
+    {"Current Progress", "sync.current_progress"},
+    {"Page %d", "sync.page"},
+    {"Page %d/%d", "sync.page_of"},
+    {"%.2f%% overall", "sync.percent_overall"},
     {"Peak", "statistics.peak"},
     {"Orientation", "reader_setting.orientation"},
     {"Bionic Reading", "reader_setting.bionic_reading"},
@@ -834,6 +860,14 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"This year", "statistics.this_year"},
     {"Today's Reading", "statistics.todays_reading"},
     {"Today's Reading unavailable", "statistics.todays_reading_unavailable"},
+    {"Today's Stat", "widget.todays_stat"},
+    {"TODAY'S TIME", "statistics.todays_time"},
+    {"PAGES READ", "statistics.pages_read"},
+    {"Hours", "statistics.hours"},
+    {"pages", "statistics.pages_lower"},
+    {"Styles", "settings.styles"},
+    {"Activity", "widget.style_activity"},
+    {"Goal summary", "widget.style_goal_summary"},
     {"Total Hours", "statistics.total_hours"},
     {"Transfer data", "network.transfer_data"},
     {"Unit", "weather.unit"},
@@ -954,7 +988,7 @@ bool parseTranslationLine(const std::string& line, std::string& key, std::string
   return parseScalar(content.substr(colon + 1), value);
 }
 
-bool loadLanguageFile(const std::string& code, std::vector<Translation>& loaded, std::string& name) {
+bool loadLanguageFile(const std::string& code, TranslationVector& loaded, std::string& name) {
   if (!SdMan.ready() || code.empty()) return false;
 
   const std::string path = "/.system/lang/" + code + "/translate.yml";
@@ -983,7 +1017,7 @@ bool loadLanguageFile(const std::string& code, std::vector<Translation>& loaded,
     } else if (inTranslations) {
       std::string key;
       std::string value;
-      if (parseTranslationLine(line, key, value)) loaded.push_back({std::move(key), std::move(value)});
+      if (parseTranslationLine(line, key, value)) loaded.emplace_back(key, value);
     } else if (content.rfind("name:", 0) == 0) {
       parseScalar(content.substr(5), name);
     }
@@ -994,7 +1028,7 @@ bool loadLanguageFile(const std::string& code, std::vector<Translation>& loaded,
     if (inTranslations) {
       std::string key;
       std::string value;
-      if (parseTranslationLine(line, key, value)) loaded.push_back({std::move(key), std::move(value)});
+      if (parseTranslationLine(line, key, value)) loaded.emplace_back(key, value);
     } else if (content.rfind("name:", 0) == 0) {
       parseScalar(content.substr(5), name);
     }
@@ -1039,7 +1073,7 @@ bool loadActive(const std::string& code) {
     return true;
   }
 
-  std::vector<Translation> loaded;
+  TranslationVector loaded;
   std::string name;
   if (!loadLanguageFile(code, loaded, name)) return false;
   translations = std::move(loaded);
@@ -1110,7 +1144,7 @@ std::vector<LanguageManager::LanguageInfo> LanguageManager::installedLanguages()
     if (slash != std::string::npos) code = code.substr(slash + 1);
     if (!validCode(code.c_str()) || code.empty()) continue;
 
-    std::vector<Translation> ignored;
+    TranslationVector ignored;
     std::string name;
     if (!loadLanguageFile(code, ignored, name)) continue;
     result.push_back({code, name.empty() ? code : name});

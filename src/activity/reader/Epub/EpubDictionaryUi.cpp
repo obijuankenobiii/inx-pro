@@ -81,22 +81,67 @@ bool endsWithLineBreakHyphen(const PageWordHit& first, const PageWordHit& second
          first.screenY != second.screenY;
 }
 
+bool areJoinedWordFragments(const PageWordHit& first, const PageWordHit& second) {
+  if (first.text.empty() || second.text.empty() || first.elementIndex != second.elementIndex) {
+    return false;
+  }
+
+  // Inline markup can split one source word into multiple layout slots. The slots are
+  // rendered edge-to-edge, while real words have an inter-word gap. Use the geometry
+  // rather than the style metadata so this also works for pages loaded from older caches.
+  const int firstEnd = first.screenX + first.screenW;
+  const int secondEnd = second.screenX + second.screenW;
+  const bool secondStartsAtFirstEnd = second.screenX >= first.screenX && second.screenX <= firstEnd;
+  const bool firstStartsAtSecondEnd = first.screenX >= second.screenX && first.screenX <= secondEnd;
+  return secondStartsAtFirstEnd || firstStartsAtSecondEnd;
+}
+
 std::string lookupWordAt(const std::vector<PageWordHit>& words, const size_t focus) {
   if (focus >= words.size()) {
     return {};
   }
 
-  std::string word = words[focus].text;
-  if (word.empty()) {
+  if (words[focus].text.empty()) {
     return {};
   }
 
-  if (focus + 1 < words.size() && endsWithLineBreakHyphen(words[focus], words[focus + 1]) &&
-      !words[focus + 1].text.empty()) {
+  size_t first = focus;
+  size_t last = focus;
+  while (first > 0 && areJoinedWordFragments(words[first - 1], words[first])) {
+    --first;
+  }
+  while (last + 1 < words.size() && areJoinedWordFragments(words[last], words[last + 1])) {
+    ++last;
+  }
+
+  std::string word;
+  for (size_t i = first; i <= last; ++i) {
+    word += words[i].text;
+  }
+
+  if (last + 1 < words.size() && endsWithLineBreakHyphen(words[last], words[last + 1]) &&
+      !words[last + 1].text.empty()) {
     word.pop_back();
-    word += words[focus + 1].text;
-  } else if (focus > 0 && endsWithLineBreakHyphen(words[focus - 1], words[focus])) {
-    word = words[focus - 1].text.substr(0, words[focus - 1].text.size() - 1) + word;
+    size_t nextLast = last + 1;
+    while (nextLast + 1 < words.size() && areJoinedWordFragments(words[nextLast], words[nextLast + 1])) {
+      ++nextLast;
+    }
+    for (size_t i = last + 1; i <= nextLast; ++i) {
+      word += words[i].text;
+    }
+  } else if (first > 0 && endsWithLineBreakHyphen(words[first - 1], words[first])) {
+    size_t previousFirst = first - 1;
+    while (previousFirst > 0 && areJoinedWordFragments(words[previousFirst - 1], words[previousFirst])) {
+      --previousFirst;
+    }
+    std::string prefix;
+    for (size_t i = previousFirst; i < first; ++i) {
+      prefix += words[i].text;
+    }
+    if (!prefix.empty() && prefix.back() == '-') {
+      prefix.pop_back();
+    }
+    word = prefix + word;
   }
   return StarDictLookup::cleanQueryWord(word);
 }
@@ -654,9 +699,9 @@ void EpubDictionaryUi::drawDefinitionPanel(EpubActivity& act) {
   closeSize_ = closeSize;
   closeX_ = panelX + panelW - pad - closeSize;
   closeY_ = panelTop + pad + (headerH - closeSize) / 2 - 8;
-  const std::string title = act.renderer.text.truncate(titleFontId, lookedUpWord_.c_str(),
-                                                        closeX_ - (panelX + pad) - 8, EpdFontFamily::BOLD);
-  act.renderer.text.render(titleFontId, panelX + pad, titleY, title.c_str(), true, EpdFontFamily::BOLD);
+  const std::string title = act.renderer.text.truncateUntranslated(titleFontId, lookedUpWord_.c_str(),
+                                                                    closeX_ - (panelX + pad) - 8, EpdFontFamily::BOLD);
+  act.renderer.text.renderUntranslated(titleFontId, panelX + pad, titleY, title.c_str(), true, EpdFontFamily::BOLD);
   act.renderer.bitmap.icon(Close, closeX_, closeY_, closeSize, closeSize);
   if (wordAlreadySaved_) {
     const int tagFontId = systemFontIdForPointSize(8);
@@ -759,7 +804,7 @@ void EpubDictionaryUi::drawDefinitionPanel(EpubActivity& act) {
     for (size_t atomIndex = 0; atomIndex < line.atoms.size(); ++atomIndex) {
       const DefinitionTextAtom& atom = line.atoms[atomIndex];
       if (atom.spaceBefore && atomIndex > 0) wordX += spaceW;
-      const int wordW = act.renderer.text.getWidth(line.fontId, atom.text.c_str(), atom.style);
+      const int wordW = act.renderer.text.getUntranslatedWidth(line.fontId, atom.text.c_str(), atom.style);
       const std::string word = StarDictLookup::cleanQueryWord(atom.text);
       if (!word.empty() && wordW > 0) {
         definitionWordHits_.push_back({word, wordX, wordY, wordW, lineH});

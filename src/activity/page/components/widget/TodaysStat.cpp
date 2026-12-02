@@ -14,6 +14,7 @@
 #include "state/ReadingGoal.h"
 #include "state/Statistics.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 
 namespace {
 
@@ -193,9 +194,10 @@ void renderRow(GfxRenderer& renderer, const int x, const int y, const int width,
   const int metricY = y + std::max(0, (height - metricHeight) / 2);
   renderer.text.render(valueFont, x + std::max(0, (leftWidth - durationWidth) / 2), metricY, duration.c_str(), true,
                        EpdFontFamily::BOLD);
-  const int hoursWidth = renderer.text.getWidth(labelFont, "Hours");
+  const char* hoursLabel = LanguageManager::translateText("Hours");
+  const int hoursWidth = renderer.text.getWidth(labelFont, hoursLabel);
   renderer.text.renderGray(labelFont, x + std::max(0, (leftWidth - hoursWidth) / 2), metricY + valueLine + 4,
-                           "Hours", true, EpdFontFamily::REGULAR);
+                           hoursLabel, true, EpdFontFamily::REGULAR);
   drawCurve(renderer, chartStart + 8, y + 12, std::max(4, chartWidth - 16), std::max(10, height - 24),
             chartForDate(summary.dateKey, sample));
   char pages[24];
@@ -203,9 +205,10 @@ void renderRow(GfxRenderer& renderer, const int x, const int y, const int width,
   const int valueTextWidth = renderer.text.getWidth(valueFont, pages);
   renderer.text.render(valueFont, valueX + std::max(0, (valueWidth - valueTextWidth) / 2),
                        metricY, pages, true, EpdFontFamily::BOLD);
-  const int pageLabelWidth = renderer.text.getWidth(labelFont, "pages");
+  const char* pageLabel = LanguageManager::translateText("pages");
+  const int pageLabelWidth = renderer.text.getWidth(labelFont, pageLabel);
   renderer.text.renderGray(labelFont, valueX + std::max(0, (valueWidth - pageLabelWidth) / 2),
-                           metricY + valueLine + 4, "pages", true, EpdFontFamily::REGULAR);
+                           metricY + valueLine + 4, pageLabel, true, EpdFontFamily::REGULAR);
 }
 
 void renderGoalMetric(GfxRenderer& renderer, const int cardX, const int cardY, const int cardWidth,
@@ -223,12 +226,13 @@ void renderGoalMetric(GfxRenderer& renderer, const int cardX, const int cardY, c
   const int valueX = iconX + iconSize + (compact ? 8 : 12);
   const int availableWidth = std::max(1, cardX + cardWidth - valueX - 20);
   const std::string valueDisplay = renderer.text.truncate(valueFont, value, availableWidth);
-  const std::string labelText(label);
+  const char* translatedLabel = LanguageManager::translateText(label);
+  const std::string labelText(translatedLabel);
   const size_t labelBreak = !compact ? labelText.find(' ') : std::string::npos;
   const bool wrapLabel = labelBreak != std::string::npos &&
                          renderer.text.getWidth(labelFont, labelText.c_str()) > availableWidth;
   const std::string labelFirst = wrapLabel ? labelText.substr(0, labelBreak)
-                                           : renderer.text.truncate(labelFont, label, availableWidth);
+                                           : renderer.text.truncate(labelFont, translatedLabel, availableWidth);
   const std::string labelSecond = wrapLabel ? labelText.substr(labelBreak + 1) : std::string{};
   const int labelLineCount = labelSecond.empty() ? 1 : 2;
   const int stackHeight = valueLine + 2 + labelLine * labelLineCount;

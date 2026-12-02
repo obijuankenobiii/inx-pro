@@ -39,6 +39,19 @@ ButtonBounds actionBounds(const GfxRenderer& renderer) {
 bool contains(const ButtonBounds& bounds, const int x, const int y) {
   return x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height;
 }
+
+std::string fitStatusText(const GfxRenderer& renderer, const int font, const char* text,
+                          const EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
+  const int maxWidth = std::max(1, renderer.getScreenWidth() - 2 * kCardPadding);
+  return renderer.text.truncateUntranslated(font, text ? text : "", maxWidth, style);
+}
+
+void renderCenteredStatusText(const GfxRenderer& renderer, const int font, const char* text, const int y,
+                              const EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
+  const std::string shown = fitStatusText(renderer, font, text, style);
+  const int width = renderer.text.getUntranslatedWidth(font, shown.c_str(), style);
+  renderer.text.renderUntranslated(font, (renderer.getScreenWidth() - width) / 2, y, shown.c_str(), true, style);
+}
 }
 
 void MetadataGeneratorActivity::workerTaskTrampoline(void* param) {
@@ -180,7 +193,7 @@ void MetadataGeneratorActivity::render() {
     return;
   }
   renderer.clearScreen();
-  const int contentTop = SubPage::header(renderer, "Generate Metadata");
+  const int contentTop = SubPage::header(renderer, LanguageManager::translateText("Generate Metadata"));
   const int screenWidth = renderer.getScreenWidth();
   const int font = systemFontId();
   const int lineHeight = renderer.text.getLineHeight(font);
@@ -204,12 +217,15 @@ void MetadataGeneratorActivity::render() {
       renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, rounded);
       constexpr int statusWidth = 30;
       const int maxBookWidth = std::max(1, cardWidth - 2 * kCardPadding - (book.failed ? statusWidth : 0));
-      const std::string bookText = renderer.text.truncate(font, book.path.c_str(), maxBookWidth, EpdFontFamily::REGULAR);
+      const std::string bookText = renderer.text.truncateUntranslated(font, book.path.c_str(), maxBookWidth,
+                                                                       EpdFontFamily::REGULAR);
       const int bookTextY = cardY + (cardHeight - lineHeight) / 2;
-      renderer.text.render(font, cardX + kCardPadding, bookTextY, bookText.c_str(), true, EpdFontFamily::REGULAR);
+      renderer.text.renderUntranslated(font, cardX + kCardPadding, bookTextY, bookText.c_str(), true,
+                                       EpdFontFamily::REGULAR);
       if (book.failed) {
-        renderer.text.render(font, cardX + cardWidth - kCardPadding - renderer.text.getWidth(font, "X"), bookTextY,
-                             "X", true, EpdFontFamily::BOLD);
+        renderer.text.renderUntranslated(font,
+                                         cardX + cardWidth - kCardPadding - renderer.text.getUntranslatedWidth(font, "X"),
+                                         bookTextY, "X", true, EpdFontFamily::BOLD);
       }
       ++cardRow;
     };
@@ -279,7 +295,9 @@ void MetadataGeneratorActivity::render() {
                     static_cast<int>(processedCount));
     }
     const int contentLeft = kCardPadding;
-    renderer.text.render(font, contentLeft, progressY, progress, true, EpdFontFamily::REGULAR);
+    const std::string shownProgress = fitStatusText(renderer, font, progress);
+    renderer.text.renderUntranslated(font, contentLeft, progressY, shownProgress.c_str(), true,
+                                    EpdFontFamily::REGULAR);
     const int barWidth = screenWidth - 2 * kCardPadding;
     const int barX = contentLeft;
     renderer.rectangle.render(barX, barY, barWidth, 8, true);
@@ -307,21 +325,23 @@ void MetadataGeneratorActivity::render() {
                     static_cast<int>(processedCount), static_cast<int>(failedBookCount));
       const int progressY = contentTop + rowGap;
       const int barY = progressY + lineHeight + rowGap;
-      renderer.text.render(font, kCardPadding, progressY, completed, true, EpdFontFamily::REGULAR);
+      const std::string shownCompleted = fitStatusText(renderer, font, completed);
+      renderer.text.renderUntranslated(font, kCardPadding, progressY, shownCompleted.c_str(), true,
+                                      EpdFontFamily::REGULAR);
       const int barWidth = screenWidth - 2 * kCardPadding;
       renderer.rectangle.render(kCardPadding, barY, barWidth, barHeight, true);
       renderer.rectangle.fill(kCardPadding + 1, barY + 1, std::max(1, barWidth - 2), barHeight - 2, true);
       renderBookCards(barY + barHeight + rowGap, renderer.getScreenHeight() - rowGap);
     } else {
-      renderer.text.centered(font, contentTop + 106,
-                             LanguageManager::translateText(cancelled ? "Generation stopped" : "Generation failed"),
-                             true, EpdFontFamily::BOLD);
+      renderCenteredStatusText(renderer, font,
+                               LanguageManager::translateText(cancelled ? "Generation stopped" : "Generation failed"),
+                               contentTop + 106, EpdFontFamily::BOLD);
       char progress[64];
       std::snprintf(progress, sizeof(progress), LanguageManager::translateText("Processed %d books"),
                     static_cast<int>(processedCount));
-      renderer.text.centered(font, contentTop + 148, progress, true, EpdFontFamily::REGULAR);
-      renderer.text.centered(font, contentTop + 188, LanguageManager::translateText("Tap Back to return"), true,
-                             EpdFontFamily::REGULAR);
+      renderCenteredStatusText(renderer, font, progress, contentTop + 148, EpdFontFamily::REGULAR);
+      renderCenteredStatusText(renderer, font, LanguageManager::translateText("Tap Back to return"), contentTop + 188,
+                               EpdFontFamily::REGULAR);
     }
     mappedInput.mapLabels("\xC2\xAB Back", "", "", "");
   }

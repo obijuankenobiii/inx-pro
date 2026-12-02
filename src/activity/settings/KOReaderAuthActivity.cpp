@@ -14,6 +14,7 @@
 #include "KOReaderSyncClient.h"
 #include "activity/network/WifiSelectionActivity.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 
 namespace {
@@ -212,7 +213,7 @@ void KOReaderAuthActivity::render() {
   if (state == FAILED) {
     renderer.text.centered(systemFontId(), 280, mode == Mode::SIGN_UP ? "Sign-up failed" : "Authentication Failed",
                            true, EpdFontFamily::BOLD);
-    renderer.text.centered(systemFontId(), 320, errorMessage.c_str());
+    renderer.text.centered(systemFontId(), 320, LanguageManager::translateText(errorMessage.c_str()));
 
     const auto labels = mappedInput.mapLabels("Back", "", "", "");
     renderer.displayBuffer();

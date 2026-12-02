@@ -246,14 +246,14 @@ void TocSidebar::render() {
       const int toggleX = padding + indent;
       const int textX = toggleX + (parent ? 22 : 0);
       const int textWidth = std::max(40, panelWidth - textX - padding);
-      const std::string title = renderer.text.truncate(font, item.title.c_str(), textWidth);
+      const std::string title = renderer.text.truncateUntranslated(font, item.title.c_str(), textWidth);
       const int textY = y + (rowHeight() - renderer.text.getLineHeight(font)) / 2;
       if (parent) {
         const char* toggle = collapsed[tocIndex] ? "+" : "−";
         const int toggleY = y + (rowHeight() - renderer.text.getLineHeight(font)) / 2;
         renderer.text.render(font, toggleX, toggleY, toggle, !isCurrent);
       }
-      renderer.text.render(font, textX, textY, title.c_str(), !isCurrent);
+      renderer.text.renderUntranslated(font, textX, textY, title.c_str(), !isCurrent);
       if (visibleIndex + 1 < static_cast<int>(visibleItems.size())) {
         renderer.line.render(0, y + rowHeight() - 1, panelWidth, y + rowHeight() - 1, true,
                              LineRender::Style::Dotted);

@@ -87,7 +87,7 @@ uint8_t bionicPrefixLengthBytes(const std::string& word) {
 
 uint16_t measureSmallCapsWordWidth(const GfxRenderer& renderer, const int fontId, const std::string& word,
                                    const EpdFontFamily::Style style) {
-  return static_cast<uint16_t>(std::max(0, renderer.text.getSmallCapsWidth(fontId, word.c_str(), style)));
+  return static_cast<uint16_t>(std::max(0, renderer.text.getUntranslatedSmallCapsWidth(fontId, word.c_str(), style)));
 }
 
 EpdFontFamily::Style bionicStyleFor(EpdFontFamily::Style style) {
@@ -108,7 +108,7 @@ uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const s
                           const bool appendHyphen = false) {
   if (!appendHyphen) {
     return smallCaps ? measureSmallCapsWordWidth(renderer, fontId, word, style)
-                     : renderer.text.getWidth(fontId, word.c_str(), style);
+                     : renderer.text.getUntranslatedWidth(fontId, word.c_str(), style);
   }
 
   std::string sanitized = RtlText::normalizeForLayout(word);
@@ -116,7 +116,7 @@ uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const s
     sanitized.push_back('-');
   }
   return smallCaps ? measureSmallCapsWordWidth(renderer, fontId, sanitized, style)
-                   : renderer.text.getWidth(fontId, sanitized.c_str(), style);
+                   : renderer.text.getUntranslatedWidth(fontId, sanitized.c_str(), style);
 }
 
 uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const std::string& word,
@@ -140,7 +140,7 @@ uint16_t measureWordWidthForAlign(const GfxRenderer& renderer, const int fontId,
                                   const bool smallCaps, const uint8_t verticalAlign) {
   if (verticalAlign == TextBlock::SUPERSCRIPT || verticalAlign == TextBlock::SUBSCRIPT) {
     return static_cast<uint16_t>(
-        std::max(0, renderer.text.getScaledWidth(fontId, word.c_str(), kScriptScalePct, style)));
+        std::max(0, renderer.text.getUntranslatedScaledWidth(fontId, word.c_str(), kScriptScalePct, style)));
   }
   return measureWordWidth(renderer, fontId, word, style, bionicPrefixBytes, smallCaps);
 }
@@ -538,7 +538,7 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
 
   const bool frontIsImage = !wordImagePaths.empty() && !wordImagePaths.front().empty();
   if ((style == TextBlock::JUSTIFIED || style == TextBlock::LEFT_ALIGN) && !frontIsImage) {
-    const int emWidth = renderer.text.getWidth(fontId, "\xe2\x80\x83", EpdFontFamily::REGULAR);
+    const int emWidth = renderer.text.getUntranslatedWidth(fontId, "\xe2\x80\x83", EpdFontFamily::REGULAR);
     const int fallbackWidth = renderer.text.getSpaceWidth(fontId) * 2;
     leftIndentWidth = static_cast<uint16_t>(std::min(std::max(emWidth, fallbackWidth), 65535));
     leftIndentLineCount = 1;

@@ -223,12 +223,12 @@ void StatusBar::renderSection(int position, int sectionStart, int sectionCenter,
   const std::string batteryPercentStr = getBatteryPercentString();
 
   auto getRightAlignedX = [&](const char* text) -> int {
-    int textWidth = m_renderer.text.getWidth(systemFontIdForPointSize(8), text);
+    int textWidth = m_renderer.text.getUntranslatedWidth(systemFontIdForPointSize(8), text);
     return sectionStart + sectionWidth - textWidth - 5;
   };
 
   auto getCenteredX = [&](const char* text) -> int {
-    int textWidth = m_renderer.text.getWidth(systemFontIdForPointSize(8), text);
+    int textWidth = m_renderer.text.getUntranslatedWidth(systemFontIdForPointSize(8), text);
     return sectionCenter - (textWidth / 2);
   };
 
@@ -260,9 +260,9 @@ void StatusBar::renderSection(int position, int sectionStart, int sectionCenter,
 
     case StatusBarItem::CHAPTER_TITLE: {
       int maxWidth = sectionWidth - 10;
-      std::string truncated = m_renderer.text.truncate(systemFontIdForPointSize(8), chapterTitle.c_str(), maxWidth);
+      std::string truncated = m_renderer.text.truncateUntranslated(systemFontIdForPointSize(8), chapterTitle.c_str(), maxWidth);
       int xPos = getPositionX(truncated.c_str());
-      m_renderer.text.render(systemFontIdForPointSize(8), xPos, textY, truncated.c_str());
+      m_renderer.text.renderUntranslated(systemFontIdForPointSize(8), xPos, textY, truncated.c_str());
       break;
     }
 
@@ -345,18 +345,18 @@ void StatusBar::renderSection(int position, int sectionStart, int sectionCenter,
     case StatusBarItem::BOOK_TITLE: {
       std::string bookTitle = m_epub.getTitle();
       int maxWidth = sectionWidth - 10;
-      std::string truncated = m_renderer.text.truncate(systemFontIdForPointSize(8), bookTitle.c_str(), maxWidth);
+      std::string truncated = m_renderer.text.truncateUntranslated(systemFontIdForPointSize(8), bookTitle.c_str(), maxWidth);
       int xPos = getPositionX(truncated.c_str());
-      m_renderer.text.render(systemFontIdForPointSize(8), xPos, textY, truncated.c_str());
+      m_renderer.text.renderUntranslated(systemFontIdForPointSize(8), xPos, textY, truncated.c_str());
       break;
     }
 
     case StatusBarItem::AUTHOR_NAME: {
       std::string author = m_epub.getAuthor();
       int maxWidth = sectionWidth - 10;
-      std::string truncated = m_renderer.text.truncate(systemFontIdForPointSize(8), author.c_str(), maxWidth);
+      std::string truncated = m_renderer.text.truncateUntranslated(systemFontIdForPointSize(8), author.c_str(), maxWidth);
       int xPos = getPositionX(truncated.c_str());
-      m_renderer.text.render(systemFontIdForPointSize(8), xPos, textY, truncated.c_str());
+      m_renderer.text.renderUntranslated(systemFontIdForPointSize(8), xPos, textY, truncated.c_str());
       break;
     }
 
