@@ -87,8 +87,11 @@ void drawFavoriteBadge(const GfxRenderer& renderer, const int x, const int y, co
   constexpr int badgeSize = iconSize + badgePadding * 2;
   const int badgeX = topRight ? x + std::max(0, width - badgeSize - badgeMargin) : x + badgeMargin;
   const int badgeY = bottomRight ? y + std::max(0, height - badgeSize - badgeMargin) : y + badgeMargin;
-  renderer.rectangle.fill(badgeX, badgeY, badgeSize, badgeSize, static_cast<int>(GfxRenderer::FillTone::Ink), true);
-  renderer.rectangle.render(badgeX, badgeY, badgeSize, badgeSize, false, true);
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
+  renderer.rectangle.fill(badgeX, badgeY, badgeSize, badgeSize, static_cast<int>(GfxRenderer::FillTone::Ink), rounded,
+                          subtleRounded);
+  renderer.rectangle.render(badgeX, badgeY, badgeSize, badgeSize, false, rounded, subtleRounded);
   renderer.bitmap.icon(Star, badgeX + badgePadding, badgeY + badgePadding, iconSize, iconSize,
                        BitmapRender::Orientation::None, true);
 }
@@ -97,8 +100,11 @@ void drawFavoriteBadgeAt(const GfxRenderer& renderer, const int x, const int y) 
   constexpr int iconSize = 24;
   constexpr int badgePadding = 5;
   constexpr int badgeSize = iconSize + badgePadding * 2;
-  renderer.rectangle.fill(x, y, badgeSize, badgeSize, static_cast<int>(GfxRenderer::FillTone::Ink), true);
-  renderer.rectangle.render(x, y, badgeSize, badgeSize, false, true);
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
+  renderer.rectangle.fill(x, y, badgeSize, badgeSize, static_cast<int>(GfxRenderer::FillTone::Ink), rounded,
+                          subtleRounded);
+  renderer.rectangle.render(x, y, badgeSize, badgeSize, false, rounded, subtleRounded);
   renderer.bitmap.icon(Star, x + badgePadding, y + badgePadding, iconSize, iconSize,
                        BitmapRender::Orientation::None, true);
 }
@@ -250,9 +256,11 @@ void drawItemBadge(const GfxRenderer& renderer, const int x, const int y, const 
   const int badgeHeight = std::min(height, renderer.text.getLineHeight(font) + paddingY * 2);
   const int badgeX = x + std::max(0, width - badgeWidth - std::min(margin, width - badgeWidth));
   const int badgeY = y + std::min(margin, height - badgeHeight);
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
   renderer.rectangle.fill(badgeX, badgeY, badgeWidth, badgeHeight,
-                          static_cast<int>(GfxRenderer::FillTone::Ink), true);
-  renderer.rectangle.render(badgeX, badgeY, badgeWidth, badgeHeight, false, true);
+                          static_cast<int>(GfxRenderer::FillTone::Ink), rounded, subtleRounded);
+  renderer.rectangle.render(badgeX, badgeY, badgeWidth, badgeHeight, false, rounded, subtleRounded);
   renderer.text.render(font, badgeX + std::min(paddingX, badgeWidth / 2),
                        badgeY + std::max(0, (badgeHeight - renderer.text.getLineHeight(font)) / 2), shown.c_str(), false);
 }
@@ -270,13 +278,15 @@ void drawProgressAndFavoriteBadges(const GfxRenderer& renderer, const int x, con
   const int badgeWidth = std::max(badgeSize, renderer.text.getWidth(font, shown.c_str()) + paddingX * 2);
   const int progressX = x + std::max(0, width - badgeWidth - margin);
   const int badgeY = y + margin;
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
   if (favorite) {
     const int favoriteX = progressX - gap - favoriteBadgeSize;
     if (favoriteX >= x) drawFavoriteBadgeAt(renderer, favoriteX, badgeY);
   }
   renderer.rectangle.fill(progressX, badgeY, badgeWidth, badgeSize,
-                          static_cast<int>(GfxRenderer::FillTone::Ink), true);
-  renderer.rectangle.render(progressX, badgeY, badgeWidth, badgeSize, false, true);
+                          static_cast<int>(GfxRenderer::FillTone::Ink), rounded, subtleRounded);
+  renderer.rectangle.render(progressX, badgeY, badgeWidth, badgeSize, false, rounded, subtleRounded);
   renderer.text.render(font, progressX + paddingX,
                        badgeY + std::max(0, (badgeSize - renderer.text.getLineHeight(font)) / 2), shown.c_str(), false);
 }

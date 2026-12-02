@@ -287,7 +287,10 @@ void ReaderActivity::onEnter() {
   const bool showOpeningFeedback = !BOOK_STATE.findBook(initialBookPath, knownBook);
   if (showOpeningFeedback) {
     renderer.clearScreen();
-    renderer.text.centered(systemFontIdForPointSize(12), renderer.getScreenHeight() / 2, "Opening book...", true);
+    const int centerX = renderer.getScreenWidth() / 2;
+    const int centerY = renderer.getScreenHeight() / 2;
+    ScreenComponents::drawThreeToneLoadingIndicator(renderer, centerX, centerY - 32);
+    renderer.text.centered(systemFontIdForPointSize(12), centerY, "Opening book...", true);
     renderer.displayBufferAsync();
   }
 

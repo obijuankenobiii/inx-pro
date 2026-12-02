@@ -282,6 +282,7 @@ void PdfReaderActivity::renderBuildProgress(const char* status, const int curren
   const int screenHeight = renderer.getScreenHeight();
   const int centerY = screenHeight / 2;
 
+  ScreenComponents::drawThreeToneLoadingIndicator(renderer, pageWidth / 2, centerY - 110);
   renderer.text.centered(systemFontIdForPointSize(10), centerY - 66, "PREPARING BOOK", true, EpdFontFamily::BOLD);
   const std::string title = renderer.text.truncate(systemFontIdForPointSize(12), pdf->getTitle().c_str(), pageWidth - 80);
   renderer.text.centered(systemFontIdForPointSize(12), centerY - 34, title.c_str(), true, EpdFontFamily::BOLD);

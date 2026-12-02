@@ -313,7 +313,7 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Disable", "action.disable"},
     {"WiFi Networks", "wifi.networks"},
     {"Enter WiFi Password", "wifi.enter_password"},
-    {"Searching for connections...", "wifi.searching"},
+    {"Searching for connections", "wifi.searching"},
     {"No networks found", "wifi.no_networks"},
     {"Press Connect to scan again", "wifi.scan_again"},
     {"(Locked)", "wifi.locked"},

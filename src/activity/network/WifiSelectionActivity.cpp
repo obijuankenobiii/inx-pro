@@ -907,9 +907,12 @@ void WifiSelectionActivity::renderSavedNetworks(const int screenWidth, const int
     renderer.rectangle.fill(cardX, listStartY, cardWidth, itemHeight, false, rounded);
     renderer.rectangle.render(cardX, listStartY, cardWidth, itemHeight, true, rounded);
     const int font = systemFontId();
+    const char* searchingText = LanguageManager::translateText("Searching for connections");
     const std::string searching = renderer.text.truncate(
-        font, "Searching for connections...", std::max(1, cardWidth - 2 * LANDING_CARD_PADDING));
-    const int textY = listStartY + (itemHeight - renderer.text.getLineHeight(font)) / 2;
+        font, searchingText, std::max(1, cardWidth - 2 * LANDING_CARD_PADDING));
+    const int itemCenterY = listStartY + itemHeight / 2;
+    ScreenComponents::drawThreeToneLoadingIndicator(renderer, cardX + cardWidth / 2, itemCenterY - 16);
+    const int textY = itemCenterY + 14;
     renderer.text.centered(font, textY, searching.c_str());
   } else if (networks.empty()) {
     BaseCarousel::renderShadow(renderer, cardX + 4, listStartY + 4, cardWidth, itemHeight,
@@ -1093,7 +1096,9 @@ void WifiSelectionActivity::renderScanning(const int screenWidth, const int scre
   const int dividerY = SubPage::header(renderer, "WiFi Networks");
 
   const int centerY = dividerY + (screenHeight - dividerY - 80) / 2;
-  renderer.text.centered(systemFontId(), centerY, "Searching for connections...");
+  ScreenComponents::drawThreeToneLoadingIndicator(renderer, screenWidth / 2, centerY - 28);
+  renderer.text.centered(systemFontId(), centerY + 12,
+                         LanguageManager::translateText("Searching for connections"));
 
   const auto labels = mappedInput.mapLabels("« Back", "", "", "");
 }

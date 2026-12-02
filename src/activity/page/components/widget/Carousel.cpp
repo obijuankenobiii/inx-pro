@@ -201,8 +201,11 @@ void renderProgressTag(GfxRenderer& renderer, const RecentBook& book, const int 
   const int tagHeight = renderer.text.getLineHeight(font) + paddingY * 2;
   const int tagX = x + std::max(0, width - tagWidth - margin);
   const int tagY = y + margin;
-  renderer.rectangle.fill(tagX, tagY, tagWidth, tagHeight, static_cast<int>(GfxRenderer::FillTone::Ink), true);
-  renderer.rectangle.render(tagX, tagY, tagWidth, tagHeight, false, true);
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
+  renderer.rectangle.fill(tagX, tagY, tagWidth, tagHeight, static_cast<int>(GfxRenderer::FillTone::Ink), rounded,
+                          subtleRounded);
+  renderer.rectangle.render(tagX, tagY, tagWidth, tagHeight, false, rounded, subtleRounded);
   renderer.text.render(font, tagX + paddingX, tagY + paddingY, label.c_str(), false);
 }
 

@@ -12,8 +12,9 @@ int RoundedRectCornerRadius(const int width, const int height, const bool subtle
     return 1;
   }
   int r = m / (subtle ? 25 : 14);
-  if (r < 2) {
-    r = 2;
+  const int minimumRadius = subtle ? 2 : 3;
+  if (r < minimumRadius) {
+    r = minimumRadius;
   }
   if (2 * r > m) {
     r = m / 2;

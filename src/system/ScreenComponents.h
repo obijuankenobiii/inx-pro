@@ -65,6 +65,9 @@ class ScreenComponents {
 
   static PopupLayout drawPopup(const GfxRenderer& renderer, const char* message);
 
+  /** Draws the library-style white, gray-dithered, and black loading circles. */
+  static void drawThreeToneLoadingIndicator(const GfxRenderer& renderer, int centerX, int centerY);
+
   /** Draws the chapter-loading popup with three centered progress dots. */
   static PopupLayout drawLoadingPopup(const GfxRenderer& renderer);
 

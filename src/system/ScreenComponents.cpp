@@ -199,6 +199,27 @@ ScreenComponents::PopupLayout ScreenComponents::drawPopup(const GfxRenderer& ren
   return {x, y, w, h};
 }
 
+void ScreenComponents::drawThreeToneLoadingIndicator(const GfxRenderer& renderer, const int centerX,
+                                                      const int centerY) {
+  constexpr int radius = 12;
+  constexpr int gap = 18;
+  const int offset = radius * 2 + gap;
+  const int whiteX = centerX - offset;
+  const int grayX = centerX;
+  const int blackX = centerX + offset;
+
+  renderer.circle.render(whiteX, centerY, radius, true);
+  renderer.circle.render(whiteX, centerY, radius - 2, false);
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      if (dx * dx + dy * dy <= radius * radius) {
+        renderer.drawPixel(grayX + dx, centerY + dy, ((dx + dy) & 1) == 0);
+      }
+    }
+  }
+  renderer.circle.render(blackX, centerY, radius, true);
+}
+
 ScreenComponents::PopupLayout ScreenComponents::drawLoadingPopup(const GfxRenderer& renderer) {
   constexpr int panelWidth = 128;
   constexpr int panelHeight = 76;

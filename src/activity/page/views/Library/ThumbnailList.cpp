@@ -99,8 +99,10 @@ void drawFavoriteBadge(const GfxRenderer& renderer, const int x, const int y, co
   constexpr int badgeSize = iconSize + badgePadding * 2;
   const int badgeX = x + std::max(0, width - badgeSize - badgeMargin);
   const int badgeY = y + std::max(0, height - badgeSize - badgeMargin);
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
   renderer.rectangle.fill(badgeX, badgeY, badgeSize, badgeSize,
-                          static_cast<int>(GfxRenderer::FillTone::Ink), true);
+                          static_cast<int>(GfxRenderer::FillTone::Ink), rounded, subtleRounded);
   renderer.bitmap.icon(Star, badgeX + badgePadding, badgeY + badgePadding, iconSize, iconSize,
                        BitmapRender::Orientation::None, true);
 }

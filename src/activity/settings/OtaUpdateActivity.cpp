@@ -25,6 +25,7 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "system/ScreenComponents.h"
 
 #include "esp_task_wdt.h"
 
@@ -378,7 +379,8 @@ void OtaUpdateActivity::render() {
     const auto labels = mappedInput.mapLabels("« Back", "", "", "");
   } else if (state == CHECKING_FOR_UPDATE) {
     const int centerY = dividerY + (screenHeight - dividerY - 80) / 2;
-    renderer.text.centered(systemFontId(), centerY, "This may take a moment.", true,
+    ScreenComponents::drawThreeToneLoadingIndicator(renderer, pageWidth / 2, centerY - 28);
+    renderer.text.centered(systemFontId(), centerY + 12, LanguageManager::translateText("This may take a moment."), true,
                            EpdFontFamily::REGULAR);
   } else if (state == WAITING_CONFIRMATION) {
     const std::string sizeLine =

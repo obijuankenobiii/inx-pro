@@ -255,8 +255,11 @@ void EpubActivity::drawLoadingScreen() {
 void EpubActivity::drawPreparingBookScreen() {
   invalidatePreparedPage();
   renderer.clearScreen(0xff);
-  renderer.text.centered(systemFontIdForPointSize(12), renderer.getScreenHeight() / 2,
-                         LanguageManager::translateText("Preparing book..."), true);
+  const int centerX = renderer.getScreenWidth() / 2;
+  const int centerY = renderer.getScreenHeight() / 2;
+  ScreenComponents::drawThreeToneLoadingIndicator(renderer, centerX, centerY - 32);
+  renderer.text.centered(systemFontIdForPointSize(12), centerY, LanguageManager::translateText("Preparing book..."),
+                         true);
   renderer.displayBuffer();
 }
 

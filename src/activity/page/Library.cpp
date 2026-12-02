@@ -162,28 +162,6 @@ void renderFilterScrollbar(const GfxRenderer& renderer, const FilterDrawerLayout
                           static_cast<int>(GfxRenderer::FillTone::Ink), true);
 }
 
-void renderLibraryLoadingIndicator(const GfxRenderer& renderer) {
-  constexpr int radius = 12;
-  constexpr int gap = 18;
-  const int centerY = renderer.getScreenHeight() / 2;
-  const int centerX = renderer.getScreenWidth() / 2;
-  const int offset = radius * 2 + gap;
-  const int whiteX = centerX - offset;
-  const int grayX = centerX;
-  const int blackX = centerX + offset;
-
-  renderer.circle.render(whiteX, centerY, radius, true);
-  renderer.circle.render(whiteX, centerY, radius - 2, false);
-  for (int dy = -radius; dy <= radius; ++dy) {
-    for (int dx = -radius; dx <= radius; ++dx) {
-      if (dx * dx + dy * dy <= radius * radius) {
-        renderer.drawPixel(grayX + dx, centerY + dy, ((dx + dy) & 1) == 0);
-      }
-    }
-  }
-  renderer.circle.render(blackX, centerY, radius, true);
-}
-
 FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterDrawerLayout& drawer,
                                       const bool hasBack, const int font) {
   constexpr int backLeftMargin = 20;
@@ -1037,7 +1015,8 @@ void Library::loop() {
 
 void Library::content() {
   if (loading) {
-    renderLibraryLoadingIndicator(renderer);
+    ScreenComponents::drawThreeToneLoadingIndicator(renderer, renderer.getScreenWidth() / 2,
+                                                    renderer.getScreenHeight() / 2);
     return;
   }
   if (items.empty()) {

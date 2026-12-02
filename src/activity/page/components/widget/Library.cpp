@@ -107,9 +107,11 @@ void renderFolderBookCountBadge(GfxRenderer& renderer, const int x, const int y,
   const int badgeHeight = renderer.text.getLineHeight(font) + paddingY * 2;
   const int badgeX = x + std::max(0, width - badgeWidth - margin);
   const int badgeY = y + std::max(0, height - badgeHeight - margin);
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
   renderer.rectangle.fill(badgeX, badgeY, badgeWidth, badgeHeight,
-                          static_cast<int>(GfxRenderer::FillTone::Ink), true);
-  renderer.rectangle.render(badgeX, badgeY, badgeWidth, badgeHeight, false, true);
+                          static_cast<int>(GfxRenderer::FillTone::Ink), rounded, subtleRounded);
+  renderer.rectangle.render(badgeX, badgeY, badgeWidth, badgeHeight, false, rounded, subtleRounded);
   renderer.text.render(font, badgeX + paddingX, badgeY + paddingY, label.c_str(), false);
 }
 
