@@ -491,6 +491,12 @@ bool loadBookStats(const char* cachePath, BookReadingStats& stats) {
   if (!cachePath) return false;
   std::string statsPath = std::string(cachePath) + "/statistics.bin";
 
+  // Reading history can outlive a book's per-book statistics file (for
+  // example after cache cleanup or before the first completed session). Avoid
+  // opening a known-missing file on every widget render; SDCardManager logs
+  // each failed open and this otherwise becomes a continuous console loop.
+  if (!SdMan.exists(statsPath.c_str())) return false;
+
   FsFile file;
   FileGuard guard(file);
 

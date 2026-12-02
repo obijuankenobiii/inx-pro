@@ -1353,7 +1353,8 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, co
                           compact20,
                           layout_ == HomeTheme::Layout::OneByThree ||
                               (isHalfStackLayout(layout_) && halfStackRowPercent(layout_, layoutSlot) == 30) ||
-                              (isFourStackLayout(layout_) && fourStackRowPercent(layout_, layoutSlot) == 30));
+                              (isFourStackLayout(layout_) && fourStackRowPercent(layout_, layoutSlot) == 30),
+                          todaysReadingStyles_[layoutSlot]);
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.preview(x, y, width, height, compactWidgetLayout,
@@ -2758,6 +2759,11 @@ void ThemePickerActivity::loop() {
     if (statisticsSettingsFinished_) {
       exitActivity();
       statisticsSettingsFinished_ = false;
+      render();
+    }
+    if (todaysReadingSettingsFinished_) {
+      exitActivity();
+      todaysReadingSettingsFinished_ = false;
       render();
     }
     if (streaksSettingsFinished_) {

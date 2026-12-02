@@ -11,6 +11,10 @@
 namespace HomeTheme {
 namespace {
 
+bool validTodaysReadingStyle(const TodaysReadingStyle style) {
+  return style == TodaysReadingStyle::Activity || style == TodaysReadingStyle::GoalSummary;
+}
+
 constexpr char kThemeFile[] = "/.system/home_themes.bin";
 constexpr uint8_t kVersion = 36;
 constexpr uint8_t kSleepThemesVersion = 27;
@@ -503,7 +507,8 @@ void load() {
       }
       uint8_t value = 0;
       serialization::readPod(file, value);
-      style = TodaysReadingStyle::Activity;
+      const TodaysReadingStyle storedStyle = static_cast<TodaysReadingStyle>(value);
+      style = validTodaysReadingStyle(storedStyle) ? storedStyle : TodaysReadingStyle::Activity;
     }
     for (int i = 0; i < 4; ++i) {
       if (version < kHeatmapViewVersion) {
@@ -1149,7 +1154,7 @@ void setTodaysReadingStyles(const int index, const bool sleepMode, const TodaysR
   if (values == nullptr || index < 0 || index >= themeCountValue) return;
   for (int slot = 0; slot < 4; ++slot) {
     themeList[index].todaysReadingStyles[slot] =
-        values[slot] == TodaysReadingStyle::Activity ? values[slot] : TodaysReadingStyle::Activity;
+        validTodaysReadingStyle(values[slot]) ? values[slot] : TodaysReadingStyle::Activity;
   }
   save();
 }
@@ -1398,7 +1403,15 @@ const char* heatmapViewLabel(const HeatmapView view) {
   }
 }
 
-const char* todaysReadingStyleLabel(const TodaysReadingStyle /*style*/) { return "Activity"; }
+const char* todaysReadingStyleLabel(const TodaysReadingStyle style) {
+  switch (style) {
+    case TodaysReadingStyle::GoalSummary:
+      return "Goal summary";
+    case TodaysReadingStyle::Activity:
+    default:
+      return "Activity";
+  }
+}
 
 int slotCount(const Layout layout) {
   return layout == Layout::TwoByTwo || layout == Layout::OneByOne || layout == Layout::OneByFour ||

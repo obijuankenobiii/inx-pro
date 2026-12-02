@@ -21,11 +21,13 @@ class BaseTodaysReadingActivity final : public Activity {
 
  private:
   HomeTheme::TodaysReadingStyle style_ = HomeTheme::TodaysReadingStyle::Activity;
+  bool stylePopup_ = false;
   int contentTop_ = 0;
   ApplyCallback onApply_;
   std::function<void()> onBack_;
 
   void render();
+  void renderStylePopup();
   void close();
   void handleTouch(int x, int y);
 };

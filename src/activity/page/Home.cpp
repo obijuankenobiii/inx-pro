@@ -295,6 +295,7 @@ void Home::advanceCarousel(const int delta) {
     return;
   }
   carouselIndex = (carouselIndex + bookCount + delta) % bookCount;
+  carouselThumbnailsPreloaded = false;
   updateRequired = true;
   renderPage();
 }

@@ -452,8 +452,13 @@ void ReaderPresetsActivity::openGenericSelector(std::string title, std::vector<s
   actionSelectorOpen_ = true;
   actionSelectorSel_ =
       selectorOptions_.empty() ? 0 : std::max(0, std::min(currentIndex, static_cast<int>(selectorOptions_.size()) - 1));
-  constexpr int visibleRows = 6;
-  actionSelectorScroll_ = std::max(0, actionSelectorSel_ - visibleRows / 2);
+  const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
+                         listTopExtra(presetsOnly_);
+  const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(selectorOptions_.size()), contentTop);
+  const int maxScroll = std::max(0, static_cast<int>(selectorOptions_.size()) - box.rows);
+  // PopUp::list clamps its scroll internally. Keep the hit-test's scroll in
+  // the same range, otherwise the drawn first row can commit the next option.
+  actionSelectorScroll_ = std::clamp(actionSelectorSel_ - box.rows / 2, 0, maxScroll);
   updateRequired_ = true;
 }
 

@@ -25,6 +25,12 @@ namespace library {
 
 namespace {
 
+BitmapRender::RoundedOutside thumbnailRoundedOutside() {
+  if (SETTINGS.bitmapRoundedCorners == 2) return BitmapRender::RoundedOutside::SubtlePaperOutside;
+  if (SETTINGS.bitmapRoundedCorners != 0) return BitmapRender::RoundedOutside::PaperOutside;
+  return BitmapRender::RoundedOutside::None;
+}
+
 std::string lower(std::string value) {
   std::transform(value.begin(), value.end(), value.begin(), [](const unsigned char character) {
     return static_cast<char>(std::tolower(character));
@@ -251,8 +257,7 @@ bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
   options.asyncDisplayCache = true;
   options.useDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Library;
-  options.roundedOutside = SETTINGS.bitmapRoundedCorners != 0 ? BitmapRender::RoundedOutside::PaperOutside
-                                                               : BitmapRender::RoundedOutside::None;
+  options.roundedOutside = thumbnailRoundedOutside();
   ImageDisplayCacheOptions sourceOptions;
   sourceOptions.cropToFill = true;
   sourceOptions.mode = options.mode;
@@ -302,21 +307,28 @@ bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
     }
   }
   if (rendered) {
-    if (SETTINGS.bitmapRoundedCorners == 0) {
+    const BitmapRender::RoundedOutside roundedOutside = thumbnailRoundedOutside();
+    const bool rounded = roundedOutside != BitmapRender::RoundedOutside::None;
+    const bool subtle = roundedOutside == BitmapRender::RoundedOutside::SubtlePaperOutside ||
+                        roundedOutside == BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside;
+    if (!rounded) {
       renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true);
     } else {
-      renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true);
+      renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true, subtle);
     }
     drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
     return false;
   }
 
-  renderer.rectangle.fill(x, y, thumbnailWidth, thumbnailHeight, false,
-                          SETTINGS.bitmapRoundedCorners != 0);
-  if (SETTINGS.bitmapRoundedCorners == 0) {
+  const BitmapRender::RoundedOutside roundedOutside = thumbnailRoundedOutside();
+  const bool rounded = roundedOutside != BitmapRender::RoundedOutside::None;
+  const bool subtle = roundedOutside == BitmapRender::RoundedOutside::SubtlePaperOutside ||
+                      roundedOutside == BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside;
+  renderer.rectangle.fill(x, y, thumbnailWidth, thumbnailHeight, false, rounded);
+  if (!rounded) {
     renderer.rectangle.dotted(x, y, thumbnailWidth, thumbnailHeight, true);
   } else {
-    renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true);
+    renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true, subtle);
   }
   drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
   return !path.empty() && renderer.shouldDeferImageDecode();

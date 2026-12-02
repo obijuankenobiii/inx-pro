@@ -26,7 +26,10 @@ constexpr int kLeftCardGap = 20;
 bool evenThumbnails() { return SETTINGS.thumbnailSize == SystemSetting::THUMBNAIL_EVEN; }
 
 std::string thumbnailPath(const RecentBook& book) {
-  if (!book.thumbnailPath.empty() && SdMan.exists(book.thumbnailPath.c_str())) return book.thumbnailPath;
+  // RecentBooks already resolved this path when the entry was loaded. Avoid a
+  // synchronous SD existence check on every carousel redraw; a stale path is
+  // handled by the render fallback below.
+  if (!book.thumbnailPath.empty()) return book.thumbnailPath;
 
   std::vector<std::string> directories;
   if (!book.cachePath.empty()) directories.push_back(book.cachePath);
@@ -145,9 +148,11 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
     auto renderImage = [&](const std::string& candidate) {
       const bool rendered = ImageRender::create(renderer, candidate).render(image.x, image.y, image.width,
                                                                              image.height, options);
-      INX_SERIAL.printf("[%lu] [HOME][CAROUSEL] path=%s rect=%d,%d %dx%d defer=%d rendered=%d\n", millis(),
-                        candidate.c_str(), image.x, image.y, image.width, image.height,
-                        renderer.shouldDeferImageDecode() ? 1 : 0, rendered ? 1 : 0);
+      if (!rendered || renderer.shouldDeferImageDecode()) {
+        INX_SERIAL.printf("[%lu] [HOME][CAROUSEL] path=%s rect=%d,%d %dx%d defer=%d rendered=%d\n", millis(),
+                          candidate.c_str(), image.x, image.y, image.width, image.height,
+                          renderer.shouldDeferImageDecode() ? 1 : 0, rendered ? 1 : 0);
+      }
       if (!rendered && !renderer.shouldDeferImageDecode()) failedThumbnailPaths().insert(candidate);
       return rendered;
     };
@@ -544,24 +549,31 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
   const size_t count = visibleBookCount(books, hideFirst);
   if (count == 0 || width <= 0 || height <= 0) return;
   const ContentArea content = contentArea(y, height, showLabel);
+  const auto forNearbyPositions = [&](const auto& preloadPosition) {
+    // Keep the visible position and one swipe in either direction hot. Loading
+    // every book here evicts the current covers from the small RAM display
+    // cache, which makes the next swipe fall back to SD reads.
+    for (int offset = -1; offset <= 1; ++offset) {
+      const int position = (index + static_cast<int>(count) + offset) % static_cast<int>(count);
+      preloadPosition(position);
+    }
+  };
 
   if (center50Preview && count >= 3) {
     const LargeCenterCarouselBounds layout = largeCenterBounds(x, content.y, width, content.height, fullHeight);
-    for (size_t current = 0; current < count; ++current) {
-      preloadLargeCenter(renderer_, books, static_cast<int>(current), layout, hideFirst);
-    }
+    forNearbyPositions([&](const int current) { preloadLargeCenter(renderer_, books, current, layout, hideFirst); });
     return;
   }
 
   if (style == HomeTheme::CarouselStyle::Left) {
     const bool even = evenThumbnails();
-    for (size_t current = 0; current < count; ++current) {
+    forNearbyPositions([&](const int current) {
       int cardX = x + kLeftCardMargin;
       const int visible = std::min(4, static_cast<int>(count));
-      const int alignedBottom = leftCardAlignedBottom(books, static_cast<int>(current), visible, hideFirst,
+      const int alignedBottom = leftCardAlignedBottom(books, current, visible, hideFirst,
                                                       content.y, width, content.height, fullHeight, centerLeftNoMenu);
       for (int offset = 0; offset < visible; ++offset) {
-        const size_t bookIndex = visibleBookIndex(books, static_cast<int>(current) + offset, hideFirst);
+        const size_t bookIndex = visibleBookIndex(books, current + offset, hideFirst);
         const LeftCardBounds card = leftCardBounds(books[bookIndex], cardX, content.y, width, content.height,
                                                    fullHeight, alignedBottom);
         if (card.x >= x + width) break;
@@ -573,27 +585,27 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
         }
         cardX += card.width + kLeftCardGap;
       }
-    }
+    });
     return;
   }
 
   if (fourBooks && showLabel && count >= 4) {
-    for (size_t current = 0; current < count; ++current) {
+    forNearbyPositions([&](const int current) {
       for (const auto& card : fiveBookCarouselLayout(x, content.y, width, content.height, fullHeight)) {
-        const auto& book = books[visibleBookIndex(books, static_cast<int>(current) + card.offset, hideFirst)];
+        const auto& book = books[visibleBookIndex(books, current + card.offset, hideFirst)];
         preloadCover(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height, card.cropAnchor, true);
       }
-    }
+    });
     return;
   }
   if (fourBooks && count >= 4) {
-    for (size_t current = 0; current < count; ++current) {
+    forNearbyPositions([&](const int current) {
       for (const auto& card : fourBookCarouselLayout(x, content.y, width, content.height, fullHeight,
                                                   SETTINGS.hiddenMenu != 0 ? 5 : 0)) {
-        const auto& book = books[visibleBookIndex(books, static_cast<int>(current) + card.offset, hideFirst)];
+        const auto& book = books[visibleBookIndex(books, current + card.offset, hideFirst)];
         preloadCover(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height, card.cropAnchor, true);
       }
-    }
+    });
     return;
   }
 
@@ -608,9 +620,7 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
                  layout.sideHeight, 0.0f, true);
     return;
   }
-  for (size_t book = 0; book < count; ++book) {
-    preloadFrame(renderer_, books, static_cast<int>(book), layout, hideFirst);
-  }
+  forNearbyPositions([&](const int current) { preloadFrame(renderer_, books, current, layout, hideFirst); });
 }
 
 void Carousel::preview(const int x, const int y, const int width, const int height, const bool background,

@@ -103,6 +103,7 @@ enum class CarouselShadowStyle : uint8_t {
 
 enum class TodaysReadingStyle : uint8_t {
   Activity = 0,
+  GoalSummary = 1,
 };
 
 enum class Border : uint8_t {

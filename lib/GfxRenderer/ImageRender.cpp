@@ -42,7 +42,12 @@ bool isBookThumbnailPath(const std::string& path) {
 
 bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, const int x, const int y,
                               const int width, const int height, const ImageDisplayCacheOptions& targetOptions) {
-  if (targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Library ||
+  // Library and home widgets both display the same generated book thumbnails.
+  // Reuse the high-quality Book cache before falling back to a JPEG/PNG decode;
+  // this is especially important for carousel positions that have not yet had
+  // their exact widget-sized cache generated.
+  if ((targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Library &&
+       targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Widgets) ||
       !isBookThumbnailPath(path)) {
     return false;
   }
@@ -54,7 +59,8 @@ bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, co
   sourceOptions.roundedOutside = BitmapRender::RoundedOutside::None;
   sourceOptions.cacheNamespace = ImageDisplayCacheNamespace::Book;
   return ImageDisplayCache::renderResizedFromCache(renderer, path, path, x, y, width, height, sourceOptions,
-                                                   targetOptions, false);
+                                                   targetOptions,
+                                                   targetOptions.cacheNamespace == ImageDisplayCacheNamespace::Widgets);
 }
 
 class ImageRenderScope {

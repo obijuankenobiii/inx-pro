@@ -7,7 +7,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
+#include "images/TodaysStatBook.h"
+#include "images/TodaysStatClock.h"
+#include "state/ReadingGoal.h"
 #include "state/Statistics.h"
 #include "system/Fonts.h"
 
@@ -41,6 +45,17 @@ void drawLine(const GfxRenderer& renderer, int x1, int y1, const int x2, const i
 }
 
 using ChartValues = std::array<uint32_t, 7>;
+
+struct CachedPageTime {
+  std::string bookPath;
+  uint32_t avgPageTimeMs = 0;
+  unsigned long checkedAtMs = 0;
+};
+
+std::vector<CachedPageTime>& pageTimeCache() {
+  static std::vector<CachedPageTime> cache;
+  return cache;
+}
 
 void drawCurve(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
                const ChartValues& values) {
@@ -96,18 +111,43 @@ ChartValues chartForDate(const uint32_t dateKey, const bool sample) {
 
 uint32_t estimatedPages(const std::string& path, const uint32_t timeMs) {
   if (path.empty() || timeMs == 0) return 0;
+
+  constexpr unsigned long kMissingStatsRetryMs = 5000;
+  const unsigned long now = millis();
+  for (CachedPageTime& cached : pageTimeCache()) {
+    if (cached.bookPath != path) continue;
+    if (cached.avgPageTimeMs != 0 || now - cached.checkedAtMs < kMissingStatsRetryMs) {
+      if (cached.avgPageTimeMs == 0) return 0;
+      return std::max<uint32_t>(1U, static_cast<uint32_t>((static_cast<uint64_t>(timeMs) +
+                                                           cached.avgPageTimeMs / 2) /
+                                                          cached.avgPageTimeMs));
+    }
+    cached.checkedAtMs = now;
+    BookReadingStats stats;
+    if (!loadBookStats(path.c_str(), stats) || stats.avgPageTimeMs == 0) {
+      cached.avgPageTimeMs = 0;
+      return 0;
+    }
+    cached.avgPageTimeMs = stats.avgPageTimeMs;
+    return std::max<uint32_t>(1U, static_cast<uint32_t>((static_cast<uint64_t>(timeMs) +
+                                                         cached.avgPageTimeMs / 2) /
+                                                        cached.avgPageTimeMs));
+  }
+
   BookReadingStats stats;
-  if (!loadBookStats(path.c_str(), stats) || stats.avgPageTimeMs == 0) return 0;
-  return std::max<uint32_t>(1U, static_cast<uint32_t>((static_cast<uint64_t>(timeMs) + stats.avgPageTimeMs / 2) /
-                                                       stats.avgPageTimeMs));
+  const uint32_t avgPageTimeMs = loadBookStats(path.c_str(), stats) ? stats.avgPageTimeMs : 0;
+  pageTimeCache().push_back({path, avgPageTimeMs, now});
+  if (avgPageTimeMs == 0) return 0;
+  return std::max<uint32_t>(1U, static_cast<uint32_t>((static_cast<uint64_t>(timeMs) + avgPageTimeMs / 2) /
+                                                       avgPageTimeMs));
 }
 
 DaySummary summaryForDate(const uint32_t dateKey, const bool sample) {
   DaySummary result;
   result.dateKey = dateKey;
   if (sample) {
-    result.readingTimeMs = 42U * 60U * 1000U;
-    result.pagesRead = 12;
+    result.readingTimeMs = 28U * 60U * 1000U;
+    result.pagesRead = 31;
     return result;
   }
   for (const ReadingHistoryBookEntry& entry : getReadingHistoryBooks()) {
@@ -168,16 +208,105 @@ void renderRow(GfxRenderer& renderer, const int x, const int y, const int width,
                            metricY + valueLine + 4, "pages", true, EpdFontFamily::REGULAR);
 }
 
+void renderGoalMetric(GfxRenderer& renderer, const int cardX, const int cardY, const int cardWidth,
+                      const int cardHeight, const char* value, const char* label, const bool clock,
+                      const bool compact) {
+  renderer.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false, true);
+  renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, true, true);
+
+  const int iconSize = std::min(compact ? 30 : 40, std::max(18, cardHeight - 4));
+  const int iconX = cardX + 20;
+  const int valueFont = systemFontIdForPointSize(compact ? 18 : 26);
+  const int labelFont = systemFontIdForPointSize(compact ? 7 : 9);
+  const int valueLine = renderer.text.getLineHeight(valueFont);
+  const int labelLine = renderer.text.getLineHeight(labelFont);
+  const int valueX = iconX + iconSize + (compact ? 8 : 12);
+  const int availableWidth = std::max(1, cardX + cardWidth - valueX - 20);
+  const std::string valueDisplay = renderer.text.truncate(valueFont, value, availableWidth);
+  const std::string labelText(label);
+  const size_t labelBreak = !compact ? labelText.find(' ') : std::string::npos;
+  const bool wrapLabel = labelBreak != std::string::npos &&
+                         renderer.text.getWidth(labelFont, labelText.c_str()) > availableWidth;
+  const std::string labelFirst = wrapLabel ? labelText.substr(0, labelBreak)
+                                           : renderer.text.truncate(labelFont, label, availableWidth);
+  const std::string labelSecond = wrapLabel ? labelText.substr(labelBreak + 1) : std::string{};
+  const int labelLineCount = labelSecond.empty() ? 1 : 2;
+  const int stackHeight = valueLine + 2 + labelLine * labelLineCount;
+  const int stackY = cardY + std::max(2, (cardHeight - stackHeight) / 2);
+
+  const int iconY = stackY + valueLine / 2;
+  const int iconTop = iconY - iconSize / 2;
+  if (clock) {
+    renderer.bitmap.iconScaled(TodaysStatClock, iconX, iconTop, TodaysStatClockWidth, TodaysStatClockHeight,
+                               iconSize, iconSize);
+  } else {
+    renderer.bitmap.iconScaled(TodaysStatBook, iconX, iconTop, TodaysStatBookWidth, TodaysStatBookHeight,
+                               iconSize, iconSize);
+  }
+  renderer.text.render(valueFont, valueX, stackY, valueDisplay.c_str(), true, EpdFontFamily::BOLD);
+  renderer.text.renderGray(labelFont, valueX, stackY + valueLine + 2, labelFirst.c_str(), true,
+                           EpdFontFamily::REGULAR);
+  if (!labelSecond.empty()) {
+    renderer.text.renderGray(labelFont, valueX, stackY + valueLine + 2 + labelLine, labelSecond.c_str(), true,
+                             EpdFontFamily::REGULAR);
+  }
+}
+
+void renderGoalSummary(GfxRenderer& renderer, const int x, const int y, const int width, const int height,
+                       const DaySummary& summary, const bool sample, const bool compact,
+                       const bool compact20, const bool compact30) {
+  if (width <= 0 || height <= 0) return;
+  (void)compact20;
+  (void)compact30;
+
+  ReadingGoal::Status goal = ReadingGoal::status();
+  if (sample) goal.goalMinutes = 60;
+  const float progress = goal.goalMinutes > 0
+                             ? std::min(1.0f, summary.readingTimeMs /
+                                                   (static_cast<float>(goal.goalMinutes) * 60000.0f))
+                             : 0.0f;
+  constexpr int cardGap = 20;
+  constexpr int progressGap = 20;
+  const int cardWidth = std::max(1, (width - cardGap) / 2);
+  const int barHeight = compact ? 8 : 12;
+  const int barY = y + std::max(0, height - barHeight);
+  const int cardHeight = std::max(1, barY - y - progressGap);
+
+  const std::string timeText = durationText(summary.readingTimeMs);
+  char pagesText[24];
+  std::snprintf(pagesText, sizeof(pagesText), "%u", static_cast<unsigned>(summary.pagesRead));
+  renderGoalMetric(renderer, x, y, cardWidth, cardHeight, timeText.c_str(), "TODAY'S TIME", true, compact);
+  renderGoalMetric(renderer, x + cardWidth + cardGap, y, cardWidth, cardHeight, pagesText, "PAGES READ", false,
+                   compact);
+
+  const int percentFont = systemFontIdForPointSize(compact ? 8 : 10);
+  const std::string percentText = std::to_string(static_cast<int>(progress * 100.0f + 0.5f)) + "%";
+  const int percentWidth = renderer.text.getWidth(percentFont, percentText.c_str());
+  const int percentGap = compact ? 4 : 6;
+  const int barWidth = std::max(1, width - percentWidth - percentGap);
+  renderer.rectangle.fill(x, barY, barWidth, barHeight, static_cast<int>(GfxRenderer::FillTone::Gray), true);
+  const int filledWidth = static_cast<int>(static_cast<float>(barWidth) * progress + 0.5f);
+  if (filledWidth > 0) {
+    renderer.rectangle.fill(x, barY, filledWidth, barHeight, static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  }
+  const int percentLine = renderer.text.getLineHeight(percentFont);
+  renderer.text.render(percentFont, x + barWidth + percentGap,
+                       barY + (barHeight - percentLine) / 2, percentText.c_str(), true,
+                       EpdFontFamily::REGULAR);
+}
+
 }
 
 void TodaysStat::render(const int x, const int y, const int width, const int height, const bool compact,
-                           const bool compact20, const bool compact30) const {
-  renderContent(x, y, width, height, false, compact, compact20, compact30);
+                           const bool compact20, const bool compact30,
+                           const HomeTheme::TodaysReadingStyle style) const {
+  renderContent(x, y, width, height, false, compact, compact20, compact30, style);
 }
 
 void TodaysStat::preview(const int x, const int y, const int width, const int height, const bool compact,
-                            const bool compact20, const bool compact30) const {
-  renderContent(x, y, width, height, true, compact, compact20, compact30);
+                            const bool compact20, const bool compact30,
+                            const HomeTheme::TodaysReadingStyle style) const {
+  renderContent(x, y, width, height, true, compact, compact20, compact30, style);
 }
 
 bool TodaysStat::buttonHitTest(const int tapX, const int tapY, const int areaX, const int areaY,
@@ -189,7 +318,8 @@ bool TodaysStat::buttonHitTest(const int tapX, const int tapY, const int areaX, 
 }
 
 void TodaysStat::renderContent(int x, int y, int width, int height, const bool sample,
-                                  const bool compact, const bool compact20, const bool compact30) const {
+                                  const bool compact, const bool compact20, const bool compact30,
+                                  const HomeTheme::TodaysReadingStyle style) const {
   if (width <= 0 || height <= 0) return;
   renderer_.rectangle.fill(x, y, width, height, false);
   constexpr int kContentInset = 20;
@@ -202,11 +332,19 @@ void TodaysStat::renderContent(int x, int y, int width, int height, const bool s
   const DaySummary todaySummary = summaryForDate(today, sample);
   const DaySummary yesterdaySummary = summaryForDate(today == 0 ? 0 : readingDayToDate(readingDateToDay(today) - 1),
                                                      sample);
+  const uint8_t goalMinutes = sample ? 60 : ReadingGoal::status().goalMinutes;
+  if (style == HomeTheme::TodaysReadingStyle::GoalSummary) {
+    renderGoalSummary(renderer_, x, y, width, height, todaySummary, sample, compact, compact20, compact30);
+    renderedKey_ = static_cast<unsigned long long>(today) * 1000000ULL +
+                   static_cast<unsigned long long>(todaySummary.readingTimeMs / 60000U) * 10ULL + goalMinutes;
+    return;
+  }
   (void)compact20;
   (void)compact30;
   if (compact) {
     renderRow(renderer_, x, y, width, height, todaySummary, sample);
-    renderedKey_ = static_cast<unsigned long long>(today) * 100000ULL + todaySummary.readingTimeMs / 60000U;
+    renderedKey_ = static_cast<unsigned long long>(today) * 1000000ULL +
+                   static_cast<unsigned long long>(todaySummary.readingTimeMs / 60000U) * 10ULL + goalMinutes;
     return;
   }
 
@@ -215,13 +353,16 @@ void TodaysStat::renderContent(int x, int y, int width, int height, const bool s
   renderRow(renderer_, x, rowTop, width, rowHeight, todaySummary, sample);
   const int secondY = rowTop + rowHeight + 4;
   renderRow(renderer_, x, secondY, width, std::max(30, y + height - secondY - 4), yesterdaySummary, sample);
-  renderedKey_ = static_cast<unsigned long long>(today) * 100000ULL + todaySummary.readingTimeMs / 60000U;
+  renderedKey_ = static_cast<unsigned long long>(today) * 1000000ULL +
+                 static_cast<unsigned long long>(todaySummary.readingTimeMs / 60000U) * 10ULL + goalMinutes;
 }
 
 bool TodaysStat::needsRefresh() const {
   const uint32_t today = todayKey();
   const DaySummary summary = summaryForDate(today, false);
-  const unsigned long long key = static_cast<unsigned long long>(today) * 100000ULL + summary.readingTimeMs / 60000U;
+  const uint8_t goalMinutes = ReadingGoal::status().goalMinutes;
+  const unsigned long long key = static_cast<unsigned long long>(today) * 1000000ULL +
+                                 static_cast<unsigned long long>(summary.readingTimeMs / 60000U) * 10ULL + goalMinutes;
   return key != renderedKey_;
 }
 

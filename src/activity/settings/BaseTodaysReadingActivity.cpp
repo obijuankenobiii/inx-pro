@@ -2,8 +2,13 @@
 
 #include <GfxRenderer.h>
 
+#include <string>
+#include <vector>
+
 #include "activity/page/SubPage.h"
+#include "activity/page/components/global/PopUp.h"
 #include "system/Fonts.h"
+#include "system/MappedInputManager.h"
 
 namespace {
 bool inside(const int x, const int y, const int left, const int top, const int width, const int height) {
@@ -18,16 +23,26 @@ void BaseTodaysReadingActivity::render() {
   contentTop_ = SubPage::header(renderer, "Today's Reading");
   const int font = systemFontId();
   const int width = renderer.getScreenWidth();
+  const int lineHeight = renderer.text.getLineHeight(font);
   renderer.rectangle.fill(0, contentTop_, width, SettingsListLayout::kRowHeight,
                           static_cast<int>(GfxRenderer::FillTone::Paper));
-  renderer.text.render(font, 20, contentTop_ + (SettingsListLayout::kRowHeight - renderer.text.getLineHeight(font)) / 2,
-                       "Style", true, EpdFontFamily::REGULAR);
+  renderer.text.render(font, 20, contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2, "Styles", true,
+                       EpdFontFamily::REGULAR);
   const char* value = HomeTheme::todaysReadingStyleLabel(style_);
-  const int valueWidth = renderer.text.getWidth(font, value);
-  renderer.text.render(font, width - valueWidth - 20,
-                       contentTop_ + (SettingsListLayout::kRowHeight - renderer.text.getLineHeight(font)) / 2, value,
-                       true, EpdFontFamily::REGULAR);
+  renderer.text.render(font, width - renderer.text.getWidth(font, value) - 20,
+                       contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2, value, true,
+                       EpdFontFamily::REGULAR);
+  if (stylePopup_) renderStylePopup();
   renderer.displayBuffer();
+}
+
+void BaseTodaysReadingActivity::renderStylePopup() {
+  const std::vector<std::string> values = {"Activity", "Goal summary"};
+  const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
+  PopUp::background(renderer, box);
+  PopUp::title(renderer, box, "Styles");
+  PopUp::list(renderer, box, values, static_cast<int>(style_), 0);
+  PopUp::border(renderer, box);
 }
 
 void BaseTodaysReadingActivity::close() {
@@ -36,13 +51,55 @@ void BaseTodaysReadingActivity::close() {
 }
 
 void BaseTodaysReadingActivity::handleTouch(const int x, const int y) {
-  if (inside(x, y, 0, contentTop_, renderer.getScreenWidth(), SettingsListLayout::kRowHeight)) {
-    style_ = HomeTheme::TodaysReadingStyle::Activity;
-    render();
+  if (stylePopup_) {
+    const PopUpBounds box = PopUp::bounds(renderer, 2);
+    if (!inside(x, y, box.x, box.y, box.width, box.height)) {
+      stylePopup_ = false;
+      render();
+      return;
+    }
+    const int optionY = y - box.y - box.header;
+    if (optionY >= 0 && optionY < box.rows * box.row) {
+      style_ = optionY / box.row == 1 ? HomeTheme::TodaysReadingStyle::GoalSummary
+                                      : HomeTheme::TodaysReadingStyle::Activity;
+      stylePopup_ = false;
+      render();
+    }
+    return;
   }
+  if (!inside(x, y, 0, contentTop_, renderer.getScreenWidth(), SettingsListLayout::kRowHeight)) return;
+  stylePopup_ = true;
+  render();
 }
 
 void BaseTodaysReadingActivity::loop() {
+  if (stylePopup_) {
+    if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
+        mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
+      stylePopup_ = false;
+      render();
+      return;
+    }
+    if (mappedInput.wasPressed(MappedInputManager::Button::Up) ||
+        mappedInput.wasPressed(MappedInputManager::Button::Down)) {
+      style_ = style_ == HomeTheme::TodaysReadingStyle::Activity
+                    ? HomeTheme::TodaysReadingStyle::GoalSummary
+                    : HomeTheme::TodaysReadingStyle::Activity;
+      stylePopup_ = false;
+      render();
+      return;
+    }
+    if (mappedInput.hasTouch()) {
+      float nx = 0.0f;
+      float ny = 0.0f;
+      if (mappedInput.wasTouchTapInScreen(renderer, nx, ny)) {
+        handleTouch(static_cast<int>(nx * renderer.getScreenWidth()),
+                    static_cast<int>(ny * renderer.getScreenHeight()));
+        return;
+      }
+    }
+    return;
+  }
   if (SubPage::closeInput(renderer, mappedInput, [this] { close(); })) return;
   if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     close();

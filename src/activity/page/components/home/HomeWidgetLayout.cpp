@@ -543,7 +543,8 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                          todaysReadingUsesCompactLayout(theme.layout, slot), mostCompactRow,
                          theme.layout == HomeTheme::Layout::OneByThree ||
                              (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
-                             (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30));
+                             (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30),
+                         theme.todaysReadingStyles[slot]);
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout,
