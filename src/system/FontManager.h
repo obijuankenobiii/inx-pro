@@ -8,10 +8,53 @@
 #include <GfxRenderer.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
+
+#if defined(ARDUINO_ARCH_ESP32)
+#include <esp_heap_caps.h>
+#endif
+
+template <typename T>
+class FontManagerPsramAllocator {
+ public:
+  using value_type = T;
+
+  FontManagerPsramAllocator() noexcept = default;
+
+  template <typename U>
+  FontManagerPsramAllocator(const FontManagerPsramAllocator<U>&) noexcept {}
+
+  T* allocate(const std::size_t count) {
+    if (count > static_cast<std::size_t>(-1) / sizeof(T)) throw std::bad_array_new_length();
+    const std::size_t bytes = count * sizeof(T);
+#if defined(ARDUINO_ARCH_ESP32)
+    if (void* memory = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) {
+      return static_cast<T*>(memory);
+    }
+#endif
+    if (void* memory = std::malloc(bytes)) return static_cast<T*>(memory);
+    throw std::bad_alloc();
+  }
+
+  void deallocate(T* memory, std::size_t) noexcept {
+#if defined(ARDUINO_ARCH_ESP32)
+    heap_caps_free(memory);
+#else
+    std::free(memory);
+#endif
+  }
+
+  template <typename U>
+  bool operator==(const FontManagerPsramAllocator<U>&) const noexcept { return true; }
+
+  template <typename U>
+  bool operator!=(const FontManagerPsramAllocator<U>&) const noexcept { return false; }
+};
 
 class EpdFont;
 class EpdFontFamily;
@@ -118,7 +161,7 @@ class FontManager {
     uint32_t lastUsed;
   };
 
-  static std::vector<SDFontEntry> g_sdFonts;
+  static std::vector<SDFontEntry, FontManagerPsramAllocator<SDFontEntry>> g_sdFonts;
   static int g_nextSDFontId;
   static GfxRenderer* g_renderer;
   static std::vector<std::unique_ptr<EpdFontFamily>> g_fontFamilyStorage;

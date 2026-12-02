@@ -98,6 +98,7 @@ class KOReaderSyncActivity final : public ActivityWithSubactivity {
 
   int selectedOption = 0;
   bool extendedSyncReturnToBook = false;
+  bool bluetoothStoppedForSync = false;
 
   OnCancelCallback onCancel;
   OnSyncCompleteCallback onSyncComplete;

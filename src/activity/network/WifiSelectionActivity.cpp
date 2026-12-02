@@ -24,6 +24,7 @@ extern "C" {
 #include "activity/page/components/widget/BaseCarousel.h"
 #include "activity/settings/SettingsListLayout.h"
 #include "activity/util/KeyboardEntryActivity.h"
+#include "Epub/PsramAllocator.h"
 #include "state/NetworkCredential.h"
 #include "state/SystemSetting.h"
 #include "images/WifiLock.h"
@@ -102,6 +103,17 @@ int landingVisibleRows(const int panelHeight) {
   const int itemHeight = landingCardHeight(panelHeight);
   return std::max(1, (panelHeight - LANDING_CARD_PADDING + LANDING_CARD_GAP) /
                           (itemHeight + LANDING_CARD_GAP));
+}
+
+void logWifiHeap(const char* phase) {
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][WIFI][RAM] phase=%s internal=%u largest=%u psram=%u\n", millis(), phase,
+                    static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                    static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                    static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+#else
+  (void)phase;
+#endif
 }
 }
 
@@ -281,7 +293,10 @@ void WifiSelectionActivity::scanTaskLoop() {
   INX_SERIAL.printf("[%lu] [WIFI] native scan complete result=%d (%s) elapsed=%lums\n", millis(),
                  static_cast<int>(started), esp_err_to_name(started), elapsed);
 
-  std::vector<WifiNetworkInfo> foundNetworks;
+  // Scan records can be large (wifi_ap_record_t contains the full radio
+  // metadata). Keep both the driver-output buffer and the published list in
+  // PSRAM so a later TLS handshake still has internal DRAM available.
+  std::vector<WifiNetworkInfo, EpubPsramAllocator<WifiNetworkInfo>> foundNetworks;
   if (started == ESP_OK && !scanCancelled) {
     uint16_t count = 0;
     const esp_err_t countResult = esp_wifi_scan_get_ap_num(&count);
@@ -289,7 +304,7 @@ void WifiSelectionActivity::scanTaskLoop() {
                    static_cast<unsigned>(count), static_cast<int>(countResult), esp_err_to_name(countResult));
 
     if (countResult == ESP_OK && count > 0) {
-      std::vector<wifi_ap_record_t> records(count);
+      std::vector<wifi_ap_record_t, EpubPsramAllocator<wifi_ap_record_t>> records(count);
       uint16_t recordCapacity = count;
       const esp_err_t recordsResult = esp_wifi_scan_get_ap_records(&recordCapacity, records.data());
       INX_SERIAL.printf("[%lu] [WIFI] native scan records read=%u result=%d (%s)\n", millis(),
@@ -424,22 +439,28 @@ void WifiSelectionActivity::attemptConnection() {
   connectionError.clear();
   updateRequired = true;
 
+  logWifiHeap("before-connect");
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   const bool sleepDisabled = WiFi.setSleep(false);
-  WiFi.disconnect(true, true);
-  delay(100);
+  // Keep the station configuration and driver allocation alive. The previous
+  // disconnect(true, true) erased the AP config and forced a full station
+  // teardown/rebuild, which is particularly fragile on Picco's tight internal
+  // heap and is unnecessary before WiFi.begin().
+  const bool disconnected = WiFi.disconnect(false, false);
+  delay(50);
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
 
-  INX_SERIAL.printf("[%lu] [WIFI][CONNECT] setup sta=1 sleep_off=%d scan=all sort=signal ssid=%s\n", millis(),
-                    sleepDisabled ? 1 : 0, selectedSSID.c_str());
+  INX_SERIAL.printf("[%lu] [WIFI][CONNECT] setup sta=1 sleep_off=%d disconnected=%d scan=all sort=signal ssid=%s\n",
+                    millis(), sleepDisabled ? 1 : 0, disconnected ? 1 : 0, selectedSSID.c_str());
 
   if (selectedRequiresPassword && !enteredPassword.empty()) {
     WiFi.begin(selectedSSID.c_str(), enteredPassword.c_str());
   } else {
     WiFi.begin(selectedSSID.c_str());
   }
+  logWifiHeap("after-begin");
 }
 
 /**
@@ -451,6 +472,16 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   const wl_status_t status = WiFi.status();
+  static wl_status_t lastLoggedStatus = static_cast<wl_status_t>(-1);
+  static unsigned long lastStatusLogAt = 0;
+  const unsigned long now = millis();
+  if (status != lastLoggedStatus || now - lastStatusLogAt >= 2000) {
+    INX_SERIAL.printf("[%lu] [WIFI][CONNECT] status=%d elapsed=%lums ssid=%s\n", now,
+                      static_cast<int>(status), now - connectionStartTime, selectedSSID.c_str());
+    logWifiHeap("status");
+    lastLoggedStatus = status;
+    lastStatusLogAt = now;
+  }
 
   if (status == WL_CONNECTED) {
     IPAddress ip = WiFi.localIP();
@@ -471,6 +502,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+    logWifiHeap("connect-failed");
     if (defaultConnectionAttempted) {
       defaultConnectionAttempted = false;
       startWifiScan();
@@ -486,6 +518,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   if (millis() - connectionStartTime > 15000) {
+    logWifiHeap("connect-timeout");
     if (defaultConnectionAttempted) {
       defaultConnectionAttempted = false;
       startWifiScan();
@@ -900,7 +933,9 @@ void WifiSelectionActivity::renderSavedNetworks(const int screenWidth, const int
                                         maxVisibleNetworks);
   const int activePage = std::max(0, std::min(networkPage, pageCount - 1));
   const int pageStart = activePage * maxVisibleNetworks;
-  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  // Wi-Fi transfer cards are utility panels, not thumbnails. Keep every
+  // card state in this flow square, including saved/searching network cards.
+  constexpr bool rounded = false;
   if (state == WifiSelectionState::SCANNING) {
     BaseCarousel::renderShadow(renderer, cardX + 4, listStartY + 4, cardWidth, itemHeight,
                                HomeTheme::CarouselShadowStyle::Gray);
@@ -995,7 +1030,9 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   const int desiredCardHeight = state == WifiSelectionState::CONNECTING ? LIST_ITEM_HEIGHT
                                                                          : connectedCardHeight;
   const int cardHeight = std::max(1, std::min(panelHeight - LANDING_CARD_PADDING, desiredCardHeight));
-  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  // The Wi-Fi transfer/QR card is a utility panel, not a thumbnail. Keep its
+  // geometry square regardless of the library thumbnail-corner preference.
+  constexpr bool rounded = false;
   BaseCarousel::renderShadow(renderer, cardX + 4, cardY + 4, cardWidth, cardHeight,
                              HomeTheme::CarouselShadowStyle::Gray);
   renderer.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false, rounded);

@@ -18,7 +18,7 @@
 #include "SDCardManager.h"
 #include "system/Fonts.h"
 
-std::vector<FontManager::SDFontEntry> FontManager::g_sdFonts;
+std::vector<FontManager::SDFontEntry, FontManagerPsramAllocator<FontManager::SDFontEntry>> FontManager::g_sdFonts;
 int FontManager::g_nextSDFontId = FontManager::SD_FONT_START_ID;
 GfxRenderer* FontManager::g_renderer = nullptr;
 std::vector<std::unique_ptr<EpdFontFamily>> FontManager::g_fontFamilyStorage;

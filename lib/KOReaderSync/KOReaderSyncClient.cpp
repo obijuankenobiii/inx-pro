@@ -22,6 +22,7 @@
 #endif
 #ifndef SIMULATOR
 #include "esp_http_client.h"
+#include <esp_heap_caps.h>
 
 extern "C" {
 extern esp_err_t esp_crt_bundle_attach(void* conf);
@@ -37,9 +38,36 @@ constexpr char DEVICE_ID[] = "crosspoint-reader";
 // KOReader responses are accumulated by the event handler, so the transport
 // buffers can stay small and leave more internal DRAM available for TLS.
 constexpr int HTTP_BUF_SIZE = 1024;
-constexpr uint32_t MIN_HEAP_FOR_TLS = 55000;
+// mbedTLS working buffers are PSRAM-backed on PSRAM targets. Keep a
+// conservative internal-heap floor for Wi-Fi/lwIP and small TLS metadata, but
+// do not reject a request merely because the old all-internal 55 KB threshold
+// is unavailable.
+constexpr uint32_t MIN_HEAP_FOR_TLS = 32000;
 constexpr size_t METADATA_FIELD_MAX_BYTES = 512;
 constexpr size_t CLIPPING_BATCH_SIZE = 50;
+
+bool hasTlsHeap(const char* operation) {
+#ifdef SIMULATOR
+  (void)operation;
+  return true;
+#else
+  const size_t internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  const size_t internalLargest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  const size_t psramFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#if FREEINK_DEVICE_PICCO
+  INX_SERIAL.printf("[%lu] [PICCO][KOSYNC][RAM] op=%s internal=%u largest=%u psram=%u threshold=%u\n", millis(),
+                    operation ? operation : "request", static_cast<unsigned>(internalFree),
+                    static_cast<unsigned>(internalLargest), static_cast<unsigned>(psramFree),
+                    static_cast<unsigned>(MIN_HEAP_FOR_TLS));
+#endif
+  if (internalFree < MIN_HEAP_FOR_TLS) {
+    INX_SERIAL.printf("[%lu] [KOSync] Insufficient internal heap for TLS: %u bytes free\n", millis(),
+                      static_cast<unsigned>(internalFree));
+    return false;
+  }
+  return true;
+#endif
+}
 
 std::string stableStatsDeviceId() {
 #ifdef SIMULATOR
@@ -224,11 +252,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::authenticate() {
   }
 
   std::string url = KOREADER_STORE.getBaseUrl() + "/users/auth";
-  const uint32_t freeHeap = ESP.getFreeHeap();
-  if (freeHeap < MIN_HEAP_FOR_TLS) {
-    INX_SERIAL.printf("[%lu] [KOSync] Insufficient heap for TLS: %u bytes free\n", millis(), (unsigned)freeHeap);
-    return LOW_MEMORY;
-  }
+  if (!hasTlsHeap("authenticate")) return LOW_MEMORY;
 
   const int httpCode = doRequest(url, "GET", nullptr, nullptr);
   INX_SERIAL.printf("[%lu] [KOSync] Auth response: %d\n", millis(), httpCode);
@@ -253,11 +277,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::createUser() {
   }
 
   const std::string url = KOREADER_STORE.getBaseUrl() + "/users/create";
-  const uint32_t freeHeap = ESP.getFreeHeap();
-  if (freeHeap < MIN_HEAP_FOR_TLS) {
-    INX_SERIAL.printf("[%lu] [KOSync] Insufficient heap for TLS: %u bytes free\n", millis(), (unsigned)freeHeap);
-    return LOW_MEMORY;
-  }
+  if (!hasTlsHeap("create-user")) return LOW_MEMORY;
 
   JsonDocument doc;
   doc["username"] = KOREADER_STORE.getUsername();
@@ -290,11 +310,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   }
 
   std::string url = KOREADER_STORE.getBaseUrl() + "/syncs/progress/" + documentHash;
-  const uint32_t freeHeap = ESP.getFreeHeap();
-  if (freeHeap < MIN_HEAP_FOR_TLS) {
-    INX_SERIAL.printf("[%lu] [KOSync] Insufficient heap for TLS: %u bytes free\n", millis(), (unsigned)freeHeap);
-    return LOW_MEMORY;
-  }
+  if (!hasTlsHeap("get-progress")) return LOW_MEMORY;
 
   std::string responseBody;
   const int httpCode = doRequest(url, "GET", nullptr, &responseBody);
@@ -340,11 +356,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   }
 
   std::string url = KOREADER_STORE.getBaseUrl() + "/syncs/progress";
-  const uint32_t freeHeap = ESP.getFreeHeap();
-  if (freeHeap < MIN_HEAP_FOR_TLS) {
-    INX_SERIAL.printf("[%lu] [KOSync] Insufficient heap for TLS: %u bytes free\n", millis(), (unsigned)freeHeap);
-    return LOW_MEMORY;
-  }
+  if (!hasTlsHeap("update-progress")) return LOW_MEMORY;
 
   JsonDocument doc;
   doc["document"] = progress.document;
@@ -385,7 +397,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getClippings(const std::string& do
   outClippings.clear();
   lastHttpCode = 0;
   if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
-  if (ESP.getFreeHeap() < MIN_HEAP_FOR_TLS) return LOW_MEMORY;
+  if (!hasTlsHeap("get-clippings")) return LOW_MEMORY;
 
   uint64_t cursor = 0;
   for (int request = 0; request < 64; ++request) {
@@ -446,7 +458,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateClippings(
     const std::string& documentHash, const std::vector<KOReaderClipping>& clippings) {
   lastHttpCode = 0;
   if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
-  if (ESP.getFreeHeap() < MIN_HEAP_FOR_TLS) return LOW_MEMORY;
+  if (!hasTlsHeap("upload-clippings")) return LOW_MEMORY;
 
   if (clippings.empty()) {
     return OK;
@@ -497,7 +509,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateClippings(
 KOReaderSyncClient::Error KOReaderSyncClient::updateGlobalStats(const KOReaderGlobalStats& stats) {
   lastHttpCode = 0;
   if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
-  if (ESP.getFreeHeap() < MIN_HEAP_FOR_TLS) return LOW_MEMORY;
+  if (!hasTlsHeap("get-book-stats")) return LOW_MEMORY;
 
   JsonDocument doc;
   doc["device_id"] = stableStatsDeviceId();
@@ -527,7 +539,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateGlobalStats(const KOReaderGl
 KOReaderSyncClient::Error KOReaderSyncClient::updateBookStats(const KOReaderBookStats& stats) {
   lastHttpCode = 0;
   if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
-  if (ESP.getFreeHeap() < MIN_HEAP_FOR_TLS) return LOW_MEMORY;
+  if (!hasTlsHeap("get-global-stats")) return LOW_MEMORY;
 
   JsonDocument doc;
   doc["device_id"] = stableStatsDeviceId();

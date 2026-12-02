@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "activity/ActivityWithSubactivity.h"
+#include "Epub/PsramAllocator.h"
 
 /**
  * @struct WifiNetworkInfo
@@ -109,7 +110,7 @@ class WifiSelectionActivity final : public ActivityWithSubactivity {
   int selectedNetworkIndex = 0;
   bool selectedNetworkVisible = false;
   int networkPage = 0;
-  std::vector<WifiNetworkInfo> networks;
+  std::vector<WifiNetworkInfo, EpubPsramAllocator<WifiNetworkInfo>> networks;
   const std::function<void(bool connected)> onComplete;
   const std::string headerTitle;
   const std::string headerMode;

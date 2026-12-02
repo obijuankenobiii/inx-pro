@@ -26,6 +26,7 @@
 #include "images/Download.h"
 #include "system/Fonts.h"
 #include "system/FontManager.h"
+#include "system/Bluetooth.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/TimeZoneAutoDetect.h"
@@ -664,6 +665,15 @@ void KOReaderSyncActivity::startSync() {
   }
 
   INX_SERIAL.printf("[%lu] [KOSync] Turning on WiFi...\n", millis());
+#if FREEINK_CAP_BLE_HID_HOST
+  if (!bluetoothStoppedForSync && bluetoothRunning()) {
+    stopBluetooth();
+    bluetoothStoppedForSync = true;
+    INX_SERIAL.printf("[%lu] [KOSYNC] BLE paused for sync internal=%u psram=%u\n", millis(),
+                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  }
+#endif
   WiFi.mode(WIFI_STA);
 
 #if FREEINK_DEVICE_PICCO
@@ -721,6 +731,13 @@ void KOReaderSyncActivity::onExit() {
   }
   vSemaphoreDelete(renderingMutex);
   renderingMutex = nullptr;
+
+#if FREEINK_CAP_BLE_HID_HOST
+  if (bluetoothStoppedForSync) {
+    bluetoothStoppedForSync = false;
+    startBluetooth();
+  }
+#endif
 }
 
 void KOReaderSyncActivity::displayTaskLoop() {
