@@ -391,14 +391,14 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     }
     SETTINGS.darkMode = drawerRenderer.isDarkMode() ? 1 : 0;
     SETTINGS.saveToFile();
-    return Action::Opened;
+    return Action::DarkModeChanged;
   }
 
   if (tapX >= lightButtonX && tapX < lightButtonX + lightButtonSize && tapY >= lightButtonY &&
       tapY < lightButtonY + lightButtonSize) {
     frontlight_ui::toggle();
     saveLightPreferences();
-    return Action::Opened;
+    return Action::LightChanged;
   }
 
   if (isInCaret(tapX, tapY, lightBrightnessY, false) || isInCaret(tapX, tapY, lightBrightnessY, true)) {

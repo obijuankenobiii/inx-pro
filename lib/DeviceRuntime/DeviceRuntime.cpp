@@ -80,7 +80,8 @@ void refreshAfterPowerButton(HalDisplay& display, GfxRenderer& renderer) {
 #endif
 }
 
-void poll(HalGPIO& gpio, const std::function<void()>& enterDeepSleep) {
+void poll(HalGPIO& gpio, HalDisplay& display, GfxRenderer& renderer,
+          const std::function<void()>& enterDeepSleep) {
 #if FREEINK_DEVICE_PICCO
   static bool synchronized = false;
   static uint8_t lastMode = 0xff;
@@ -107,7 +108,17 @@ void poll(HalGPIO& gpio, const std::function<void()>& enterDeepSleep) {
   const bool switchOn = gpio.isToggleSwitchOn();
   switch (SETTINGS.piccoToggleMode) {
     case SystemSetting::PICCO_TOGGLE_DARK_MODE:
-      SETTINGS.darkMode = switchOn ? 1 : 0;
+      {
+        const bool darkMode = switchOn;
+        const bool rendererNeedsUpdate = renderer.isDarkMode() != darkMode;
+        SETTINGS.darkMode = darkMode ? 1 : 0;
+        renderer.setDarkMode(darkMode);
+        if (rendererNeedsUpdate) {
+          renderer.syncWriteBufferFromActive();
+          renderer.invertScreen();
+          display.displayBuffer(HalDisplay::FAST_REFRESH);
+        }
+      }
       SETTINGS.saveToFile();
       INX_SERIAL.printf("[INPUT][DARK-MODE-SWITCH] %s\n", switchOn ? "on" : "off");
       break;

@@ -14,7 +14,7 @@ LightDrawer& globalLightDrawer(GfxRenderer& renderer);
 /** Owns the X4 Pro front-light drawer UI and input handling. */
 class LightDrawer {
  public:
-  enum class Action { None, Adjusted, Opened, Closed };
+  enum class Action { None, Adjusted, Opened, Closed, DarkModeChanged, LightChanged };
 
   explicit LightDrawer(GfxRenderer& renderer);
 

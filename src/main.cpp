@@ -747,7 +747,7 @@ void loop() {
 
 
 
-  DeviceRuntime::poll(gpio, enterDeepSleep);
+  DeviceRuntime::poll(gpio, display, renderer, enterDeepSleep);
 
 #if FREEINK_DEVICE_MURPHY_M4
   display.serviceIdle();

@@ -14,6 +14,7 @@ void initialize(HalGPIO& gpio);
 void beforeActivitySwitch(HalDisplay& display, GfxRenderer& renderer, MappedInputManager& input);
 void startDeepSleep(HalGPIO& gpio);
 void refreshAfterPowerButton(HalDisplay& display, GfxRenderer& renderer);
-void poll(HalGPIO& gpio, const std::function<void()>& enterDeepSleep);
+void poll(HalGPIO& gpio, HalDisplay& display, GfxRenderer& renderer,
+          const std::function<void()>& enterDeepSleep);
 
 }

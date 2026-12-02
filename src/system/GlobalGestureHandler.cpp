@@ -36,6 +36,13 @@ bool GlobalGestureHandler::handleInput(MappedInputManager& input, const bool all
         } else {
           drawer.render();
         }
+#if FREEINK_DEVICE_PICCO
+        if (tapAction == navigation::LightDrawer::Action::DarkModeChanged ||
+            tapAction == navigation::LightDrawer::Action::LightChanged) {
+          renderer_.displayBuffer();
+          return true;
+        }
+#endif
         renderer_.displayBufferAsync();
         return true;
       }
