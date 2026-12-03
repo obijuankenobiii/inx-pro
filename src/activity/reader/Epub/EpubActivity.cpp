@@ -1038,7 +1038,9 @@ void EpubActivity::fastPath() {
   loadProgress();
   const unsigned long progressMs = millis() - progressStart;
   const unsigned long fontStart = millis();
-  FontManager::ensureReaderLayoutFonts(calculateViewport().fontId, renderer);
+  // Font files are required immediately; glyph prewarming can happen after
+  // the first page has already been submitted to the display.
+  FontManager::ensureReaderLayoutFonts(calculateViewport().fontId, renderer, false);
   const unsigned long fontMs = millis() - fontStart;
   int totalSpineItems = epub->getSpineItemsCount();
   if (currentSpineIndex >= totalSpineItems) {
@@ -1103,7 +1105,9 @@ bool EpubActivity::slowPath() {
   }
 
   const unsigned long fontStart = millis();
-  FontManager::ensureReaderLayoutFonts(calculateViewport().fontId, renderer);
+  // Font files are required immediately; glyph prewarming can happen after
+  // the first page has already been submitted to the display.
+  FontManager::ensureReaderLayoutFonts(calculateViewport().fontId, renderer, false);
   const unsigned long fontMs = millis() - fontStart;
   BOOK_STATE.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor());
 
@@ -3208,7 +3212,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
   if (!page) return;
   TextTranslationGuard bookTextGuard(renderer.text, false);
   const int fontId = bookSettings.getReaderFontId();
-  FontManager::ensureReaderLayoutFonts(fontId, renderer);
+  FontManager::ensureReaderLayoutFonts(fontId, renderer, false);
   const int headerFontId = FontManager::getNextFont(fontId);
   const bool pageHasImages = page->hasImages();
 
@@ -3488,6 +3492,10 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
       renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     }
   }
+
+  // Do this after the first display submission. It keeps the initial page
+  // responsive while preserving the warm glyph cache for later page turns.
+  FontManager::prewarmReaderGlyphs(fontId, renderer);
 }
 
 /**

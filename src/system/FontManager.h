@@ -116,7 +116,7 @@ class FontManager {
   static int findLanguageFontForCodepoint(uint32_t codepoint, int preferredPt, EpdFontFamily::Style style,
                                           GfxRenderer& renderer, const char* preferredLanguageCode = nullptr);
   /** Preload body, next-larger, and max-in-family SD slots used together during EPUB layout. */
-  static bool ensureReaderLayoutFonts(int bodyFontId, GfxRenderer& renderer);
+  static bool ensureReaderLayoutFonts(int bodyFontId, GfxRenderer& renderer, bool prewarm = true);
   static bool unloadFont(int fontId);
   static void unloadAllSDFonts();
 
