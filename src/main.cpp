@@ -605,6 +605,9 @@ void setup() {
   sdCardAvailable = SdMan.begin();
 
   setupDisplayAndFonts();
+#if FREEINK_DEVICE_MURPHY_M4
+  gpio.finishTouchInitialization();
+#endif
 
   switch (gpio.getWakeupReason()) {
     case HalGPIO::WakeupReason::AfterUSBPower:

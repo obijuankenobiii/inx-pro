@@ -18,16 +18,32 @@ bool writeRegister(const uint8_t reg, const uint8_t value) {
 }
 
 void MurphyTouchDriver::begin() {
-  const auto& touch = BoardConfig::ACTIVE.touch;
+  preparePower();
+  finishBegin(true);
+}
 
+void MurphyTouchDriver::preparePower() {
+  if (powerPrepared_) return;
+  const auto& touch = BoardConfig::ACTIVE.touch;
   if (touch.powerEnable >= 0) {
     gpio_hold_dis(static_cast<gpio_num_t>(touch.powerEnable));
     pinMode(touch.powerEnable, OUTPUT);
     digitalWrite(touch.powerEnable, touch.powerEnableActiveHigh ? HIGH : LOW);
-    delay(500);
   }
+  powerReadyAt_ = millis() + (touch.powerEnable >= 0 ? 500UL : 0UL);
+  powerPrepared_ = true;
+}
 
-  if (touch.reset >= 0) {
+void MurphyTouchDriver::finishBegin(const bool resetController) {
+  preparePower();
+  const auto& touch = BoardConfig::ACTIVE.touch;
+  const unsigned long now = millis();
+  if (now < powerReadyAt_) delay(powerReadyAt_ - now);
+
+  // Murphy shares this line with the e-ink panel RESET. Only pulse it when
+  // this driver owns the reset sequence; the normal boot path lets the panel
+  // driver perform the shared reset once, before this method is called.
+  if (resetController && touch.reset >= 0) {
     pinMode(touch.reset, OUTPUT);
     digitalWrite(touch.reset, LOW);
     delay(50);

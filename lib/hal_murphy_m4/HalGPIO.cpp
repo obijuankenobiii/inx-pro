@@ -79,7 +79,7 @@ void HalGPIO::begin() {
   }
 
   inputMgr.begin();
-  touchDriver.begin();
+  touchDriver.preparePower();
   rtcReady = rtc.begin();
   INX_SERIAL.printf("[MURPHY_M4][RTC] RX8010 ready=%d bus=I2C1 sda=%d scl=%d addr=0x32\n", rtcReady ? 1 : 0,
                     BoardConfig::ACTIVE.touch.sda, BoardConfig::ACTIVE.touch.scl);
@@ -92,6 +92,10 @@ void HalGPIO::begin() {
   INX_SERIAL.printf("[MURPHY_M4] touch controller ready=%d ranges=x:%u..%u y:%u..%u\n", touchDriver.hasTouch() ? 1 : 0,
                  BoardConfig::ACTIVE.touch.rawMinX, BoardConfig::ACTIVE.touch.rawMaxX,
                  BoardConfig::ACTIVE.touch.rawMinY, BoardConfig::ACTIVE.touch.rawMaxY);
+}
+
+void HalGPIO::finishTouchInitialization() {
+  touchDriver.finishBegin(false);
 }
 
 void HalGPIO::serviceTouchGestures() {

@@ -23,6 +23,10 @@ class MurphyTouchDriver {
   };
 
   void begin();
+  /** Turn on the touch rail; the hardware settle time runs during other boot work. */
+  void preparePower();
+  /** Finish touch setup after the display controller has completed its reset. */
+  void finishBegin(bool resetController);
   void update();
 
   bool hasTouch() const { return enabled_; }
@@ -53,6 +57,8 @@ class MurphyTouchDriver {
   bool movedBeyondTapSlop_ = false;
   unsigned long nextReadAt_ = 0;
   unsigned long lastHeldMs_ = 0;
+  unsigned long powerReadyAt_ = 0;
+  bool powerPrepared_ = false;
   TouchPoint point_;
   TouchPoint downPoint_;
   TouchPoint upPoint_;
