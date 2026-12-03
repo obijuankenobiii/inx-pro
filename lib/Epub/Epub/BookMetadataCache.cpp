@@ -225,7 +225,8 @@ void BookMetadataCache::abortWrite() {
   cleanupTmpFiles();
 }
 
-bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMetadata& metadata) {
+bool BookMetadataCache::buildBookBin(const BookMetadata& metadata,
+                                     const std::function<bool(const std::string&, size_t*)>& sizeLookup) {
   if (writeFailed) {
     INX_SERIAL.printf("[%lu] [BMC] Refusing to commit cache after a failed temporary write\n", millis());
     return false;
@@ -354,26 +355,6 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     }
   }
 
-  ZipFile zip(epubPath);
-
-  if (!zip.open()) {
-    INX_SERIAL.printf("[%lu] [BMC] Could not open EPUB zip for size calculations\n", millis());
-    bookFile.close();
-    spineFile.close();
-    tocFile.close();
-    if (hasCss) cssFile.close();
-    SdMan.remove(tempBookPath.c_str());
-    return false;
-  }
-
-
-
-
-  const bool zipIndexReady = zip.loadAllFileStatSlims();
-  if (!zipIndexReady) {
-    INX_SERIAL.printf("[%lu] [BMC] Warning: ZIP central-directory index unavailable\n", millis());
-  }
-
   uint32_t cumSize = 0;
   spineFile.seek(0);
   int lastSpineTocIndex = -1;
@@ -392,7 +373,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
 
     size_t itemSize = 0;
     const std::string path = FsHelpers::normalisePath(spineEntry.href);
-    if (!zip.getInflatedFileSize(path.c_str(), &itemSize)) {
+    if (!sizeLookup || !sizeLookup(path, &itemSize)) {
       ++missingSizeCount;
     }
 
@@ -430,8 +411,6 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     cssFile.close();
   }
 
-  zip.close();
-
   bookFile.sync();
   if (!writeOk) {
     bookFile.close();
@@ -460,13 +439,15 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     return false;
   }
 
-  BookMetadataCache validator(cachePath);
-  if (!validator.load()) {
-    SdMan.remove(bookPath.c_str());
-    if (hadBook) SdMan.rename(backupPath.c_str(), bookPath.c_str());
-    INX_SERIAL.printf("[%lu] [BMC] Validation failed; restored previous book.bin cache: %s\n", millis(),
-                  bookPath.c_str());
-    return false;
+  if (hadBook) {
+    BookMetadataCache validator(cachePath);
+    if (!validator.load()) {
+      SdMan.remove(bookPath.c_str());
+      SdMan.rename(backupPath.c_str(), bookPath.c_str());
+      INX_SERIAL.printf("[%lu] [BMC] Validation failed; restored previous book.bin cache: %s\n", millis(),
+                    bookPath.c_str());
+      return false;
+    }
   }
   SdMan.remove(backupPath.c_str());
 
@@ -670,37 +651,46 @@ void BookMetadataCache::createCssEntry(const std::string& path, const std::strin
   cssCount++;
 }
 
-bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath) {
+bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath, ZipFile* reusableZip) {
   if (!buildMode) {
     INX_SERIAL.printf("[%lu] [BMC] extractAndCacheCssFiles called but not in build mode\n", millis());
     return false;
   }
 
-  ZipFile zip(epubPath);
-  if (!zip.open()) {
+  ZipFile ownedZip(epubPath);
+  ZipFile* zip = reusableZip != nullptr ? reusableZip : &ownedZip;
+  if (!zip->open()) {
     INX_SERIAL.printf("[%lu] [BMC] Could not open EPUB zip for CSS extraction\n", millis());
     return false;
   }
 
+  // CSS extraction looks up container.xml, the OPF, and every stylesheet.
+  // Build the central-directory index once so those lookups stay O(log n)
+  // instead of rescanning the directory for each file.
+  const bool zipIndexReady = zip->loadAllFileStatSlims();
+  if (!zipIndexReady) {
+    INX_SERIAL.printf("[%lu] [BMC] Warning: ZIP central-directory index unavailable for CSS extraction\n", millis());
+  }
+
   std::string containerPath = "META-INF/container.xml";
   size_t containerSize;
-  if (!zip.getInflatedFileSize(containerPath.c_str(), &containerSize)) {
+  if (!zip->getInflatedFileSize(containerPath.c_str(), &containerSize)) {
     INX_SERIAL.printf("[%lu] [BMC] Could not find container.xml\n", millis());
-    zip.close();
+    zip->close();
     return false;
   }
 
   std::string tempContainerPath = cachePath + "/.container.tmp";
   FsFile tempFile;
   if (!SdMan.openFileForWrite("BMC", tempContainerPath, tempFile)) {
-    zip.close();
+    zip->close();
     return false;
   }
 
-  if (!zip.readFileToStream(containerPath.c_str(), tempFile, 512)) {
+  if (!zip->readFileToStream(containerPath.c_str(), tempFile, 512)) {
     tempFile.close();
     SdMan.remove(tempContainerPath.c_str());
-    zip.close();
+    zip->close();
     return false;
   }
 
@@ -708,7 +698,7 @@ bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath) {
 
   if (!SdMan.openFileForRead("BMC", tempContainerPath, tempFile)) {
     SdMan.remove(tempContainerPath.c_str());
-    zip.close();
+    zip->close();
     return false;
   }
 
@@ -740,36 +730,36 @@ bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath) {
 
   if (opfPath.empty()) {
     INX_SERIAL.printf("[%lu] [BMC] Could not find OPF path in container.xml\n", millis());
-    zip.close();
+    zip->close();
     return false;
   }
 
   INX_SERIAL.printf("[%lu] [BMC] Found OPF: %s\n", millis(), opfPath.c_str());
 
   size_t opfSize;
-  if (!zip.getInflatedFileSize(opfPath.c_str(), &opfSize)) {
+  if (!zip->getInflatedFileSize(opfPath.c_str(), &opfSize)) {
     INX_SERIAL.printf("[%lu] [BMC] Could not get OPF size\n", millis());
-    zip.close();
+    zip->close();
     return false;
   }
 
   if (opfSize > kMaxOpfCssScanBytes) {
     INX_SERIAL.printf("[%lu] [BMC] Skipping CSS extraction for large OPF (%u bytes)\n", millis(),
                   static_cast<unsigned>(opfSize));
-    zip.close();
+    zip->close();
     return true;
   }
 
   std::string tempOpfPath = cachePath + "/.opf.tmp";
   if (!SdMan.openFileForWrite("BMC", tempOpfPath, tempFile)) {
-    zip.close();
+    zip->close();
     return false;
   }
 
-  if (!zip.readFileToStream(opfPath.c_str(), tempFile, 1024)) {
+  if (!zip->readFileToStream(opfPath.c_str(), tempFile, 1024)) {
     tempFile.close();
     SdMan.remove(tempOpfPath.c_str());
-    zip.close();
+    zip->close();
     return false;
   }
 
@@ -777,7 +767,7 @@ bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath) {
 
   if (!SdMan.openFileForRead("BMC", tempOpfPath, tempFile)) {
     SdMan.remove(tempOpfPath.c_str());
-    zip.close();
+    zip->close();
     return false;
   }
 
@@ -853,7 +843,7 @@ bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath) {
           INX_SERIAL.printf("[%lu] [BMC] Found CSS file in manifest: %s\n", millis(), fullCssPath.c_str());
 
           size_t cssSize;
-          if (zip.getInflatedFileSize(fullCssPath.c_str(), &cssSize)) {
+          if (zip->getInflatedFileSize(fullCssPath.c_str(), &cssSize)) {
             if (cssSize > kMaxParsedCssBytes) {
               INX_SERIAL.printf("[%lu] [BMC] Skipping large CSS file: %s (%u bytes)\n", millis(), fullCssPath.c_str(),
                             static_cast<unsigned>(cssSize));
@@ -863,7 +853,7 @@ bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath) {
             std::string tempCssPath = cachePath + "/.css.tmp";
             FsFile cssTempFile;
             if (SdMan.openFileForWrite("BMC", tempCssPath, cssTempFile)) {
-              const bool cssStreamOk = zip.readFileToStream(fullCssPath.c_str(), cssTempFile, 1024);
+              const bool cssStreamOk = zip->readFileToStream(fullCssPath.c_str(), cssTempFile, 1024);
               if (cssStreamOk) {
                 cssTempFile.close();
 
@@ -903,13 +893,17 @@ bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath) {
     searchPos = itemPos + 5;
   }
 
-  zip.close();
+  zip->close();
   INX_SERIAL.printf("[%lu] [BMC] Extracted %d CSS files from EPUB manifest\n", millis(), cssFound);
   return true;
 }
 
 bool BookMetadataCache::load() {
-  if (!SdMan.openFileForRead("BMC", cachePath + bookBinFile, bookFile)) {
+  const std::string path = cachePath + bookBinFile;
+  if (!SdMan.exists(path.c_str())) {
+    return false;
+  }
+  if (!SdMan.openFileForRead("BMC", path, bookFile)) {
     return false;
   }
 

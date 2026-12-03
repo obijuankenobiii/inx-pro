@@ -21,6 +21,9 @@ void EpubBookmarks::load(const std::string& cachePath) {
   entries_.clear();
   const std::string path = pathFor(cachePath);
   FsFile file;
+  if (!SdMan.exists(path.c_str())) {
+    return;
+  }
   if (!SdMan.openFileForRead("ERS", path, file)) {
     return;
   }

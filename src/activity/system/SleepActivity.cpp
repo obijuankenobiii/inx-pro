@@ -67,6 +67,14 @@ bool sleepImageQualityEnabled() {
   return !INX_GRAY_OVERLAY && SETTINGS.sleepImageQuality == SystemSetting::SLEEP_IMAGE_HIGH;
 }
 
+HalDisplay::RefreshMode sleepScreenRefreshMode() {
+#if FREEINK_DEVICE_MURPHY_M4
+  return HalDisplay::FAST_REFRESH;
+#else
+  return HalDisplay::HALF_REFRESH;
+#endif
+}
+
 ImageRenderMode sleepImageRenderMode() {
   return sleepTwoBitEnabled() ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
 }
@@ -151,7 +159,7 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
   }
 
   if (!sleepTwoBitEnabled()) {
-    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    renderer.displayBuffer(sleepScreenRefreshMode());
     return true;
   }
 
@@ -547,7 +555,7 @@ void SleepActivity::renderTransparentSleepScreen() const {
       }
       if (ImageRender::create(renderer, imagePath)
               .render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+        renderer.displayBuffer(sleepScreenRefreshMode());
         runSleepImageTwoBitPasses(renderer, imagePath, options, /*allowQuality=*/false);
         return;
       }
@@ -560,7 +568,7 @@ void SleepActivity::renderTransparentSleepScreen() const {
           renderer.clearScreen();
         }
         renderer.bitmap.transparent(bitmap, 0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), 1);
-        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+        renderer.displayBuffer(sleepScreenRefreshMode());
         return;
       }
     }
@@ -768,14 +776,14 @@ void SleepActivity::renderDefaultSleepScreen() const {
     renderer.invertScreen();
   }
 
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  renderer.displayBuffer(sleepScreenRefreshMode());
 }
 
 void SleepActivity::renderWidgetSleepScreen() const {
   HomeTheme::load();
   renderer.clearScreen(0xff);
   widgetLayout_.renderSleep(HomeTheme::sleep());
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  renderer.displayBuffer(sleepScreenRefreshMode());
 }
 
 /**
@@ -785,5 +793,5 @@ void SleepActivity::renderWidgetSleepScreen() const {
  */
 void SleepActivity::renderBlankSleepScreen() const {
   renderer.clearScreen();
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  renderer.displayBuffer(sleepScreenRefreshMode());
 }

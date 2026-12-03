@@ -97,6 +97,10 @@ bool inflateOneShot(const uint8_t* inputBuf, const size_t deflatedSize, uint8_t*
 }
 
 bool ZipFile::loadAllFileStatSlims() {
+  if (fileStatSlimsLoaded) {
+    return true;
+  }
+
   const bool wasOpen = isOpen();
   if (!wasOpen && !open()) {
     return false;

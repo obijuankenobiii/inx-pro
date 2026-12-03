@@ -476,6 +476,11 @@ struct BookSettings {
   bool loadFromFile(const std::string& bookCachePath) {
     std::string settingsPath = bookCachePath + "/settings.bin";
     FsFile f;
+    if (!SdMan.exists(settingsPath.c_str())) {
+      loadFromGlobalSettings();
+      useCustomSettings = false;
+      return false;
+    }
     if (SdMan.openFileForRead("BST", settingsPath.c_str(), f)) {
       size_t fileSize = f.size();
 

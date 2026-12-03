@@ -103,7 +103,9 @@ std::unique_ptr<Epub> ReaderActivity::loadEpub(const std::string& path) {
     epub->clearCache();
   }
 
-  INX_SERIAL.printf("[%lu] [OPEN-TIME] epub load failed total=%lu ms\n", millis(), millis() - loadStart);
+  if (hadMetadataCache) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] epub load failed total=%lu ms\n", millis(), millis() - loadStart);
+  }
 
   return epub;
 }
@@ -193,7 +195,7 @@ std::unique_ptr<Epub> ReaderActivity::loadEpubFromMobi(const std::string& path) 
  * @brief Transitions to the EPUB reader activity with the loaded EPUB
  * @param epub Unique pointer to loaded Epub object
  */
-void ReaderActivity::onGoToEpubReader(std::unique_ptr<Epub> epub) {
+void ReaderActivity::onGoToEpubReader(std::unique_ptr<Epub> epub, const bool openingFeedbackDisplayed) {
   std::string bookPath = epub->getPath();
 
   auto callback = onGoBack;
@@ -209,7 +211,7 @@ void ReaderActivity::onGoToEpubReader(std::unique_ptr<Epub> epub) {
           callback(bookPath);
         }
       },
-      [] {}, initialSpineIndex, initialPageNumber));
+      [] {}, initialSpineIndex, initialPageNumber, openingFeedbackDisplayed));
 }
 
 /**
@@ -327,7 +329,7 @@ void ReaderActivity::onEnter() {
       showCorruptedBookError();
       return;
     }
-    onGoToEpubReader(std::move(epub));
+    onGoToEpubReader(std::move(epub), showOpeningFeedback);
   } else {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] reader branch=EPUB\n", millis());
     auto epub = loadEpub(initialBookPath);
@@ -335,7 +337,7 @@ void ReaderActivity::onEnter() {
       showCorruptedBookError();
       return;
     }
-    onGoToEpubReader(std::move(epub));
+    onGoToEpubReader(std::move(epub), showOpeningFeedback);
   }
 
   INX_SERIAL.printf("[%lu] [OPEN-TIME] reader enter dispatched total=%lu ms\n", millis(), millis() - openStart);

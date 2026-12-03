@@ -778,6 +778,7 @@ bool PageImage::serialize(FsFile& file) {
   serialization::writePod(file, width);
   serialization::writePod(file, height);
   serialization::writePod(file, static_cast<uint8_t>(grayscale ? 1 : 0));
+  serialization::writePod(file, static_cast<uint8_t>(topAligned ? 1 : 0));
   serialization::writeString(file, cachePath);
   serialization::writeString(file, sourcePath);
   return true;
@@ -796,12 +797,14 @@ std::unique_ptr<PageImage> PageImage::deserialize(FsFile& file) {
   serialization::readPod(file, w);
   serialization::readPod(file, h);
   uint8_t grayscale = 1;
+  uint8_t topAligned = 0;
   serialization::readPod(file, grayscale);
+  serialization::readPod(file, topAligned);
   std::string path;
   serialization::readString(file, path);
   std::string source;
   serialization::readString(file, source);
-  return std::unique_ptr<PageImage>(new PageImage(path, source, w, h, x, y, grayscale != 0));
+  return std::unique_ptr<PageImage>(new PageImage(path, source, w, h, x, y, grayscale != 0, topAligned != 0));
 }
 
 bool PageTable::serialize(FsFile& file) {

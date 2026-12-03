@@ -78,7 +78,8 @@ class EpubActivity final : public ActivityWithSubactivity {
    */
   explicit EpubActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Epub> epub,
                         const std::function<void()>& onGoBack, const std::function<void()>& onGoToHome,
-                        int initialSpineIndex = -1, int initialPageNumber = -1);
+                        int initialSpineIndex = -1, int initialPageNumber = -1,
+                        bool openingFeedbackDisplayed = false);
 
   void onEnter() override;
   void onExit() override;
@@ -116,6 +117,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   int nextPageNumber = 0;
   const int initialSpineIndex_;
   const int initialPageNumber_;
+  const bool openingFeedbackDisplayed_;
   int pagesUntilFullRefresh = 0;
   bool pendingPercentJump = false;
   float pendingSpineProgress = 0.0f;

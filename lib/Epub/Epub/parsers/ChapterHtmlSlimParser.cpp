@@ -974,13 +974,21 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
         currentTextBlock->addImage(cacheImgPath, static_cast<uint16_t>(dispW), static_cast<uint16_t>(dispH));
       }
     } else {
+      // A chapter banner is often the first child of an h1 whose CSS
+      // margin-top belongs to the heading text. Do not let that heading
+      // margin push the banner down from the page edge.
+      const bool topAlignedHeaderImage = inHeader && (!currentPage || currentPage->elements.empty()) &&
+                                         (!currentTextBlock || currentTextBlock->isEmpty());
+      if (topAlignedHeaderImage) {
+        currentPageNextY = 0;
+      }
       if (applyCssTextLayout && css().hasParagraphSpacingSpecified("img", classAttr, idAttr, styleAttr)) {
         if (currentPageNextY > 0) {
           applyVerticalSpacing(
               css().getParagraphSpacingTopPx("img", classAttr, idAttr, styleAttr, viewportWidth, viewportHeight));
         }
       }
-      addImageToPage(cacheImgPath, fullInternalPath, imgWidth, imgHeight);
+      addImageToPage(cacheImgPath, fullInternalPath, imgWidth, imgHeight, -1, topAlignedHeaderImage);
       if (applyCssTextLayout && css().hasParagraphSpacingSpecified("img", classAttr, idAttr, styleAttr)) {
         const int defaultGap = renderer.text.getLineHeight(fontId) / 2;
         const int cssBottom =
@@ -1061,7 +1069,7 @@ void ChapterHtmlSlimParser::processBackgroundImageElement(const std::string& tag
   }
   const int imageX = imageWidth < viewportWidth ? (viewportWidth - imageWidth) / 2 : 0;
   currentPage->elements.emplace_back(new PageImage(cacheImagePath, internalImagePath, imageWidth, imageHeight,
-                                                    static_cast<int16_t>(imageX), currentPageNextY));
+                                                    static_cast<int16_t>(imageX), currentPageNextY, true, inHeader));
   currentPageNextY += imageHeight;
 }
 
@@ -2863,9 +2871,14 @@ void ChapterHtmlSlimParser::completeCurrentPage() {
 
   if (currentPage->elements.size() == 1 && currentPage->elements[0]->getTag() == TAG_PageImage) {
     auto& img = static_cast<PageImage&>(*currentPage->elements[0]);
-    const int extraSpace = viewportHeight - img.getHeight();
-    if (extraSpace > 0) {
-      img.yPos = static_cast<int16_t>(extraSpace / 2);
+    // Preserve the existing centered treatment for ordinary standalone images.
+    // The parser marks images inside semantic HTML headers as top-aligned;
+    // this avoids guessing from their pixel dimensions.
+    if (!img.isTopAligned()) {
+      const int extraSpace = viewportHeight - img.getHeight();
+      if (extraSpace > 0) {
+        img.yPos = static_cast<int16_t>(extraSpace / 2);
+      }
     }
   }
 
@@ -3243,13 +3256,14 @@ bool shouldUseGrayscaleForImageDimensions(const int imgW, const int imgH) {
 }
 
 void ChapterHtmlSlimParser::addImageToPage(const std::string& cachePath, const std::string& sourcePath, int imgW,
-                                           int imgH, int reservedHeight) {
+                                           int imgH, int reservedHeight, const bool topAligned) {
   const int layoutHeight = std::max(imgH, reservedHeight);
   bool isExtraLarge = (imgW >= viewportWidth * 0.95 && imgH >= viewportHeight * 0.65);
   const bool grayscale = shouldUseGrayscaleForImageDimensions(imgW, imgH);
 
-  const auto addPlacedImage = [this, &cachePath, &sourcePath, imgW, imgH, grayscale](const int16_t x, const int16_t y) {
-    auto image = std::unique_ptr<PageImage>(new PageImage(cachePath, sourcePath, imgW, imgH, x, y, grayscale));
+  const auto addPlacedImage = [this, &cachePath, &sourcePath, imgW, imgH, grayscale, topAligned](const int16_t x,
+                                                                                                  const int16_t y) {
+    auto image = std::unique_ptr<PageImage>(new PageImage(cachePath, sourcePath, imgW, imgH, x, y, grayscale, topAligned));
     PageImage* rawImage = image.get();
     currentPage->elements.push_back(std::move(image));
     if (warmImageDisplayCache) {

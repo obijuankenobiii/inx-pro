@@ -232,6 +232,7 @@ class PageImage final : public PageElement {
   int16_t width;
   int16_t height;
   bool grayscale;
+  bool topAligned = false;
 
   PagePsramBuffer grayscaleCaptureBuffer_;
   size_t grayscaleCaptureCapacity_ = 0;
@@ -244,13 +245,14 @@ class PageImage final : public PageElement {
 
  public:
   PageImage(std::string path, std::string source, const int16_t w, const int16_t h, const int16_t xPos,
-            const int16_t yPos, const bool grayscale = true)
+            const int16_t yPos, const bool grayscale = true, const bool topAligned = false)
       : PageElement(xPos, yPos),
         cachePath(std::move(path)),
         sourcePath(std::move(source)),
         width(w),
         height(h),
-        grayscale(grayscale) {}
+        grayscale(grayscale),
+        topAligned(topAligned) {}
 
   PageElementTag getTag() const override { return TAG_PageImage; }
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
@@ -267,6 +269,7 @@ class PageImage final : public PageElement {
   int16_t getWidth() const { return width; }
   int16_t getHeight() const { return height; }
   bool needsGrayscale() const { return grayscale; }
+  bool isTopAligned() const { return topAligned; }
 };
 
 class PageTable final : public PageElement {

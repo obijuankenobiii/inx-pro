@@ -334,7 +334,7 @@ class ChapterHtmlSlimParser {
    * Adds an image to the current page layout.
    */
   void addImageToPage(const std::string& cachePath, const std::string& sourcePath, int imgW, int imgH,
-                      int reservedHeight = -1);
+                      int reservedHeight = -1, bool topAligned = false);
 
   /**
    * Ensures an image is cached as BMP format.

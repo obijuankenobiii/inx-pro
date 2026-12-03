@@ -179,13 +179,13 @@ void HalDisplay::drawImage(const uint8_t* imageData, const uint16_t x, const uin
 
 void HalDisplay::displayBuffer(const HalDisplay::RefreshMode mode) {
   primeMurphyUpdateControl1(display, mode);
-  display.displayBuffer(convertRefreshMode(mode), true);
+  display.displayBuffer(convertRefreshMode(mode));
 }
 
 void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                const HalDisplay::RefreshMode mode) {
   primeMurphyUpdateControl1(display, mode);
-  display.displayWindow(x, y, w, h, true);
+  display.displayWindow(x, y, w, h);
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   if (display.frameBuffer != nullptr && display.frameBufferActive != nullptr)
     memcpy(display.frameBufferActive, display.frameBuffer, display.getBufferSize());
@@ -194,7 +194,7 @@ void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_
 
 void HalDisplay::displayBufferAsync(const HalDisplay::RefreshMode mode) {
   primeMurphyUpdateControl1(display, mode);
-  display.triggerDisplayAsync(convertRefreshMode(mode), true);
+  display.displayBufferAsync(convertRefreshMode(mode));
   asyncRefreshStartedAt = millis();
   INX_SERIAL.printf("[%lu] [MURPHY_M4][DISPLAY-TIMING] async-submit mode=%d\n", asyncRefreshStartedAt,
                     static_cast<int>(mode));
@@ -214,7 +214,7 @@ bool HalDisplay::refreshBusy() { return display.refreshBusy(); }
 
 void HalDisplay::refreshDisplay(const HalDisplay::RefreshMode mode, const bool turnOffScreen) {
   primeMurphyUpdateControl1(display, mode);
-  display.refreshDisplay(convertRefreshMode(mode), true);
+  display.refreshDisplay(convertRefreshMode(mode), turnOffScreen);
 }
 
 void HalDisplay::deepSleep() {

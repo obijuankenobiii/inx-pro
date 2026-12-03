@@ -29,7 +29,8 @@ namespace {
 
 
 
-constexpr uint8_t SECTION_FILE_VERSION = 106;
+// 110: heading margin must not push a first-child chapter banner down.
+constexpr uint8_t SECTION_FILE_VERSION = 110;
 
 
 constexpr uint32_t HEADER_SIZE = sizeof(uint8_t) + sizeof(int) + sizeof(float) + sizeof(float) + sizeof(bool) +

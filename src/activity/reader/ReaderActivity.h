@@ -111,7 +111,7 @@ class ReaderActivity final : public ActivityWithSubactivity {
    * @brief Transitions to the EPUB reader activity with the loaded EPUB
    * @param epub Unique pointer to loaded Epub object
    */
-  void onGoToEpubReader(std::unique_ptr<Epub> epub);
+  void onGoToEpubReader(std::unique_ptr<Epub> epub, bool openingFeedbackDisplayed = false);
 
   /**
    * @brief Transitions to the XTC reader activity with the loaded XTC

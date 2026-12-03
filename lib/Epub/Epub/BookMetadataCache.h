@@ -10,10 +10,13 @@
 #include "PsramAllocator.h"
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+class ZipFile;
 
 class BookMetadataCache {
  private:
@@ -181,7 +184,7 @@ class BookMetadataCache {
   void createCssEntry(const std::string& path, const std::string& content);
   bool endCssPass();
 
-  bool extractAndCacheCssFiles(const std::string& epubPath);
+  bool extractAndCacheCssFiles(const std::string& epubPath, ZipFile* reusableZip = nullptr);
 
   bool endWrite();
   void abortWrite();
@@ -192,7 +195,8 @@ class BookMetadataCache {
   bool loadImageMetadata(std::vector<ImageMetadataEntry>& out) const;
   bool saveImageMetadata(const std::vector<ImageMetadataEntry>& entries) const;
 
-  bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata);
+  bool buildBookBin(const BookMetadata& metadata,
+                    const std::function<bool(const std::string&, size_t*)>& sizeLookup = {});
 
   bool load();
   SpineEntry getSpineEntry(int index);

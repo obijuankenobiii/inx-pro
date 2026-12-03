@@ -75,7 +75,7 @@ constexpr unsigned long wordSelectionHoldMs = 300;
 
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
-constexpr int kInitialProgressivePages = 200;
+constexpr int kInitialProgressivePages = 50;
 constexpr bool kReaderHighQualityFastLut = true;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
@@ -169,7 +169,8 @@ class TextTranslationGuard final {
  */
 EpubActivity::EpubActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Epub> epub,
                            const std::function<void()>& onGoBack, const std::function<void()>& onGoToHome,
-                           const int initialSpineIndex, const int initialPageNumber)
+                           const int initialSpineIndex, const int initialPageNumber,
+                           const bool openingFeedbackDisplayed)
     : ActivityWithSubactivity("EpubReader", renderer, mappedInput),
       currentFontId(0),
       nextFontId(0),
@@ -180,6 +181,7 @@ EpubActivity::EpubActivity(GfxRenderer& renderer, MappedInputManager& mappedInpu
       nextPageNumber(0),
       initialSpineIndex_(initialSpineIndex),
       initialPageNumber_(initialPageNumber),
+      openingFeedbackDisplayed_(openingFeedbackDisplayed),
       pagesUntilFullRefresh(0),
       cachedSpineIndex(0),
       cachedChapterTotalPageCount(0),
@@ -260,7 +262,7 @@ void EpubActivity::drawPreparingBookScreen() {
   ScreenComponents::drawThreeToneLoadingIndicator(renderer, centerX, centerY - 32);
   renderer.text.centered(systemFontIdForPointSize(12), centerY, LanguageManager::translateText("Preparing book..."),
                          true);
-  renderer.displayBuffer();
+  renderer.displayBufferAsync();
 }
 
 void EpubActivity::readerPopup(const char* message, const uint32_t autoDismissMs) {
@@ -896,10 +898,7 @@ bool EpubActivity::displayCoverOrTitle() {
     INX_SERIAL.printf("[%lu] [OPEN-COVER] ratio-cache path=%s rect=%d,%d %dx%d cache=%s\n", millis(),
                       coverCachePath.c_str(),
                       coverX, coverY, coverWidth, coverHeight, coverCachePath.c_str());
-    // The opening cover is the first frame after wake/deep sleep. Use the
-    // clean single-pass waveform here so stale sleep-screen pixels cannot
-    // ghost through the cover; later reader pages remain fast/differential.
-    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    renderer.displayBufferAsync();
   };
   const auto renderSlowCover = [&](const std::string& path) {
     if (!SdMan.exists(path.c_str())) return false;
@@ -1087,9 +1086,6 @@ bool EpubActivity::slowPath() {
   const unsigned long coverStart = millis();
   displayCoverOrTitle();
   const unsigned long coverMs = millis() - coverStart;
-  loadingProgress = 30;
-  drawLoadingScreen();
-  vTaskDelay(pdMS_TO_TICKS(50));
 
 
 
@@ -1109,21 +1105,16 @@ bool EpubActivity::slowPath() {
   }
 
   const unsigned long fontStart = millis();
-  // Font files are required immediately; glyph prewarming can happen after
-  // the first page has already been submitted to the display.
   FontManager::ensureReaderLayoutFonts(calculateViewport().fontId, renderer, false);
   const unsigned long fontMs = millis() - fontStart;
   BOOK_STATE.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor());
 
   const unsigned long sectionStart = millis();
-  const bool progressiveStarted = READER_SETTINGS.seamlessChapters &&
-                                  startInitialSectionBuild(calculateViewport(), nextPageNumber + 1);
+  const bool progressiveStarted = startInitialSectionBuild(calculateViewport(), nextPageNumber + 1);
   if (!progressiveStarted) {
     loadCurrentSection(false);
   }
   const unsigned long sectionMs = millis() - sectionStart;
-  loadingProgress = 100;
-  drawLoadingScreen();
 
   statusBar = std::unique_ptr<StatusBar>(new StatusBar(renderer, *epub, bookSettings, &readingStats_));
   INX_SERIAL.printf("[%lu] [OPEN-TIME] slow path epub=%lu cover=%lu thumb=%lu fonts=%lu chapter=%lu total=%lu ms\n", millis(),
@@ -1163,7 +1154,7 @@ void EpubActivity::onEnter() {
   bool hasProgress = bookProgress->exists();
   const bool useFastPath = (epub->isLoaded() || epub->hasMetadataCache()) && isTracked && hasProgress;
 
-  if (!useFastPath) {
+  if (!useFastPath && !openingFeedbackDisplayed_) {
     drawPreparingBookScreen();
   }
 
@@ -3695,6 +3686,9 @@ void EpubActivity::loadReaderTouchSetting() {
 
   const std::string touchPath = epub->getCachePath() + "/reader_touch.bin";
   FsFile file;
+  if (!SdMan.exists(touchPath.c_str())) {
+    return;
+  }
   if (!SdMan.openFileForRead("BTOUCH", touchPath.c_str(), file)) {
     return;
   }

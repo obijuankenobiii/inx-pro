@@ -1096,7 +1096,6 @@ bool Epub::load(const bool buildIfMissing) {
   }
 
   if (!buildIfMissing) {
-    INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB metadata cache missing and build disabled: %s\n", millis(), filepath.c_str());
     return false;
   }
 
@@ -1154,7 +1153,7 @@ bool Epub::load(const bool buildIfMissing) {
   if (!bookMetadataCache->beginCssPass()) return abortBuild();
   bool cssExtracted = false;
   try {
-    cssExtracted = bookMetadataCache->extractAndCacheCssFiles(filepath);
+    cssExtracted = bookMetadataCache->extractAndCacheCssFiles(filepath, &zip());
   } catch (const std::bad_alloc&) {
     INX_SERIAL.printf("[EBP] Warning: Skipping CSS extraction due to low heap\n");
   } catch (...) {
@@ -1172,7 +1171,8 @@ bool Epub::load(const bool buildIfMissing) {
   if (!bookMetadataCache->endTocPass()) return abortBuild();
 
   if (!bookMetadataCache->endWrite()) return abortBuild();
-  if (!bookMetadataCache->buildBookBin(filepath, meta)) return abortBuild();
+  const auto sizeLookup = [this](const std::string& href, size_t* size) { return getItemSize(href, size); };
+  if (!bookMetadataCache->buildBookBin(meta, sizeLookup)) return abortBuild();
   bookMetadataCache->cleanupTmpFiles();
   bookMetadataCache.reset(new BookMetadataCache(cachePath));
   const bool loaded = bookMetadataCache->load();
