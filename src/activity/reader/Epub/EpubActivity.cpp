@@ -866,7 +866,7 @@ void EpubActivity::saveProgress(int spineIndex, int currentPage, int pageCount, 
     float spineProgress = static_cast<float>(currentPage) / static_cast<float>(pageCount);
     float bookProgressValue = epub->calculateProgress(spineIndex, spineProgress);
     RECENT_BOOKS.addBook(epub->getPath(), epub->getCachePath(), epub->getTitle(), epub->getAuthor(), bookProgressValue,
-                         saveRecentNow);
+                         saveRecentNow, false);
   }
 }
 
@@ -896,7 +896,10 @@ bool EpubActivity::displayCoverOrTitle() {
     INX_SERIAL.printf("[%lu] [OPEN-COVER] ratio-cache path=%s rect=%d,%d %dx%d cache=%s\n", millis(),
                       coverCachePath.c_str(),
                       coverX, coverY, coverWidth, coverHeight, coverCachePath.c_str());
-    renderer.displayBuffer();
+    // The opening cover is the first frame after wake/deep sleep. Use the
+    // clean single-pass waveform here so stale sleep-screen pixels cannot
+    // ghost through the cover; later reader pages remain fast/differential.
+    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
   };
   const auto renderSlowCover = [&](const std::string& path) {
     if (!SdMan.exists(path.c_str())) return false;
@@ -1026,7 +1029,8 @@ void EpubActivity::updateExternalState() {
 
   float spineProgress = section ? static_cast<float>(section->currentPage) / section->pageCount : 0;
   float bookProgressValue = epub->calculateProgress(currentSpineIndex, spineProgress);
-  RECENT_BOOKS.addBook(epub->getPath(), epub->getCachePath(), epub->getTitle(), epub->getAuthor(), bookProgressValue);
+  RECENT_BOOKS.addBook(epub->getPath(), epub->getCachePath(), epub->getTitle(), epub->getAuthor(), bookProgressValue,
+                       true, false);
 }
 
 /**
@@ -3531,7 +3535,9 @@ void EpubActivity::displayBookTitle() {
 
   renderer.text.renderUntranslated(titleFont, (renderer.getScreenWidth() - titleWidth) / 2,
                                    renderer.getScreenHeight() / 2, bookTitle.c_str(), true, EpdFontFamily::BOLD);
-  renderer.displayBuffer();
+  // Same wake-frame rule as a real cover: the title fallback must not be
+  // painted with a differential waveform against discarded controller RAM.
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
 
 /**

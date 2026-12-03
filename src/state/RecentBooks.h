@@ -58,7 +58,8 @@ class RecentBooks {
    * @param progress Reading progress (0.0-1.0, -1.0 if unknown)
    */
   void addBook(const std::string& path, const std::string& cachePath, const std::string& title,
-               const std::string& author, float progress = -1.0f, bool saveNow = true);
+               const std::string& author, float progress = -1.0f, bool saveNow = true,
+               bool refreshMetadata = true);
 
   /**
    * @brief Update reading progress for an existing book

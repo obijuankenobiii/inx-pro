@@ -110,7 +110,8 @@ void hydrateUiMetadata(RecentBook& book, const bool forceRefresh) {
 RecentBooks RecentBooks::instance;
 
 void RecentBooks::addBook(const std::string& path, const std::string& cachePath, const std::string& title,
-                          const std::string& author, float progress, const bool saveNow) {
+                          const std::string& author, const float progress, const bool saveNow,
+                          const bool refreshMetadata) {
   auto it =
       std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
 
@@ -127,7 +128,10 @@ void RecentBooks::addBook(const std::string& path, const std::string& cachePath,
     if (progress >= 0.0f) {
       it->progress = progress;
     }
-    hydrateUiMetadata(*it, true);
+    // Progress-only saves already follow the full metadata hydration performed
+    // when the book was entered. Avoid reopening book.bin on every rendered
+    // page while still allowing normal book additions to refresh UI metadata.
+    hydrateUiMetadata(*it, refreshMetadata);
     RecentBook book = *it;
     recentBooks.erase(it);
     recentBooks.insert(recentBooks.begin(), book);
