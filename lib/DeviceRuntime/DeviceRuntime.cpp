@@ -20,6 +20,12 @@ FrontlightManager frontlight;
 
 namespace DeviceRuntime {
 
+void earlyBoot() {
+#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+  HalGPIO::handleSliderLockWake();
+#endif
+}
+
 void initialize(HalGPIO& gpio) {
 #if FREEINK_DEVICE_X4PRO
   freeink::applyXteinkDisplayController();
@@ -64,6 +70,10 @@ void beforeActivitySwitch(HalDisplay& display, GfxRenderer& renderer, MappedInpu
 
 void startDeepSleep(HalGPIO& gpio) {
 #if FREEINK_DEVICE_PICCO
+  if (SETTINGS.piccoToggleMode == SystemSetting::PICCO_TOGGLE_LOCK && gpio.hasToggleSwitch()) {
+    gpio.startSliderLockDeepSleep();
+    return;
+  }
   gpio.startDeepSleep(SETTINGS.piccoToggleMode == SystemSetting::PICCO_TOGGLE_POWER && gpio.hasToggleSwitch() &&
                       !gpio.isToggleSwitchOn());
 #else
@@ -127,6 +137,9 @@ void poll(HalGPIO& gpio, HalDisplay& display, GfxRenderer& renderer,
       SETTINGS.saveToFile();
       INX_SERIAL.printf("[INPUT][FLICK-SWITCH] %s\n", switchOn ? "on" : "off");
       break;
+    case SystemSetting::PICCO_TOGGLE_LOCK:
+      // Awake, Lock mode is a light switch; the slider position only becomes the lock
+      // when the device goes to sleep (down/on = locked, see startDeepSleep()).
     case SystemSetting::PICCO_TOGGLE_LIGHT:
     default:
       if (switchOn) {

@@ -59,6 +59,25 @@ class HalGPIO {
   MotionGesture readMotionGesture(uint8_t orientation, uint8_t mode, uint8_t sensitivity);
   /** Enter deep sleep; in toggle-power mode also wake when the slide switch returns on. */
   void startDeepSleep(bool wakeOnToggle = false);
+
+  /** True when the slide switch is in its locked position: down, which reads as "on". */
+  bool isSliderLocked() const { return hasToggleSwitch() && isToggleSwitchOn(); }
+
+  /**
+   * Deep sleep for the slider Lock mode. With the slider locked only the slider moving
+   * to unlocked can wake the chip, so the power button is disarmed. With it unlocked the
+   * power button wakes as usual and the slider moving to locked wakes the chip silently.
+   * Slider wakes never reach the UI: handleSliderLockWake() re-arms and sleeps again.
+   */
+  void startSliderLockDeepSleep();
+
+  /**
+   * Must run first in setup(), before any display, SD or frontlight work. If the chip
+   * woke only because the slider moved during a Lock-mode sleep, re-arms the matching
+   * wake source and goes straight back to deep sleep without touching the screen.
+   * Returns normally for every other boot.
+   */
+  static void handleSliderLockWake();
   int getBatteryPercentage() const;
   bool isCharging() const;
   bool isUsbConnected() const;
@@ -104,6 +123,7 @@ class HalGPIO {
   unsigned long motionLastGestureMs = 0;
   void serviceTouchGestures();
   void pollBattery() const;
+  static void prepareDeepSleepRails();
 };
 
 extern HalGPIO gpio;

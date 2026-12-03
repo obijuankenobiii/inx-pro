@@ -597,6 +597,7 @@ bool handleGlobalPowerRefresh() {
  * @brief Set up application.
  */
 void setup() {
+  DeviceRuntime::earlyBoot();
   t1 = millis();
   gpio.begin();
   DeviceRuntime::initialize(gpio);

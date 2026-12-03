@@ -13,6 +13,7 @@
 #include <Epub/Section.h>
 #include <GfxRenderer.h>
 #include <HalDisplay.h>
+#include <HalGPIO.h>
 #include <ImageRender.h>
 #include <ImageDisplayCache.h>
 #include <PngRender.h>
@@ -439,6 +440,40 @@ void SleepActivity::onEnter() {
       renderDefaultSleepScreen();
       break;
   }
+
+#if FREEINK_DEVICE_PICCO
+  if (SETTINGS.piccoToggleMode == SystemSetting::PICCO_TOGGLE_LOCK && gpio.isSliderLocked()) {
+    renderSliderLockHint();
+  }
+#endif
+}
+
+/**
+ * @brief Draws a "locked" pill near the bottom edge and refreshes only that window.
+ *
+ * Drawn after the chosen sleep screen so it works with every sleep mode, including
+ * the grayscale image paths, which leave the BW framebuffer in place when done.
+ */
+void SleepActivity::renderSliderLockHint() const {
+  static constexpr const char* kHint = "Locked \xC2\xB7 slide up to unlock";
+  static constexpr int kPadX = 18;
+  static constexpr int kPadY = 10;
+  static constexpr int kBottomMargin = 28;
+
+  renderer.setRenderMode(GfxRenderer::BW);
+  const int font = systemFontId();
+  const int textWidth = renderer.text.getWidth(font, kHint, EpdFontFamily::BOLD);
+  const int lineHeight = renderer.text.getLineHeight(font);
+  const int width = textWidth + 2 * kPadX;
+  const int height = lineHeight + 2 * kPadY;
+  const int x = (renderer.getScreenWidth() - width) / 2;
+  const int y = renderer.getScreenHeight() - height - kBottomMargin;
+
+  renderer.rectangle.fill(x, y, width, height, false, true);
+  renderer.rectangle.render(x, y, width, height, true, true);
+  renderer.rectangle.render(x + 1, y + 1, width - 2, height - 2, true, true);
+  renderer.text.render(font, x + kPadX, y + kPadY, kHint, true, EpdFontFamily::BOLD);
+  renderer.displayWindow({x, y, width, height}, HalDisplay::FAST_REFRESH);
 }
 
 /**

@@ -243,6 +243,8 @@ class SystemSetting {
     PICCO_TOGGLE_POWER = 1,
     PICCO_TOGGLE_DARK_MODE = 2,
     PICCO_TOGGLE_FLICK_PAGE = 3,
+    /** Light switch while awake; slider down at sleep also locks the power button as a wake source. */
+    PICCO_TOGGLE_LOCK = 4,
     PICCO_TOGGLE_MODE_COUNT
   };
 
