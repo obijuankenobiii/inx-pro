@@ -94,13 +94,15 @@ class MappedInputManager {
   void discardPendingTouchTap() const { pendingTouchTap_ = false; }
   /** Discards a latched swipe before an activity transition, so the gesture that ended one
    *  activity is not handled again by the next one. */
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   void discardPendingSwipe() const { gpio.discardTouchSwipe(); }
 #else
   void discardPendingSwipe() const {}
 #endif
   /** Swallow a touch still held across an activity transition, including its release. */
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   void ignoreCurrentTouch() const { gpio.ignoreCurrentTouchUntilRelease(); }
 #else
   void ignoreCurrentTouch() const {}

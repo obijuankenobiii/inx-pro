@@ -62,10 +62,11 @@ class Thumb final {
     int height = 0;
   };
 
-  static constexpr int maxItemsPerPage = 6;
+  // Metalio uses a 3x3 thumbnail layout; keep enough cell storage for that
+  // layout while smaller devices continue using their existing row counts.
+  static constexpr int maxItemsPerPage = 9;
   static constexpr int margin = 20;
   static constexpr int sideMargin = 20;
-  static constexpr int gap = 20;
   static constexpr int rowGap = 10;
 
   GfxRenderer& renderer;

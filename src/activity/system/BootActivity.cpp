@@ -18,6 +18,9 @@
 #include "state/Session.h"
 #include "state/SystemSetting.h"
 #include "system/LanguageManager.h"
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <HapticManager.h>
+#endif
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
 #include "system/Frontlight.h"
 #include "system/FrontlightPreferences.h"
@@ -47,6 +50,12 @@ void BootActivity::onEnter() {
     renderer.setDarkMode(SETTINGS.darkMode != 0);
     READER_SETTINGS.loadFromFile();
     OPDS_STORE.loadOrMigrate({"Default", SETTINGS.opdsServerUrl, SETTINGS.opdsUsername, SETTINGS.opdsPassword});
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    auto& haptic = HapticManager::getInstance();
+    if (haptic.begin()) {
+      haptic.setEnabled(SETTINGS.metalioHapticFeedback != 0);
+    }
+#endif
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
     frontlight_preferences::Settings lightSettings;
     if (frontlight_preferences::load(lightSettings)) {

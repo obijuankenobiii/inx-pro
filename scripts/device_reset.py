@@ -26,12 +26,13 @@ Import("env")
 # the in-band sequence for native USB and is what this board needs. The LilyGo T5 S3's USB-C
 # is the same native USB-Serial-JTAG port, so it uses `usb-reset` too.
 def _resetMode(env):
-    return "usb-reset" if env["PIOENV"] in ("x4pro", "t5s3") else "default-reset"
+    return "usb-reset" if env["PIOENV"] in ("x4pro", "t5s3", "metalio") else "default-reset"
 
 
 def _esptool(env, args, label):
     port = env.subst("$UPLOAD_PORT")
-    cmd = [env.subst("$PYTHONEXE"), env.subst("$UPLOADER"), "--chip", "esp32s3"]
+    chip = "esp32s31" if env["PIOENV"] == "metalio" else "esp32s3"
+    cmd = [env.subst("$PYTHONEXE"), env.subst("$UPLOADER"), "--chip", chip]
     if port:
         cmd += ["--port", port]
     else:

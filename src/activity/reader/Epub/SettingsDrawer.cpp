@@ -1622,6 +1622,7 @@ void SettingsDrawer::commitSelectorSelection() {
   } else if (item == MenuItem::ReadingGuideLines) {
     settings.readingGuideLinesEnabled = static_cast<uint8_t>(selectorSelected_);
     settings.markCustomSettings();
+    settingsUpdated = true;
   } else if (item == MenuItem::StatusBarLeft) {
     settings.statusBarLeft.item = static_cast<StatusBarItem>(selectorSelected_);
     settings.markCustomSettings();
@@ -2199,7 +2200,9 @@ void SettingsDrawer::applyChange(int delta) {
       case MenuItem::ReaderImageGrayscale:
       case MenuItem::ReaderPowerButton:
       case MenuItem::DarkMode:
+        break;
       case MenuItem::ReadingGuideLines:
+        settingsUpdated = true;
         break;
       case MenuItem::StatusBarLeft:
       case MenuItem::StatusBarMiddle:

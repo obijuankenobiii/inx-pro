@@ -61,6 +61,9 @@
 #include "system/PluginManager.h"
 #include "util/LibraryIndexRefresh.h"
 #include "util/StringUtils.h"
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <HapticManager.h>
+#endif
 
 #ifdef SIMULATOR
 extern HalDisplay display;
@@ -135,9 +138,18 @@ const char* buttonName(const uint8_t button) {
 }
 
 void logButtonEdges() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  auto& haptic = HapticManager::getInstance();
+  if (haptic.present() && haptic.enabled() != (SETTINGS.metalioHapticFeedback != 0)) {
+    haptic.setEnabled(SETTINGS.metalioHapticFeedback != 0);
+  }
+#endif
   for (uint8_t button = HalGPIO::BTN_BACK; button <= HalGPIO::BTN_POWER; ++button) {
     if (gpio.wasPressed(button)) {
       INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) pressed\n", buttonName(button), button);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      HapticManager::getInstance().pulse();
+#endif
     }
     if (gpio.wasReleased(button)) {
       INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) released held_ms=%lu\n", buttonName(button), button,
@@ -546,6 +558,22 @@ void waitForPowerRelease() {
 }
 
 void enterDeepSleep() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The S31 USB-Serial/JTAG peripheral is powered down by deep sleep. If the
+  // monitor/flasher is attached, entering sleep makes the port disappear and
+  // can interrupt a subsequent flash/reconnect cycle. Leave the current UI
+  // running until the cable is unplugged instead of rendering the sleep image
+  // and cutting the board power underneath the USB session.
+  static bool usbSleepBlockedLogged = false;
+  if (gpio.isUsbSerialConnected()) {
+    if (!usbSleepBlockedLogged) {
+      INX_SERIAL.println("[METALIO_PLUS][SLEEP] USB-Serial/JTAG connected; deep sleep deferred");
+      usbSleepBlockedLogged = true;
+    }
+    return;
+  }
+  usbSleepBlockedLogged = false;
+#endif
 #if FREEINK_CAP_BLE_HID_HOST
   stopBluetooth();
 #endif

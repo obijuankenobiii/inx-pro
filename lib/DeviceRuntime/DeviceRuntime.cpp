@@ -10,11 +10,16 @@
 #include "system/MappedInputManager.h"
 #include "system/Frontlight.h"
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <esp32-hal-cpu.h>
+#endif
+
 #if FREEINK_DEVICE_X4PRO
 #include <XteinkDetect.h>
 #endif
 
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || \
+    FREEINK_DEVICE_METALIO_EINK4_PLUS
 FrontlightManager frontlight;
 #endif
 
@@ -27,11 +32,22 @@ void earlyBoot() {
 }
 
 void initialize(HalGPIO& gpio) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The Metalio E-Ink4 Plus raw 1216x684 stream is timing-sensitive. The
+  // reference EPDiy driver requires the S31 to run at 320 MHz while drawing;
+  // at 240 MHz LCD_CAM cannot keep both line producers fed and the panel can
+  // stay completely black.
+  setCpuFrequencyMhz(320);
+  INX_SERIAL.printf("[METALIO_PLUS][CPU] frequency=%luMHz\n",
+                    static_cast<unsigned long>(getCpuFrequencyMhz()));
+#endif
+
 #if FREEINK_DEVICE_X4PRO
   freeink::applyXteinkDisplayController();
 #endif
 
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || \
+    FREEINK_DEVICE_METALIO_EINK4_PLUS
   frontlight.begin();
 #endif
 
@@ -57,7 +73,8 @@ void beforeActivitySwitch(HalDisplay& display, GfxRenderer& renderer, MappedInpu
   renderer.syncWriteBufferFromActive();
 #endif
 
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   input.discardPendingTouchTap();
   input.discardPendingSwipe();
   input.ignoreCurrentTouch();

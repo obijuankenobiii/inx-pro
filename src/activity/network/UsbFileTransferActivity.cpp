@@ -27,7 +27,8 @@ constexpr int kPanelGap = 15;
 constexpr int kPanelButtonGap = 20;
 constexpr int kCardPadding = 20;
 
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4 || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr int kIllustrationWidth = 400;
 #if FREEINK_DEVICE_X4PRO
 constexpr int kIllustrationHeight = 200;
@@ -52,7 +53,8 @@ ButtonBounds usbActionButtonBounds(const GfxRenderer& renderer, const char* labe
 #include "images/UsbTransferSetup.h"
 #elif FREEINK_DEVICE_PICCO
 #include "images/BooxUsbTransferSetup.h"
-#elif FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
+#elif FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_METALIO_EINK4 || \
+      FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include "images/StickyMurphyUsbTransferSetup.h"
 #endif
 
@@ -115,7 +117,8 @@ void UsbFileTransferActivity::loop() {
 #endif
 
 #if FREEINK_CAP_USB_MSC
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4 || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (usbSessionStarted && state != State::Disconnecting && mappedInput.hasTouch()) {
     float tapX = 0.0f;
     float tapY = 0.0f;
@@ -202,7 +205,8 @@ void UsbFileTransferActivity::render() const {
       break;
   }
 
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4 || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 #if FREEINK_CAP_USB_MSC
   const bool showDisconnectButton = usbSessionStarted && state != State::Disconnecting;
 #else

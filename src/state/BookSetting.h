@@ -619,6 +619,7 @@ struct BookSettings {
     global.marginLeft = marginLeft;
     global.marginRight = marginRight;
     global.marginBottom = marginBottom;
+    global.readingGuideLinesEnabled = readingGuideLinesEnabled;
 
     switch (refreshFrequency) {
       case 1:

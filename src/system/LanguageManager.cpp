@@ -524,6 +524,7 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Flick page turn", "settings.flick_page_turn"},
     {"Flick sensitivity", "settings.flick_sensitivity"},
     {"Power Button", "settings.short_power_button"},
+    {"Haptic feedback", "settings.haptic_feedback"},
     {"Dark", "value.dark"},
     {"Light", "value.light"},
     {"Custom", "value.custom"},

@@ -436,6 +436,8 @@ class SystemSetting {
   uint8_t bootSetting = RECENT_PAGE;
   uint8_t x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
   uint8_t x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
+  /** Metalio Plus button vibration feedback; enabled by default. */
+  uint8_t metalioHapticFeedback = 1;
 
 
 

@@ -18,7 +18,11 @@
 #include "KOReaderCredentialStore.h"
 #include <MD5Builder.h>
 #ifndef SIMULATOR
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include "sha/sha_core.h"
+#else
 #include "mbedtls/sha256.h"
+#endif
 #endif
 #ifndef SIMULATOR
 #include "esp_http_client.h"
@@ -94,6 +98,12 @@ std::string clippingId(const KOReaderClipping& clipping) {
   return md5Hex(seed).substr(0, 16);
 #else
   unsigned char digest[32] = {};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // ESP32-S31 ships the mbedTLS 4/PSA headers without the legacy
+  // mbedtls/sha256.h compatibility header.  The SDK SHA engine provides the
+  // same SHA-256 result without allocating a legacy context.
+  esp_sha(SHA2_256, reinterpret_cast<const unsigned char*>(seed.data()), seed.size(), digest);
+#else
   mbedtls_sha256_context context;
   mbedtls_sha256_init(&context);
   if (mbedtls_sha256_starts(&context, 0) != 0 ||
@@ -103,6 +113,7 @@ std::string clippingId(const KOReaderClipping& clipping) {
     return "";
   }
   mbedtls_sha256_free(&context);
+#endif
   char id[17] = {};
   for (size_t i = 0; i < 8; ++i) {
     snprintf(id + i * 2, 3, "%02x", digest[i]);

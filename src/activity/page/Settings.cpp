@@ -129,6 +129,10 @@ std::vector<SettingInfo> buildSystemSettings() {
                                        {SystemSetting::SHORT_PWRBTN::SLEEP,
                                         SystemSetting::SHORT_PWRBTN::PAGE_REFRESH},
                                        GroupType::BUTTONS));
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  settings.push_back(SettingInfo::Toggle("Haptic feedback", &SystemSetting::metalioHapticFeedback,
+                                         GroupType::BUTTONS));
+#endif
 #if FREEINK_DEVICE_PICCO
   settings.push_back(SettingInfo::Enum("Toggle", &SystemSetting::piccoToggleMode,
                                        {"Light", "Power", "Dark mode", "Flick to turn", "Light + Lock"},

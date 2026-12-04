@@ -1011,7 +1011,8 @@ void Thumb::calculate() {
                               layout.topGap - layout.bottomGap;
   const int columns = columnCount();
   const int rows = rowCount();
-  const int width = std::max(40, (availableWidth - gap * (columns - 1)) / columns + layout.cellWidthExtra);
+  const int width = std::max(40, (availableWidth - layout.columnGap * (columns - 1)) / columns +
+                                      layout.cellWidthExtra);
   const int fullHeight = std::max(40, (availableHeight - layout.rowGap * (rows - 1)) / rows);
   const int height = layout.cellHeight == nullptr ? fullHeight : layout.cellHeight(width, fullHeight);
   const int gridWidth = width * columns + layout.columnGap * (columns - 1);
@@ -1185,9 +1186,7 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     const int imageAreaHeight = imageHeightForLayout(layout, height, titleHeight, padding);
     const int imageX = x + (width - imageAreaWidth) / 2;
     const int imageY = imageAreaY;
-    const int imageWidth = imageAreaWidth;
-    const int imageHeight = imageAreaHeight;
-    if (coverWithFallback(renderer, liveBookImage, imageX, imageY, imageWidth, imageHeight, roundedOutside, true, true,
+    if (coverWithFallback(renderer, liveBookImage, imageX, imageY, imageAreaWidth, imageAreaHeight, roundedOutside, true, true,
                           layout.thumbnailTitleOverlay ? 2 : 0)) {
       if (!layout.thumbnailTitleOverlay && layout.titleLines > 1) {
         bookLabelWithProgress(renderer, bookTitle(item), x + padding, labelWidth, imageAreaY, imageAreaHeight,
@@ -1197,12 +1196,12 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
       }
       const bool showProgressTag = layout.columns == 2 && layout.rows == 2 && item.badge.empty();
       if (showProgressTag) {
-        drawProgressAndFavoriteBadges(renderer, imageX, imageY, imageWidth,
+        drawProgressAndFavoriteBadges(renderer, imageX, imageY, imageAreaWidth,
                                       std::to_string(thumbnail ? thumbnail->progressPercent : 0) + "%", favorite);
       } else {
-        drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
+        drawFavoriteBadge(renderer, imageX, imageY, imageAreaWidth, imageAreaHeight, favorite);
       }
-      drawItemBadge(renderer, imageX, imageY, imageWidth, imageHeight, item.badge);
+      drawItemBadge(renderer, imageX, imageY, imageAreaWidth, imageAreaHeight, item.badge);
       return false;
     }
   }
@@ -1210,8 +1209,9 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
   const int titleHeight = lineHeight * layout.titleLines + kFolderLabelGap;
   const int imageAreaY = imageTopForLayout(layout, y, padding);
+  const int imageAreaWidth = bookImageWidthForLayout(layout, width, padding);
   const int imageAreaHeight = imageHeightForLayout(layout, height, titleHeight, padding);
-  const int placeholderWidth = bookImageWidthForLayout(layout, width, padding);
+  const int placeholderWidth = imageAreaWidth;
   const int placeholderX = x + (width - placeholderWidth) / 2;
   INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-PLACEHOLDER] type=book item=%s source=%s deferred=%d rect=%d,%d %dx%d\n",
                     millis(), item.path.c_str(), liveBookImage.c_str(), renderer.shouldDeferImageDecode() ? 1 : 0,

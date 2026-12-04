@@ -115,13 +115,18 @@ void drawItemBadge(const GfxRenderer& renderer, const int x, const int y, const 
 
 void drawItem(const GfxRenderer& renderer, const LibraryIndex::Book& item, const int x, const int y,
               const int width, const int height, const bool favorite) {
-  constexpr int labelGap = 4;
-  constexpr int labelHeight = 36;
-  const int iconX = x + 8;
-  const int iconY = y + 8;
-  const int iconWidth = std::max(8, width - 16);
-  const int iconHeight = std::max(8, height - labelHeight - labelGap - 16);
-  const int iconSize = std::min(72, std::max(32, std::min(iconWidth, iconHeight) - 12));
+  // Grid cells are sized from the active logical display. The old 72 px icon
+  // and 148 px cell cap was tuned for 480x800 devices and left large unused
+  // bands on the 684x1216 Metalio portrait canvas.
+  const int edgeInset = std::max(8, std::min(16, width / 16));
+  const int labelGap = std::max(4, std::min(8, width / 32));
+  const int labelHeight = std::max(36, std::min(64, height / 5));
+  const int iconX = x + edgeInset;
+  const int iconY = y + edgeInset;
+  const int iconWidth = std::max(8, width - edgeInset * 2);
+  const int iconHeight = std::max(8, height - labelHeight - labelGap - edgeInset * 2);
+  const int iconLimit = std::max(72, std::min(120, width / 2));
+  const int iconSize = std::min(iconLimit, std::max(32, std::min(iconWidth, iconHeight) - 12));
   const int drawX = iconX + (iconWidth - iconSize) / 2;
   const int drawY = iconY + (iconHeight - iconSize) / 2;
   const uint8_t* icon = item.type == LibraryIndex::Book::Type::FOLDER
@@ -129,7 +134,10 @@ void drawItem(const GfxRenderer& renderer, const LibraryIndex::Book& item, const
                             : (isImage(item.path)
                                   ? ImageLarge
                                   : (isPdf(item.path) ? Pdf72 : (isTxt(item.path) ? Txt72 : BookLarge)));
-  renderer.bitmap.icon(icon, drawX, drawY, iconSize, iconSize);
+  // These library glyphs are 72x72 1-bit assets. Always use the scaler when
+  // fitting them into the runtime-sized cell; treating the resized target as
+  // the source stride produces corrupted/jibberish pixels.
+  renderer.bitmap.iconScaled(icon, drawX, drawY, 72, 72, iconSize, iconSize);
   drawItemBadge(renderer, x, y, width, item.badge);
   if (favorite) renderer.bitmap.icon(Star, x + width - 30, y + 6, 24, 24);
   const int font = systemFontId();
@@ -178,8 +186,11 @@ void Grid::itemBounds(const int index, int& x, int& y, int& width, int& height) 
   const int availableHeight = visibleHeight();
   const int cellWidth = (availableWidth - gapX * (columns - 1)) / columns;
   const int cellHeight = (availableHeight - minGapY * (rows - 1)) / rows;
-  width = std::min(maxFrame, cellWidth);
-  height = std::max(96, std::min(maxFrame, cellHeight));
+  // Use the whole available cell. The previous maxFrame=148 made the same
+  // 3x4 layout look balanced on 480x800, but created very large horizontal
+  // and vertical gaps on the larger Metalio display.
+  width = std::max(40, cellWidth);
+  height = std::max(96, cellHeight);
   const int remainingWidth = availableWidth - columns * width;
   const int actualGapX = std::max(gapX, remainingWidth / (columns - 1));
   const int remainingHeight = availableHeight - rows * height;

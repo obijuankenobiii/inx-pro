@@ -111,6 +111,9 @@ class EpubActivity final : public ActivityWithSubactivity {
   SemaphoreHandle_t readerLayoutMutex_ = nullptr;
   volatile bool nextChapterPrefetchStopRequested_ = false;
   volatile bool nextChapterPrefetchFinished_ = false;
+  bool deferredCoverPending_ = false;
+  bool deferredCoverRunning_ = false;
+  bool firstPagePresented_ = false;
   std::unique_ptr<BookProgress> bookProgress = nullptr;
   std::unique_ptr<StatusBar> statusBar = nullptr;
   int currentSpineIndex = 0;
@@ -201,6 +204,9 @@ class EpubActivity final : public ActivityWithSubactivity {
   void nextChapterPrefetchTaskLoop();
   void stopNextChapterPrefetch();
   void pauseNextChapterPrefetchForPageTurn();
+  void serviceDeferredCoverGeneration();
+  void stopDeferredCoverGeneration();
+  void generateDeferredCoverAsset();
 
   bool handleTopRightTap();
   bool handleImageTouch();

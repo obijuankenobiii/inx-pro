@@ -38,7 +38,7 @@ constexpr int kPresetsOnlyListTopExtra = kEmbeddedListTopExtra - 5;
 constexpr int kPresetVisibleCount = 7;
 constexpr int kPresetListGap = 20;
 constexpr const char* kAddPresetButtonLabel = "New preset +";
-constexpr int kAddPresetRowHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
+constexpr int kAddPresetRowHeight = UiLayout::LIST_ITEM_HEIGHT + 34 + SettingsListLayout::kMetalioRowExtra;
 constexpr int kAddPresetRowGap = 12;
 constexpr int kAddPresetCaretSize = 30;
 

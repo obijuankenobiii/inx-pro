@@ -1,10 +1,25 @@
 #include "Fonts.h"
 
+#include <algorithm>
+
 #ifndef INX_SIMULATOR_WEB_ONLY
 #include "system/FontManager.h"
 #endif
 
 namespace {
+
+int deviceUiPointSize(const int pointSize) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The 300 ppi panel makes the normal UI scale visibly smaller. Keep the
+  // logical sizes used by settings, but advance Metalio UI requests to the
+  // next bundled Libron sizes. Reader text has its own font path and is not
+  // affected by this mapping.
+  if (pointSize >= 50) return pointSize;
+  return std::min(18, pointSize + 4);
+#else
+  return pointSize;
+#endif
+}
 
 int libronSystemFontId() {
   switch (SETTINGS.systemTextSize) {
@@ -43,7 +58,8 @@ int systemPointSize() {
 }
 
 int systemFontIdForPointSize(const int pointSize) {
-  const int fallback = libronFontIdForPointSize(pointSize);
+  const int effectivePointSize = deviceUiPointSize(pointSize);
+  const int fallback = libronFontIdForPointSize(effectivePointSize);
 
 #ifndef INX_SIMULATOR_WEB_ONLY
   if (SETTINGS.systemFontFamily == SystemSetting::LIBRON) {
@@ -51,7 +67,7 @@ int systemFontIdForPointSize(const int pointSize) {
   }
 
   const std::string family = FontManager::readerFontFamilyLabel(SETTINGS.systemFontFamily);
-  const int selected = FontManager::getFontIdAtOrBelowPointSize(family, pointSize);
+  const int selected = FontManager::getFontIdAtOrBelowPointSize(family, effectivePointSize);
   if (selected < FontManager::SD_FONT_START_ID) {
     return fallback;
   }

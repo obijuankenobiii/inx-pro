@@ -32,9 +32,6 @@ class Grid final {
   static constexpr int margin = 8;
   static constexpr int gapX = 8;
   static constexpr int minGapY = 6;
-  static constexpr int labelGap = 4;
-  static constexpr int labelHeight = 44;
-  static constexpr int maxFrame = 148;
 
   GfxRenderer& renderer;
   MappedInputManager& mappedInput;

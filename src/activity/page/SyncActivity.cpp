@@ -24,6 +24,7 @@
 #include "images/DeviceManagementIcons.h"
 #include "images/DeviceManagementCustomIcons.h"
 #include "images/DeviceManagementWifi.h"
+#include "images/LibraryFilterRight.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
@@ -41,8 +42,10 @@ struct DeviceItem {
 
 constexpr int kIconSize = 40;
 constexpr int kSideMargin = 20;
-constexpr int kIconX = 24;
-constexpr int kTextX = 88;
+constexpr int kIconX = 20;
+constexpr int kTextX = 76;
+constexpr int kDividerInset = 72;
+constexpr int kCaretSize = 30;
 constexpr int kSubtitleGap = 5;
 constexpr int kRowHeight = 100;
 constexpr int kCompactRowHeight = 92;
@@ -261,7 +264,7 @@ void SyncActivity::content() {
     const int itemY = listStartY + index * currentRowHeight;
     if (itemY >= contentBottom || itemY + currentRowHeight <= listStartY) continue;
 
-    const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin);
+    const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin - kCaretSize - 12);
 
     const int titleY = itemY + (currentRowHeight - contentHeight) / 2;
     renderer.bitmap.icon(items[index].icon, kIconX,
@@ -290,11 +293,13 @@ void SyncActivity::content() {
     }
     const std::string subtitle = renderer.text.truncate(subtitleFont, description ? description : "",
                                                         maxTextWidth, EpdFontFamily::REGULAR);
-    renderer.text.render(subtitleFont, kTextX, titleY + titleHeight + kSubtitleGap, subtitle.c_str(), true,
-                         EpdFontFamily::REGULAR);
+    renderer.text.renderGray(subtitleFont, kTextX, titleY + titleHeight + kSubtitleGap, subtitle.c_str(), true,
+                             EpdFontFamily::REGULAR);
+    renderer.bitmap.iconScaled(LibraryFilterRight, screenWidth - kSideMargin - kCaretSize,
+                               itemY + (currentRowHeight - kCaretSize) / 2, 32, 30, kCaretSize, kCaretSize);
 
     if (index + 1 < itemCount) {
-      renderer.line.render(kSideMargin, itemY + currentRowHeight - 1, screenWidth - kSideMargin,
+      renderer.line.render(kDividerInset, itemY + currentRowHeight - 1, screenWidth - kSideMargin,
                            itemY + currentRowHeight - 1, true, LineRender::Style::Dotted);
     }
   }

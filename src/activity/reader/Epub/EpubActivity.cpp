@@ -72,10 +72,8 @@ constexpr unsigned long goHomeMs = 1000;
 constexpr unsigned long bookmarkHoldMs = 1000;
 constexpr unsigned long wordSelectionHoldMs = 300;
 
-
-
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
-constexpr int kInitialProgressivePages = 50;
+constexpr int kInitialProgressivePages = 300;
 constexpr bool kReaderHighQualityFastLut = true;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
@@ -658,8 +656,58 @@ void EpubActivity::stopNextChapterPrefetch() {
   }
 }
 
+void EpubActivity::generateDeferredCoverAsset() {
+  EpubImagePrefetch::IoLock ioLock;
+  if (!epub || epub->getCoverItemHref().empty()) return;
+
+  const std::string coverBmpPath = epub->getCoverBmpPath(false);
+  const std::string coverJpegPath = epub->getCoverJpegPath(false);
+  const std::string coverPngPath = epub->getCoverPngPath(false);
+  const bool sourceIsPng = StringUtils::checkFileExtension(epub->getCoverItemHref(), ".png");
+  const bool staleBitmapCover = SdMan.exists(coverBmpPath.c_str()) && !epub->hasDetailedCoverBmp(false);
+  const bool hasCover = sourceIsPng ? SdMan.exists(coverPngPath.c_str())
+                                   : (SdMan.exists(coverJpegPath.c_str()) || SdMan.exists(coverPngPath.c_str()) ||
+                                      SdMan.exists(coverBmpPath.c_str()));
+  if (hasCover && !staleBitmapCover) {
+    INX_SERIAL.printf("[%lu] [THUMB-GEN] deferred cover already cached cache=%s\n", millis(),
+                      epub->getCachePath().c_str());
+    return;
+  }
+
+  if (staleBitmapCover) SdMan.remove(coverBmpPath.c_str());
+  const bool generated = epub->generateCoverBmp(false);
+  INX_SERIAL.printf("[%lu] [THUMB-GEN] deferred cover complete generated=%d cache=%s\n", millis(), generated ? 1 : 0,
+                    epub->getCachePath().c_str());
+}
+
+void EpubActivity::serviceDeferredCoverGeneration() {
+  if (!deferredCoverPending_ || deferredCoverRunning_ || !firstPagePresented_ || !epub ||
+      !READER_SETTINGS.seamlessChapters || updateRequired || pageTurnTracePending_ || subActivity ||
+      settingsDrawerVisible) {
+    return;
+  }
+
+  if (initialSectionBuildTask_) {
+    if (!initialSectionBuildFinished_) return;
+    stopInitialSectionBuild();
+  }
+  if (section && section->progressiveActive()) return;
+  if (nextChapterPrefetchTask_ || nextChapterPrefetch_) return;
+
+  deferredCoverRunning_ = true;
+  INX_SERIAL.printf("[%lu] [THUMB-GEN] deferred cover started after chapter writers idle\n", millis());
+  generateDeferredCoverAsset();
+  deferredCoverRunning_ = false;
+  deferredCoverPending_ = false;
+}
+
+void EpubActivity::stopDeferredCoverGeneration() {
+  deferredCoverPending_ = false;
+  deferredCoverRunning_ = false;
+}
+
 void EpubActivity::serviceNextChapterPrefetch() {
-  if (!epub || !section || bookFinished_ || subActivity || settingsDrawerVisible) return;
+  if (!epub || !section || bookFinished_ || subActivity || settingsDrawerVisible || updateRequired) return;
   if (!READER_SETTINGS.seamlessChapters) {
     if (nextChapterPrefetchTask_ || nextChapterPrefetch_) {
       stopNextChapterPrefetch();
@@ -1083,9 +1131,15 @@ bool EpubActivity::slowPath() {
   }
   const unsigned long epubLoadMs = millis() - epubLoadStart;
 
-  const unsigned long coverStart = millis();
-  displayCoverOrTitle();
-  const unsigned long coverMs = millis() - coverStart;
+  unsigned long coverMs = 0;
+  if (READER_SETTINGS.seamlessChapters) {
+    deferredCoverPending_ = true;
+    INX_SERIAL.printf("[%lu] [THUMB-GEN] cover deferred for seamless chapter opening\n", millis());
+  } else {
+    const unsigned long coverStart = millis();
+    displayCoverOrTitle();
+    coverMs = millis() - coverStart;
+  }
 
 
 
@@ -1133,6 +1187,9 @@ bool EpubActivity::slowPath() {
 void EpubActivity::onEnter() {
   ActivityWithSubactivity::onEnter();
   bookFinished_ = false;
+  deferredCoverPending_ = false;
+  deferredCoverRunning_ = false;
+  firstPagePresented_ = false;
   readerSuggestionAvailable_ = false;
   readerSuggestionPath_.clear();
   readerSuggestionTitle_.clear();
@@ -1914,6 +1971,7 @@ void EpubActivity::onExit() {
 
   stopNextChapterPrefetch();
   stopInitialSectionBuild();
+  stopDeferredCoverGeneration();
 
   closeWordSelection();
   resetPageNoteState();
@@ -2007,6 +2065,7 @@ void EpubActivity::loop() {
 
   serviceInitialSectionBuild();
   serviceNextChapterPrefetch();
+  serviceDeferredCoverGeneration();
 
   if (bookFinished_) {
     if (handleFinishedBookInput()) return;
@@ -3191,6 +3250,7 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
   lastGoodPageNumber_ = section->currentPage;
   chapterRecoveryAttempted_ = false;
   scheduleIdlePreparedPage();
+  firstPagePresented_ = true;
 }
 
 /**
