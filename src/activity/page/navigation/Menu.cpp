@@ -30,13 +30,14 @@
 #include "system/MappedInputManager.h"
 #include "system/Bluetooth.h"
 #include "system/ScreenComponents.h"
+#include "activity/settings/SettingsListLayout.h"
 
 extern HalGPIO gpio;
 
 namespace {
 constexpr int regularItemCount = 6;
 constexpr int hiddenItemCount = 7;
-constexpr int itemSize = 40;
+constexpr int itemSize = navigation::Menu::iconSize;
 constexpr int gridColumns = 3;
 constexpr int cellSize = 80;
 constexpr int itemGap = 16;
@@ -342,7 +343,7 @@ void Menu::render() const {
 }
 
 void Menu::title() const {
-  const int font = systemFontIdForPointSize(16);
+  const int font = systemFontIdForPointSize(SettingsListLayout::kHeaderFontSize);
   const int textY = topPadding + (iconSize - menuRenderer.text.getLineHeight(font)) / 2 - 2;
   const char* title = name();
   if (title && title[0] != '\0') {
@@ -356,16 +357,20 @@ void Menu::title() const {
 
 void Menu::navigation() const {
   if (SETTINGS.hiddenMenu != 0) return;
+  // Keep the navigation controls readable when the page underneath contains
+  // a dark cover or image. Use the same white dither as the light drawer,
+  // preserving the underlying page through the alternating pixels.
+  ScreenComponents::drawWhiteOverlay(menuRenderer, menuRenderer.getScreenHeight() - bottomHeight);
   constexpr int count = 6;
   const int left = leftMargin + iconSize / 2;
   const int right = menuRenderer.getScreenWidth() - leftMargin - iconSize / 2;
   const int step = count > 1 ? (right - left) / (count - 1) : 0;
-  const int centerY = menuRenderer.getScreenHeight() - bottomPadding - bottomSize / 2;
+  const int centerY = menuRenderer.getScreenHeight() - bottomPadding - searchCircleSize / 2;
   const int iconY = centerY - iconSize / 2;
   int slot = 0;
   const auto icon = [&](const uint8_t* image, const Action action) {
     const int centerX = left + slot++ * step;
-    menuRenderer.bitmap.icon(image, centerX - iconSize / 2, iconY, iconSize, iconSize);
+    menuRenderer.bitmap.iconScaled(image, centerX - iconSize / 2, iconY, 40, 40, iconSize, iconSize);
     if (current(*this, action)) {
       constexpr int underline = 36;
       const int underlineY = iconY + iconSize + 5;
@@ -379,15 +384,15 @@ void Menu::navigation() const {
 
   const int appsCenterX = left + slot++ * step;
   const bool appsActive = current(*this, Action::Apps);
-  menuRenderer.bitmap.icon(Apps, appsCenterX - iconSize / 2, iconY, iconSize, iconSize);
+  menuRenderer.bitmap.iconScaled(Apps, appsCenterX - iconSize / 2, iconY, 40, 40, iconSize, iconSize);
   if (appsActive) {
     constexpr int underline = 36;
     menuRenderer.rectangle.fill(appsCenterX - underline / 2, iconY + iconSize + 5, underline, 4, true);
   }
   const int searchCenterX = left + slot++ * step;
-  menuRenderer.circle.render(searchCenterX, centerY + 5, bottomSize / 2, true);
-  menuRenderer.bitmap.icon(Search, searchCenterX - iconSize / 2, iconY + 5, iconSize, iconSize,
-                           BitmapRender::Orientation::None, true);
+  menuRenderer.circle.render(searchCenterX, centerY + 5, searchCircleSize / 2, true);
+  menuRenderer.bitmap.iconScaled(Search, searchCenterX - iconSize / 2, iconY + 5, 40, 40, iconSize, iconSize,
+                                 BitmapRender::Orientation::None, true);
 }
 
 void Menu::bottom() const {}
@@ -448,8 +453,8 @@ void Menu::popup() const {
     if (active) menuRenderer.rectangle.fill(itemX, itemY, cellSize, cellSize, true);
     const int iconX = itemX + (cellSize - itemSize) / 2;
     const int iconY = itemY + (cellSize - itemSize) / 2;
-    menuRenderer.bitmap.icon(itemForIndex(index).icon, iconX, iconY, itemSize, itemSize,
-                             BitmapRender::Orientation::None, active);
+    menuRenderer.bitmap.iconScaled(itemForIndex(index).icon, iconX, iconY, 40, 40, itemSize, itemSize,
+                                   BitmapRender::Orientation::None, active);
   }
   menuRenderer.rectangle.render(left, top, popupW, popupH, true);
 }

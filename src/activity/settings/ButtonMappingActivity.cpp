@@ -919,7 +919,8 @@ void ButtonMappingActivity::renderMain() {
                                                                                          : (row == kMainDisableHighlightRow
                                                                                                 ? "Disable highlight"
                                                                                                 : "Disable swipe highlight"))));
-    renderer.text.render(font, 20, textY, LanguageManager::translateText(label), true, EpdFontFamily::REGULAR);
+    renderer.text.render(font, SettingsListLayout::kDividerInset, textY, LanguageManager::translateText(label), true,
+                         EpdFontFamily::REGULAR);
     if (row == kMainDisableLightRow || row == kMainDisableHighlightRow ||
         row == kMainDisableSwipeHighlightRow) {
       ReaderFontSettingsDraw::drawToggleCheckbox(
@@ -960,7 +961,8 @@ void ButtonMappingActivity::renderSection() {
     const char* label = section_ == Section::Buttons
                             ? buttonLabel(row)
                             : (isTapZones ? "Tap" : (isDoubleTapZones ? "Double tap" : "Swipe"));
-    renderer.text.render(font, 20, textY, LanguageManager::translateText(label), true, EpdFontFamily::REGULAR);
+    renderer.text.render(font, SettingsListLayout::kDividerInset, textY, LanguageManager::translateText(label), true,
+                         EpdFontFamily::REGULAR);
 
     const uint8_t* action = actionSlot(mappedRow);
     const char* value = nullptr;

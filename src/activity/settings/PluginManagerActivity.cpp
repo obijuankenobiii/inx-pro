@@ -19,15 +19,16 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 constexpr uint32_t kTaskStack = 8192;
 constexpr int kRowHeight = 100;
-constexpr int kSideMargin = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kLogoX = 24;
 constexpr int kTextX = 88;
-constexpr int kLogoSize = 40;
-constexpr int kIconSize = 40;
+constexpr int kLogoSize = UiLayout::ICON_SIZE;
+constexpr int kIconSize = UiLayout::ICON_SIZE;
 
 const uint8_t* packageIcon(const PluginManager::Package& package) {
   return package.id == "xtc-converter" ? XtcConverter : Anki;
@@ -230,13 +231,15 @@ void PluginManagerActivity::render() {
       const int contentHeight = renderer.text.getLineHeight(font) + 5 + renderer.text.getLineHeight(descriptionFont);
       const int titleY = y + (kRowHeight - contentHeight) / 2;
       const int descriptionY = titleY + renderer.text.getLineHeight(font) + 5;
-      renderer.bitmap.icon(packageIcon(package), kLogoX, y + (kRowHeight - kLogoSize) / 2, kLogoSize, kLogoSize);
+      renderer.bitmap.iconScaled(packageIcon(package), kLogoX, y + (kRowHeight - kLogoSize) / 2,
+                                 40, 40, kLogoSize, kLogoSize);
       renderer.text.render(font, kTextX, titleY, translatedName ? translatedName : "", true,
                            EpdFontFamily::REGULAR);
       renderer.text.render(descriptionFont, kTextX, descriptionY, description.c_str(), true,
                            EpdFontFamily::REGULAR);
-      renderer.bitmap.icon(installed ? Trash : Download,
-                           iconX, y + (kRowHeight - kIconSize) / 2, kIconSize, kIconSize);
+      renderer.bitmap.iconScaled(installed ? Trash : Download,
+                                 iconX, y + (kRowHeight - kIconSize) / 2,
+                                 40, 40, kIconSize, kIconSize);
       if (index + 1 < packages_.size()) {
         renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
                              screenW - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,

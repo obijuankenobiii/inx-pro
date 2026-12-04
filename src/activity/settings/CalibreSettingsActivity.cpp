@@ -187,7 +187,7 @@ void CalibreSettingsActivity::render() {
     }
     const int settingY = itemY + (kListItemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
 
-    renderer.text.render(systemFontId(), 20, settingY, menuNames[i], !isSelected);
+    renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, settingY, menuNames[i], !isSelected);
 
     const char* status = "[Not Set]";
     if (i == 0) {
@@ -198,7 +198,8 @@ void CalibreSettingsActivity::render() {
       status = (strlen(SETTINGS.opdsPassword) > 0) ? "[Set]" : "[Not Set]";
     }
     const auto width = renderer.text.getWidth(systemFontId(), status);
-    renderer.text.render(systemFontId(), pageWidth - 20 - width, settingY, status, !isSelected);
+    renderer.text.render(systemFontId(), pageWidth - SettingsListLayout::kDividerInset - width, settingY, status,
+                         !isSelected);
     if (i + 1 < MENU_ITEMS) {
       renderer.line.render(SettingsListLayout::kDividerInset, itemY + kListItemHeight - 1,
                            pageWidth - SettingsListLayout::kDividerInset, itemY + kListItemHeight - 1, true,

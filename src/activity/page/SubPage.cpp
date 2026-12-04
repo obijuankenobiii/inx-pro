@@ -14,6 +14,7 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "activity/settings/SettingsListLayout.h"
 
 namespace {
 constexpr float kBottomEdgeSwipeStartNy = 0.95f;
@@ -27,16 +28,16 @@ void SubPage::closeIcon(const GfxRenderer& renderer, const int x, const int y, c
 int SubPage::header(const GfxRenderer& renderer, const char* name) {
   constexpr int top = navigation::Menu::topPadding;
   constexpr int size = navigation::Menu::iconSize;
-  const int font = systemFontIdForPointSize(16);
+  const int font = systemFontIdForPointSize(SettingsListLayout::kHeaderFontSize);
   const int textY = top + (size - renderer.text.getLineHeight(font)) / 2 - 2;
   const char* translatedName = LanguageManager::translateText(name ? name : "");
-  const int closeLeft = renderer.getScreenWidth() - 60;
-  const int titleWidth = std::max(8, closeLeft - 20 - navigation::Menu::leftMargin);
+  const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - size;
+  const int titleWidth = std::max(8, closeLeft - UiLayout::PAGE_INSET - navigation::Menu::leftMargin);
   const std::string shownName = renderer.text.truncate(font, translatedName ? translatedName : "", titleWidth,
                                                        EpdFontFamily::BOLD);
   renderer.text.render(font, navigation::Menu::leftMargin, textY, shownName.c_str(), true,
                        EpdFontFamily::BOLD);
-  closeIcon(renderer, renderer.getScreenWidth() - 60, top, size);
+  closeIcon(renderer, renderer.getScreenWidth() - navigation::Menu::leftMargin - size, top, size);
   return top + size + 20;
 }
 
@@ -46,18 +47,18 @@ int SubPage::header(const GfxRenderer& renderer, const char* name, const char* m
 
   constexpr int top = navigation::Menu::topPadding;
   constexpr int size = navigation::Menu::iconSize;
-  const int titleFont = systemFontIdForPointSize(16);
+  const int titleFont = systemFontIdForPointSize(SettingsListLayout::kHeaderFontSize);
   const int modeFont = systemFontIdForPointSize(12);
   const char* translatedName = LanguageManager::translateText(name ? name : "");
-  const int closeLeft = renderer.getScreenWidth() - 60;
-  const int titleMaxWidth = std::max(8, closeLeft - 20 - navigation::Menu::leftMargin);
+  const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - size;
+  const int titleMaxWidth = std::max(8, closeLeft - UiLayout::PAGE_INSET - navigation::Menu::leftMargin);
   const std::string shownName = renderer.text.truncate(titleFont, translatedName ? translatedName : "",
                                                        titleMaxWidth, EpdFontFamily::BOLD);
   const int titleWidth = renderer.text.getWidth(titleFont, shownName.c_str(), EpdFontFamily::BOLD);
   const int modeY = top + (size - renderer.text.getLineHeight(modeFont)) / 2 - 2;
   const char* translatedMode = LanguageManager::translateText(mode);
   const int modeX = navigation::Menu::leftMargin + titleWidth + 10;
-  const int modeWidth = std::max(8, closeLeft - 20 - modeX);
+  const int modeWidth = std::max(8, closeLeft - UiLayout::PAGE_INSET - modeX);
   const std::string shownMode = renderer.text.truncate(modeFont, translatedMode ? translatedMode : "", modeWidth,
                                                        EpdFontFamily::BOLD);
   renderer.text.renderGray(modeFont, modeX, modeY, shownMode.c_str(), true, EpdFontFamily::BOLD);
@@ -101,8 +102,9 @@ bool SubPage::closeInput(GfxRenderer& renderer, MappedInputManager& mappedInput,
   constexpr int headerTop = navigation::Menu::topPadding;
   constexpr int closeSize = navigation::Menu::iconSize;
   constexpr int closeTouchPadding = 10;
-  const int closeLeft = renderer.getScreenWidth() - 60 - closeTouchPadding;
-  const int closeRight = renderer.getScreenWidth() - 20 + closeTouchPadding;
+  const int closeIconLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - closeSize;
+  const int closeLeft = closeIconLeft - closeTouchPadding;
+  const int closeRight = closeIconLeft + closeSize + closeTouchPadding;
   const int closeTop = headerTop - closeTouchPadding;
   const int closeBottom = headerTop + closeSize + closeTouchPadding;
   if (x >= closeLeft && x < closeRight && y >= closeTop && y < closeBottom) {
@@ -120,7 +122,8 @@ SubPage::SubPage(const char* name, GfxRenderer& renderer, MappedInputManager& ma
 
 void SubPage::menu() {
   title();
-  closeIcon(renderer, renderer.getScreenWidth() - 60, 20, 40);
+  closeIcon(renderer, renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize,
+            navigation::Menu::topPadding, navigation::Menu::iconSize);
 }
 
 bool SubPage::closeInput(const bool closeOnSwipeUp, const bool closeOnSwipeRight) {
@@ -156,7 +159,9 @@ bool SubPage::closeInput(const bool closeOnSwipeUp, const bool closeOnSwipeRight
 
   const int x = static_cast<int>(tapX * renderer.getScreenWidth());
   const int y = static_cast<int>(tapY * renderer.getScreenHeight());
-  if (x >= renderer.getScreenWidth() - 60 && x < renderer.getScreenWidth() - 20 && y >= 20 && y < 60) {
+  const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
+  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::topPadding &&
+      y < navigation::Menu::topPadding + navigation::Menu::iconSize) {
     dismiss();
     return true;
   }

@@ -21,6 +21,7 @@ parser.add_argument("fontstack", action="store", nargs='+', help="list of font f
 parser.add_argument("--2bit", dest="is2Bit", action="store_true", help="generate 2-bit greyscale bitmap instead of 1-bit black and white.")
 parser.add_argument("--additional-intervals", dest="additional_intervals", action="append", help="Additional code point intervals to export as min,max. This argument can be repeated.")
 parser.add_argument("--compress", dest="compress", action="store_true", help="Compress glyph bitmaps using DEFLATE with group-based compression.")
+parser.add_argument("--legacy-header", dest="legacy_header", action="store_true", help="Emit the legacy EpdFontData layout used by this firmware.")
 parser.add_argument("--force-autohint", dest="force_autohint", action="store_true", help="Force FreeType auto-hinter instead of native font hinting. Improves stem width consistency for fonts with weak or no native TrueType hints.")
 parser.add_argument("--pnum", dest="pnum", action="store_true", help="Use proportional numerals (pnum OpenType feature) instead of default tabular figures. Reduces visual gaps between digits in running prose.")
 args = parser.parse_args()
@@ -362,9 +363,9 @@ for i_start, i_end in intervals:
         glyph = GlyphProps(
             width = bitmap.width,
             height = bitmap.rows,
-            # We use linearHoriAdvance (16.16 fixed-point, unhinted) instead of
-            # advance.x (26.6 fixed-point, grid-fitted to whole pixels by hinter)
-            advance_x = fp4_from_ft16_16(face.glyph.linearHoriAdvance),
+            # The firmware's legacy EpdGlyph stores whole-pixel advanceX in a
+            # uint8_t. New font packs use 12.4 fixed-point metrics instead.
+            advance_x = norm_ceil(face.glyph.advance.x) if args.legacy_header else fp4_from_ft16_16(face.glyph.linearHoriAdvance),
             left = face.glyph.bitmap_left,
             top = face.glyph.bitmap_top,
             data_length = len(packed),
@@ -794,7 +795,7 @@ def to_byte_aligned(packed, width, height):
 if compress and not is2Bit:
     print("Error: --compress requires --2bit (byte-aligned compression only supports 2-bit format)", file=sys.stderr)
     sys.exit(1)
-if compress:
+if compress and not args.legacy_header:
     # Script-based grouping: glyphs that co-occur in typical text rendering
     # are grouped together for efficient LRU caching on the embedded target.
     # Since glyphs are in codepoint order, glyphs in the same Unicode block
@@ -962,7 +963,7 @@ if compress:
         compressed_offset += len(compressed)
     print("};\n")
 
-if kern_map:
+if kern_map and not args.legacy_header:
     print(f"static const EpdKernClassEntry {font_name}KernLeftClasses[] = {{")
     for cp, cls in kern_left_classes:
         print(f"    {{ 0x{cp:04X}, {cls} }}, // {cp_label(cp)}")
@@ -980,7 +981,7 @@ if kern_map:
         print("    " + ", ".join(f"{v:4d}" for v in row_vals) + ",")
     print("};\n")
 
-if ligature_pairs:
+if ligature_pairs and not args.legacy_header:
     print(f"static const EpdLigaturePair {font_name}LigaturePairs[] = {{")
     for packed_pair, lig_cp in ligature_pairs:
         print(f"    {{ 0x{packed_pair:08X}, 0x{lig_cp:04X} }}, // {cp_label(packed_pair >> 16)} {cp_label(packed_pair & 0xFFFF)} -> {cp_label(lig_cp)}")
@@ -988,6 +989,17 @@ if ligature_pairs:
 
 print(f"static const EpdFontData {font_name} = {{")
 print(f"    {font_name}Bitmaps,")
+if args.legacy_header:
+    print(f"    sizeof({font_name}Bitmaps),")
+    print(f"    {font_name}Glyphs,")
+    print(f"    {font_name}Intervals,")
+    print(f"    {len(intervals)},")
+    print(f"    {norm_ceil(face.size.height)},")
+    print(f"    {norm_ceil(face.size.ascender)},")
+    print(f"    {norm_floor(face.size.descender)},")
+    print(f"    {'true' if is2Bit else 'false'},")
+    print("};")
+    sys.exit(0)
 print(f"    {font_name}Glyphs,")
 print(f"    {font_name}Intervals,")
 print(f"    {len(intervals)},")

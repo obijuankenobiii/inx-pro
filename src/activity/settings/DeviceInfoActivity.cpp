@@ -19,15 +19,16 @@
 #include "activity/page/SubPage.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "activity/settings/SettingsListLayout.h"
 
 namespace {
 
-constexpr int kRowHeight = 100;
-constexpr int kSideMargin = 20;
+constexpr int kRowHeight = SettingsListLayout::kPageRowHeight;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kSubtitleGap = 5;
-constexpr int kBottomMargin = 20;
+constexpr int kBottomMargin = UiLayout::PAGE_INSET;
 
-int listTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+int listTop() { return FREEINK_DEVICE_X4PRO ? 80 : SettingsListLayout::kPageContentTop; }
 
 std::string formatBytes(const size_t bytes) {
   char buffer[24];

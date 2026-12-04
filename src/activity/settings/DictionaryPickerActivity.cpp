@@ -223,7 +223,8 @@ void DictionaryPickerActivity::render() {
     }
     INX_SERIAL.printf("[%lu] [DICT-PICKER] before row text font=%d y=%d label='%s'\n", millis(), font, titleY,
                       label.c_str());
-    renderer.text.render(font, 20, titleY, label.c_str(), !selected, EpdFontFamily::REGULAR);
+    renderer.text.render(font, SettingsListLayout::kDividerInset, titleY, label.c_str(), !selected,
+                         EpdFontFamily::REGULAR);
     INX_SERIAL.printf("[%lu] [DICT-PICKER] row drawn index=%d label='%s'\n", millis(), i, label.c_str());
     if (i + 1 < endIndex) {
       renderer.line.render(SettingsListLayout::kDividerInset, y + kRowH - 1,

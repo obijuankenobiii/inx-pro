@@ -17,6 +17,7 @@
 #include "images/PresetFont.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 struct StoreItem {
@@ -31,8 +32,8 @@ constexpr StoreItem kMenuItems[] = {
     {"Dictionary", "Browse and install dictionaries", BookAtlas},
     {"Plugins", "Explore optional reading extensions", Plugins},
 };
-constexpr int kIconSize = 40;
-constexpr int kSideMargin = 20;
+constexpr int kIconSize = UiLayout::ICON_SIZE;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kIconX = 24;
 constexpr int kTextX = 88;
 constexpr int kSubtitleGap = 5;
@@ -143,7 +144,8 @@ void StoreActivity::render() {
     const int nextY = y + kRowHeight;
     const int rowHeight = kRowHeight;
     const bool disabled = comingSoonItem(i);
-    renderer.bitmap.icon(kMenuItems[i].icon, kIconX, y + (rowHeight - kIconSize) / 2, kIconSize, kIconSize);
+    renderer.bitmap.iconScaled(kMenuItems[i].icon, kIconX, y + (rowHeight - kIconSize) / 2,
+                               40, 40, kIconSize, kIconSize);
     const int titleY = y + (rowHeight - contentHeight) / 2;
     if (disabled) {
       renderer.text.renderGray(font, kTextX, titleY, kMenuItems[i].label, true, EpdFontFamily::REGULAR);

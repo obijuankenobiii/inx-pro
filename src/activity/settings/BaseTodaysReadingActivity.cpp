@@ -27,11 +27,12 @@ void BaseTodaysReadingActivity::render() {
   const int lineHeight = renderer.text.getLineHeight(font);
   renderer.rectangle.fill(0, contentTop_, width, SettingsListLayout::kRowHeight,
                           static_cast<int>(GfxRenderer::FillTone::Paper));
-  renderer.text.render(font, 20, contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2,
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2,
                        LanguageManager::translateText("Styles"), true, EpdFontFamily::REGULAR);
   const char* value = HomeTheme::todaysReadingStyleLabel(style_);
   const char* translatedValue = LanguageManager::translateText(value);
-  renderer.text.render(font, width - renderer.text.getWidth(font, translatedValue) - 20,
+  renderer.text.render(font, width - renderer.text.getWidth(font, translatedValue) - SettingsListLayout::kDividerInset,
                        contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2, translatedValue, true,
                        EpdFontFamily::REGULAR);
   if (stylePopup_) renderStylePopup();

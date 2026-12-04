@@ -23,6 +23,7 @@
 #include "system/FontPreviews.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 #include "util/StringUtils.h"
 #if FREEINK_DEVICE_X4PRO
 #include "images/X4ProWifiTransferSetup.h"
@@ -39,8 +40,8 @@ namespace {
 constexpr uint32_t kDisplayTaskStack = 8192;
 constexpr uint32_t kInstallTaskStack = 8192;
 constexpr int kBottomMargin = 44;
-constexpr int kSideMargin = 20;
-constexpr int kActionIconSize = 40;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
+constexpr int kActionIconSize = UiLayout::ICON_SIZE;
 constexpr int kScrollCaretSize = 40;
 constexpr int kCategoryFilterWidth = 220;
 constexpr int kCategoryFilterRowHeight = UiLayout::LIST_ITEM_HEIGHT;
@@ -701,11 +702,11 @@ void FontManagerActivity::render() {
                              y + (kRowHeight - renderer.text.getLineHeight(font)) / 2, percentText.c_str(),
                              !selected, EpdFontFamily::REGULAR);
       } else if (installed) {
-        renderer.bitmap.icon(Trash, deleteIconX, iconY, kActionIconSize, kActionIconSize,
-                             BitmapRender::Orientation::None, selected);
+        renderer.bitmap.iconScaled(Trash, deleteIconX, iconY, 40, 40, kActionIconSize, kActionIconSize,
+                                   BitmapRender::Orientation::None, selected);
       } else {
-        renderer.bitmap.icon(Download, deleteIconX, iconY, kActionIconSize, kActionIconSize,
-                             BitmapRender::Orientation::None, selected);
+        renderer.bitmap.iconScaled(Download, deleteIconX, iconY, 40, 40, kActionIconSize, kActionIconSize,
+                                   BitmapRender::Orientation::None, selected);
       }
       if (index + 1 < end) {
         renderListDivider(renderer, y + kRowHeight - 1);

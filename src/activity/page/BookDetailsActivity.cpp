@@ -14,13 +14,14 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 extern void openDictionaryLookupFromDetails(const std::string& word, const std::string& bookPath,
                                             const std::string& cachePath, std::function<void()> returnToCaller);
 
 namespace {
 
-constexpr int kSideMargin = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kSubtitleGap = 5;
 
 std::string joinTags(const std::vector<std::string>& tags) {

@@ -26,16 +26,18 @@ void BaseStatisticsActivity::render() {
   const int width = renderer.getScreenWidth();
   const int lineHeight = renderer.text.getLineHeight(font);
   renderer.rectangle.fill(0, contentTop, width, kRowHeight * 2, static_cast<int>(GfxRenderer::FillTone::Paper));
-  renderer.text.render(font, 20, contentTop + (kRowHeight - lineHeight) / 2, "Style", true,
+  renderer.text.render(font, SettingsListLayout::kDividerInset, contentTop + (kRowHeight - lineHeight) / 2, "Style", true,
                        EpdFontFamily::REGULAR);
   const char* kStyle = lineChart_ ? "Line Chart" : "Bar Chart";
   const int styleWidth = renderer.text.getWidth(font, kStyle);
-  renderer.text.render(font, width - styleWidth - 20, contentTop + (kRowHeight - lineHeight) / 2, kStyle, true,
+  renderer.text.render(font, width - styleWidth - SettingsListLayout::kDividerInset,
+                       contentTop + (kRowHeight - lineHeight) / 2, kStyle, true,
                        EpdFontFamily::REGULAR);
   const int summaryY = contentTop + kRowHeight;
-  renderer.text.render(font, 20, summaryY + (kRowHeight - lineHeight) / 2, "Summary", true,
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       summaryY + (kRowHeight - lineHeight) / 2, "Summary", true,
                        EpdFontFamily::REGULAR);
-  Toggle::render(renderer, width - 20, summaryY, kRowHeight, showSummary_);
+  Toggle::render(renderer, width - SettingsListLayout::kDividerInset, summaryY, kRowHeight, showSummary_);
   renderer.line.render(SettingsListLayout::kDividerInset, summaryY - 1,
                        width - SettingsListLayout::kDividerInset, summaryY - 1, true,
                        LineRender::Style::Dotted);

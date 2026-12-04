@@ -18,13 +18,14 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 constexpr uint32_t kDisplayTaskStack = 4096;
 constexpr uint32_t kInstallTaskStack = 8192;
 constexpr int kBottomMargin = 44;
-constexpr int kSideMargin = 20;
-constexpr int kActionIconSize = 40;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
+constexpr int kActionIconSize = UiLayout::ICON_SIZE;
 constexpr int kActionIconGap = 12;
 
 int pageBodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
@@ -371,8 +372,8 @@ void LanguageManagerActivity::render() {
       if (installed) {
         const bool systemLanguage = std::strcmp(LanguageManager::activeLanguageCode(), package.code.c_str()) == 0;
         if (!package.code.empty()) {
-          renderer.bitmap.icon(Trash, deleteIconX, iconY, kActionIconSize, kActionIconSize,
-                               BitmapRender::Orientation::None, false);
+          renderer.bitmap.iconScaled(Trash, deleteIconX, iconY, 40, 40, kActionIconSize, kActionIconSize,
+                                     BitmapRender::Orientation::None, false);
         }
         Toggle::render(renderer, systemToggleRight, y, kRowHeight, systemLanguage, false);
       } else {

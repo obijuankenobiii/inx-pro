@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "util/LibraryIndex.h"
+#include "system/UiLayout.h"
 
 class GfxRenderer;
 class MappedInputManager;
@@ -35,7 +36,7 @@ class ThumbnailList final {
 
 
   static constexpr int normalRowHeight = 130;
-  static constexpr int sideMargin = 20;
+  static constexpr int sideMargin = UiLayout::PAGE_INSET;
   static constexpr int thumbnailWidth = 74;
   static constexpr int thumbnailHeight = 104;
   static constexpr int textGap = 14;

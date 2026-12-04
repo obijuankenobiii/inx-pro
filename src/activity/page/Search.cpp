@@ -20,7 +20,7 @@ extern void onSelectBook(const std::string& path);
 
 namespace {
 constexpr int kBottomMargin = 44;
-constexpr int kSideMargin = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kCaretSize = 40;
 constexpr int kKeyboardControlHeight = UiLayout::LIST_ITEM_HEIGHT;
 constexpr int kKeyboardControlWidth = 112;
@@ -104,7 +104,7 @@ int Search::keyboardTop() const {
   return keyboardCollapsed_ ? renderer.getScreenHeight() : keyboardBottom() - keyboardHeight();
 }
 
-int Search::refreshX() const { return renderer.getScreenWidth() - 20 - 40; }
+int Search::refreshX() const { return renderer.getScreenWidth() - kSideMargin - 40; }
 
 int Search::refreshY() const { return SearchText::top() + (SearchText::height - 40) / 2; }
 
@@ -258,7 +258,7 @@ void Search::content() {
       renderer.bitmap.iconScaled(LibraryFilterRight, caret.x, caret.y, 30, 30, kCaretSize, kCaretSize, orientation);
     }
   }
-  renderer.bitmap.icon(Refresh, refreshX(), refreshY(), 40, 40);
+  renderer.bitmap.iconScaled(Refresh, refreshX(), refreshY(), 40, 40, UiLayout::ICON_SIZE, UiLayout::ICON_SIZE);
 }
 
 void Search::drawResults() const {

@@ -32,7 +32,7 @@
 namespace {
 constexpr uint32_t kDisplayTaskStack = 8192;
 constexpr int kFirmwareItemHeight = SettingsListLayout::kRowHeight;
-constexpr int kSourceSideMargin = 20;
+constexpr int kSourceSideMargin = UiLayout::PAGE_INSET;
 constexpr int kSourcePadding = 20;
 constexpr int kSourceCaretSize = 30;
 constexpr int kSourceCaretGap = 8;
@@ -148,8 +148,10 @@ void drawUpdateListRow(const GfxRenderer& renderer, const int pageWidth, const i
   const int valueMaxW = pageWidth - 40;
   const std::string clippedValue = renderer.text.truncate(valueFont, value ? value : "", valueMaxW);
 
-  renderer.text.render(labelFont, 20, labelY, title, !selected, EpdFontFamily::BOLD);
-  renderer.text.render(valueFont, 20, valueY, clippedValue.c_str(), !selected, EpdFontFamily::REGULAR);
+  renderer.text.render(labelFont, SettingsListLayout::kDividerInset, labelY, title, !selected,
+                       EpdFontFamily::BOLD);
+  renderer.text.render(valueFont, SettingsListLayout::kDividerInset, valueY, clippedValue.c_str(), !selected,
+                       EpdFontFamily::REGULAR);
   if (drawDivider) {
     renderer.line.render(SettingsListLayout::kDividerInset, itemY + kFirmwareItemHeight - 1,
                          pageWidth - SettingsListLayout::kDividerInset, itemY + kFirmwareItemHeight - 1, true,
@@ -429,7 +431,7 @@ void OtaUpdateActivity::render() {
             systemFontId(), sdFirmwareFiles[static_cast<size_t>(i)].c_str(), pageWidth - 40);
         const int textY =
             itemY + (kFirmwareItemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
-        renderer.text.render(systemFontId(), 20, textY, label.c_str(), !selected,
+        renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, textY, label.c_str(), !selected,
                              EpdFontFamily::REGULAR);
         if (i + 1 < endIndex) {
         renderer.line.render(SettingsListLayout::kDividerInset, itemY + kFirmwareItemHeight - 1,

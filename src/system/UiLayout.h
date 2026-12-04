@@ -14,6 +14,20 @@
 
 namespace UiLayout {
 
+// Shared page-edge inset. Metalio's larger panel uses a wider visual margin;
+// all other devices retain the existing 20pt geometry.
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int PAGE_INSET = 30;
+#else
+constexpr int PAGE_INSET = 20;
+#endif
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int ICON_SIZE = 50;
+#else
+constexpr int ICON_SIZE = 40;
+#endif
+
 constexpr int LIST_ITEM_HEIGHT = 66;
 constexpr int HEADER_HEIGHT = 66;
 constexpr int PAGE_HEADER_HEIGHT = 79;

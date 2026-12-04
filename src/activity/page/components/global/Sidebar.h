@@ -8,7 +8,9 @@ class GfxRenderer;
 /** Shared left sidebar frame and simple text-list layout used by top-level pages. */
 class Sidebar final {
  public:
-  static constexpr int rowHeight = UiLayout::LIST_ITEM_HEIGHT;
+  // Keep the text vertically centered, but give every sidebar item 10pt of
+  // additional breathing room above and below the shared list row.
+  static constexpr int rowHeight = UiLayout::LIST_ITEM_HEIGHT + 20;
 
   static int width(const GfxRenderer& renderer);
   static int listTop();

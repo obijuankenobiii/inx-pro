@@ -1252,7 +1252,10 @@ void Statistics::menu() {
   }
   title();
   drawStatisticsRefreshButton(renderer);
-  renderer.bitmap.icon(Close, renderer.getScreenWidth() - 60, navigation::Menu::topPadding, 40, 40);
+  renderer.bitmap.iconScaled(Close,
+                             renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize,
+                             navigation::Menu::topPadding, 40, 40, navigation::Menu::iconSize,
+                             navigation::Menu::iconSize);
   if (controlDrawerOpen_) drawControlDrawer();
 }
 

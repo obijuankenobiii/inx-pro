@@ -10,12 +10,13 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/ScreenComponents.h"
+#include "system/UiLayout.h"
 
 namespace {
 constexpr int kInnerPadding = 16;
 constexpr int kTopPadding = 24;
 constexpr int kRowGap = 8;
-constexpr int kHeaderIconSize = 40;
+constexpr int kHeaderIconSize = UiLayout::ICON_SIZE;
 constexpr int kHeaderRightPadding = 16;
 }
 

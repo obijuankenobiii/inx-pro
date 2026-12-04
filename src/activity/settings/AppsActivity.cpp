@@ -21,6 +21,7 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 struct AppItem {
@@ -39,15 +40,15 @@ constexpr AppItem kMenuItems[] = {
     {"OPDS", "Browse books from OPDS catalogs", Search},
 };
 
-constexpr int kIconSize = 40;
-constexpr int kSideMargin = 20;
+constexpr int kIconSize = UiLayout::ICON_SIZE;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kIconX = 24;
 constexpr int kTextX = 88;
 constexpr int kSubtitleGap = 5;
 }
 
 
-int AppsActivity::bodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+int AppsActivity::bodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : SettingsListLayout::kPageContentTop; }
 
 int AppsActivity::rowHeight() const {
   return SETTINGS.hiddenMenu == 0 ? kCompactRowHeight : kRowHeight;
@@ -184,7 +185,8 @@ void AppsActivity::content() {
     const AppItem& item = kMenuItems[itemIndex(visible)];
     const int y = top + visible * currentRowHeight;
     const int titleY = y + (currentRowHeight - contentHeight) / 2;
-    renderer.bitmap.icon(item.icon, kIconX, y + (currentRowHeight - kIconSize) / 2, kIconSize, kIconSize);
+    renderer.bitmap.iconScaled(item.icon, kIconX, y + (currentRowHeight - kIconSize) / 2,
+                               40, 40, kIconSize, kIconSize);
 
     const char* label = LanguageManager::translateText(item.label);
     const char* subtitleText = LanguageManager::translateText(item.subtitle);

@@ -176,6 +176,10 @@ void FontManager::initialize(GfxRenderer& renderer) {
   static EpdFontFamily libron18FontFamily(&libron18RegularFont, &libron18BoldFont,
                                               &libron18ItalicFont, &libron18BoldItalicFont);
 
+  static EpdFont libron20RegularFont(&libron_20_regular);
+  static EpdFont libron20BoldFont(&libron_20_bold);
+  static EpdFontFamily libron20FontFamily(&libron20RegularFont, &libron20BoldFont, nullptr, nullptr);
+
   static EpdFont libronClock70RegularFont(&libron_clock_70_regular);
   static EpdFont libronClock70BoldFont(&libron_clock_70_bold);
   static EpdFontFamily libronClock70FontFamily(&libronClock70RegularFont, &libronClock70BoldFont, nullptr,
@@ -187,6 +191,7 @@ void FontManager::initialize(GfxRenderer& renderer) {
   renderer.insertFont(LIBRON_14_FONT_ID, libron14FontFamily);
   renderer.insertFont(LIBRON_16_FONT_ID, libron16FontFamily);
   renderer.insertFont(LIBRON_18_FONT_ID, libron18FontFamily);
+  renderer.insertFont(LIBRON_20_FONT_ID, libron20FontFamily);
 
   renderer.insertFont(LIBRON_CLOCK_70_FONT_ID, libronClock70FontFamily);
   FontPreviews::initialize(renderer);
@@ -208,8 +213,11 @@ int FontManager::getNextFont(int currentFontId) {
     case LIBRON_14_FONT_ID:
       return LIBRON_16_FONT_ID;
     case LIBRON_16_FONT_ID:
-    case LIBRON_18_FONT_ID:
       return LIBRON_18_FONT_ID;
+    case LIBRON_18_FONT_ID:
+      return LIBRON_20_FONT_ID;
+    case LIBRON_20_FONT_ID:
+      return LIBRON_20_FONT_ID;
     default:
       break;
   }
@@ -674,7 +682,7 @@ void FontManager::prewarmReaderGlyphs(const int bodyFontId, GfxRenderer& rendere
  * @brief Ensures a font is ready for use, loading it if necessary
  */
 bool FontManager::ensureFontReady(int fontId, GfxRenderer& renderer) {
-  if (fontId >= LIBRON_8_FONT_ID && fontId <= LIBRON_18_FONT_ID) {
+  if (fontId >= LIBRON_8_FONT_ID && fontId <= LIBRON_20_FONT_ID) {
     return true;
   }
 
@@ -847,6 +855,9 @@ const FontManager::FontInfo* FontManager::getFontInfo(int fontId) {
     case LIBRON_18_FONT_ID:
       info = {"Libron 18", "Libron", fontId, 18, true};
       return &info;
+    case LIBRON_20_FONT_ID:
+      info = {"Libron 20", "Libron", fontId, 20, true};
+      return &info;
     default:
       for (const auto& entry : g_sdFonts) {
         if (entry.id == fontId) {
@@ -874,6 +885,7 @@ std::vector<FontManager::FontInfo> FontManager::getAllAvailableFonts() {
   fonts.push_back({"Libron 14", "Libron", LIBRON_14_FONT_ID, 14, true});
   fonts.push_back({"Libron 16", "Libron", LIBRON_16_FONT_ID, 16, true});
   fonts.push_back({"Libron 18", "Libron", LIBRON_18_FONT_ID, 18, true});
+  fonts.push_back({"Libron 20", "Libron", LIBRON_20_FONT_ID, 20, true});
 
   for (const auto& entry : g_sdFonts) {
     if (!entry.isLanguage) {
@@ -901,6 +913,7 @@ std::vector<FontManager::FontInfo> FontManager::getFontsByFamily(const std::stri
     result.push_back({"Libron 14", "Libron", LIBRON_14_FONT_ID, 14, true});
     result.push_back({"Libron 16", "Libron", LIBRON_16_FONT_ID, 16, true});
     result.push_back({"Libron 18", "Libron", LIBRON_18_FONT_ID, 18, true});
+    result.push_back({"Libron 20", "Libron", LIBRON_20_FONT_ID, 20, true});
   }
 
   for (const auto& entry : g_sdFonts) {
@@ -935,7 +948,7 @@ std::vector<std::string> FontManager::getAllFamilies() {
  * @brief Checks if a specific font is loaded
  */
 bool FontManager::isFontLoaded(int fontId) {
-  if (fontId >= LIBRON_8_FONT_ID && fontId <= LIBRON_18_FONT_ID) {
+  if (fontId >= LIBRON_8_FONT_ID && fontId <= LIBRON_20_FONT_ID) {
     return true;
   }
 
@@ -989,6 +1002,8 @@ int FontManager::getFontId(const std::string& family, int size) {
         return LIBRON_16_FONT_ID;
       case 18:
         return LIBRON_18_FONT_ID;
+      case 20:
+        return LIBRON_20_FONT_ID;
       default:
         return LIBRON_12_FONT_ID;
     }
@@ -1003,8 +1018,8 @@ int FontManager::getFontId(const std::string& family, int size) {
 }
 
 int FontManager::getMaxFontId(int currentFontId) {
-  if (currentFontId >= LIBRON_8_FONT_ID && currentFontId <= LIBRON_18_FONT_ID) {
-    return LIBRON_18_FONT_ID;
+  if (currentFontId >= LIBRON_8_FONT_ID && currentFontId <= LIBRON_20_FONT_ID) {
+    return LIBRON_20_FONT_ID;
   }
   for (const auto& entry : g_sdFonts) {
     if (entry.id == currentFontId) {
@@ -1164,9 +1179,10 @@ int FontManager::getFontIdNearestPointSize(const std::string& family, int prefer
 
 int FontManager::getFontIdAtOrBelowPointSize(const std::string& family, const int preferredPt) {
   if (family == "Libron") {
-    static constexpr int kSizes[] = {8, 10, 12, 14, 16, 18};
+    static constexpr int kSizes[] = {8, 10, 12, 14, 16, 18, 20};
     static constexpr int kIds[] = {LIBRON_8_FONT_ID, LIBRON_10_FONT_ID, LIBRON_12_FONT_ID,
-                                    LIBRON_14_FONT_ID, LIBRON_16_FONT_ID, LIBRON_18_FONT_ID};
+                                    LIBRON_14_FONT_ID, LIBRON_16_FONT_ID, LIBRON_18_FONT_ID,
+                                    LIBRON_20_FONT_ID};
     int best = 0;
     for (size_t i = 0; i < sizeof(kSizes) / sizeof(kSizes[0]); ++i) {
       if (kSizes[i] <= preferredPt && kSizes[i] >= kSizes[best]) {

@@ -15,7 +15,10 @@ int deviceUiPointSize(const int pointSize) {
   // next bundled Libron sizes. Reader text has its own font path and is not
   // affected by this mapping.
   if (pointSize >= 50) return pointSize;
-  return std::min(18, pointSize + 4);
+  // Keep the logical header size visible on the larger Metalio panel. The
+  // previous 18pt cap made a requested 20pt header resolve to the same font
+  // as 16pt, including for external TTF families.
+  return pointSize >= 20 ? pointSize : std::min(18, pointSize + 4);
 #else
   return pointSize;
 #endif
@@ -40,7 +43,7 @@ int libronFontIdForPointSize(const int pointSize) {
   if (pointSize <= 12) return LIBRON_12_FONT_ID;
   if (pointSize <= 14) return LIBRON_14_FONT_ID;
   if (pointSize <= 16) return LIBRON_16_FONT_ID;
-  return LIBRON_18_FONT_ID;
+  return LIBRON_20_FONT_ID;
 }
 
 int systemPointSize() {

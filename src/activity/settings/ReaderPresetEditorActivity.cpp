@@ -4,6 +4,7 @@
  */
 
 #include "ReaderPresetEditorActivity.h"
+#include "activity/page/navigation/Menu.h"
 
 #include <Arduino.h>
 
@@ -198,7 +199,9 @@ void ReaderPresetEditorActivity::renderPreview() {
   const int fontId = working_.getReaderFontId();
 
   renderer.rectangle.fill(0, 0, screenW, previewHeight_, false);
-  renderer.bitmap.icon(Close, screenW - 60, 20, 40, 40);
+  renderer.bitmap.iconScaled(Close, screenW - navigation::Menu::leftMargin - navigation::Menu::iconSize,
+                             navigation::Menu::topPadding, 40, 40, navigation::Menu::iconSize,
+                             navigation::Menu::iconSize);
 
   const bool hasStatusBar = (working_.statusBarLeft.item != StatusBarItem::NONE ||
                              working_.statusBarMiddle.item != StatusBarItem::NONE ||
@@ -625,7 +628,9 @@ void ReaderPresetEditorActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY)) {
       const int x = static_cast<int>(tapX * renderer.getScreenWidth());
       const int y = static_cast<int>(tapY * renderer.getScreenHeight());
-      if (x >= renderer.getScreenWidth() - 60 && x < renderer.getScreenWidth() - 20 && y >= 20 && y < 60) {
+      const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
+      if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::topPadding &&
+          y < navigation::Menu::topPadding + navigation::Menu::iconSize) {
         beginExit();
         return;
       }

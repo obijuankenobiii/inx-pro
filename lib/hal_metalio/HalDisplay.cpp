@@ -71,10 +71,14 @@ void HalDisplay::displayGrayBuffer(const bool quality, const bool trackForRevert
 }
 void HalDisplay::displayGrayBufferWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                          const bool quality, const bool fastQuality) {
-  (void)x; (void)y; (void)w; (void)h; (void)fastQuality;
+  (void)fastQuality;
+  if (quality && display.canUpdateGrayBufferWindow() &&
+      display.displayGrayBufferWindow(x, y, w, h, false, nullptr, false)) {
+    return;
+  }
   displayGrayBuffer(quality, false);
 }
-bool HalDisplay::supportsWindowedQuality() const { return false; }
+bool HalDisplay::supportsWindowedQuality() const { return display.canUpdateGrayBufferWindow(); }
 void HalDisplay::displayGrayBufferFastQuality() { display.displayGrayBuffer(false, nullptr, false); }
 void HalDisplay::displayGrayscaleBase(const RefreshMode fallback, const bool turnOffScreen) {
   display.displayGrayscaleBase(convertMode(fallback), turnOffScreen);

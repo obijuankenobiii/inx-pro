@@ -804,7 +804,7 @@ int ReaderSetting::getReaderFontIdForFamilyAndSize(uint8_t family, uint8_t size)
         case SystemSetting::LARGE:
           return LIBRON_16_FONT_ID;
         case SystemSetting::EXTRA_LARGE:
-          return LIBRON_18_FONT_ID;
+          return LIBRON_20_FONT_ID;
       }
     default:
       return getReaderFontIdForFamilyAndSize(SystemSetting::LIBRON, size);

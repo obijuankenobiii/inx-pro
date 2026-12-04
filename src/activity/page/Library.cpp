@@ -43,6 +43,7 @@
 #include "state/Session.h"
 #include "state/SystemSetting.h"
 #include "system/LanguageManager.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "views/Library/Thumb3x2Layout.h"
 #include "views/Library/ThumbLayout.h"
 #include "util/MetadataIndex.h"
@@ -62,11 +63,13 @@ std::map<std::string, int> gLibraryPage;
 
 constexpr int kFilterCategoryCount = 5;
 constexpr int kFilterMenuRowCount = kFilterCategoryCount + 1;
-constexpr int kRefreshIconSize = 40;
+constexpr int kRefreshIconSize = UiLayout::ICON_SIZE;
 constexpr int kCaretSourceWidth = 32;
 constexpr int kCaretSourceHeight = 30;
 constexpr int kCaretIconSize = 30;
-constexpr int kControlListItemHeight = UiLayout::LIST_ITEM_HEIGHT + 10;
+// Keep the library control lists in lockstep with settings lists.  This also gives
+// Metalio the same additional 20pt breathing room as the settings pages.
+constexpr int kControlListItemHeight = SettingsListLayout::kRowHeight;
 constexpr int kSortVisibleRows = 6;
 bool gLibraryInitialLoadPending = true;
 
@@ -116,8 +119,8 @@ struct ControlModalLayout {
 };
 
 ControlModalLayout controlModalLayout(const GfxRenderer& renderer) {
-  constexpr int horizontalScreenMargin = 20;
-  constexpr int bottomMargin = 20;
+  constexpr int horizontalScreenMargin = UiLayout::PAGE_INSET;
+  constexpr int bottomMargin = UiLayout::PAGE_INSET;
   const int screenHeight = renderer.getScreenHeight();
   const int screenWidth = renderer.getScreenWidth();
   const int x = horizontalScreenMargin;
@@ -164,7 +167,7 @@ void renderFilterScrollbar(const GfxRenderer& renderer, const FilterDrawerLayout
 
 FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterDrawerLayout& drawer,
                                       const bool hasBack, const int font) {
-  constexpr int backLeftMargin = 20;
+  constexpr int backLeftMargin = UiLayout::PAGE_INSET;
   constexpr int backButtonGap = 8;
   constexpr int backTouchWidth = 48;
   const int caretSize = 28;
@@ -1128,8 +1131,8 @@ std::vector<std::string> Library::groupCovers(const LibraryIndex::Book& group, c
 }
 
 void Library::title() const {
-  renderer.bitmap.icon(Hamburger, navigation::Menu::leftMargin, navigation::Menu::topPadding,
-                       navigation::Menu::iconSize, navigation::Menu::iconSize);
+  renderer.bitmap.iconScaled(Hamburger, navigation::Menu::leftMargin, navigation::Menu::topPadding,
+                             40, 40, navigation::Menu::iconSize, navigation::Menu::iconSize);
 
   const char* seriesLabel = LanguageManager::translateText("Series");
   const char* heading = "Library";
@@ -1438,15 +1441,26 @@ void Library::refresh() {
 
 int Library::miniMenuX() const {
   if (SETTINGS.hiddenMenu != 0) {
-    constexpr int bottomBarRightMargin = 0;
     constexpr int bottomBarButtonCount = 3;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    return std::max(0, renderer.getScreenWidth() - UiLayout::PAGE_INSET -
+                             bottomButtonSize * bottomBarButtonCount);
+#else
+    constexpr int bottomBarRightMargin = 0;
     return std::max(0, renderer.getScreenWidth() - bottomBarRightMargin - buttonSize * bottomBarButtonCount);
+#endif
   }
   return std::max(0, renderer.getScreenWidth() - buttonSize);
 }
 
 int Library::miniMenuY() const {
-  if (SETTINGS.hiddenMenu != 0) return renderer.getScreenHeight() - bottomBarHeight;
+  if (SETTINGS.hiddenMenu != 0) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    return renderer.getScreenHeight() - UiLayout::PAGE_INSET - bottomBarHeight;
+#else
+    return renderer.getScreenHeight() - bottomBarHeight;
+#endif
+  }
   return (renderer.getScreenHeight() - (buttonSize * 2 + buttonGap)) / 2;
 }
 
@@ -1456,9 +1470,16 @@ void Library::center() const {
   const int screenWidth = renderer.getScreenWidth();
   const bool bottomBar = SETTINGS.hiddenMenu != 0;
   const int bottomBarButtonCount = 3;
-  const int containerWidth = std::min(screenWidth - x, bottomBar ? buttonSize * bottomBarButtonCount : buttonSize);
+  const int bottomBarWidth = bottomButtonSize * bottomBarButtonCount;
+  const int bottomBarCellWidth = bottomBarWidth / bottomBarButtonCount;
+  const int containerWidth = bottomBar ? bottomBarWidth : buttonSize;
   const int containerHeight = bottomBar ? bottomBarHeight : buttonSize * 2 + buttonGap;
-  if (bottomBar) renderer.rectangle.fill(x, y, containerWidth, containerHeight, false);
+  if (bottomBar) {
+    // The library controls are drawn over the book grid when the sidebar
+    // replaces the regular navigation. Use the light drawer's white dither
+    // so the cover remains visible while the controls stay readable.
+    ScreenComponents::drawWhiteOverlay(renderer, y);
+  }
 
 
   if (!bottomBar) {
@@ -1467,8 +1488,8 @@ void Library::center() const {
     constexpr int controlIconSize = 30;
     const int searchCenterX = screenWidth - navigation::Menu::leftMargin - navigation::Menu::iconSize / 2;
     const int searchCenterY = renderer.getScreenHeight() - navigation::Menu::bottomPadding -
-                              navigation::Menu::bottomSize / 2 + 5;
-    const int searchRadius = navigation::Menu::bottomSize / 2;
+                              navigation::Menu::searchCircleSize / 2 + 5;
+    const int searchRadius = navigation::Menu::searchCircleSize / 2;
     const int refreshCenterY = searchCenterY - searchRadius - circleRadius - circleGap;
     const int caretCenterY = refreshCenterY - circleRadius * 2 - circleGap;
     const auto drawCircleOutline = [&](const int centerX, const int centerY) {
@@ -1491,16 +1512,18 @@ void Library::center() const {
 
     renderer.circle.render(searchCenterX, refreshCenterY, circleRadius, true);
     renderer.circle.render(searchCenterX, refreshCenterY, circleRadius - 2, false);
-    renderer.icon.render(Refresh, searchCenterX - kRefreshIconSize / 2, refreshCenterY - kRefreshIconSize / 2,
-                         kRefreshIconSize, kRefreshIconSize, IconRender::Orientation::None, true);
+    renderer.bitmap.iconScaled(Refresh, searchCenterX - kRefreshIconSize / 2,
+                               refreshCenterY - kRefreshIconSize / 2, 40, 40,
+                               kRefreshIconSize, kRefreshIconSize, BitmapRender::Orientation::None, true);
     drawCircleOutline(searchCenterX, refreshCenterY);
   } else {
     constexpr LineRender::Style borderStyle = LineRender::Style::Dotted;
-    renderer.line.render(x + buttonSize, y, x + buttonSize, y + containerHeight, true, borderStyle);
-    renderer.line.render(x + buttonSize * 2, y, x + buttonSize * 2, y + containerHeight, true, borderStyle);
+    renderer.line.render(x + bottomBarCellWidth, y, x + bottomBarCellWidth, y + containerHeight, true, borderStyle);
+    renderer.line.render(x + bottomBarCellWidth * 2, y, x + bottomBarCellWidth * 2, y + containerHeight, true,
+                         borderStyle);
     renderer.line.render(x, y + containerHeight - 1, x + containerWidth, y + containerHeight - 1, true,
                          borderStyle);
-    renderer.line.render(0, y, screenWidth, y, true, borderStyle);
+    renderer.line.render(x, y, x + containerWidth, y, true, borderStyle);
 
     int currentPage = 0;
     int totalPages = 1;
@@ -1529,20 +1552,21 @@ void Library::center() const {
     currentPage = std::max(0, std::min(currentPage, totalPages - 1));
     const std::string pagination = std::to_string(currentPage + 1) + " - " + std::to_string(totalPages);
     const int paginationFont = systemFontId();
-    renderer.text.render(paginationFont, 20,
+    renderer.text.render(paginationFont, UiLayout::PAGE_INSET,
                          y + (containerHeight - renderer.text.getLineHeight(paginationFont)) / 2,
                          pagination.c_str(), true, EpdFontFamily::REGULAR);
   }
   if (bottomBar) {
-    const int caretX = x + (buttonSize - kCaretIconSize) / 2;
+    const int caretX = x + (bottomBarCellWidth - kCaretIconSize) / 2;
     const int caretY = y + (containerHeight - kCaretIconSize) / 2;
     renderer.bitmap.iconScaled(LibraryFilterRight, caretX, caretY, kCaretSourceWidth, kCaretSourceHeight,
                                kCaretIconSize, kCaretIconSize, BitmapRender::Orientation::Rotate270CW);
-    renderer.bitmap.icon(Search, x + buttonSize + (buttonSize - kRefreshIconSize) / 2,
-                         y + (containerHeight - kRefreshIconSize) / 2, kRefreshIconSize, kRefreshIconSize);
-    const int refreshX = x + buttonSize * 2 + (buttonSize - kRefreshIconSize) / 2;
+    renderer.bitmap.iconScaled(Search, x + bottomBarCellWidth + (bottomBarCellWidth - kRefreshIconSize) / 2,
+                               y + (containerHeight - kRefreshIconSize) / 2, 40, 40,
+                               kRefreshIconSize, kRefreshIconSize);
+    const int refreshX = x + bottomBarCellWidth * 2 + (bottomBarCellWidth - kRefreshIconSize) / 2;
     const int refreshY = y + (containerHeight - kRefreshIconSize) / 2;
-    renderer.bitmap.icon(Refresh, refreshX, refreshY, kRefreshIconSize, kRefreshIconSize);
+    renderer.bitmap.iconScaled(Refresh, refreshX, refreshY, 40, 40, kRefreshIconSize, kRefreshIconSize);
   }
 }
 
@@ -1717,14 +1741,15 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
   const int y = miniMenuY();
   const int touchPadding = refreshTouchPadding;
   if (SETTINGS.hiddenMenu != 0) {
+    const int buttonWidth = bottomButtonSize;
     if (tapY >= y - touchPadding && tapY < y + bottomBarHeight + touchPadding) {
-      if (tapX >= x - touchPadding && tapX < x + buttonSize + touchPadding) {
+      if (tapX >= x - touchPadding && tapX < x + buttonWidth + touchPadding) {
         return navigation::Menu::Action::Filter;
       }
-      if (tapX >= x + buttonSize - touchPadding && tapX < x + buttonSize * 2 + touchPadding) {
+      if (tapX >= x + buttonWidth - touchPadding && tapX < x + buttonWidth * 2 + touchPadding) {
         return navigation::Menu::Action::Search;
       }
-      if (tapX >= x + buttonSize * 2 - touchPadding && tapX < x + buttonSize * 3 + touchPadding) {
+      if (tapX >= x + buttonWidth * 2 - touchPadding && tapX < x + buttonWidth * 3 + touchPadding) {
         return navigation::Menu::Action::Refresh;
       }
     }
@@ -1734,8 +1759,8 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
   constexpr int circleGap = 20;
   const int searchCenterX = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize / 2;
   const int searchCenterY = renderer.getScreenHeight() - navigation::Menu::bottomPadding -
-                            navigation::Menu::bottomSize / 2 + 5;
-  const int searchRadius = navigation::Menu::bottomSize / 2;
+                            navigation::Menu::searchCircleSize / 2 + 5;
+  const int searchRadius = navigation::Menu::searchCircleSize / 2;
   const int refreshCenterY = searchCenterY - searchRadius - circleRadius - circleGap;
   const int caretCenterY = refreshCenterY - circleRadius * 2 - circleGap;
   const int hitRadius = circleRadius + touchPadding;
@@ -2054,12 +2079,12 @@ void Library::viewDropdown() const {
   for (int index = 0; index < 5; ++index) {
     const int rowY = y + index * rowHeight;
     const bool selected = static_cast<int>(view) == index;
-    const int iconSize = 40;
+    const int iconSize = UiLayout::ICON_SIZE;
     const uint8_t* icon = index == 0 ? LibraryViewList
                                      : (index == 1 ? LibraryViewGrid
                                      : (index == 2 || index == 4 ? LibraryViewThumb : LibraryViewList));
-    renderer.bitmap.icon(icon,
-                         x + 18, rowY + (rowHeight - iconSize) / 2, iconSize, iconSize);
+    renderer.bitmap.iconScaled(icon, x + 18, rowY + (rowHeight - iconSize) / 2,
+                               40, 40, iconSize, iconSize);
     const int textY = rowY + (rowHeight - renderer.text.getLineHeight(font)) / 2;
     renderer.text.render(font, x + 18 + iconSize + 18, textY, labels[index], true, EpdFontFamily::REGULAR);
     const int radioX = x + width - 32;

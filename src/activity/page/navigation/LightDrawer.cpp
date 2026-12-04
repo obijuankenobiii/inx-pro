@@ -31,58 +31,121 @@ constexpr int lightCaretSize = 30;
 constexpr int lightCaretGap = 8;
 constexpr int lightCaretTouchWidth = 60;
 constexpr int lightCaretTouchHeight = 72;
-constexpr int lightTrackX = 56;
-constexpr int lightTrackWidth = 368;
+constexpr int kLightTrackX = 56;
+constexpr int kLightTrackWidth = 368;
 constexpr int lightKnobRadius = 15;
 constexpr int lightKnobBorder = 2;
-constexpr int lightBrightnessLabelY = 110;
-constexpr int lightBrightnessY = 176;
-constexpr int lightTemperatureLabelY = 230;
-constexpr int lightTemperatureY = 296;
+constexpr int kLightBrightnessLabelY = 110;
+constexpr int kLightBrightnessY = 176;
+constexpr int kLightTemperatureLabelY = 230;
+constexpr int kLightTemperatureY = 296;
 constexpr int lightIndicatorWidth = 96;
 constexpr int lightIndicatorHeight = 6;
 constexpr int lightIndicatorBottomMargin = 20;
+constexpr int lightIconSourceSize = 40;
 
 
 
 bool hasTemperatureSlider() { return frontlight.hasColorTemperature(); }
-int lightDrawerHeight() { return hasTemperatureSlider() ? 380 : 240; }
+int lightDrawerHeight() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return hasTemperatureSlider() ? 520 : 340;
+#else
+  return hasTemperatureSlider() ? 380 : 240;
+#endif
+}
 
-int lightValueFromTrack(const int tapX, const bool brightness) {
-  const int clamped = std::max(lightTrackX, std::min(lightTrackX + lightTrackWidth, tapX));
-  const float fraction = static_cast<float>(clamped - lightTrackX) / static_cast<float>(lightTrackWidth);
+int lightTrackX(const int width) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return UiLayout::PAGE_INSET + lightCaretSize + lightCaretGap;
+#else
+  (void)width;
+  return kLightTrackX;
+#endif
+}
+
+int lightTrackWidth(const int width) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return std::max(1, width - 2 * (UiLayout::PAGE_INSET + lightCaretSize + lightCaretGap));
+#else
+  (void)width;
+  return kLightTrackWidth;
+#endif
+}
+
+int lightBrightnessLabelY() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return 150;
+#else
+  return kLightBrightnessLabelY;
+#endif
+}
+
+int lightBrightnessY() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return 220;
+#else
+  return kLightBrightnessY;
+#endif
+}
+
+int lightTemperatureLabelY() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return 330;
+#else
+  return kLightTemperatureLabelY;
+#endif
+}
+
+int lightTemperatureY() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return 400;
+#else
+  return kLightTemperatureY;
+#endif
+}
+
+int lightValueFromTrack(const int tapX, const bool brightness, const int width) {
+  const int trackX = lightTrackX(width);
+  const int trackWidth = lightTrackWidth(width);
+  const int clamped = std::max(trackX, std::min(trackX + trackWidth, tapX));
+  const float fraction = static_cast<float>(clamped - trackX) / static_cast<float>(trackWidth);
   return brightness ? frontlight_ui::percentFromFraction(fraction)
                     : static_cast<int>(fraction * 100.0f + 0.5f);
 }
 
-void drawLightCarets(const GfxRenderer& renderer, const int y) {
+void drawLightCarets(const GfxRenderer& renderer, const int y, const int width) {
+  const int trackX = lightTrackX(width);
+  const int trackWidth = lightTrackWidth(width);
   const int caretY = y - lightCaretSize / 2;
-  renderer.bitmap.icon(LibraryFilterLeft, lightTrackX - lightCaretGap - lightCaretSize, caretY, lightCaretSize,
+  renderer.bitmap.icon(LibraryFilterLeft, trackX - lightCaretGap - lightCaretSize, caretY, lightCaretSize,
                        lightCaretSize);
-  renderer.bitmap.icon(LibraryFilterRight, lightTrackX + lightTrackWidth + lightCaretGap, caretY, lightCaretSize,
+  renderer.bitmap.icon(LibraryFilterRight, trackX + trackWidth + lightCaretGap, caretY, lightCaretSize,
                        lightCaretSize);
 }
 
-void drawLightTrackBody(const GfxRenderer& renderer, const int y, const int value) {
-  const int markerX = lightTrackX + static_cast<int>(lightTrackWidth * frontlight_ui::fractionFromPercent(value));
+void drawLightTrackBody(const GfxRenderer& renderer, const int y, const int value, const int width) {
+  const int trackX = lightTrackX(width);
+  const int trackWidth = lightTrackWidth(width);
+  const int markerX = trackX + static_cast<int>(trackWidth * frontlight_ui::fractionFromPercent(value));
   constexpr int activeTrackHeight = 8;
   constexpr int inactiveTrackHeight = 4;
-  if (markerX > lightTrackX) {
-    renderer.rectangle.fill(lightTrackX, y - activeTrackHeight / 2, markerX - lightTrackX, activeTrackHeight,
+  if (markerX > trackX) {
+    renderer.rectangle.fill(trackX, y - activeTrackHeight / 2, markerX - trackX, activeTrackHeight,
                             static_cast<int>(GfxRenderer::FillTone::Ink), true);
   }
-  if (markerX < lightTrackX + lightTrackWidth) {
+  if (markerX < trackX + trackWidth) {
     renderer.rectangle.fill(markerX, y - inactiveTrackHeight / 2,
-                            lightTrackX + lightTrackWidth - markerX, inactiveTrackHeight,
+                            trackX + trackWidth - markerX, inactiveTrackHeight,
                             static_cast<int>(GfxRenderer::FillTone::Gray), true);
   }
   renderer.circle.render(markerX, y, lightKnobRadius, true);
   renderer.circle.render(markerX, y, lightKnobRadius - lightKnobBorder, false);
 }
 
-void drawLightTrack(const GfxRenderer& renderer, const int y, const int value) {
-  drawLightCarets(renderer, y);
-  drawLightTrackBody(renderer, y, value);
+void drawLightTrack(const GfxRenderer& renderer, const int y, const int value, const int width) {
+  drawLightCarets(renderer, y, width);
+  drawLightTrackBody(renderer, y, value, width);
 }
 
 void drawLightDrawerIndicator(const GfxRenderer& renderer, const int width) {
@@ -101,20 +164,21 @@ void drawLightDrawerIndicator(const GfxRenderer& renderer, const int width) {
  * blanked before the drag's frame is stored, so the stored frame carries every pixel of
  * the screen except the throbber.
  */
-constexpr int lightSliderStripX = lightTrackX - lightCaretGap - lightCaretSize;
-constexpr int lightSliderStripWidth = lightTrackWidth + 2 * (lightCaretGap + lightCaretSize);
 constexpr int lightSliderStripHalfHeight = lightKnobRadius + 2;
 constexpr int lightSliderStripHeight = lightSliderStripHalfHeight * 2;
 
-void clearLightSliderRow(const GfxRenderer& renderer, const int trackY) {
-  renderer.rectangle.fill(lightSliderStripX, trackY - lightSliderStripHalfHeight, lightSliderStripWidth,
+void clearLightSliderRow(const GfxRenderer& renderer, const int trackY, const int width) {
+  const int stripX = lightTrackX(width) - lightCaretGap - lightCaretSize;
+  const int stripWidth = lightTrackWidth(width) + 2 * (lightCaretGap + lightCaretSize);
+  renderer.rectangle.fill(stripX, trackY - lightSliderStripHalfHeight, stripWidth,
                           lightSliderStripHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-  drawLightCarets(renderer, trackY);
+  drawLightCarets(renderer, trackY, width);
 }
 
-bool isInCaret(const int tapX, const int tapY, const int trackY, const bool right) {
-  const int caretX = right ? lightTrackX + lightTrackWidth + lightCaretGap
-                           : lightTrackX - lightCaretGap - lightCaretSize;
+bool isInCaret(const int tapX, const int tapY, const int trackY, const bool right, const int width) {
+  const int trackX = lightTrackX(width);
+  const int trackWidth = lightTrackWidth(width);
+  const int caretX = right ? trackX + trackWidth + lightCaretGap : trackX - lightCaretGap - lightCaretSize;
   const int touchX = caretX - (lightCaretTouchWidth - lightCaretSize) / 2;
   return tapX >= touchX && tapX < touchX + lightCaretTouchWidth &&
          tapY >= trackY - lightCaretTouchHeight / 2 && tapY < trackY + lightCaretTouchHeight / 2;
@@ -200,7 +264,8 @@ void LightDrawer::renderSliderRowLive() const {
   sliderRepaintPending = false;
 
   const bool brightness = sliderControl == 0;
-  const int trackY = brightness ? lightBrightnessY : lightTemperatureY;
+  const int width = drawerRenderer.getScreenWidth();
+  const int trackY = brightness ? lightBrightnessY() : lightTemperatureY();
   const int value = brightness ? frontlight.brightness() : frontlight.colorTemperature();
 
 
@@ -210,8 +275,8 @@ void LightDrawer::renderSliderRowLive() const {
 
 
 
-  clearLightSliderRow(drawerRenderer, trackY);
-  drawLightTrackBody(drawerRenderer, trackY, value);
+  clearLightSliderRow(drawerRenderer, trackY, width);
+  drawLightTrackBody(drawerRenderer, trackY, value, width);
 
   drawerRenderer.displayBufferAsync(HalDisplay::FAST_REFRESH);
 }
@@ -232,22 +297,23 @@ void LightDrawer::render() const {
   const int lightButtonX = width - lightButtonRightMargin - lightButtonSize;
   const int darkModeButtonX = lightButtonX - lightButtonGap - lightButtonSize;
   const uint8_t* modeIcon = drawerRenderer.isDarkMode() ? Sun : Moon;
-  drawerRenderer.bitmap.icon(modeIcon, darkModeButtonX, lightButtonY, lightButtonSize, lightButtonSize);
-  drawerRenderer.bitmap.icon(on ? LightOn : LightOff, lightButtonX, lightButtonY, lightButtonSize,
-                             lightButtonSize);
+  drawerRenderer.bitmap.iconScaled(modeIcon, darkModeButtonX, lightButtonY, lightIconSourceSize, lightIconSourceSize,
+                                    lightButtonSize, lightButtonSize);
+  drawerRenderer.bitmap.iconScaled(on ? LightOn : LightOff, lightButtonX, lightButtonY, lightIconSourceSize,
+                                   lightIconSourceSize, lightButtonSize, lightButtonSize);
 
   const int labelFont = systemFontId();
-  drawerRenderer.text.render(labelFont, 20, lightBrightnessLabelY, "Brightness", true);
+  drawerRenderer.text.render(labelFont, UiLayout::PAGE_INSET, lightBrightnessLabelY(), "Brightness", true);
   const std::string brightnessValue = std::to_string(frontlight.brightness()) + "%";
   const int brightnessValueWidth = drawerRenderer.text.getWidth(labelFont, brightnessValue.c_str());
-  drawerRenderer.text.render(labelFont, width - 20 - brightnessValueWidth, lightBrightnessLabelY,
+  drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - brightnessValueWidth, lightBrightnessLabelY(),
                              brightnessValue.c_str(), true);
-  drawLightTrack(drawerRenderer, lightBrightnessY, frontlight.brightness());
+  drawLightTrack(drawerRenderer, lightBrightnessY(), frontlight.brightness(), width);
   if (!hasTemperatureSlider()) return;
-  drawerRenderer.text.render(labelFont, 20, lightTemperatureLabelY, "Cool", true);
+  drawerRenderer.text.render(labelFont, UiLayout::PAGE_INSET, lightTemperatureLabelY(), "Cool", true);
   const int warmWidth = drawerRenderer.text.getWidth(labelFont, "Warm");
-  drawerRenderer.text.render(labelFont, width - 40 - warmWidth, lightTemperatureLabelY, "Warm", true);
-  drawLightTrack(drawerRenderer, lightTemperatureY, frontlight.colorTemperature());
+  drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - warmWidth, lightTemperatureLabelY(), "Warm", true);
+  drawLightTrack(drawerRenderer, lightTemperatureY(), frontlight.colorTemperature(), width);
   drawLightDrawerIndicator(drawerRenderer, width);
 }
 
@@ -260,7 +326,7 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
       float ny = 0.0f;
       if (input.isTouchHeldInScreen(drawerRenderer, nx, ny)) {
         const int value = lightValueFromTrack(static_cast<int>(nx * drawerRenderer.getScreenWidth()),
-                                              sliderControl == 0);
+                                              sliderControl == 0, drawerRenderer.getScreenWidth());
         const int current = sliderControl == 0 ? frontlight.brightness() : frontlight.colorTemperature();
         if (value != current) {
           if (sliderControl == 0) {
@@ -298,24 +364,30 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
     if (input.wasTouchPressedInScreen(drawerRenderer, nx, ny)) {
       const int x = static_cast<int>(nx * drawerRenderer.getScreenWidth());
       const int y = static_cast<int>(ny * drawerRenderer.getScreenHeight());
+      const int width = drawerRenderer.getScreenWidth();
+      const int brightnessY = lightBrightnessY();
+      const int temperatureY = lightTemperatureY();
+      const int trackX = lightTrackX(width);
+      const int trackWidth = lightTrackWidth(width);
 
 
 
-      const bool onCaret = isInCaret(x, y, lightBrightnessY, false) || isInCaret(x, y, lightBrightnessY, true) ||
-                           isInCaret(x, y, lightTemperatureY, false) || isInCaret(x, y, lightTemperatureY, true);
-      const bool inBrightnessTrack = !onCaret && y >= lightBrightnessY - 24 && y <= lightBrightnessY + 24 &&
-                                     x >= lightTrackX - lightKnobRadius &&
-                                     x <= lightTrackX + lightTrackWidth + lightKnobRadius;
-      const bool inTemperatureTrack = !onCaret && hasTemperatureSlider() && y >= lightTemperatureY - 24 &&
-                                      y <= lightTemperatureY + 24 && x >= lightTrackX - lightKnobRadius &&
-                                      x <= lightTrackX + lightTrackWidth + lightKnobRadius;
+      const bool onCaret = isInCaret(x, y, brightnessY, false, width) ||
+                           isInCaret(x, y, brightnessY, true, width) ||
+                           isInCaret(x, y, temperatureY, false, width) ||
+                           isInCaret(x, y, temperatureY, true, width);
+      const bool inBrightnessTrack = !onCaret && y >= brightnessY - 24 && y <= brightnessY + 24 &&
+                                     x >= trackX - lightKnobRadius && x <= trackX + trackWidth + lightKnobRadius;
+      const bool inTemperatureTrack = !onCaret && hasTemperatureSlider() && y >= temperatureY - 24 &&
+                                      y <= temperatureY + 24 && x >= trackX - lightKnobRadius &&
+                                      x <= trackX + trackWidth + lightKnobRadius;
       if (inBrightnessTrack || inTemperatureTrack) {
         sliderControl = inBrightnessTrack ? 0 : 1;
         sliderDragging = true;
         sliderDragChanged = false;
 
 
-        const int value = lightValueFromTrack(x, sliderControl == 0);
+        const int value = lightValueFromTrack(x, sliderControl == 0, width);
         const int current = sliderControl == 0 ? frontlight.brightness() : frontlight.colorTemperature();
         if (value != current) {
           if (sliderControl == 0) {
@@ -365,6 +437,7 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
 }
 
 LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const {
+  const int width = drawerRenderer.getScreenWidth();
   const int lightButtonX = drawerRenderer.getScreenWidth() - lightButtonRightMargin - lightButtonSize;
   const int darkModeButtonX = lightButtonX - lightButtonGap - lightButtonSize;
   if (tapX < 0 || tapX >= drawerRenderer.getScreenWidth() || tapY < 0 || tapY >= lightDrawerHeight()) {
@@ -401,8 +474,9 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     return Action::LightChanged;
   }
 
-  if (isInCaret(tapX, tapY, lightBrightnessY, false) || isInCaret(tapX, tapY, lightBrightnessY, true)) {
-    const bool increase = isInCaret(tapX, tapY, lightBrightnessY, true);
+  if (isInCaret(tapX, tapY, lightBrightnessY(), false, width) ||
+      isInCaret(tapX, tapY, lightBrightnessY(), true, width)) {
+    const bool increase = isInCaret(tapX, tapY, lightBrightnessY(), true, width);
     const int next = std::max(0, std::min(100, frontlight.brightness() + (increase ? 5 : -5)));
     frontlight.setBrightness(static_cast<uint8_t>(next));
     drawerRenderer.syncWriteBufferFromActive();
@@ -412,8 +486,9 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
 
   if (!hasTemperatureSlider()) return Action::Opened;
 
-  if (isInCaret(tapX, tapY, lightTemperatureY, false) || isInCaret(tapX, tapY, lightTemperatureY, true)) {
-    const bool increase = isInCaret(tapX, tapY, lightTemperatureY, true);
+  if (isInCaret(tapX, tapY, lightTemperatureY(), false, width) ||
+      isInCaret(tapX, tapY, lightTemperatureY(), true, width)) {
+    const bool increase = isInCaret(tapX, tapY, lightTemperatureY(), true, width);
     const int next = frontlight_ui::stepPercent(frontlight.colorTemperature(), increase);
     frontlight.setColorTemperature(static_cast<uint8_t>(next));
     drawerRenderer.syncWriteBufferFromActive();
@@ -421,15 +496,15 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     return Action::Opened;
   }
 
-  if (tapY >= lightBrightnessY - 24 && tapY <= lightBrightnessY + 24) {
-    frontlight.setBrightness(static_cast<uint8_t>(lightValueFromTrack(tapX, true)));
+  if (tapY >= lightBrightnessY() - 24 && tapY <= lightBrightnessY() + 24) {
+    frontlight.setBrightness(static_cast<uint8_t>(lightValueFromTrack(tapX, true, width)));
     drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
     return Action::Opened;
   }
 
-  if (tapY >= lightTemperatureY - 24 && tapY <= lightTemperatureY + 24) {
-    frontlight.setColorTemperature(static_cast<uint8_t>(lightValueFromTrack(tapX, false)));
+  if (tapY >= lightTemperatureY() - 24 && tapY <= lightTemperatureY() + 24) {
+    frontlight.setColorTemperature(static_cast<uint8_t>(lightValueFromTrack(tapX, false, width)));
     drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
     return Action::Opened;

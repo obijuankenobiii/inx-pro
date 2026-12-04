@@ -249,7 +249,7 @@ void ReaderPresetsActivity::render() {
     const int smallFont = systemFontIdForPointSize(8);
     const int titleY = listTop + 20;
     const int titleHeight = renderer.text.getLineHeight(font);
-    const int textWidth = std::max(8, screenW - 20 - kAddPresetCaretSize - 28);
+    const int textWidth = std::max(8, screenW - SettingsListLayout::kDividerInset - kAddPresetCaretSize - 28);
     const char* title = LanguageManager::translateText(kAddPresetButtonLabel);
     const char* subtitle = LanguageManager::translateText("Create a new reader preset");
     const std::string shownTitle = renderer.text.truncate(font, title ? title : "", textWidth,
@@ -258,10 +258,12 @@ void ReaderPresetsActivity::render() {
                                                              EpdFontFamily::REGULAR);
     renderer.rectangle.fill(0, listTop, screenW, kAddPresetRowHeight,
                             static_cast<int>(GfxRenderer::FillTone::Paper));
-    renderer.text.render(font, 20, titleY, shownTitle.c_str(), true, EpdFontFamily::REGULAR);
-    renderer.text.renderGray(smallFont, 20, titleY + titleHeight + 4, shownSubtitle.c_str(), true,
+    renderer.text.render(font, SettingsListLayout::kDividerInset, titleY, shownTitle.c_str(), true,
+                         EpdFontFamily::REGULAR);
+    renderer.text.renderGray(smallFont, SettingsListLayout::kDividerInset, titleY + titleHeight + 4,
+                             shownSubtitle.c_str(), true,
                              EpdFontFamily::REGULAR);
-    renderer.bitmap.icon(LibraryFilterRight, screenW - 20 - kAddPresetCaretSize,
+    renderer.bitmap.icon(LibraryFilterRight, screenW - SettingsListLayout::kDividerInset - kAddPresetCaretSize,
                          listTop + (kAddPresetRowHeight - kAddPresetCaretSize) / 2,
                          kAddPresetCaretSize, kAddPresetCaretSize);
     const int dividerY = listTop + kAddPresetRowHeight + kAddPresetRowGap / 2;
@@ -321,7 +323,8 @@ void ReaderPresetsActivity::render() {
       const std::string shownLabel = renderer.text.truncate(
           systemFontId(), translatedLabel ? translatedLabel : "", std::max(8, labelRight - 20 - 20),
           EpdFontFamily::REGULAR);
-      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
+      renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, textY, shownLabel.c_str(),
+                           isSelected ? 0 : 1);
       if (isToggle) {
         ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenW - kRowValueRightInset, itemY, listItemHeight_,
                                                    isSelected, toggleChecked);
@@ -344,9 +347,10 @@ void ReaderPresetsActivity::render() {
           isSelected ? static_cast<int>(GfxRenderer::FillTone::Ink) : static_cast<int>(GfxRenderer::FillTone::Paper));
       const char* label = LanguageManager::translateText("Button & Gestures");
       const std::string shownLabel = renderer.text.truncate(systemFontId(), label ? label : "",
-                                                             std::max(8, screenW - 20 - 20 - 40),
+                                                             std::max(8, screenW - SettingsListLayout::kDividerInset - 20 - 40),
                                                              EpdFontFamily::REGULAR);
-      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
+      renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, textY, shownLabel.c_str(),
+                           isSelected ? 0 : 1);
       renderOpenNavigationIcon(renderer, screenW, itemY, listItemHeight_, isSelected);
       if (hasNextItem) {
         navigationDividerYs.push_back(itemY + listItemHeight_ - 1);
@@ -360,9 +364,10 @@ void ReaderPresetsActivity::render() {
           isSelected ? static_cast<int>(GfxRenderer::FillTone::Ink) : static_cast<int>(GfxRenderer::FillTone::Paper));
       const char* label = LanguageManager::translateText("Font");
       const std::string shownLabel = renderer.text.truncate(systemFontId(), label ? label : "",
-                                                             std::max(8, screenW - 20 - 20 - 40),
+                                                             std::max(8, screenW - SettingsListLayout::kDividerInset - 20 - 40),
                                                              EpdFontFamily::REGULAR);
-      renderer.text.render(systemFontId(), 20, textY, shownLabel.c_str(), isSelected ? 0 : 1);
+      renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, textY, shownLabel.c_str(),
+                           isSelected ? 0 : 1);
       renderOpenNavigationIcon(renderer, screenW, itemY, listItemHeight_, isSelected);
       if (hasNextItem) {
         navigationDividerYs.push_back(itemY + listItemHeight_ - 1);
@@ -393,7 +398,8 @@ void ReaderPresetsActivity::render() {
     const std::string shownName = renderer.text.truncate(systemFontId(), name.c_str(),
                                                          std::max(8, labelRight - 20 - 20),
                                                          EpdFontFamily::REGULAR);
-    renderer.text.render(systemFontId(), 20, textY, shownName.c_str(), isSelected ? 0 : 1);
+    renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, textY, shownName.c_str(),
+                         isSelected ? 0 : 1);
     if (hasNextItem) {
       renderer.line.render(SettingsListLayout::kDividerInset, itemY + listItemHeight_ - 1,
                            screenW - SettingsListLayout::kDividerInset, itemY + listItemHeight_ - 1, true,

@@ -35,7 +35,7 @@ constexpr int panelTabHeight = Button::height + 25;
 constexpr int panelTabCount = 3;
 
 int panelTabHorizontalPadding() {
-  return 20;
+  return UiLayout::PAGE_INSET;
 }
 
 int panelTabX(const GfxRenderer& renderer, const int index) {

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ThumbLayout.h"
+#include "system/UiLayout.h"
 #include "util/LibraryIndex.h"
 
 class GfxRenderer;
@@ -65,8 +66,8 @@ class Thumb final {
   // Metalio uses a 3x3 thumbnail layout; keep enough cell storage for that
   // layout while smaller devices continue using their existing row counts.
   static constexpr int maxItemsPerPage = 9;
-  static constexpr int margin = 20;
-  static constexpr int sideMargin = 20;
+  static constexpr int margin = UiLayout::PAGE_INSET;
+  static constexpr int sideMargin = UiLayout::PAGE_INSET;
   static constexpr int rowGap = 10;
 
   GfxRenderer& renderer;

@@ -17,10 +17,11 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 constexpr int kRowH = SettingsListLayout::kRowHeight;
-constexpr int kSideMargin = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kBottomMargin = 44;
 constexpr int kScrollCaretSize = 40;
 constexpr int kValueColumnRight = 30;

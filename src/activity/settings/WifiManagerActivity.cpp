@@ -17,7 +17,7 @@
 #include "system/UiLayout.h"
 
 namespace {
-constexpr int kSideMargin = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kCardGap = 12;
 constexpr int kCardPadding = 20;
 constexpr int kTrashSize = 40;

@@ -859,7 +859,9 @@ bool HomeSubPage::contentInput() {
   }
   const int x = static_cast<int>(tapX * renderer.getScreenWidth());
   const int y = static_cast<int>(tapY * renderer.getScreenHeight());
-  if (x >= renderer.getScreenWidth() - 60 && x < renderer.getScreenWidth() - 20 && y >= 20 && y < 60) {
+  const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
+  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::topPadding &&
+      y < navigation::Menu::topPadding + navigation::Menu::iconSize) {
     selected = -1;
     headerName_.clear();
     updateRequired = true;
@@ -924,7 +926,10 @@ void HomeSubPage::menu() {
   if (section == Section::Bookmarks || section == Section::Highlights) {
     SubPage::header(renderer, name());
   } else {
-    renderer.bitmap.icon(Close, renderer.getScreenWidth() - 60, 20, 40, 40);
+    renderer.bitmap.iconScaled(Close,
+                               renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize,
+                               navigation::Menu::topPadding, 40, 40, navigation::Menu::iconSize,
+                               navigation::Menu::iconSize);
   }
   if ((section == Section::Bookmarks || section == Section::Highlights) && selected >= 0 &&
       selected < static_cast<int>(rows.size())) {
@@ -1235,7 +1240,9 @@ bool HomeSubPage::dictionaryLookupInput() {
   }
   const int x = static_cast<int>(tapNx * renderer.getScreenWidth());
   const int y = static_cast<int>(tapNy * renderer.getScreenHeight());
-  if (x >= renderer.getScreenWidth() - 60 && x < renderer.getScreenWidth() - 20 && y >= 20 && y < 60) {
+  const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
+  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::topPadding &&
+      y < navigation::Menu::topPadding + navigation::Menu::iconSize) {
     closeDictionaryLookup();
     return true;
   }

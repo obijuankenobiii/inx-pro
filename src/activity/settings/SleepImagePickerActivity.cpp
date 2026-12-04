@@ -175,7 +175,8 @@ void SleepImagePickerActivity::drawPickerChrome(const int pageStart, const int r
   const int titleFont = systemFontIdForPointSize(16);
   const int titleY = headerTop + (headerSize - renderer.text.getLineHeight(titleFont)) / 2 - 2;
   renderer.text.render(titleFont, navigation::Menu::leftMargin, titleY, title.c_str(), true, EpdFontFamily::BOLD);
-  renderer.bitmap.icon(Close, pageWidth - 60, headerTop, headerSize, headerSize);
+  renderer.bitmap.iconScaled(Close, pageWidth - navigation::Menu::leftMargin - headerSize, headerTop, 40, 40,
+                             headerSize, headerSize);
 
   const int buttonX = pageWidth - RANDOM_BUTTON_W - FOOTER_SIDE_PAD;
   const int buttonY = pageHeight - BOTTOM_BAR_HEIGHT;

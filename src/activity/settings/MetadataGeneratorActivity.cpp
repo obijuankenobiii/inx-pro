@@ -263,7 +263,8 @@ void MetadataGeneratorActivity::render() {
       const int labelMaxWidth = std::max(8, toggleLeft - 20 - 20);
       const std::string shownLabel = renderer.text.truncate(font, translatedLabel ? translatedLabel : "",
                                                             labelMaxWidth, EpdFontFamily::REGULAR);
-      renderer.text.render(font, 20, textY, shownLabel.c_str(), true, EpdFontFamily::REGULAR);
+      renderer.text.render(font, SettingsListLayout::kDividerInset, textY, shownLabel.c_str(), true,
+                           EpdFontFamily::REGULAR);
       ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenWidth - 24, y, kRowHeight, false,
                                                  selectedOptions[index]);
       if (index + 1 < kOptionCount && row + 1 < optionListRows) {

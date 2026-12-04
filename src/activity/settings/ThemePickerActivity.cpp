@@ -35,7 +35,7 @@ namespace {
 
 constexpr int kRowHeight = SettingsListLayout::kRowHeight;
 constexpr int kModeItemGap = 0;
-constexpr int kModeSideMargin = 20;
+constexpr int kModeSideMargin = UiLayout::PAGE_INSET;
 constexpr int kModePadding = 20;
 constexpr int kModeCaretSize = 30;
 constexpr int kModeCaretGap = 8;
@@ -56,6 +56,14 @@ int modeTextBottomPadding(const GfxRenderer& renderer, const int font) {
 int modeItemHeight(const GfxRenderer& renderer, const int titleFont, const int subtitleFont) {
   const int contentHeight = renderer.text.getLineHeight(titleFont) + 4 + renderer.text.getLineHeight(subtitleFont);
   return contentHeight + modeTextTopPadding(renderer, titleFont) + modeTextBottomPadding(renderer, subtitleFont);
+}
+
+int themeListItemHeight(const GfxRenderer& renderer, const int titleFont, const int subtitleFont) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return std::max(SettingsListLayout::kPageRowHeight, modeItemHeight(renderer, titleFont, subtitleFont));
+#else
+  return modeItemHeight(renderer, titleFont, subtitleFont);
+#endif
 }
 
 struct PreviewBounds {
@@ -722,7 +730,7 @@ void ThemePickerActivity::renderMode() {
   const int subtitleFont = systemFontIdForPointSize(8);
   const int titleHeight = renderer.text.getLineHeight(titleFont);
   const int itemContentTopPadding = modeTextTopPadding(renderer, titleFont);
-  const int listItemHeight = modeItemHeight(renderer, titleFont, subtitleFont);
+  const int listItemHeight = themeListItemHeight(renderer, titleFont, subtitleFont);
   const int textWidth = std::max(8, width - 2 * kModeSideMargin - kModeCaretSize - kModeCaretGap);
   const char* labels[] = {"Home", "Sleep"};
   const char* descriptions[] = {"Home screen theme", "Sleep screen theme"};
@@ -757,7 +765,7 @@ void ThemePickerActivity::renderList() {
   const int subtitleFont = systemFontIdForPointSize(8);
   const int width = renderer.getScreenWidth();
   const int itemContentTopPadding = modeTextTopPadding(renderer, font);
-  const int listItemHeight = modeItemHeight(renderer, font, subtitleFont);
+  const int listItemHeight = themeListItemHeight(renderer, font, subtitleFont);
   const int listItemGap = kModeItemGap;
   const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
   const int themeTitleHeight = renderer.text.getLineHeight(font);
@@ -958,7 +966,7 @@ void ThemePickerActivity::renderLayoutPicker() {
     }
     const char* label = HomeTheme::layoutLabel(layout);
     const int labelWidth = renderer.text.getWidth(font, label);
-    renderer.text.render(font, width - labelWidth - 20,
+    renderer.text.render(font, width - labelWidth - SettingsListLayout::kDividerInset,
                          y + (sectionHeight - renderer.text.getLineHeight(font)) / 2, label, true,
                          EpdFontFamily::REGULAR);
     if (pageIndex + 1 < kLayoutsPerPage) {
@@ -2299,7 +2307,7 @@ void ThemePickerActivity::switchLayout(const HomeTheme::Layout layout) {
 void ThemePickerActivity::handleTouch(const int x, const int y, const bool longPress) {
   if (screen_ == Screen::Mode) {
     const int top = kThemeContentTop + kThemeModeListGap;
-    const int listItemHeight = modeItemHeight(renderer, systemFontId(), systemFontIdForPointSize(8));
+    const int listItemHeight = themeListItemHeight(renderer, systemFontId(), systemFontIdForPointSize(8));
     for (int index = 0; index < 2; ++index) {
       const int itemY = top + index * (listItemHeight + kModeItemGap);
       if (y < itemY || y >= itemY + listItemHeight) continue;
@@ -2330,7 +2338,7 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
     }
     const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
     const int fixedOptionCount = sleepMode_ ? kSleepFixedOptionCount : 0;
-    const int listItemHeight = modeItemHeight(renderer, systemFontId(), systemFontIdForPointSize(8));
+    const int listItemHeight = themeListItemHeight(renderer, systemFontId(), systemFontIdForPointSize(8));
     const int listItemGap = kModeItemGap;
     const int fixedOptionsHeight = fixedOptionCount * listItemHeight + std::max(0, fixedOptionCount - 1) * listItemGap;
     const int newThemeY = contentTop + fixedOptionsHeight;

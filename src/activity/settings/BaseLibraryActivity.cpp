@@ -42,10 +42,11 @@ void BaseLibraryActivity::render() {
                                         ? "Library"
                                         : availableFolders_[static_cast<size_t>(folderSelected_[static_cast<size_t>(slot)])].name;
     renderer.rectangle.fill(0, folderY, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-    renderer.text.render(font, 20, folderY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, rowLabel.c_str(),
+    renderer.text.render(font, SettingsListLayout::kDividerInset,
+                         folderY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, rowLabel.c_str(),
                          true, EpdFontFamily::REGULAR);
     const int folderWidth = renderer.text.getWidth(font, folderLabel.c_str());
-    renderer.text.render(font, width - folderWidth - 20,
+    renderer.text.render(font, width - folderWidth - SettingsListLayout::kDividerInset,
                          folderY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, folderLabel.c_str(), true,
                          EpdFontFamily::REGULAR);
     if (slot > 0) {
@@ -58,12 +59,14 @@ void BaseLibraryActivity::render() {
   const int labelY = backgroundY + kRowHeight;
   renderer.rectangle.fill(0, backgroundY, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
   renderer.rectangle.fill(0, labelY, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-  renderer.text.render(font, 20, backgroundY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "Background",
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       backgroundY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "Background",
                        true, EpdFontFamily::REGULAR);
-  Toggle::render(renderer, width - 20, backgroundY, kRowHeight, background_);
-  renderer.text.render(font, 20, labelY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "Label", true,
+  Toggle::render(renderer, width - SettingsListLayout::kDividerInset, backgroundY, kRowHeight, background_);
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       labelY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "Label", true,
                        EpdFontFamily::REGULAR);
-  Toggle::render(renderer, width - 20, labelY, kRowHeight, showLabel_);
+  Toggle::render(renderer, width - SettingsListLayout::kDividerInset, labelY, kRowHeight, showLabel_);
   renderer.line.render(SettingsListLayout::kDividerInset, backgroundY - 1,
                        width - SettingsListLayout::kDividerInset, backgroundY - 1, true,
                        LineRender::Style::Dotted);

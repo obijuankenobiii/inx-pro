@@ -14,11 +14,8 @@ int standardCellHeight(const int cellWidth, const int) {
 }
 
 ThumbLayout standardThumbLayout() {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return {2, 3, standardCellHeight, 25, false, false, 1, 0, 20, -5, 0, 2, 0, 10, 0, true, 15};
-#else
+  // Keep the original 2x2 style; the cell height is the only responsive part.
   return {2, 2, standardCellHeight, 25, false, false, 1, 0, 20, -5, 0, 2, 0, 10, 0, true, 15};
-#endif
 }
 
 }

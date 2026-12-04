@@ -26,6 +26,7 @@
 #include "images/Stats.h"
 #include "images/Sync.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 extern HalGPIO gpio;
 
@@ -457,8 +458,8 @@ constexpr int kMainTabIconSize = 38;
 constexpr int kSelectedBorderWidth = 38;
 constexpr int kSelectedBorderHeight = 5;
 constexpr int kBottomTabIconNudgeY = -3;
-constexpr int kPageHeaderBackIconSize = 40;
-constexpr int kPageHeaderBackRightMargin = 20;
+constexpr int kPageHeaderBackIconSize = UiLayout::ICON_SIZE;
+constexpr int kPageHeaderBackRightMargin = UiLayout::PAGE_INSET;
 constexpr int kMenuBatteryRightMargin = 70;
 constexpr int kBottomMenuClockLeftMargin = 20;
 
@@ -473,8 +474,8 @@ void ScreenComponents::drawPageHeaderBackButton(const GfxRenderer& renderer, con
                                                 const int headerHeight) {
   const int backX = renderer.getScreenWidth() - kPageHeaderBackRightMargin - kPageHeaderBackIconSize;
   const int backY = startY + (headerHeight - kPageHeaderBackIconSize) / 2;
-  renderer.bitmap.icon(Back, backX, backY, kPageHeaderBackIconSize, kPageHeaderBackIconSize,
-                       BitmapRender::Orientation::None, false);
+  renderer.bitmap.iconScaled(Back, backX, backY, 40, 40, kPageHeaderBackIconSize, kPageHeaderBackIconSize,
+                             BitmapRender::Orientation::None, false);
   gBackX = backX;
   gBackY = backY;
   gBackSize = kPageHeaderBackIconSize;

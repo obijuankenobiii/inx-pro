@@ -29,6 +29,7 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "activity/settings/SettingsListLayout.h"
 
 extern void onGoToHome();
 
@@ -40,15 +41,15 @@ struct DeviceItem {
   const char* tag;
 };
 
-constexpr int kIconSize = 40;
-constexpr int kSideMargin = 20;
-constexpr int kIconX = 20;
-constexpr int kTextX = 76;
+constexpr int kIconSize = UiLayout::ICON_SIZE;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
+constexpr int kIconX = UiLayout::PAGE_INSET;
+constexpr int kTextX = kIconX + kIconSize + 16;
 constexpr int kDividerInset = 72;
 constexpr int kCaretSize = 30;
 constexpr int kSubtitleGap = 5;
-constexpr int kRowHeight = 100;
-constexpr int kCompactRowHeight = 92;
+constexpr int kRowHeight = SettingsListLayout::kPageRowHeight;
+constexpr int kCompactRowHeight = SettingsListLayout::kCompactPageRowHeight;
 
 int rowHeight() { return SETTINGS.hiddenMenu == 0 ? kCompactRowHeight : kRowHeight; }
 
@@ -247,7 +248,7 @@ void SyncActivity::loop() {
 void SyncActivity::content() {
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();
-  const int listStartY = FREEINK_DEVICE_X4PRO ? 80 : 70;
+  const int listStartY = FREEINK_DEVICE_X4PRO ? 80 : SettingsListLayout::kPageContentTop;
   const int currentRowHeight = rowHeight();
   const int titleFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
@@ -267,9 +268,9 @@ void SyncActivity::content() {
     const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin - kCaretSize - 12);
 
     const int titleY = itemY + (currentRowHeight - contentHeight) / 2;
-    renderer.bitmap.icon(items[index].icon, kIconX,
-                         itemY + (currentRowHeight - kIconSize) / 2, kIconSize,
-                         kIconSize);
+    renderer.bitmap.iconScaled(items[index].icon, kIconX,
+                               itemY + (currentRowHeight - kIconSize) / 2, 40, 40,
+                               kIconSize, kIconSize);
     const char* label = LanguageManager::translateText(items[index].label);
     const char* description = LanguageManager::translateText(items[index].description);
     const char* tag = items[index].tag ? LanguageManager::translateText(items[index].tag) : nullptr;

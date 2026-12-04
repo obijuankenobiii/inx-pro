@@ -25,9 +25,10 @@ void BaseDescriptionActivity::render() {
   for (int row = 0; row < 5; ++row) {
     const int rowY = contentTop_ + row * kRowHeight;
     renderer.rectangle.fill(0, rowY, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-    renderer.text.render(font, 20, rowY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, labels[row], true,
+    renderer.text.render(font, SettingsListLayout::kDividerInset,
+                         rowY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, labels[row], true,
                          EpdFontFamily::REGULAR);
-    Toggle::render(renderer, width - 20, rowY, kRowHeight, values[row]);
+    Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, kRowHeight, values[row]);
     if (row > 0) {
       renderer.line.render(SettingsListLayout::kDividerInset, rowY - 1,
                            width - SettingsListLayout::kDividerInset, rowY - 1, true,

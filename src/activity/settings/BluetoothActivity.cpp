@@ -22,7 +22,7 @@
 #include "system/Bluetooth.h"
 
 namespace {
-constexpr int kSideMargin = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kRightInset = 24;
 constexpr int kCaretWidth = 32;
 constexpr int kCaretHeight = 30;

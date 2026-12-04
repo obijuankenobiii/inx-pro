@@ -236,7 +236,7 @@ void KOReaderSettingsActivity::render() {
                                     : std::max(8, valueRight - 20);
       const std::string labelText = renderer.text.truncate(font, translatedLabel ? translatedLabel : "",
                                                            labelMaxWidth);
-      renderer.text.render(font, 20, textY, labelText.c_str(), !isSelected);
+      renderer.text.render(font, SettingsListLayout::kDividerInset, textY, labelText.c_str(), !isSelected);
       if (statusWidth > 0) {
         renderer.text.render(font, valueRight - statusWidth, textY, translatedStatus, !isSelected);
       }
