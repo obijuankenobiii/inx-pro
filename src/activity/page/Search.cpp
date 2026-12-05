@@ -6,6 +6,7 @@
 
 #include "components/global/Button.h"
 #include "components/search/SearchText.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "images/BookSmall.h"
 #include "images/Folder.h"
 #include "images/LibraryFilterRight.h"
@@ -90,7 +91,13 @@ void Search::onEnter() {
   keyboardCollapsed_ = false;
 }
 
-int Search::resultHeight() const { return UiLayout::LIST_ITEM_HEIGHT; }
+int Search::resultHeight() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return SettingsListLayout::kRowHeight;
+#else
+  return UiLayout::LIST_ITEM_HEIGHT;
+#endif
+}
 
 int Search::keyboardHeight() const { return keyboard.height(renderer); }
 
@@ -104,9 +111,9 @@ int Search::keyboardTop() const {
   return keyboardCollapsed_ ? renderer.getScreenHeight() : keyboardBottom() - keyboardHeight();
 }
 
-int Search::refreshX() const { return renderer.getScreenWidth() - kSideMargin - 40; }
+int Search::refreshX() const { return renderer.getScreenWidth() - kSideMargin - UiLayout::ICON_SIZE; }
 
-int Search::refreshY() const { return SearchText::top() + (SearchText::height - 40) / 2; }
+int Search::refreshY() const { return SearchText::top() + (SearchText::height - UiLayout::ICON_SIZE) / 2; }
 
 int Search::resultsTop() const { return SearchText::top() + SearchText::height + 5; }
 
@@ -185,7 +192,8 @@ void Search::loop() {
         return;
       }
 
-      if (tapX >= refreshX() && tapX < refreshX() + 40 && tapY >= refreshY() && tapY < refreshY() + 40) {
+      if (tapX >= refreshX() && tapX < refreshX() + UiLayout::ICON_SIZE && tapY >= refreshY() &&
+          tapY < refreshY() + UiLayout::ICON_SIZE) {
         refresh();
         return;
       }

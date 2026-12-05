@@ -30,7 +30,13 @@ namespace {
 
 
 // 110: heading margin must not push a first-child chapter banner down.
+// Metalio uses a larger EPUB body-image extraction profile; invalidate its
+// serialized pages so they do not retain paths and dimensions from 500x820.
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr uint8_t SECTION_FILE_VERSION = 111;
+#else
 constexpr uint8_t SECTION_FILE_VERSION = 110;
+#endif
 
 
 constexpr uint32_t HEADER_SIZE = sizeof(uint8_t) + sizeof(int) + sizeof(float) + sizeof(float) + sizeof(bool) +

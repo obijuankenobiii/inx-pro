@@ -126,15 +126,17 @@ void List::render() const {
     const uint8_t* icon = item.type == LibraryIndex::Book::Type::FOLDER
                               ? Folder
                               : (isPdf(item.path) ? Pdf24 : (isTxt(item.path) ? Txt24 : BookSmall));
-    renderer.bitmap.icon(icon, 20, y + (currentRowHeight - 24) / 2, 24, 24);
+    renderer.bitmap.icon(icon, sideMargin, y + (currentRowHeight - 24) / 2, 24, 24);
     constexpr int favoriteSize = 24;
-    const int available = std::max(40, width - 54 - 20 - (favorite ? favoriteSize + 10 : 0));
+    const int textX = sideMargin + 34;
+    const int available = std::max(40, width - textX - sideMargin - (favorite ? favoriteSize + 10 : 0));
     const std::string label = renderer.text.truncate(font, bookTitle(item).c_str(), available);
-    renderer.text.render(font, 54, y + (currentRowHeight - renderer.text.getLineHeight(font)) / 2, label.c_str(), true);
-    if (favorite) renderer.bitmap.icon(Star, width - 20 - favoriteSize, y + (currentRowHeight - favoriteSize) / 2,
+    renderer.text.render(font, textX, y + (currentRowHeight - renderer.text.getLineHeight(font)) / 2, label.c_str(), true);
+    if (favorite) renderer.bitmap.icon(Star, width - sideMargin - favoriteSize,
+                                       y + (currentRowHeight - favoriteSize) / 2,
                                        favoriteSize, favoriteSize);
     if (row + 1 < count) {
-      renderer.line.render(20, y + currentRowHeight - 1, width - 20, y + currentRowHeight - 1, true,
+      renderer.line.render(sideMargin, y + currentRowHeight - 1, width - sideMargin, y + currentRowHeight - 1, true,
                            LineRender::Style::Dotted);
     }
   }

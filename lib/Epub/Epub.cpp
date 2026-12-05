@@ -338,6 +338,12 @@ std::string Epub::getCacheImgPath(const std::string& internalHref) const {
   if (dot != std::string::npos) {
     fileName = fileName.substr(0, dot);
   }
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Body images generated with the old 500x820 profile must not be reused on
+  // Metalio. The profile suffix makes the cache migration lazy and safe: each
+  // image is regenerated once when its chapter is rebuilt.
+  fileName += "_metalio";
+#endif
   if (isJpegFile(internalHref)) {
     return cachePath + "/images/" + fileName + ".jpg";
   }

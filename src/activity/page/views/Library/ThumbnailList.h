@@ -35,10 +35,22 @@ class ThumbnailList final {
  private:
 
 
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The E-Ink4 Plus is a much wider panel than the original library targets.
+  // Let the larger panel calculate its row count while giving every item
+  // 30pt of vertical breathing room around its thumbnail.
+  static constexpr int metalioTopInset = 0;
+  static constexpr int metalioBottomInset = 30;
+  static constexpr int thumbnailHeight = 100;
+  static constexpr int thumbnailWidth = 72;
+  static constexpr int metalioItemVerticalPadding = 30;
+  static constexpr int normalRowHeight = thumbnailHeight + metalioItemVerticalPadding * 2;
+#else
   static constexpr int normalRowHeight = 130;
-  static constexpr int sideMargin = UiLayout::PAGE_INSET;
   static constexpr int thumbnailWidth = 74;
   static constexpr int thumbnailHeight = 104;
+#endif
+  static constexpr int sideMargin = UiLayout::PAGE_INSET;
   static constexpr int textGap = 14;
   static constexpr int caretSize = 30;
 
@@ -56,6 +68,7 @@ class ThumbnailList final {
   int page = 0;
 
   int top() const;
+  int bottomInset() const;
   int rowHeight() const;
   int visibleRows() const;
   int pageCount() const;

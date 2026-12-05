@@ -2658,7 +2658,14 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
     return true;
   }
 
-  renderer.syncWriteBufferFromActive();
+  const bool combinedMetalioTextAa =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      !prepared.highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias &&
+      prepared.refreshMode == HalDisplay::FAST_REFRESH;
+#else
+      false;
+#endif
+  if (!combinedMetalioTextAa) renderer.syncWriteBufferFromActive();
   const bool bwStored = renderer.storeBwBuffer();
   if (!bwStored) {
     return false;
@@ -2756,13 +2763,27 @@ bool EpubActivity::presentPreparedForwardPage() {
                                                                   : HalDisplay::HALF_REFRESH)
           : static_cast<HalDisplay::RefreshMode>(presented.refreshMode);
 
+  // The Plus EPDiy driver can stage the B/W base and the text AA planes in
+  // one activation. Do not submit a separate B/W refresh first.
+  const bool combineMetalioTextAa =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      !presented.highQuality && !presented.mediumImageGrayscale && presented.textAntiAlias &&
+      turnRefresh == HalDisplay::FAST_REFRESH;
+#else
+      false;
+#endif
+
   INX_SERIAL.printf("[%lu] [EPUB-LINK][BUTTON] prepared-present before page=%d/%d remaining=%u active=%d visible=%d\n",
                     millis(), currentSpineIndex, section->currentPage, internalLinkBackPagesRemaining_,
                     internalLinkBackActive_ ? 1 : 0, ScreenComponents::readerLinkBackButtonVisible() ? 1 : 0);
 
 
   const unsigned long displaySubmitStart = millis();
-  renderer.displayBufferAsync(turnRefresh);
+  if (combineMetalioTextAa) {
+    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+  } else {
+    renderer.displayBufferAsync(turnRefresh);
+  }
   if (tracePageTurn) {
     INX_SERIAL.printf("[%lu] [PAGE-TIMING] id=%lu prepared-display-submit=%lu ms total=%lu ms mode=%d\n", millis(),
                       static_cast<unsigned long>(traceId),
@@ -3411,6 +3432,14 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
   const bool tracePageTurn = pageTurnTracePending_;
   const uint32_t traceId = pageTurnTraceId_;
   const unsigned long traceStart = pageTurnTraceStartedAt_;
+  const bool combineMetalioTextAa =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale &&
+      !smartRefreshThisPageAfterLargeImage && !smartRefreshAfterQualityImage &&
+      !(periodicRefreshEnabled && pagesUntilFullRefresh <= 1);
+#else
+      false;
+#endif
   auto displayPageBuffer = [this, smartRefreshThisPageAfterLargeImage, smartRefreshAfterQualityImage,
                             smartImageRefreshEnabled, periodicRefreshEnabled, periodicRefreshPages, tracePageTurn,
                             traceId, traceStart]() {
@@ -3450,6 +3479,10 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
 
 
     INX_SERIAL.printf("[%lu] [HQ-WINDOW] skipping Sticky/Murphy full page refresh\n", millis());
+  } else if (combineMetalioTextAa) {
+    // EPDiy stages this base and joins it to the two AA selector planes in
+    // displayGrayBuffer(), avoiding the visible B/W-then-gray double pulse.
+    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
   } else {
     displayPageBuffer();
   }

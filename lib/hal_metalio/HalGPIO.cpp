@@ -33,6 +33,92 @@ freeink::Imu& motionSensor() {
   static freeink::Imu imu;
   return imu;
 }
+
+bool sleepUntilMetalioPowerButton() {
+  using namespace freeink::metalioplus;
+  if (!ensureBooted()) return false;
+
+  // GPIO2 is wired-AND between the TCA9555 INT and the SC7A20H INT1. The
+  // vendor disables/releases the accelerometer interrupt before arming EXT1;
+  // otherwise an accelerometer edge is indistinguishable from a power wake.
+  // Initialize it here even when motion gestures are disabled so the sleep
+  // path owns the interrupt line deterministically.
+  if (motionSensor().begin()) {
+    (void)motionSensor().sleep();
+  }
+
+  for (uint8_t attempt = 0; attempt < 5; ++attempt) {
+    // Do not arm wake while the button that requested sleep is still down.
+    // Reading the port also clears a pending TCA9555 interrupt.
+    uint16_t inputs = 0;
+    for (uint8_t sample = 0; sample < 50; ++sample) {
+      if (!readInputs(inputs)) return false;
+      if ((~inputs & (1u << PIN_POWER_KEY)) == 0) break;
+      delay(10);
+    }
+    if (!readInputs(inputs) || ((~inputs & (1u << PIN_POWER_KEY)) != 0)) {
+      INX_SERIAL.println("[METALIO][SLEEP] power key still held; wake not armed");
+      return false;
+    }
+
+    gpio_set_direction(EXPANDER_INT_GPIO, GPIO_MODE_INPUT);
+    gpio_pullup_en(EXPANDER_INT_GPIO);
+    gpio_pulldown_dis(EXPANDER_INT_GPIO);
+
+    // GPIO2 is shared with the accelerometer. Match the vendor's
+    // WaitIntLineHigh() admission check instead of entering sleep on a stale
+    // interrupt level.
+    bool intHigh = false;
+    for (uint8_t sample = 0; sample < 30; ++sample) {
+      (void)readInputs(inputs);
+      if (gpio_get_level(EXPANDER_INT_GPIO) != 0) {
+        intHigh = true;
+        break;
+      }
+      delay(20);
+    }
+    if (!intHigh) {
+      INX_SERIAL.println("[METALIO][SLEEP] GPIO2 remained low; wake not armed");
+      return false;
+    }
+
+    const uint64_t wakeMask = 1ULL << static_cast<unsigned>(EXPANDER_INT_GPIO);
+    if (!esp_sleep_is_valid_wakeup_gpio(EXPANDER_INT_GPIO)) {
+      INX_SERIAL.println("[METALIO][SLEEP] GPIO2 is not valid for EXT1 wake");
+      return false;
+    }
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+    const esp_err_t wakeErr = esp_sleep_enable_ext1_wakeup_io(wakeMask, ESP_EXT1_WAKEUP_ANY_LOW);
+    if (wakeErr != ESP_OK) {
+      INX_SERIAL.printf("[METALIO][SLEEP] EXT1 wake setup failed=%d\n", static_cast<int>(wakeErr));
+      return false;
+    }
+
+    const uint32_t armedAt = millis();
+    INX_SERIAL.printf("[METALIO][SLEEP] light sleep armed GPIO2/TCA power key attempt=%u\n", attempt + 1);
+    const esp_err_t sleepErr = esp_light_sleep_start();
+    const uint32_t sleptMs = millis() - armedAt;
+    const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT1);
+    uint16_t wakeInputs = 0;
+    const bool wakeInputsValid = readInputs(wakeInputs);
+    const bool powerWake = wakeInputsValid && ((~wakeInputs & (1u << PIN_POWER_KEY)) != 0);
+    INX_SERIAL.printf("[METALIO][SLEEP] light wake result=%d cause=%d elapsed=%lu ms power=%d gpio2=%d\n",
+                      static_cast<int>(sleepErr), static_cast<int>(cause), static_cast<unsigned long>(sleptMs),
+                      powerWake ? 1 : 0, gpio_get_level(EXPANDER_INT_GPIO));
+
+    // The first Plus interrupt can be the TCA/accelerometer edge that was
+    // already pending when sleep was requested. Do not turn that stale wake
+    // into an esp_restart; clear it and arm the real button wake again.
+    if (sleepErr == ESP_OK && cause == ESP_SLEEP_WAKEUP_EXT1 && sleptMs >= 30 && powerWake) return true;
+    if (sleepErr != ESP_OK || cause != ESP_SLEEP_WAKEUP_EXT1) return false;
+    INX_SERIAL.println("[METALIO][SLEEP] GPIO2 wake was not the power key; re-arming");
+    delay(25);
+  }
+
+  INX_SERIAL.println("[METALIO][SLEEP] repeated stale GPIO2 wake; hard-off fallback");
+  return false;
+}
 }
 
 void HalGPIO::begin() {
@@ -44,6 +130,10 @@ void HalGPIO::begin() {
   // from losing a swipe or releasing it into the next activity.
   inputMgr.begin();
   const bool buffered = inputMgr.beginBufferedTouch();
+  if (buffered) {
+    inputMgr.discardInitialPowerButtonGesture();
+    INX_SERIAL.println("[METALIO_PLUS][INPUT] boot power gesture discarded; short wake re-armed");
+  }
   INX_SERIAL.printf("[METALIO_PLUS] touch=%d buffered=%d raw=x:%u..%u y:%u..%u\n", inputMgr.hasTouch() ? 1 : 0,
                     buffered ? 1 : 0, BoardConfig::ACTIVE.touch.rawMinX, BoardConfig::ACTIVE.touch.rawMaxX,
                     BoardConfig::ACTIVE.touch.rawMinY, BoardConfig::ACTIVE.touch.rawMaxY);
@@ -124,7 +214,17 @@ bool HalGPIO::wasPressed(uint8_t i) const { return inputMgr.wasPressed(i) || ((t
 bool HalGPIO::wasAnyPressed() const { return inputMgr.wasAnyPressed() || touchPressedEvents != 0; }
 bool HalGPIO::wasReleased(uint8_t i) const { return inputMgr.wasReleased(i) || ((touchReleasedEvents >> i) & 1); }
 bool HalGPIO::wasAnyReleased() const { return inputMgr.wasAnyReleased() || touchReleasedEvents != 0; }
-unsigned long HalGPIO::getHeldTime() const { return inputMgr.getHeldTime(); }
+unsigned long HalGPIO::getHeldTime() const {
+  // Metalio's buffered TCA9555 power sampler records its own press/release
+  // timestamps while the shared InputManager duration fields belong to the
+  // foreground button state.  Use the power duration whenever this frame is
+  // a power press/release; otherwise preserve the normal duration used by
+  // reader navigation and the other buttons.
+  if (inputMgr.isPressed(InputManager::BTN_POWER) || inputMgr.wasReleased(InputManager::BTN_POWER)) {
+    return inputMgr.getPowerButtonHeldTime();
+  }
+  return inputMgr.getHeldTime();
+}
 
 void HalGPIO::ignoreCurrentTouchUntilRelease() {
   if (!inputMgr.isTouchPressed()) return;
@@ -164,8 +264,25 @@ HalGPIO::MotionGesture HalGPIO::readMotionGesture(const uint8_t orientation, con
 }
 
 void HalGPIO::startDeepSleep() {
+  // The Plus vendor implementation uses light sleep for the normal sleep
+  // action.  GPIO2 is the TCA9555 shared INT line, and the TCA power key is
+  // armed through EXT1 so a short press wakes the running S31 immediately.
+  // Reboot after the wake because the caller already parked the display and
+  // SD card before reaching this HAL boundary.
+  // The Plus touch worker samples the same TCA9555 that drives GPIO2. Stop it
+  // before the vendor-style input-port clear and EXT1 wake admission sequence;
+  // otherwise its last read can retrigger the shared interrupt during sleep
+  // entry.
+  inputMgr.endBufferedTouch();
+  if (sleepUntilMetalioPowerButton()) {
+    INX_SERIAL.println("[METALIO_PLUS][SLEEP] short wake received; restarting runtime");
+    esp_restart();
+  }
+
+  // Keep the proven vendor hard-off sequence as a safety fallback if the
+  // shared INT line or expander cannot be admitted for light sleep.
+  INX_SERIAL.println("[METALIO_PLUS][SLEEP] light sleep unavailable; using hard-off fallback");
   freeink::metalioplus::powerOff();
-  freeink::PowerManager::deepSleepUntilPowerButton();
 }
 
 int HalGPIO::getBatteryPercentage() const {
@@ -280,6 +397,14 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
   const auto cause = esp_sleep_get_wakeup_cause();
   const auto reset = esp_reset_reason();
   if (reset == ESP_RST_DEEPSLEEP && (cause == ESP_SLEEP_WAKEUP_GPIO || cause == ESP_SLEEP_WAKEUP_EXT1)) return WakeupReason::PowerButton;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // On the Plus, a normal side-key power-on is still reported as
+  // ESP_RST_POWERON.  With the USB Serial/JTAG monitor attached,
+  // isUsbConnected() is also true, so the generic USB-power heuristic would
+  // misclassify this boot as charger-only and immediately call startDeepSleep
+  // before the first UI frame.  USB is not a wake reason on this board.
+  if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && reset == ESP_RST_POWERON) return WakeupReason::Other;
+#endif
   if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && reset == ESP_RST_UNKNOWN && isUsbConnected()) return WakeupReason::AfterFlash;
   if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && reset == ESP_RST_POWERON && isUsbConnected()) return WakeupReason::AfterUSBPower;
   return WakeupReason::Other;

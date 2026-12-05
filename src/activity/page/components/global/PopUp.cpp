@@ -28,11 +28,24 @@ void drawLightGraySelection(const GfxRenderer& renderer, const int x, const int 
 }
 
 PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const int contentTop) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int margin = 30;
+  constexpr int width = 330;
+#else
   constexpr int margin = 20;
   constexpr int width = 300;
+#endif
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int row = UiLayout::LIST_ITEM_HEIGHT + 20;
+#else
   constexpr int row = UiLayout::LIST_ITEM_HEIGHT;
+#endif
   const int boxWidth = std::min(renderer.getScreenWidth() - margin * 2, width);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int header = row;
+#else
   const int header = UiLayout::LIST_ITEM_HEIGHT - 4;
+#endif
   const int boxX = (renderer.getScreenWidth() - boxWidth) / 2;
   const int requestedRows = std::min(maxRows, std::max(0, count));
   const int minBoxY = contentTop > 0 ? contentTop + 8 : margin;
@@ -50,14 +63,27 @@ void PopUp::background(GfxRenderer& renderer, const PopUpBounds& box) {
 
 void PopUp::title(GfxRenderer& renderer, const PopUpBounds& box, const std::string& value) {
   const int font = systemFontId();
-  const std::string shown = renderer.text.truncate(font, value.c_str(), box.width - 32, EpdFontFamily::BOLD);
+  const int horizontalInset =
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+      30;
+#else
+      16;
+#endif
+  const std::string shown = renderer.text.truncate(font, value.c_str(), box.width - horizontalInset * 2,
+                                                   EpdFontFamily::BOLD);
   const int y = box.y + (box.header - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, box.x + 16, y, shown.c_str(), true, EpdFontFamily::BOLD);
+  renderer.text.render(font, box.x + horizontalInset, y, shown.c_str(), true, EpdFontFamily::BOLD);
 }
 
 void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vector<std::string>& values,
                  const int selected, const int scroll) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int dividerInset = 30;
+  constexpr int textInset = 30;
+#else
   constexpr int dividerInset = 20;
+  constexpr int textInset = 20;
+#endif
   const int font = systemFontId();
   const int maxScroll = std::max(0, static_cast<int>(values.size()) - box.rows);
   const int start = std::max(0, std::min(scroll, maxScroll));
@@ -68,9 +94,9 @@ void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vecto
     const bool active = index == selected;
     if (active) drawLightGraySelection(renderer, box.x + 1, y, box.width - 2, box.row);
     const std::string shown = renderer.text.truncate(font, values[static_cast<size_t>(index)].c_str(),
-                                                     box.width - 44);
+                                                     box.width - textInset * 2 - 4);
     const int textY = y + (box.row - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, box.x + 20, textY, shown.c_str(), true);
+    renderer.text.render(font, box.x + textInset, textY, shown.c_str(), true);
     if (i + 1 < box.rows && index + 1 < static_cast<int>(values.size())) {
       renderer.line.render(box.x + dividerInset, y + box.row, box.x + box.width - dividerInset, y + box.row,
                            !active, LineRender::Style::Dotted);
@@ -88,7 +114,11 @@ void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vecto
 }
 
 void PopUp::border(GfxRenderer& renderer, const PopUpBounds& box) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int dividerInset = 30;
+#else
   constexpr int dividerInset = 20;
+#endif
   const int dividerY = box.y + box.header;
   renderer.line.render(box.x + dividerInset, dividerY, box.x + box.width - dividerInset, dividerY, true,
                        LineRender::Style::Dotted);

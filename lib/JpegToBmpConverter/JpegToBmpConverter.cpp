@@ -33,6 +33,16 @@
 
 namespace {
 
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+// Metalio Plus is a 1216-pixel-wide panel. The old 500x820 EPUB profile was
+// sized for the smaller readers and permanently downsampled body images.
+constexpr int kEpubBodyImageMaxWidth = 1216;
+constexpr int kEpubBodyImageMaxHeight = 1216;
+#else
+constexpr int kEpubBodyImageMaxWidth = 500;
+constexpr int kEpubBodyImageMaxHeight = 820;
+#endif
+
 void* allocateConversionScratch(const size_t bytes) {
   if (void* memory = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) {
     return memory;
@@ -1551,7 +1561,7 @@ bool JpegToBmpConverter::jpegFileToEpubWebStyle2BitBmpStream(FsFile& jpegFile, P
 
   int dw = 0;
   int dh = 0;
-  epubWebContainDimensionsFloor(sw, sh, 500, 820, &dw, &dh);
+  epubWebContainDimensionsFloor(sw, sh, kEpubBodyImageMaxWidth, kEpubBodyImageMaxHeight, &dw, &dh);
 
   epubWebWrite2BitBmpHeader(bmpOut, dw, dh);
 

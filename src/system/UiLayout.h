@@ -23,7 +23,7 @@ constexpr int PAGE_INSET = 20;
 #endif
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr int ICON_SIZE = 50;
+constexpr int ICON_SIZE = 40;
 #else
 constexpr int ICON_SIZE = 40;
 #endif

@@ -29,6 +29,7 @@ class List final {
 
  private:
   static constexpr int itemsPerPage = 9;
+  static constexpr int sideMargin = UiLayout::PAGE_INSET;
 
   GfxRenderer& renderer;
   MappedInputManager& mappedInput;

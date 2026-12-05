@@ -163,10 +163,6 @@ bool pollBluetoothInput() {
   if (!bluetoothEnabled()) return false;
   BleHid.poll();
 
-
-
-
-
   constexpr unsigned long kPageTurnDebounceMs = 250;
   static uint8_t lastRoutedAction = 0;
   static unsigned long lastRoutedAtMs = 0;
@@ -558,24 +554,14 @@ void waitForPowerRelease() {
 }
 
 void enterDeepSleep() {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // The S31 USB-Serial/JTAG peripheral is powered down by deep sleep. If the
-  // monitor/flasher is attached, entering sleep makes the port disappear and
-  // can interrupt a subsequent flash/reconnect cycle. Leave the current UI
-  // running until the cable is unplugged instead of rendering the sleep image
-  // and cutting the board power underneath the USB session.
-  static bool usbSleepBlockedLogged = false;
-  if (gpio.isUsbSerialConnected()) {
-    if (!usbSleepBlockedLogged) {
-      INX_SERIAL.println("[METALIO_PLUS][SLEEP] USB-Serial/JTAG connected; deep sleep deferred");
-      usbSleepBlockedLogged = true;
-    }
-    return;
-  }
-  usbSleepBlockedLogged = false;
-#endif
 #if FREEINK_CAP_BLE_HID_HOST
   stopBluetooth();
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Do not leave the warm/cool LEDs enabled while the sleep image is being
+  // transferred.  The Plus sleep path uses light sleep for the short-click
+  // wake, so the frontlight must be explicitly dark before that transition.
+  frontlight.off();
 #endif
   switchTo<SleepActivity>(render, input);
   display.deepSleep();
@@ -736,7 +722,22 @@ void loop() {
   const bool readerPowerAction = currentActivity && currentActivity->handlesReaderPowerButton() &&
                                  READER_SETTINGS.btnPowerShortAction != SystemSetting::BTN_ACTION_NONE;
   const unsigned long powerSleepThreshold = readerPowerAction ? kPowerLongPressMs : SETTINGS.getPowerButtonDuration();
-  if (powerHeld && gpio.getHeldTime() > powerSleepThreshold) {
+  // Metalio Plus samples POWER in the touch worker while the main loop can be
+  // blocked by an EPD refresh.  A short SLEEP click can therefore arrive as a
+  // press+release pair between two loop iterations.  In that case there is no
+  // level left for the old `powerHeld` check, even though the release edge is
+  // still available.  Consume that edge only for the SLEEP setting; refresh
+  // and reader mappings continue through their existing handlers below.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool powerSleepClick = !readerPowerAction &&
+                               SETTINGS.shortPwrBtn == SystemSetting::SHORT_PWRBTN::SLEEP &&
+                               gpio.wasReleased(HalGPIO::BTN_POWER) &&
+                               gpio.getHeldTime() < kPowerLongPressMs;
+#else
+  const bool powerSleepClick = false;
+#endif
+  if (powerSleepClick || (powerHeld && gpio.getHeldTime() > powerSleepThreshold)) {
+    INX_SERIAL.printf("[%lu] [INPUT][POWER] %s -> sleep\n", millis(), powerSleepClick ? "short-click" : "hold");
     enterDeepSleep();
     return;
   }

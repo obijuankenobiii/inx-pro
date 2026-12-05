@@ -170,10 +170,25 @@ void Grid::reset() { page = 0; }
 
 void Grid::setPage(const int value) { page = std::max(0, std::min(value, pageCount() - 1)); }
 
-int Grid::top() const { return navigation::Menu::height - 10; }
+int Grid::top() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return navigation::Menu::height - 60;
+#else
+  return navigation::Menu::height - 10;
+#endif
+}
 
 int Grid::visibleHeight() const {
-  const int bottomInset = SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT : navigation::Menu::bottomInset();
+  int bottomInset = navigation::Menu::bottomInset();
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (SETTINGS.hiddenMenu != 0) {
+    // Metalio's library control bar is 50pt icons plus 30pt padding on each
+    // side, so reserve its full 110pt height instead of the generic 70pt.
+    bottomInset = UiLayout::ICON_SIZE + UiLayout::PAGE_INSET * 2;
+  }
+#else
+  if (SETTINGS.hiddenMenu != 0) bottomInset = UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT;
+#endif
   return std::max(1, renderer.getScreenHeight() - top() - bottomInset - 30);
 }
 

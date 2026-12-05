@@ -2,8 +2,10 @@
  * Metalio E-Ink4 Plus image tone mapping.
  *
  * EPDiy draws the page as a black/white base and overlays the two selector
- * planes for the middle tones.  00 therefore keeps the base, 01 is dark gray,
- * and 10 is light gray.  White and black both remain on the base path.
+ * planes for the image tones.  00 keeps the white/base tone, 01 is dark gray,
+ * 10 is light gray, and 11 is true black.  Keeping black distinct from white
+ * is required for the high-quality image pass, whose base intentionally omits
+ * the image pixels.
  */
 
 #include <cstdint>
@@ -13,7 +15,7 @@ const uint8_t* grayscaleCodeTable() {
       0b00,  // white/base
       0b01,  // dark gray
       0b10,  // light gray
-      0b00,  // black/base
+      0b11,  // black
   };
   return kEpdiy;
 }

@@ -10,21 +10,28 @@ constexpr int kThreeByTwoRowGap = 15;
 constexpr int kLabelAllowance = 90;
 constexpr int kPortraitCoverNumerator = 3;
 constexpr int kPortraitCoverDenominator = 2;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kMetalioThumbnailHeightExtra = 20;
+constexpr int kThreeByTwoCellWidthExtra = 0;
+#else
+constexpr int kMetalioThumbnailHeightExtra = 0;
+constexpr int kThreeByTwoCellWidthExtra = 10;
+#endif
 // Two title lines sit below the cover in this layout. This is deliberately
 // not clamped to fullHeight: the last row may continue below the viewport.
 
 int threeByTwoCellHeight(const int cellWidth, const int) {
   const int coverHeight = (cellWidth * kPortraitCoverNumerator + kPortraitCoverDenominator / 2) /
                           kPortraitCoverDenominator;
-  return std::max(40, coverHeight + kLabelAllowance);
+  return std::max(40, coverHeight + kLabelAllowance + kMetalioThumbnailHeightExtra);
 }
 }
 
 ThumbLayout thumb3x2Layout() {
-  // Restore the original 3x2 geometry and spacing.  The only change is that
-  // the cell height is calculated from the cover width, so the cover remains
-  // a proper portrait rectangle on larger panels too.
-  return {3, 2, threeByTwoCellHeight, kThreeByTwoRowGap, true, true, 2, 10, 5, 0, 0, 10, 0, 0, 0, false, 0};
+  // Keep the cover portrait-shaped; Metalio gets an additional 20pt of cover
+  // height while every other device retains the established 3x2 geometry.
+  return {3, 2, threeByTwoCellHeight, kThreeByTwoRowGap, true, true, 2, kThreeByTwoCellWidthExtra,
+          5, 0, 0, 10, 0, 0, 0, false, 0};
 }
 
 }

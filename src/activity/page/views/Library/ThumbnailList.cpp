@@ -129,18 +129,41 @@ void ThumbnailList::reset() {
 
 void ThumbnailList::setPage(const int value) { page = std::max(0, std::min(value, pageCount() - 1)); }
 
-int ThumbnailList::top() const { return navigation::Menu::height - 10; }
+int ThumbnailList::top() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return navigation::Menu::height - 10 + metalioTopInset;
+#else
+  return navigation::Menu::height - 10;
+#endif
+}
+
+int ThumbnailList::bottomInset() const {
+  const int base = SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT : navigation::Menu::bottomInset();
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return base + metalioBottomInset;
+#else
+  return base;
+#endif
+}
 
 int ThumbnailList::rowHeight() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return normalRowHeight;
+#else
   if (SETTINGS.hiddenMenu == 0) return normalRowHeight;
   const int available = std::max(1, renderer.getScreenHeight() - top() - UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT);
   return std::max(thumbnailHeight + 10, available / 5);
+#endif
 }
 
 int ThumbnailList::visibleRows() const {
-  const int bottomInset = SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT : navigation::Menu::bottomInset();
-  const int available = renderer.getScreenHeight() - top() - bottomInset;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
   return std::max(1, available / rowHeight());
+#else
+  const int available = renderer.getScreenHeight() - top() - bottomInset();
+  return std::max(1, available / rowHeight());
+#endif
 }
 
 int ThumbnailList::pageCount() const {
@@ -360,7 +383,13 @@ bool ThumbnailList::render() const {
 
     const std::string title = renderer.text.truncate(titleFont, titleFor(book).c_str(), textWidth,
                                                      EpdFontFamily::REGULAR);
-    const int titleY = rowY + 23;
+    int titleY = rowY + 23;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    const int titleLineHeight = renderer.text.getLineHeight(titleFont);
+    const int descriptionLineHeight = renderer.text.getLineHeight(descriptionFont);
+    const int textBlockHeight = titleLineHeight + 12 + descriptionLineHeight;
+    titleY = rowY + std::max(0, (currentRowHeight - textBlockHeight) / 2);
+#endif
     renderer.text.render(titleFont, textX, titleY, title.c_str(), true, EpdFontFamily::REGULAR);
 
     std::string folder = folderFor(book);

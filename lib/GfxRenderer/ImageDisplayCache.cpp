@@ -35,6 +35,15 @@ constexpr size_t kRamCacheSlots = 64;
 constexpr size_t kRamCacheByteBudget = 512 * 1024;
 constexpr uint8_t kWidgetCacheContentVersion = 3;
 
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+// Metalio has ample PSRAM but its SD-backed row-by-row cache path is costly on
+// the 1216x684 panel. Promote library cache entries once, then render their
+// packed rows from PSRAM on subsequent passes.
+constexpr bool kPreferRamLibraryCache = true;
+#else
+constexpr bool kPreferRamLibraryCache = false;
+#endif
+
 
 
 constexpr size_t kSourceSizeCacheSlots = 64;
@@ -934,11 +943,20 @@ bool ImageDisplayCache::renderIfAvailable(GfxRenderer& renderer, const std::stri
   if (drawRamCache(renderer, requestedPath, visible)) {
     return renderAndApplyRoundedMask();
   }
+  const bool preferRamCache = kPreferRamLibraryCache && options.cacheNamespace == ImageDisplayCacheNamespace::Library;
+  if (preferRamCache && loadSdCacheIntoRam(requestedPath, visible, options) &&
+      drawRamCache(renderer, requestedPath, visible)) {
+    return renderAndApplyRoundedMask();
+  }
   if (renderSdCacheDirect(renderer, requestedPath, visible)) return renderAndApplyRoundedMask();
 
   const std::string legacyPath = legacyPathFor(renderer, sourcePath, x, y, width, height, options);
   if (!legacyPath.empty() && legacyPath != requestedPath) {
     if (drawRamCache(renderer, legacyPath, visible)) {
+      return renderAndApplyRoundedMask();
+    }
+    if (preferRamCache && loadSdCacheIntoRam(legacyPath, visible, options) &&
+        drawRamCache(renderer, legacyPath, visible)) {
       return renderAndApplyRoundedMask();
     }
     if (renderSdCacheDirect(renderer, legacyPath, visible)) return renderAndApplyRoundedMask();

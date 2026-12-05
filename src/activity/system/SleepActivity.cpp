@@ -55,10 +55,6 @@ bool sleepTwoBitEnabled() {
   return SETTINGS.sleepImageQuality != SystemSetting::SLEEP_IMAGE_LOW;
 }
 
-
-
-
-
 #ifndef INX_GRAY_OVERLAY
 #define INX_GRAY_OVERLAY 0
 #endif
@@ -420,9 +416,11 @@ void SleepActivity::onEnter() {
     SETTINGS.sleepImageQuality = HomeTheme::sleep().sleepImageQuality;
   }
 
-  const bool renderSleepImage = BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 &&
-                                (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
-                                 SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
+  const bool renderSleepImage =
+      (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 ||
+       FREEINK_DEVICE_METALIO_EINK4_PLUS) &&
+      (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
+       SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
   if (renderSleepImage) {
     prepareSleepImageBuffer(renderer);
     renderer.displayBuffer();
@@ -595,7 +593,11 @@ void SleepActivity::renderCoverSleepScreen() const {
     ImageRender::Options options = sleepImageOptions();
     const ImageRender image = ImageRender::create(renderer, coverPath);
     if (!hasSleepImageDisplayCache(renderer, coverPath, options)) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      renderer.clearScreen();
+#else
       ScreenComponents::drawLoadingPopup(renderer);
+#endif
     }
     if (image.render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
       if (!sleepImageQualityEnabled()) {

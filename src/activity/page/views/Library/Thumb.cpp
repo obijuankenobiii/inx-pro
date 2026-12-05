@@ -360,6 +360,16 @@ std::vector<std::string> siblingImagePaths(const std::string& path) {
   return paths;
 }
 
+bool deferredSourceCacheMayExist(const std::string& path) {
+  if (SdMan.exists(path.c_str())) return true;
+  const size_t slash = path.find_last_of('/');
+  if (slash == std::string::npos) return false;
+  // Generated cover paths can be absent while their pre-rendered cover cache
+  // is present. Keep that useful path, but avoid probing the full book-cache
+  // hierarchy for a dead cover filename before trying its thumb sibling.
+  return SdMan.exists((path.substr(0, slash) + "/cover.idrc").c_str());
+}
+
 std::string folderImagePath(const std::string& folder) {
   const char* names[] = {"thumb.jpg", "thumb.png", "thumb.bmp", "cover.jpg", "cover.png", "cover.bmp"};
   const std::string base = folder == "/" ? std::string() : folder;
@@ -457,7 +467,7 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
     if (wasDeferred) renderer.setDeferImageDecode(true);
     directDecodeUs += micros() - stageStartedAt;
   }
-  if (!rendered) {
+  if (!rendered && (!deferredAtStart || deferredSourceCacheMayExist(path))) {
     stageStartedAt = micros();
     ImageDisplayCacheOptions sourceOptions;
     sourceOptions.cropToFill = true;

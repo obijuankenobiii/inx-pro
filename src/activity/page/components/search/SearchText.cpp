@@ -2,14 +2,27 @@
 
 #include <GfxRenderer.h>
 
+#include "activity/page/navigation/Menu.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
-int SearchText::top() { return 80; }
+int SearchText::top() {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return navigation::Menu::height;
+#else
+  return 80;
+#endif
+}
 
 void SearchText::render(const GfxRenderer& renderer, const std::string& value, const char* placeholder) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int margin = 30;
+  constexpr int gap = 30;
+#else
   constexpr int margin = 20;
-  constexpr int button = 40;
   constexpr int gap = 10;
+#endif
+  constexpr int button = UiLayout::ICON_SIZE;
   const int x = margin;
   const int y = top();
   const int width = renderer.getScreenWidth() - margin * 2 - button - gap;

@@ -41,7 +41,13 @@ void HalDisplay::drawImage(const uint8_t* imageData, const uint16_t x, const uin
   display.drawImage(imageData, x, y, w, h, fromProgmem);
 }
 
-void HalDisplay::displayBuffer(const RefreshMode mode) { display.displayBuffer(convertMode(mode)); }
+void HalDisplay::displayBuffer(const RefreshMode mode) {
+  const unsigned long started = millis();
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] blocking-start mode=%d\n", started, static_cast<int>(mode));
+  display.displayBuffer(convertMode(mode));
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] blocking-complete mode=%d elapsed=%lu ms\n", millis(),
+                    static_cast<int>(mode), millis() - started);
+}
 void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                const RefreshMode mode) {
   (void)x; (void)y; (void)w; (void)h;
@@ -49,7 +55,16 @@ void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_
   // HAL so callers do not accidentally use an SSD1677 window protocol.
   display.displayBuffer(convertMode(mode));
 }
-void HalDisplay::displayBufferAsync(const RefreshMode mode) { display.displayBufferAsync(convertMode(mode)); }
+void HalDisplay::displayBufferAsync(const RefreshMode mode) {
+  const unsigned long started = millis();
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] async-request mode=%d\n", started, static_cast<int>(mode));
+  display.displayBufferAsync(convertMode(mode));
+  // EPDiy expands into its PSRAM frame and hands the waveform to the driver's
+  // refresh worker. The return time is submission latency; the worker emits
+  // the actual waveform timing when the panel scan completes.
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] async-return mode=%d elapsed=%lu ms\n", millis(),
+                    static_cast<int>(mode), millis() - started);
+}
 bool HalDisplay::refreshBusy() { return display.refreshBusy(); }
 void HalDisplay::refreshDisplay(const RefreshMode mode, const bool turnOffScreen) {
   display.refreshDisplay(convertMode(mode), turnOffScreen);
@@ -66,14 +81,18 @@ void HalDisplay::copyGrayscaleMsbBuffers(const uint8_t* msbBuffer) { display.cop
 void HalDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) { display.cleanupGrayscaleBuffers(bwBuffer); }
 
 void HalDisplay::displayGrayBuffer(const bool quality, const bool trackForRevert) {
-  (void)quality; (void)trackForRevert;
-  display.displayGrayBuffer(false, nullptr, false);
+  (void)trackForRevert;
+  const unsigned long started = millis();
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] gray-start quality=%d\n", started, quality ? 1 : 0);
+  display.displayGrayBuffer(false, nullptr, quality);
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] gray-complete quality=%d elapsed=%lu ms\n", millis(),
+                    quality ? 1 : 0, millis() - started);
 }
 void HalDisplay::displayGrayBufferWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                          const bool quality, const bool fastQuality) {
   (void)fastQuality;
   if (quality && display.canUpdateGrayBufferWindow() &&
-      display.displayGrayBufferWindow(x, y, w, h, false, nullptr, false)) {
+      display.displayGrayBufferWindow(x, y, w, h, false, nullptr, quality)) {
     return;
   }
   displayGrayBuffer(quality, false);
@@ -81,6 +100,8 @@ void HalDisplay::displayGrayBufferWindow(const uint16_t x, const uint16_t y, con
 bool HalDisplay::supportsWindowedQuality() const { return display.canUpdateGrayBufferWindow(); }
 void HalDisplay::displayGrayBufferFastQuality() { display.displayGrayBuffer(false, nullptr, false); }
 void HalDisplay::displayGrayscaleBase(const RefreshMode fallback, const bool turnOffScreen) {
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] gray-base-stage fallback=%d\n", millis(),
+                    static_cast<int>(fallback));
   display.displayGrayscaleBase(convertMode(fallback), turnOffScreen);
 }
 void HalDisplay::prepareQualityGrayscale() {}
