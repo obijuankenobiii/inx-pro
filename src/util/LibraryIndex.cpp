@@ -685,7 +685,8 @@ int LibraryIndex::countBooks(FsFile& dir, const int depth) {
       const char* extension = strrchr(name, '.');
       if (extension && (strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
                         strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
-                        strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0)) {
+                        strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0 ||
+                        strcasecmp(extension, ".mp3") == 0)) {
         ++count;
       }
     }
@@ -1047,7 +1048,8 @@ void LibraryIndex::indexDirectory(FsFile& dir, FsFile& index, int& currentBook, 
       const char* extension = strrchr(name, '.');
       if (extension && (strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
                         strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
-                        strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0)) {
+                        strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0 ||
+                        strcasecmp(extension, ".mp3") == 0)) {
         uint8_t bookMarker = 0x01;
         index.write(&bookMarker, 1);
 

@@ -50,7 +50,14 @@ void handoffUsbOtgToSerialJtag() {
   periph_ll_disable_clk_set_rst(PERIPH_USB_MODULE);
   CLEAR_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG,
                       RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL | RTC_CNTL_USB_PAD_ENABLE);
-  CLEAR_PERI_REG_MASK(USB_SERIAL_JTAG_CONF0_REG, USB_SERIAL_JTAG_PHY_SEL | USB_SERIAL_JTAG_USB_PAD_ENABLE);
+  // HWCDC::end() disables its interrupt but leaves the Serial/JTAG device
+  // pull-up bits in CONF0.  Leaving DP_PULLUP set makes the shared PHY look
+  // like a USB device while the OTG host is trying to enumerate a DAC.
+  CLEAR_PERI_REG_MASK(USB_SERIAL_JTAG_CONF0_REG,
+                      USB_SERIAL_JTAG_PHY_SEL | USB_SERIAL_JTAG_USB_PAD_ENABLE |
+                          USB_SERIAL_JTAG_PAD_PULL_OVERRIDE | USB_SERIAL_JTAG_DP_PULLUP |
+                          USB_SERIAL_JTAG_DP_PULLDOWN | USB_SERIAL_JTAG_DM_PULLUP |
+                          USB_SERIAL_JTAG_DM_PULLDOWN);
 
   pinMode(USB_INT_PHY0_DM_GPIO_NUM, OUTPUT_OPEN_DRAIN);
   pinMode(USB_INT_PHY0_DP_GPIO_NUM, OUTPUT_OPEN_DRAIN);
@@ -88,10 +95,39 @@ void handoffUsbOtgToSerialJtag() {
     usb_serial_jtag_ll_disable_intr_mask(USB_SERIAL_JTAG_LL_INTR_MASK);
     delay(20);
   }
+
+  // Re-open Arduino's HWCDC after the audio host released the shared USB PHY.
+  Serial.begin(115200);
 }
+
+void handoffUsbDeviceToUsbHost() {
+  Serial.end();
+  (void)deinit_usb_hal();
+
+  // Serial/JTAG can leave its interrupt mask and PHY pull override live even
+  // after Serial.end().  Clear that device-side state before the IDF host
+  // library creates the OTG PHY; otherwise the shared D+/D- pins can remain
+  // owned by the Serial/JTAG personality and no downstream device event is
+  // delivered to usb_host.
+  usb_serial_jtag_ll_disable_intr_mask(USB_SERIAL_JTAG_LL_INTR_MASK);
+  usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_LL_INTR_MASK);
+  usb_serial_jtag_ll_phy_disable_pull_override();
+
+  periph_ll_reset(PERIPH_USB_MODULE);
+  periph_ll_disable_clk_set_rst(PERIPH_USB_MODULE);
+  CLEAR_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG,
+                      RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL | RTC_CNTL_USB_PAD_ENABLE);
+  CLEAR_PERI_REG_MASK(USB_SERIAL_JTAG_CONF0_REG, USB_SERIAL_JTAG_PHY_SEL | USB_SERIAL_JTAG_USB_PAD_ENABLE);
+  pinMode(USB_INT_PHY0_DM_GPIO_NUM, INPUT);
+  pinMode(USB_INT_PHY0_DP_GPIO_NUM, INPUT);
+}
+
+void handoffUsbHostToSerialJtag() { handoffUsbOtgToSerialJtag(); }
 
 #else
 
 void handoffUsbOtgToSerialJtag() {}
+void handoffUsbDeviceToUsbHost() {}
+void handoffUsbHostToSerialJtag() {}
 
 #endif

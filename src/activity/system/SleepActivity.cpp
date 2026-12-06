@@ -133,10 +133,6 @@ void runSleepImageTwoBitPasses(GfxRenderer& renderer, const std::string& imagePa
       .displayGrayscale(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options, quality);
 }
 
-
-
-
-
 bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& imagePath) {
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();
@@ -601,7 +597,7 @@ void SleepActivity::renderCoverSleepScreen() const {
     }
     if (image.render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
       if (!sleepImageQualityEnabled()) {
-        renderer.displayBuffer();
+        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
       }
       runSleepImageTwoBitPasses(renderer, coverPath, options);
       return;

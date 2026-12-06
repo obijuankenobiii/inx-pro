@@ -17,6 +17,7 @@
 #include "Mobi.h"
 #include "Pdf.h"
 #include "PdfReaderActivity.h"
+#include "Mp3ReaderActivity.h"
 #include "Txt.h"
 #include "TxtReaderActivity.h"
 #include "Xtc.h"
@@ -71,6 +72,8 @@ bool ReaderActivity::isMobiFile(const std::string& path) { return StringUtils::c
  * @return true if file has a .pdf extension
  */
 bool ReaderActivity::isPdfFile(const std::string& path) { return StringUtils::checkFileExtension(path, ".pdf"); }
+
+bool ReaderActivity::isMp3File(const std::string& path) { return StringUtils::checkFileExtension(path, ".mp3"); }
 
 /**
  * @brief Loads an EPUB file from the given path
@@ -256,6 +259,12 @@ void ReaderActivity::onGoToPdfReader(std::unique_ptr<Pdf> pdf) {
       renderer, mappedInput, std::move(pdf), [this, pdfPath] { onGoBack(pdfPath); }, [this] { onGoBack(""); }));
 }
 
+void ReaderActivity::onGoToMp3Reader() {
+  const std::string path = currentBookPath;
+  exitActivity();
+  enterNewActivity(new Mp3ReaderActivity(renderer, mappedInput, path, [this, path] { onGoBack(path); }));
+}
+
 void ReaderActivity::showCorruptedBookError() {
   renderer.clearScreen();
   ScreenComponents::drawPopup(renderer, "Failed to open book.");
@@ -330,6 +339,9 @@ void ReaderActivity::onEnter() {
       return;
     }
     onGoToEpubReader(std::move(epub), showOpeningFeedback);
+  } else if (isMp3File(initialBookPath)) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] reader branch=MP3\n", millis());
+    onGoToMp3Reader();
   } else {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] reader branch=EPUB\n", millis());
     auto epub = loadEpub(initialBookPath);

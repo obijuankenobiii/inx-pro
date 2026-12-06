@@ -21,6 +21,7 @@
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include <HapticManager.h>
 #endif
+#include "util/StringUtils.h"
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
 #include "system/Frontlight.h"
 #include "system/FrontlightPreferences.h"
@@ -81,7 +82,10 @@ void BootActivity::onEnter() {
  */
 void BootActivity::loop() {
   if (bootComplete) {
-    if (SETTINGS.bootSetting == SystemSetting::RECENT_PAGE && !APP_STATE.lastRead.empty()) {
+    // Never auto-resume MP3 playback at boot: it temporarily claims the
+    // shared ESP32-S3 USB PHY and would hide the flashing port.
+    if (SETTINGS.bootSetting == SystemSetting::RECENT_PAGE && !APP_STATE.lastRead.empty() &&
+        !StringUtils::checkFileExtension(APP_STATE.lastRead, ".mp3")) {
       openReaderFromCallback(APP_STATE.lastRead, [] { onGoToHome(); });
       return;
     }

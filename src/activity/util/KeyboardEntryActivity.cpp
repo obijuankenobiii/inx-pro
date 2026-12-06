@@ -13,13 +13,14 @@
 #include "images/Close.h"
 #include "activity/page/navigation/Menu.h"
 #include "images/Delete.h"
+#include "activity/page/components/search/SearchText.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
 #include "state/SystemSetting.h"
+#include "system/UiLayout.h"
 
 namespace {
 constexpr int BOTTOM_MARGIN = 0;
-constexpr int PAGE_MARGIN = 18;
 constexpr int MAX_KEY_COLUMNS = 10;
 constexpr int NUMPAD_MAX_KEY_SIZE = 107;
 constexpr int NUMPAD_BOTTOM_MARGIN = 20;
@@ -476,10 +477,10 @@ void KeyboardEntryActivity::render() const {
 
   displayText += "_";
 
-  const int inputX = PAGE_MARGIN;
-  const int inputY = 82;
-  const int inputW = pageWidth - PAGE_MARGIN * 2;
-  constexpr int inputH = 56;
+  const int inputX = UiLayout::PAGE_INSET;
+  const int inputY = SearchText::top();
+  const int inputW = pageWidth - UiLayout::PAGE_INSET * 2;
+  constexpr int inputH = SearchText::height;
   renderer.rectangle.render(inputX, inputY, inputW, inputH, true, true);
 
   std::string inputLine = renderer.text.truncate(inputFont, displayText.c_str(), inputW - 24);

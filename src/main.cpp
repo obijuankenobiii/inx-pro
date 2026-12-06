@@ -53,6 +53,7 @@
 #include "system/Frontlight.h"
 #include "system/ScreenComponents.h"
 #include "system/GlobalGestureHandler.h"
+#include "system/CrashLog.h"
 #include "system/MappedInputManager.h"
 #if FREEINK_CAP_BLE_HID_HOST
 #include "system/BleMapping.h"
@@ -692,6 +693,7 @@ void setup() {
   DeviceRuntime::initialize(gpio);
 
   sdCardAvailable = SdMan.begin();
+  CrashLog::begin();
 
   setupDisplayAndFonts();
 #if FREEINK_DEVICE_MURPHY_M4
