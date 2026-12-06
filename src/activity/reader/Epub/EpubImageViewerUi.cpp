@@ -193,6 +193,12 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   options.mode = READER_SETTINGS.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
   options.quality = READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH;
   options.fastQuality = true;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA) {
+    options.quality = true;
+    options.fastQuality = false;
+  }
+#endif
   options.useDisplayCache = true;
   options.asyncDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
@@ -206,6 +212,16 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   if (!(options.mode == ImageRenderMode::TwoBit && zoomLevel > 1)) {
     activity.renderer.clearScreen(0xFF);
   }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (options.quality) {
+    // The cached zoom pass redraws only the two gray selector planes. Metalio
+    // retains the EPDiy front frame, so stage a white base first or the prior
+    // book/image frame remains underneath as ghost ink.
+    activity.renderer.clearScreen(0xFF);
+    activity.renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+  }
+#endif
 
   if (options.mode == ImageRenderMode::OneBit && rasterCache && fitWidth > 0 && fitHeight > 0 &&
       renderCachedZoom(activity, x, y, width, height)) {

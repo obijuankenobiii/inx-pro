@@ -2669,7 +2669,7 @@ void Statistics::renderBooksView(const int contentTop, const int contentBottom) 
   const int titleFont = systemFontId();
   constexpr EpdFontFamily::Style titleStyle = EpdFontFamily::REGULAR;
 #else
-  const int titleFont = systemFontForPointSize(14);
+  const int titleFont = systemFontIdForPointSize(14);
   constexpr EpdFontFamily::Style titleStyle = EpdFontFamily::BOLD;
 #endif
   const int descriptionFont = systemFontIdForPointSize(10);

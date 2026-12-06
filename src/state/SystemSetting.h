@@ -460,11 +460,14 @@ class SystemSetting {
 
 
   /** Book image quality (READER_IMAGE_QUALITY): 0=Low(1-bit), 1=Medium(fast 2-bit grayscale),
-   *  2=High(quality 2-bit grayscale with text preserved). */
+   *  2=High(quality 2-bit grayscale with text preserved), 3=Metalio Ultra (quality waveform). */
   enum READER_IMAGE_QUALITY {
     READER_IMAGE_LOW = 0,
     READER_IMAGE_MEDIUM = 1,
     READER_IMAGE_HIGH = 2,
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    READER_IMAGE_ULTRA = 3,
+#endif
     READER_IMAGE_QUALITY_COUNT
   };
   /** When set, hub thumbnails use rounded clip on `GfxRenderer::drawBitmap` (Recent: sparse ink outside arc; stats:

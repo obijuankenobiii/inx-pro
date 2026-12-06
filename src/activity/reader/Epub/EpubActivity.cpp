@@ -74,13 +74,30 @@ constexpr unsigned long wordSelectionHoldMs = 300;
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
 constexpr int kInitialProgressivePages = 2000;
-constexpr bool kReaderHighQualityFastLut = true;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
 constexpr int kWordSelectionActionBarPadding = 20;
 constexpr bool kWordSelectionActionBarVertical = true;
 constexpr float kTocSwipeStartNx = 0.12f;
 constexpr float kSettingsSwipeStartMaxNy = 0.15f;
+
+bool readerImageUsesHighQuality(const uint8_t quality) {
+  if (quality == SystemSetting::READER_IMAGE_HIGH) return true;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return quality == SystemSetting::READER_IMAGE_ULTRA;
+#else
+  return false;
+#endif
+}
+
+bool readerImageUsesFastQuality(const uint8_t quality) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return quality != SystemSetting::READER_IMAGE_ULTRA;
+#else
+  (void)quality;
+  return true;
+#endif
+}
 
 bool pageImageFootprintAtLeastHalfScreen(const Page& page, const GfxRenderer& renderer, int marginLeft, int marginTop) {
   if (!page.hasImages()) {
@@ -345,7 +362,7 @@ bool EpubActivity::buildSection(int spineIndex, const ViewportInfo& info, bool s
       /*warmImageDisplayCache=*/false,
       /*warmImageRenderMode=*/READER_SETTINGS.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit
                                                                            : ImageRenderMode::OneBit,
-      /*warmImageQuality=*/READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH,
+      /*warmImageQuality=*/readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale),
       info.totalMarginTop);
 
   INX_SERIAL.printf("[%lu] [OPEN-TIME] chapter build spine=%d success=%d total=%lu ms\n", millis(), spineIndex,
@@ -2566,7 +2583,7 @@ bool EpubActivity::composePreparedForwardPage() {
   const bool textAa = bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
                       renderer.text.supportsAntiAliasing(fontId);
   const bool readerImageTwoBit = READER_SETTINGS.readerImageGrayscale != 0 && pageHasImages;
-  const bool highImageMode = READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH && pageHasImages;
+  const bool highImageMode = readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
   const bool mediumImageGrayscale =
       (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
@@ -2601,7 +2618,7 @@ bool EpubActivity::composePreparedForwardPage() {
       hasImages && pageImageFootprintAtLeastHalfScreen(*page, renderer, info.totalMarginLeft, info.totalMarginTop);
   const int refreshFrequency = refreshFrequencyPages();
   const bool smartImageRefreshEnabled =
-      READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH && !isBookmarking && !annUi_.isActive();
+      readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
   const bool smartRefreshAfterQualityImage = lastPageHadHighQualityImage;
   const bool smartRefreshAfterLargeImage = lastPageHadImages && lastPageHadLargeImage;
   const bool forceHalfRefresh =
@@ -2676,7 +2693,7 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   const bool textAa = bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
                       renderer.text.supportsAntiAliasing(fontId);
   const bool readerImageTwoBit = READER_SETTINGS.readerImageGrayscale != 0 && pageHasImages;
-  const bool highImageMode = READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH && pageHasImages;
+  const bool highImageMode = readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
   const bool mediumImageGrayscale =
       (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
@@ -2721,7 +2738,8 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
           page->renderImages(renderer, fontId, info.totalMarginLeft, info.totalMarginTop, imageMode, /*quality=*/true,
                              /*onlyGrayscale=*/true);
         },
-        kReaderHighQualityFastLut, useWindowedQuality ? &imageRegion : nullptr);
+        readerImageUsesFastQuality(READER_SETTINGS.readerImageGrayscale),
+        useWindowedQuality ? &imageRegion : nullptr);
 #if FREEINK_DEVICE_X4PRO
     constexpr bool kAaAfterHqImage = false;
 #else
@@ -3398,7 +3416,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
                       renderer.text.supportsAntiAliasing(fontId);
 
   const bool readerImageTwoBit = READER_SETTINGS.readerImageGrayscale != 0 && pageHasImages;
-  const bool highImageMode = READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH && pageHasImages;
+  const bool highImageMode = readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
   const bool mediumImageGrayscale =
       (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
@@ -3413,7 +3431,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
   const bool needsTextAntiAliasPass = textAa;
 
   const bool smartImageRefreshEnabled =
-      READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH && !isBookmarking && !annUi_.isActive();
+      readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
   const bool smartRefreshAfterQualityImage = lastPageHadHighQualityImage;
   const bool smartRefreshAfterLargeImage = lastPageHadImages && lastPageHadLargeImage;
   const int periodicRefreshPages = READER_SETTINGS.getRefreshFrequency();
@@ -3539,7 +3557,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
           page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop, imageMode, /*quality=*/true,
                              /*onlyGrayscale=*/true);
         },
-        kReaderHighQualityFastLut, useWindowedQuality ? &imageRegion : nullptr);
+        readerImageUsesFastQuality(READER_SETTINGS.readerImageGrayscale),
+        useWindowedQuality ? &imageRegion : nullptr);
 #if FREEINK_DEVICE_X4PRO
     constexpr bool kAaAfterHqImage = false;
 #else

@@ -514,10 +514,10 @@ void GfxRenderer::displayGrayBufferWindow(const DisplayRegion& region, const boo
     const int expectedPhysicalWidth = portrait ? region.height : region.width;
     const int expectedPhysicalHeight = portrait ? region.width : region.height;
     INX_SERIAL.printf(
-        "[%lu] [HQ-WINDOW] logical=%d,%d %dx%d physical=%u,%u %ux%u expected=%dx%d delta=%d,%d orient=%d\n",
+        "[%lu] [HQ-WINDOW] logical=%d,%d %dx%d physical=%u,%u %ux%u expected=%dx%d delta=%d,%d orient=%d fast=%d\n",
         millis(), region.x, region.y, region.width, region.height, x, y, width, height, expectedPhysicalWidth,
         expectedPhysicalHeight, static_cast<int>(width) - expectedPhysicalWidth,
-        static_cast<int>(height) - expectedPhysicalHeight, static_cast<int>(orientation));
+        static_cast<int>(height) - expectedPhysicalHeight, static_cast<int>(orientation), fastQuality ? 1 : 0);
     display.displayGrayBufferWindow(x, y, width, height, quality, fastQuality);
   }
 }

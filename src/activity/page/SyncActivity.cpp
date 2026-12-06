@@ -24,7 +24,6 @@
 #include "images/DeviceManagementIcons.h"
 #include "images/DeviceManagementCustomIcons.h"
 #include "images/DeviceManagementWifi.h"
-#include "images/LibraryFilterRight.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
@@ -43,10 +42,12 @@ struct DeviceItem {
 
 constexpr int kIconSize = UiLayout::ICON_SIZE;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
-constexpr int kIconX = UiLayout::PAGE_INSET;
-constexpr int kTextX = kIconX + kIconSize + 16;
-constexpr int kDividerInset = 72;
-constexpr int kCaretSize = 30;
+// Keep the Device list aligned with AppsActivity: the icon and text columns
+// are intentionally fixed to the same visual rhythm, while the row dividers
+// still respect the page inset.
+constexpr int kIconX = 24;
+constexpr int kTextX = 88;
+constexpr int kDividerInset = UiLayout::PAGE_INSET;
 constexpr int kSubtitleGap = 5;
 constexpr int kRowHeight = SettingsListLayout::kPageRowHeight;
 constexpr int kCompactRowHeight = SettingsListLayout::kCompactPageRowHeight;
@@ -206,7 +207,7 @@ void SyncActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-      const int listStartY = FREEINK_DEVICE_X4PRO ? 80 : 70;
+      const int listStartY = SettingsListLayout::kPageContentTop;
       const int contentBottom = renderer.getScreenHeight() - navigation::Menu::bottomInset() - 10;
       const int currentRowHeight = rowHeight();
       const int tappedIndex = (tapY - listStartY) / currentRowHeight;
@@ -265,7 +266,7 @@ void SyncActivity::content() {
     const int itemY = listStartY + index * currentRowHeight;
     if (itemY >= contentBottom || itemY + currentRowHeight <= listStartY) continue;
 
-    const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin - kCaretSize - 12);
+    const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin);
 
     const int titleY = itemY + (currentRowHeight - contentHeight) / 2;
     renderer.bitmap.iconScaled(items[index].icon, kIconX,
@@ -294,11 +295,8 @@ void SyncActivity::content() {
     }
     const std::string subtitle = renderer.text.truncate(subtitleFont, description ? description : "",
                                                         maxTextWidth, EpdFontFamily::REGULAR);
-    renderer.text.renderGray(subtitleFont, kTextX, titleY + titleHeight + kSubtitleGap, subtitle.c_str(), true,
-                             EpdFontFamily::REGULAR);
-    renderer.bitmap.iconScaled(LibraryFilterRight, screenWidth - kSideMargin - kCaretSize,
-                               itemY + (currentRowHeight - kCaretSize) / 2, 32, 30, kCaretSize, kCaretSize);
-
+    renderer.text.render(subtitleFont, kTextX, titleY + titleHeight + kSubtitleGap, subtitle.c_str(), true,
+                         EpdFontFamily::REGULAR);
     if (index + 1 < itemCount) {
       renderer.line.render(kDividerInset, itemY + currentRowHeight - 1, screenWidth - kSideMargin,
                            itemY + currentRowHeight - 1, true, LineRender::Style::Dotted);

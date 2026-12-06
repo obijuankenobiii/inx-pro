@@ -90,9 +90,10 @@ void HalDisplay::displayGrayBuffer(const bool quality, const bool trackForRevert
 }
 void HalDisplay::displayGrayBufferWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                          const bool quality, const bool fastQuality) {
-  (void)fastQuality;
   if (quality && display.canUpdateGrayBufferWindow() &&
-      display.displayGrayBufferWindow(x, y, w, h, false, nullptr, quality)) {
+      // FreeInkDisplay's final flag selects its quality/factory waveform.
+      // GfxRenderer's fastQuality flag has the opposite meaning.
+      display.displayGrayBufferWindow(x, y, w, h, false, nullptr, !fastQuality)) {
     return;
   }
   displayGrayBuffer(quality, false);

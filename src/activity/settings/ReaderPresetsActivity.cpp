@@ -84,6 +84,10 @@ const char* readerQualityLabel(const uint8_t quality) {
       return "Medium";
     case SystemSetting::READER_IMAGE_HIGH:
       return "High";
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    case SystemSetting::READER_IMAGE_ULTRA:
+      return "Ultra";
+#endif
     default:
       return "Low";
   }
@@ -481,7 +485,11 @@ void ReaderPresetsActivity::openSelectorForRow(const int row) {
     return;
   }
   if (systemLocalRow == 3) {
-    openGenericSelector("Image Quality", {"Low", "Medium", "High"}, READER_SETTINGS.readerImageGrayscale,
+    std::vector<std::string> options = {"Low", "Medium", "High"};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    options.emplace_back("Ultra");
+#endif
+    openGenericSelector("Image Quality", std::move(options), READER_SETTINGS.readerImageGrayscale,
                         [](const int chosen) {
                           READER_SETTINGS.readerImageGrayscale = static_cast<uint8_t>(chosen);
                           READER_SETTINGS.saveToFile();

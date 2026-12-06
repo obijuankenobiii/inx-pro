@@ -71,6 +71,24 @@ uint8_t xtcQualityGray2Code(const uint8_t level) {
   return l;
 }
 
+bool readerImageUsesHighQuality(const uint8_t quality) {
+  if (quality == SystemSetting::READER_IMAGE_HIGH) return true;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return quality == SystemSetting::READER_IMAGE_ULTRA;
+#else
+  return false;
+#endif
+}
+
+bool readerImageUsesFastQuality(const uint8_t quality) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return quality != SystemSetting::READER_IMAGE_ULTRA;
+#else
+  (void)quality;
+  return true;
+#endif
+}
+
 int chapterIndexForPage(const Xtc& book, uint32_t page) {
   if (!book.hasChapters()) {
     return 0;
@@ -165,7 +183,7 @@ void XtcReaderActivity::onExit() {
   }
   vTaskDelay(pdMS_TO_TICKS(10));
 
-  if (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH) {
+  if (readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale)) {
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
   }
 
@@ -704,7 +722,7 @@ void XtcReaderActivity::renderPage() {
       return;
     }
 
-    if (imageQuality == SystemSetting::READER_IMAGE_HIGH) {
+    if (readerImageUsesHighQuality(imageQuality)) {
       renderer.renderGrayscalePasses(/*quality=*/true, /*preserveText=*/false,
                                      [&] {
                                        renderer.clearScreen(0xFF);
@@ -719,7 +737,7 @@ void XtcReaderActivity::renderPage() {
                                          }
                                        }
                                      },
-                                     /*fastQuality=*/true);
+                                     readerImageUsesFastQuality(imageQuality));
 
       if (refreshFrequency > 0) {
         if (pagesUntilFullRefresh <= 1) {
@@ -784,7 +802,7 @@ void XtcReaderActivity::renderPage() {
       return !((pageBuffer[srcByte] >> srcBit) & 1);
     };
 
-    if (imageQuality == SystemSetting::READER_IMAGE_HIGH) {
+    if (readerImageUsesHighQuality(imageQuality)) {
       renderer.renderGrayscalePasses(/*quality=*/true, /*preserveText=*/false,
                                      [&] {
                                        renderer.clearScreen(0xFF);
@@ -796,7 +814,7 @@ void XtcReaderActivity::renderPage() {
                                          }
                                        }
                                      },
-                                     /*fastQuality=*/true);
+                                     readerImageUsesFastQuality(imageQuality));
       free(pageBuffer);
       INX_SERIAL.printf("[%lu] [XTR] Rendered page %lu/%lu (%u-bit, high quality path)\n", millis(), currentPage + 1,
                         xtc->getPageCount(), bitDepth);
