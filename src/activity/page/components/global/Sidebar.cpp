@@ -13,7 +13,6 @@
 #include "system/UiLayout.h"
 
 namespace {
-constexpr int kInnerPadding = 16;
 constexpr int kTopPadding = 24;
 constexpr int kRowGap = 8;
 constexpr int kHeaderIconSize = UiLayout::ICON_SIZE;
@@ -28,7 +27,7 @@ int Sidebar::listTop() { return navigation::Menu::height + 34; }
 
 int Sidebar::visibleRows(const GfxRenderer& renderer) {
   const int contentTop = listTop() + kTopPadding;
-  const int contentBottom = renderer.getScreenHeight() - kInnerPadding;
+  const int contentBottom = renderer.getScreenHeight() - UiLayout::PAGE_INSET;
   return std::max(1, (contentBottom - contentTop + kRowGap) / (rowHeight + kRowGap));
 }
 
@@ -55,13 +54,13 @@ void Sidebar::renderTextList(const GfxRenderer& renderer, const char* const* lab
                              int scrollOffset) {
   const int font = systemFontId();
   const int lineHeight = renderer.text.getLineHeight(font);
-  const int x = kInnerPadding + 16;
+  const int x = UiLayout::PAGE_INSET;
   const int rows = visibleRows(renderer);
   scrollOffset = std::max(0, std::min(scrollOffset, std::max(0, static_cast<int>(count) - rows)));
   for (int row = 0; row < rows && scrollOffset + row < static_cast<int>(count); ++row) {
     const int y = listTop() + kTopPadding + row * (rowHeight + kRowGap);
     const char* label = LanguageManager::translateText(labels[scrollOffset + row]);
-    const int maxWidth = std::max(8, width(renderer) - x - 20);
+    const int maxWidth = std::max(8, width(renderer) - x - UiLayout::PAGE_INSET);
     const std::string shown = renderer.text.truncate(font, label ? label : "", maxWidth,
                                                      EpdFontFamily::REGULAR);
     renderer.text.render(font, x, y + (rowHeight - lineHeight) / 2, shown.c_str(), true);
@@ -88,7 +87,7 @@ int Sidebar::hitTest(const GfxRenderer& renderer, const int tapX, const int tapY
                      const int scrollOffset) {
   const int drawerWidth = width(renderer);
   const int contentTop = listTop() + kTopPadding;
-  const int contentBottom = renderer.getScreenHeight() - kInnerPadding;
+  const int contentBottom = renderer.getScreenHeight() - UiLayout::PAGE_INSET;
 
 
   if (tapX < 0 || tapX >= drawerWidth || tapY < contentTop || tapY >= contentBottom) {

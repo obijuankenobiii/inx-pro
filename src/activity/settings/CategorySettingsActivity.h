@@ -214,7 +214,7 @@ class CategorySettingsActivity final : public ActivityWithSubactivity, public na
 
   static constexpr size_t kGroupCount = static_cast<size_t>(GroupType::THEME) + 1;
   static constexpr int kMainListTopOffset = 30;
-  static constexpr int kEmbeddedListTopExtra = 30;
+  static constexpr int kEmbeddedListTopExtra = 30 + SettingsListLayout::kPanelTabToListGap;
   static constexpr size_t groupIndex(const GroupType group) { return static_cast<size_t>(group); }
   bool isGroupExpanded(GroupType group) const { return groupExpanded_[groupIndex(group)]; }
 

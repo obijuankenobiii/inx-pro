@@ -77,11 +77,45 @@ constexpr int kRefreshIconSize = UiLayout::ICON_SIZE;
 constexpr int kCaretSourceWidth = 32;
 constexpr int kCaretSourceHeight = 30;
 constexpr int kCaretIconSize = 30;
-// Keep the library control lists in lockstep with settings lists.  This also gives
-// Metalio the same additional 20pt breathing room as the settings pages.
-constexpr int kControlListItemHeight = SettingsListLayout::kRowHeight;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+// Metalio's View/Sort/Filter rows must use the exact same height as their tab
+// header, including the header's font-dependent line height.
+constexpr int kControlTabPaddingHeight = 20 + 20;
+// Keep the title row and action rows identical while fitting all five book
+// actions inside Metalio's 30pt popup margins.
+constexpr int kLibraryPopupRowHeight = 100;
+#else
+// Keep the library control lists in lockstep with settings lists elsewhere.
+constexpr int kLibraryPopupRowHeight = 0;
+#endif
 constexpr int kSortVisibleRows = 6;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kControlRadioRadius = 15;
+constexpr int kControlRadioInnerRadius = 11;
+constexpr int kControlRadioSelectedRadius = 6;
+#else
+constexpr int kControlRadioRadius = 10;
+constexpr int kControlRadioInnerRadius = 7;
+constexpr int kControlRadioSelectedRadius = 4;
+#endif
 bool gLibraryInitialLoadPending = true;
+
+int controlTabFontId() {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return systemFontIdForPointSize(20);
+#else
+  return systemFontId();
+#endif
+}
+
+int controlListItemHeight(const GfxRenderer& renderer) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return kControlTabPaddingHeight + renderer.text.getLineHeight(controlTabFontId());
+#else
+  (void)renderer;
+  return SettingsListLayout::kRowHeight;
+#endif
+}
 
 void logLibraryHeap(const char* phase, const LibraryIndex::BookVector& items,
                     const LibraryIndex::BookVector& books) {
@@ -135,10 +169,9 @@ ControlModalLayout controlModalLayout(const GfxRenderer& renderer) {
   const int screenWidth = renderer.getScreenWidth();
   const int x = horizontalScreenMargin;
   const int width = std::max(1, screenWidth - horizontalScreenMargin * 2);
-  constexpr int tabPaddingHeight = 20 + 20;
   constexpr int sortRowCount = kSortVisibleRows;
-  const int tabHeight = tabPaddingHeight + renderer.text.getLineHeight(systemFontId());
-  const int contentHeight = tabHeight + sortRowCount * kControlListItemHeight;
+  const int tabHeight = controlListItemHeight(renderer);
+  const int contentHeight = tabHeight + sortRowCount * controlListItemHeight(renderer);
   const int y = std::max(navigation::Menu::height + 10, screenHeight - bottomMargin - contentHeight);
   const int height = std::max(1, screenHeight - bottomMargin - y);
   const int tabY = y;
@@ -150,8 +183,8 @@ FilterDrawerLayout filterDrawerLayout(const GfxRenderer& renderer, const int row
   constexpr int maxVisibleRows = 6;
   const ControlModalLayout modal = controlModalLayout(renderer);
   constexpr int headerHeight = 0;
-  const int doneHeight = kControlListItemHeight;
-  const int rowHeight = kControlListItemHeight;
+  const int doneHeight = controlListItemHeight(renderer);
+  const int rowHeight = controlListItemHeight(renderer);
   const int y = modal.contentY;
   const int availableRows = std::max(1, (modal.y + modal.height - y - headerHeight - doneHeight) / rowHeight);
   const int visibleRows = std::min({std::max(1, rowCount), availableRows, maxVisibleRows});
@@ -197,7 +230,7 @@ FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterD
 
 void renderControlTab(const GfxRenderer& renderer, const ControlModalLayout& modal, const int index,
                       const char* label, const uint8_t* icon, const bool selected) {
-  const int font = systemFontId();
+  const int font = controlTabFontId();
   const EpdFontFamily::Style tabFont = EpdFontFamily::REGULAR;
   const char* translatedLabel = LanguageManager::translateText(label ? label : "");
   const int x = modal.x + modal.width * index / 3;
@@ -1173,7 +1206,12 @@ void Library::title() const {
       break;
   }
 
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio's 300ppi panel needs the next bundled UI size for the library heading.
+  const int font = systemFontIdForPointSize(20);
+#else
   const int font = systemFontIdForPointSize(16);
+#endif
   const int textY = navigation::Menu::topPadding +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
   const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
@@ -1201,7 +1239,7 @@ void Library::select(const int index, const bool longPress) {
 void Library::popup() const {
   const LibraryIndex::Book& book = items[static_cast<size_t>(popupBook)];
   if (folderDeleteConfirm) {
-    const PopUpBounds box = PopUp::bounds(renderer, 1);
+    const PopUpBounds box = PopUp::bounds(renderer, 1, 0, kLibraryPopupRowHeight);
     PopUp::background(renderer, box);
     PopUp::title(renderer, box, "Delete " + LibraryIndex::toStdString(book.title) + "?");
 
@@ -1227,7 +1265,7 @@ void Library::popup() const {
                                                    isFavorite(book) ? "Remove favorite" : "Mark as favorite",
                                                    "Mark as completed",
                                                    "Delete Book", "Reset"};
-  const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(actions.size()));
+  const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(actions.size()), 0, kLibraryPopupRowHeight);
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, book.title.empty() ? "Book" : LibraryIndex::toStdString(book.title));
   PopUp::list(renderer, box, actions, -1, 0);
@@ -1250,7 +1288,7 @@ bool Library::popupInput() {
 
   const LibraryIndex::Book book = items[static_cast<size_t>(popupBook)];
   if (folderDeleteConfirm) {
-    const PopUpBounds box = PopUp::bounds(renderer, 1);
+    const PopUpBounds box = PopUp::bounds(renderer, 1, 0, kLibraryPopupRowHeight);
     const int x = static_cast<int>(tapX * renderer.getScreenWidth());
     const int y = static_cast<int>(tapY * renderer.getScreenHeight());
     if (x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height) {
@@ -1275,7 +1313,7 @@ bool Library::popupInput() {
 
   const bool folder = book.type == LibraryIndex::Book::Type::FOLDER;
   const int actionCount = folder ? 1 : 5;
-  const PopUpBounds box = PopUp::bounds(renderer, actionCount);
+  const PopUpBounds box = PopUp::bounds(renderer, actionCount, 0, kLibraryPopupRowHeight);
   const int x = static_cast<int>(tapX * renderer.getScreenWidth());
   const int y = static_cast<int>(tapY * renderer.getScreenHeight());
   if (x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height) {
@@ -1949,7 +1987,7 @@ bool Library::controlModalInput() {
       }
 
       if (controlTab == ControlTab::View) {
-        constexpr int rowHeight = kControlListItemHeight;
+        const int rowHeight = controlListItemHeight(renderer);
         const int listY = modal.contentY;
         const int listX = modal.x;
         const int listWidth = modal.width;
@@ -2049,14 +2087,14 @@ void Library::resetViews() {
 
 void Library::sortDropdown() const {
   const ControlModalLayout modal = controlModalLayout(renderer);
-  constexpr int leftPadding = 24;
-  constexpr int rightPadding = 30;
-  constexpr int radioRadius = 10;
+  constexpr int leftPadding = UiLayout::PAGE_INSET;
+  constexpr int rightPadding = UiLayout::PAGE_INSET;
+  constexpr int radioRadius = kControlRadioRadius;
   const int font = systemFontId();
   const int x = modal.x;
   const int y = modal.contentY;
   const int width = modal.width;
-  constexpr int rowHeight = kControlListItemHeight;
+  const int rowHeight = controlListItemHeight(renderer);
   const char* names[] = {"Title", "Title", "Folder", "Folder", "Author", "Author", "Rating", "Rating"};
   const char* directions[] = {"A-Z", "Z-A", "A-Z", "Z-A", "A-Z", "Z-A", "1-10", "10-1"};
   for (int row = 0; row < kSortVisibleRows; ++row) {
@@ -2074,10 +2112,11 @@ void Library::sortDropdown() const {
     const int radioX = x + width - rightPadding - radioRadius;
     const int radioY = rowY + rowHeight / 2;
     renderer.circle.render(radioX, radioY, radioRadius, true);
-    renderer.circle.render(radioX, radioY, radioRadius - 3, false);
-    if (selected) renderer.circle.render(radioX, radioY, radioRadius - 6, true);
+    renderer.circle.render(radioX, radioY, kControlRadioInnerRadius, false);
+    if (selected) renderer.circle.render(radioX, radioY, kControlRadioSelectedRadius, true);
     if (row + 1 < kSortVisibleRows && index + 1 < sortCount()) {
-      renderer.line.render(x + 10, rowY + rowHeight, x + width - 10, rowY + rowHeight, true,
+      renderer.line.render(x + UiLayout::PAGE_INSET, rowY + rowHeight,
+                           x + width - UiLayout::PAGE_INSET, rowY + rowHeight, true,
                            LineRender::Style::Dotted);
     }
   }
@@ -2088,7 +2127,7 @@ void Library::handleSortTap(const int tapX, const int tapY) {
   const int x = modal.x;
   const int y = modal.contentY;
   const int width = modal.width;
-  constexpr int rowHeight = kControlListItemHeight;
+  const int rowHeight = controlListItemHeight(renderer);
   if (tapX >= x && tapX < x + width && tapY >= y && tapY < y + kSortVisibleRows * rowHeight) {
     applySort(sortScrollOffset_ + (tapY - y) / rowHeight);
     return;
@@ -2098,7 +2137,7 @@ void Library::handleSortTap(const int tapX, const int tapY) {
 
 void Library::viewDropdown() const {
   const ControlModalLayout modal = controlModalLayout(renderer);
-  constexpr int rowHeight = kControlListItemHeight;
+  const int rowHeight = controlListItemHeight(renderer);
   const int font = systemFontId();
   const int x = modal.x;
   const int y = modal.contentY;
@@ -2111,17 +2150,19 @@ void Library::viewDropdown() const {
     const uint8_t* icon = index == 0 ? LibraryViewList
                                      : (index == 1 ? LibraryViewGrid
                                      : (index == 2 || index == 4 ? LibraryViewThumb : LibraryViewList));
-    renderer.bitmap.iconScaled(icon, x + 18, rowY + (rowHeight - iconSize) / 2,
+    renderer.bitmap.iconScaled(icon, x + UiLayout::PAGE_INSET, rowY + (rowHeight - iconSize) / 2,
                                40, 40, iconSize, iconSize);
     const int textY = rowY + (rowHeight - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, x + 18 + iconSize + 18, textY, labels[index], true, EpdFontFamily::REGULAR);
-    const int radioX = x + width - 32;
+    renderer.text.render(font, x + UiLayout::PAGE_INSET + iconSize + 18, textY, labels[index], true,
+                         EpdFontFamily::REGULAR);
+    const int radioX = x + width - UiLayout::PAGE_INSET - kControlRadioRadius;
     const int radioY = rowY + rowHeight / 2;
-    renderer.circle.render(radioX, radioY, 10, true);
-    renderer.circle.render(radioX, radioY, 7, false);
-    if (selected) renderer.circle.render(radioX, radioY, 4, true);
+    renderer.circle.render(radioX, radioY, kControlRadioRadius, true);
+    renderer.circle.render(radioX, radioY, kControlRadioInnerRadius, false);
+    if (selected) renderer.circle.render(radioX, radioY, kControlRadioSelectedRadius, true);
     if (index < 4) {
-      renderer.line.render(x + 12, rowY + rowHeight, x + width - 12, rowY + rowHeight, true,
+      renderer.line.render(x + UiLayout::PAGE_INSET, rowY + rowHeight,
+                           x + width - UiLayout::PAGE_INSET, rowY + rowHeight, true,
                            LineRender::Style::Dotted);
     }
   }
@@ -2343,7 +2384,7 @@ void Library::filterPopup() const {
   const FilterDrawerLayout drawer = filterDrawerLayout(renderer, rowCount);
   const int maxScroll = std::max(0, rowCount - drawer.visibleRows);
   const int scroll = std::clamp(filterScrollOffset_, 0, maxScroll);
-  constexpr int horizontalPadding = 24;
+  constexpr int horizontalPadding = UiLayout::PAGE_INSET;
   const int font = systemFontId();
 
   const int lineHeight = renderer.text.getLineHeight(font);

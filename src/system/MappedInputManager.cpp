@@ -107,6 +107,12 @@ bool MappedInputManager::mapButton(const Button button, bool (HalGPIO::*fn)(uint
 #else
       return (gpio.*fn)(HalGPIO::BTN_POWER);
 #endif
+    case Button::Ai:
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      return (gpio.*fn)(HalGPIO::BTN_AI);
+#else
+      return false;
+#endif
     case Button::PageBack:
       return (gpio.*fn)(side.pageBack);
     case Button::PageForward:

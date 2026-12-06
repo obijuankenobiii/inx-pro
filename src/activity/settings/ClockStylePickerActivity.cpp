@@ -17,7 +17,11 @@
 #include <ClockRender.h>
 
 namespace {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kPickerSideInset = 30;
+#else
 constexpr int kPickerSideInset = 20;
+#endif
 constexpr int kPickerTopInset = 10;
 constexpr int kPickerBottomInset = 20;
 constexpr int kPickerRowGap = 10;

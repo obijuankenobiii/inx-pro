@@ -5,6 +5,7 @@
 
 #include "ClearCacheActivity.h"
 #include "SettingsListLayout.h"
+#include "system/UiLayout.h"
 
 #include <GfxRenderer.h>
 #include <HardwareSerial.h>
@@ -40,7 +41,7 @@ constexpr uint32_t kDisplayTaskStack = 8192;
 constexpr int kListItemHeight = SettingsListLayout::kRowHeight;
 constexpr int kActionButtonWidth = 180;
 constexpr int kActionButtonHeight = Button::height;
-constexpr int kActionButtonSideMargin = 20;
+constexpr int kActionButtonSideMargin = UiLayout::PAGE_INSET;
 constexpr int kActionButtonBottomMargin = 20;
 
 ButtonBounds actionButtonBounds(const int screenWidth, const int screenHeight) {
@@ -147,7 +148,7 @@ void ClearCacheActivity::render() {
                                                  "Network", "Daily Reading", "Statistics"};
     constexpr int rowH = kListItemHeight;
     const int listTop = SettingsListLayout::kHeaderContentTop;
-    const int left = 20;
+    const int left = UiLayout::PAGE_INSET;
     for (int i = 0; i < GROUP_COUNT; ++i) {
       const int y = listTop + i * rowH;
       const bool focused = i == selectedGroup;
@@ -157,7 +158,8 @@ void ClearCacheActivity::render() {
       const int font = systemFontId();
       const int textY = y + (rowH - renderer.text.getLineHeight(font)) / 2;
       renderer.text.render(font, left, textY, names[i], !focused, EpdFontFamily::REGULAR);
-      ReaderFontSettingsDraw::drawToggleCheckbox(renderer, pageWidth - 24, y, rowH, focused, selectedGroups[i]);
+      ReaderFontSettingsDraw::drawToggleCheckbox(renderer, pageWidth - UiLayout::PAGE_INSET, y, rowH, focused,
+                                                 selectedGroups[i]);
       if (i + 1 < GROUP_COUNT) {
         renderer.line.render(SettingsListLayout::kDividerInset, y + rowH - 1,
                              pageWidth - SettingsListLayout::kDividerInset, y + rowH - 1, true,

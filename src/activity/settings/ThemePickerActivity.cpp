@@ -944,7 +944,12 @@ void ThemePickerActivity::renderLayoutPicker() {
   const int width = renderer.getScreenWidth();
   const int availableHeight = std::max(1, renderer.getScreenHeight() - contentTop);
   const int sectionHeight = availableHeight / kLayoutsPerPage;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio's wider portrait viewport needs a wider layout sample; the old 150px cap made it look unnaturally thin.
+  const int previewWidth = width / 3;
+#else
   const int previewWidth = std::min(150, width / 3);
+#endif
   const int optionCount = layoutCount();
   const int pageStart = (layoutSelection_ / kLayoutsPerPage) * kLayoutsPerPage;
   for (int pageIndex = 0; pageIndex < kLayoutsPerPage; ++pageIndex) {

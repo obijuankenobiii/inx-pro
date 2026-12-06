@@ -41,7 +41,11 @@ namespace {
 constexpr int NTP_TIMEOUT_MS = 20000;
 constexpr int HTTP_TIMEOUT_MS = 8000;
 constexpr int TIMEZONE_ROW_HEIGHT = SettingsListLayout::kRowHeight;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int TIMEZONE_SIDE_MARGIN = 30;
+#else
 constexpr int TIMEZONE_SIDE_MARGIN = 20;
+#endif
 constexpr int TIMEZONE_BOTTOM_MARGIN = 44;
 constexpr int TIMEZONE_CARET_SIZE = 40;
 constexpr int TIMEZONE_KEYBOARD_CONTROL_HEIGHT = SettingsListLayout::kRowHeight;
@@ -332,8 +336,8 @@ void TimeSyncActivity::render() {
       renderer.text.render(systemFontId(), TIMEZONE_SIDE_MARGIN, textY, filteredTimezoneOptions[index].c_str(), true,
                            EpdFontFamily::REGULAR);
       if (index + 1 < last) {
-        renderer.line.render(SettingsListLayout::kDividerInset, y + TIMEZONE_ROW_HEIGHT - 1,
-                             renderer.getScreenWidth() - SettingsListLayout::kDividerInset,
+        renderer.line.render(TIMEZONE_SIDE_MARGIN, y + TIMEZONE_ROW_HEIGHT - 1,
+                             renderer.getScreenWidth() - TIMEZONE_SIDE_MARGIN,
                              y + TIMEZONE_ROW_HEIGHT - 1, true, LineRender::Style::Dotted);
       }
     }

@@ -107,6 +107,10 @@ class ReaderSetting {
   uint8_t btnRightAction = SystemSetting::BTN_ACTION_PAGE_NEXT;
   uint8_t btnLeftLongAction = SystemSetting::BTN_ACTION_CHAPTER_SKIP_PREVIOUS;
   uint8_t btnRightLongAction = SystemSetting::BTN_ACTION_CHAPTER_SKIP_NEXT;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  /** Metalio bezel AI button action while an EPUB reader is active. */
+  uint8_t btnAiAction = SystemSetting::BTN_ACTION_NONE;
+#endif
 
   /** Reader touch page-turn mode: 0 = swipe, 1 = tap. Tap preserves the existing default behavior. */
   static constexpr uint8_t PAGE_TURN_SWIPE = 0;

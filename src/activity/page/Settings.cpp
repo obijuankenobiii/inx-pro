@@ -130,6 +130,14 @@ std::vector<SettingInfo> buildSystemSettings() {
                                         SystemSetting::SHORT_PWRBTN::PAGE_REFRESH},
                                        GroupType::BUTTONS));
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  settings.push_back(SettingInfo::Enum("Ai Button", &SystemSetting::metalioAiButtonAction,
+                                       {"Home", "Back", "Toggle Light", "Refresh", "Dark Mode"},
+                                       {SystemSetting::METALIO_AI_BUTTON_HOME,
+                                        SystemSetting::METALIO_AI_BUTTON_BACK,
+                                        SystemSetting::METALIO_AI_BUTTON_TOGGLE_LIGHT,
+                                        SystemSetting::METALIO_AI_BUTTON_REFRESH,
+                                        SystemSetting::METALIO_AI_BUTTON_DARK_MODE},
+                                       GroupType::BUTTONS));
   settings.push_back(SettingInfo::Toggle("Haptic feedback", &SystemSetting::metalioHapticFeedback,
                                          GroupType::BUTTONS));
 #endif

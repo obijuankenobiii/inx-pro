@@ -22,6 +22,12 @@ constexpr int kRowHeight = UiLayout::LIST_ITEM_HEIGHT + 10 + kMetalioRowExtra;
 constexpr int kPageRowHeight = 100 + kMetalioRowExtra;
 constexpr int kCompactPageRowHeight = 92 + kMetalioRowExtra;
 constexpr int kDividerInset = UiLayout::PAGE_INSET;
+// Extra space between the Settings System/Reader/Presets tab strip and its list.
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kPanelTabToListGap = 30;
+#else
+constexpr int kPanelTabToListGap = 0;
+#endif
 constexpr int kHeaderToContentGap = 10;
 constexpr int kHeaderContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + UiLayout::PAGE_INSET +
                                   kHeaderToContentGap;

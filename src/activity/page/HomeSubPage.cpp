@@ -36,6 +36,7 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller);
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller, int spineIndex,
@@ -78,7 +79,7 @@ const char* emptyState(const HomeSubPage::Section section) {
 }
 
 constexpr int contentTop = 80;
-constexpr int contentBottom = 20;
+constexpr int contentBottom = UiLayout::PAGE_INSET;
 constexpr int bookGroupHeaderHeight = 42;
 constexpr int deleteSize = 40;
 constexpr int deleteHitPadding = 15;
@@ -101,8 +102,8 @@ int bookListRowHeight(const GfxRenderer& renderer) {
   const int subtitleFont = systemFontIdForPointSize(8);
   const int contentHeight = renderer.text.getLineHeight(titleFont) + listSubtitleGap +
                             renderer.text.getLineHeight(subtitleFont);
-  const int topPadding = std::max(0, 20 - renderer.text.getFontTopInset(titleFont));
-  const int bottomPadding = std::max(0, 20 - renderer.text.getGlyphBottomInset(subtitleFont, 'g'));
+  const int topPadding = std::max(0, UiLayout::PAGE_INSET - renderer.text.getFontTopInset(titleFont));
+  const int bottomPadding = std::max(0, UiLayout::PAGE_INSET - renderer.text.getGlyphBottomInset(subtitleFont, 'g'));
   return contentHeight + topPadding + bottomPadding;
 }
 
@@ -128,8 +129,9 @@ void renderNotesLoadingIndicator(const GfxRenderer& renderer) {
 }
 
 ButtonBounds openPageActionBounds(const GfxRenderer& renderer) {
-  return {renderer.getScreenWidth() - 20 - openPageActionSize,
-          renderer.getScreenHeight() - 20 - openPageActionSize, openPageActionSize, openPageActionSize};
+  return {renderer.getScreenWidth() - UiLayout::PAGE_INSET - openPageActionSize,
+          renderer.getScreenHeight() - UiLayout::PAGE_INSET - openPageActionSize, openPageActionSize,
+          openPageActionSize};
 }
 
 bool writeIndexString(FsFile& file, const std::string& value) {
@@ -153,7 +155,7 @@ ButtonBounds dictionaryLookupButtonBounds(const GfxRenderer& renderer) {
   const int font = systemFontId();
   const int width = Button::width(renderer, "Look up", font);
   const int y = renderer.getScreenHeight() - contentBottom - Button::height;
-  return {renderer.getScreenWidth() - 20 - width, y, width, Button::height};
+  return {renderer.getScreenWidth() - UiLayout::PAGE_INSET - width, y, width, Button::height};
 }
 
 ButtonBounds dictionaryChooseButtonBounds(const GfxRenderer& renderer) {
@@ -161,7 +163,7 @@ ButtonBounds dictionaryChooseButtonBounds(const GfxRenderer& renderer) {
   const int lookupWidth = Button::width(renderer, "Look up", font);
   const int chooseWidth = Button::width(renderer, "Choose", font);
   const int y = renderer.getScreenHeight() - contentBottom - Button::height;
-  const int lookupX = renderer.getScreenWidth() - 20 - lookupWidth;
+  const int lookupX = renderer.getScreenWidth() - UiLayout::PAGE_INSET - lookupWidth;
   return {lookupX - dictionaryLookupButtonGap - chooseWidth, y, chooseWidth, Button::height};
 }
 
@@ -603,7 +605,7 @@ void HomeSubPage::loop() {
           updateRequired = true;
           return;
         }
-        const int deleteX = renderer.getScreenWidth() - 20 - deleteSize;
+        const int deleteX = renderer.getScreenWidth() - UiLayout::PAGE_INSET - deleteSize;
         if (x >= deleteX - deleteHitPadding && x < deleteX + deleteSize + deleteHitPadding) {
           remove(index);
         } else if (row.favorite && !row.bookPath.empty()) {
@@ -1053,22 +1055,22 @@ void HomeSubPage::content() {
   const bool listWithSubtitle = bookList || favoriteList || dictionaryList;
   const bool noteList = !selectedBookPath_.empty();
   const int currentRowHeight = listWithSubtitle ? bookListRowHeight(renderer) : SettingsListLayout::kRowHeight;
-  constexpr int left = 20;
+  constexpr int left = UiLayout::PAGE_INSET;
   int y = listTop();
   for (int index = start; index < end; ++index) {
     const Row& row = rows[static_cast<size_t>(index)];
     if (bookList && !row.groupStart) continue;
     if (noteList && row.cachePath != selectedBookPath_) continue;
-    const int rightActionX = renderer.getScreenWidth() - 20 - deleteSize;
+    const int rightActionX = renderer.getScreenWidth() - UiLayout::PAGE_INSET - deleteSize;
     constexpr int caretSize = 30;
-    const int caretX = renderer.getScreenWidth() - 20 - caretSize;
+    const int caretX = renderer.getScreenWidth() - UiLayout::PAGE_INSET - caretSize;
     const int available = bookList ? caretX - left - 12 : rightActionX - left - 14;
     const char* textSource = (bookList || favoriteList) ? row.title.c_str() : row.label.c_str();
     const std::string text = renderer.text.truncate(font, textSource, std::max(40, available), EpdFontFamily::REGULAR);
     const int titleLineHeight = renderer.text.getLineHeight(font);
     const int subtitleFont = systemFontIdForPointSize(8);
     const int textY = listWithSubtitle
-                          ? y + std::max(0, 20 - renderer.text.getFontTopInset(font))
+                          ? y + std::max(0, UiLayout::PAGE_INSET - renderer.text.getFontTopInset(font))
                           : y + (currentRowHeight - titleLineHeight) / 2;
     renderer.text.render(font, left, textY, text.c_str(), true, EpdFontFamily::REGULAR);
     if (bookList) {
@@ -1121,7 +1123,7 @@ void HomeSubPage::content() {
 }
 
 void HomeSubPage::descriptionContent() {
-  constexpr int left = 20;
+  constexpr int left = UiLayout::PAGE_INSET;
   if (!descriptionAuthor_.empty()) {
     renderer.text.render(systemFontIdForPointSize(12), left, contentTop, descriptionAuthor_.c_str(), true,
                          EpdFontFamily::REGULAR);
@@ -1136,13 +1138,13 @@ void HomeSubPage::descriptionContent() {
 
   if (descriptionPage_ + 1 < static_cast<int>(descriptionPages_.size())) {
     constexpr int caretSize = 30;
-    renderer.bitmap.icon(LibraryFilterRight, renderer.getScreenWidth() - 20 - caretSize,
+    renderer.bitmap.icon(LibraryFilterRight, renderer.getScreenWidth() - UiLayout::PAGE_INSET - caretSize,
                          renderer.getScreenHeight() - contentBottom - caretSize, caretSize, caretSize);
   }
 }
 
 void HomeSubPage::dictionaryContent(const Row& row) {
-  constexpr int left = 20;
+  constexpr int left = UiLayout::PAGE_INSET;
   constexpr int top = contentTop;
   constexpr int bottom = contentBottom;
   const int width = renderer.getScreenWidth() - left * 2;
@@ -1262,7 +1264,7 @@ bool HomeSubPage::dictionaryLookupInput() {
 }
 
 void HomeSubPage::lookupContent() {
-  constexpr int left = 20;
+  constexpr int left = UiLayout::PAGE_INSET;
   constexpr int top = contentTop;
   constexpr int bottom = contentBottom;
   constexpr int buttonGap = 12;
@@ -1305,11 +1307,11 @@ void HomeSubPage::lookupContent() {
   if (lookupMaxScrollLine_ > 0) {
     lookupNextW_ = Button::width(renderer, "Next", buttonFont);
     lookupNextH_ = buttonH;
-    lookupNextX_ = renderer.getScreenWidth() - 20 - lookupNextW_;
+    lookupNextX_ = renderer.getScreenWidth() - UiLayout::PAGE_INSET - lookupNextW_;
     lookupNextY_ = saveY;
     lookupSaveX_ = lookupNextX_ - buttonGap - lookupSaveW_;
   } else {
-    lookupSaveX_ = renderer.getScreenWidth() - 20 - lookupSaveW_;
+    lookupSaveX_ = renderer.getScreenWidth() - UiLayout::PAGE_INSET - lookupSaveW_;
   }
 
   int usedHeight = 0;
@@ -1331,8 +1333,8 @@ void HomeSubPage::lookupContent() {
 
 void HomeSubPage::highlightContent(const Row& row) {
   const int font = systemFontId();
-  constexpr int left = 20;
-  constexpr int right = 20;
+  constexpr int left = UiLayout::PAGE_INSET;
+  constexpr int right = UiLayout::PAGE_INSET;
   const int width = renderer.getScreenWidth() - left - right;
   const int bottom = renderer.getScreenHeight() - contentBottom;
   const int lineHeight = renderer.text.getLineHeight(font);

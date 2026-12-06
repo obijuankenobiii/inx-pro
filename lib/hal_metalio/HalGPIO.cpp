@@ -3,6 +3,7 @@
 #include <BatteryMonitor.h>
 #include <BoardConfig.h>
 #include <MetalioEInk4PlusBoard.h>
+#include <MetalioPlusEpdBoard.h>
 #include <PowerManager.h>
 #include <Rtc.h>
 #include <Imu.h>
@@ -151,16 +152,14 @@ void HalGPIO::serviceTouchGestures() {
 
   // Metalio E-Ink4 Plus exposes its first bezel key through the FT6336U
   // outside-panel virtual-key coordinate (HOME, x~100/y~1600).  The SDK
-  // reports that as a home-key event rather than a normal touch contact.  Map
-  // it to the application's Back button so every activity receives the same
-  // press/release edges as the other devices.
+  // reports that as a home-key event rather than a normal touch contact.  The
+  // application dispatches this key through the Metalio-only Ai Button
+  // setting, so it must not also be injected as an unconditional Back edge.
   if (inputMgr.wasHomeKeyPressed()) {
-    touchPressedEvents |= (1u << BTN_BACK);
-    INX_SERIAL.printf("[%lu] [METALIO_PLUS][INPUT] bezel back pressed\n", millis());
+    INX_SERIAL.printf("[%lu] [METALIO_PLUS][INPUT] bezel Ai Button pressed\n", millis());
   }
   if (inputMgr.wasHomeKeyTapped()) {
-    touchReleasedEvents |= (1u << BTN_BACK);
-    INX_SERIAL.printf("[%lu] [METALIO_PLUS][INPUT] bezel back released\n", millis());
+    INX_SERIAL.printf("[%lu] [METALIO_PLUS][INPUT] bezel Ai Button released\n", millis());
   }
 
   if (!inputMgr.hasTouch() || !inputMgr.wasTouchReleased()) return;
@@ -204,16 +203,30 @@ bool HalGPIO::wasTouchTap(float& x, float& y) const {
   return touchGesture.wasTap(x, y);
 }
 unsigned long HalGPIO::lastTouchHeldMs() const { return inputMgr.lastTouchHeldMs(); }
+bool HalGPIO::wasHomeKeyTapped() const { return inputMgr.wasHomeKeyTapped(); }
 bool HalGPIO::touchSwipeStart(float& x, float& y) const {
   if (touchSwipeDirection == TouchSwipe::None) return false;
   x = touchSwipeStartNx; y = touchSwipeStartNy; return true;
 }
 void HalGPIO::injectOneShotPress(uint8_t) {}
-bool HalGPIO::isPressed(uint8_t i) const { return inputMgr.isPressed(i); }
-bool HalGPIO::wasPressed(uint8_t i) const { return inputMgr.wasPressed(i) || ((touchPressedEvents >> i) & 1); }
-bool HalGPIO::wasAnyPressed() const { return inputMgr.wasAnyPressed() || touchPressedEvents != 0; }
-bool HalGPIO::wasReleased(uint8_t i) const { return inputMgr.wasReleased(i) || ((touchReleasedEvents >> i) & 1); }
-bool HalGPIO::wasAnyReleased() const { return inputMgr.wasAnyReleased() || touchReleasedEvents != 0; }
+bool HalGPIO::isPressed(uint8_t i) const {
+  if (i == BTN_AI) return inputMgr.isHomeKeyDown();
+  return inputMgr.isPressed(i);
+}
+bool HalGPIO::wasPressed(uint8_t i) const {
+  if (i == BTN_AI) return inputMgr.wasHomeKeyPressed();
+  return inputMgr.wasPressed(i) || ((touchPressedEvents >> i) & 1);
+}
+bool HalGPIO::wasAnyPressed() const {
+  return inputMgr.wasAnyPressed() || inputMgr.wasHomeKeyPressed() || touchPressedEvents != 0;
+}
+bool HalGPIO::wasReleased(uint8_t i) const {
+  if (i == BTN_AI) return inputMgr.wasHomeKeyTapped();
+  return inputMgr.wasReleased(i) || ((touchReleasedEvents >> i) & 1);
+}
+bool HalGPIO::wasAnyReleased() const {
+  return inputMgr.wasAnyReleased() || inputMgr.wasHomeKeyTapped() || touchReleasedEvents != 0;
+}
 unsigned long HalGPIO::getHeldTime() const {
   // Metalio's buffered TCA9555 power sampler records its own press/release
   // timestamps while the shared InputManager duration fields belong to the
@@ -274,6 +287,10 @@ void HalGPIO::startDeepSleep() {
   // otherwise its last read can retrigger the shared interrupt during sleep
   // entry.
   inputMgr.endBufferedTouch();
+  // The raw Plus panel has no controller sleep command. Park the complete
+  // LCD_CAM/EPD bus after display.deepSleep() and before light sleep; XSTL
+  // alone is insufficient and allows the unpowered glass to drift gray.
+  freeink::metalioplus::holdPanelBusForSleep();
   if (sleepUntilMetalioPowerButton()) {
     INX_SERIAL.println("[METALIO_PLUS][SLEEP] short wake received; restarting runtime");
     esp_restart();

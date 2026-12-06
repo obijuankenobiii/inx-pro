@@ -33,7 +33,7 @@
 namespace {
 constexpr int kRowValueRightInset = 30;
 constexpr int kNavigationRightInset = 24;
-constexpr int kEmbeddedListTopExtra = 30;
+constexpr int kEmbeddedListTopExtra = 30 + SettingsListLayout::kPanelTabToListGap;
 constexpr int kPresetsOnlyListTopExtra = kEmbeddedListTopExtra - 5;
 constexpr int kPresetVisibleCount = 7;
 constexpr int kPresetListGap = 20;

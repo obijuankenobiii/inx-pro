@@ -8,9 +8,13 @@ class GfxRenderer;
 /** Shared left sidebar frame and simple text-list layout used by top-level pages. */
 class Sidebar final {
  public:
-  // Keep the text vertically centered, but give every sidebar item 10pt of
-  // additional breathing room above and below the shared list row.
+  // Keep the standard row as the base, then add the requested device-specific
+  // breathing room so the text remains vertically separated.
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr int rowHeight = UiLayout::LIST_ITEM_HEIGHT + 30;
+#else
   static constexpr int rowHeight = UiLayout::LIST_ITEM_HEIGHT + 20;
+#endif
 
   static int width(const GfxRenderer& renderer);
   static int listTop();

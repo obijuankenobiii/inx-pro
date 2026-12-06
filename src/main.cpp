@@ -607,6 +607,49 @@ bool handleGlobalPowerRefresh() {
   return true;
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool handleMetalioAiButton() {
+  if (!gpio.wasHomeKeyTapped()) return false;
+  // While reading, a configured Reader AI action is dispatched by the EPUB
+  // button bindings so it can use the complete Quick Actions list.  The
+  // system-level action remains the fallback when the reader mapping is None.
+  if (isBookReaderActivity(currentActivity) && READER_SETTINGS.btnAiAction != SystemSetting::BTN_ACTION_NONE) {
+    return false;
+  }
+
+  switch (SETTINGS.metalioAiButtonAction) {
+    case SystemSetting::METALIO_AI_BUTTON_HOME:
+      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Home\n", millis());
+      onGoToHome();
+      break;
+    case SystemSetting::METALIO_AI_BUTTON_BACK:
+      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Back\n", millis());
+      input.injectButtonEdge(MappedInputManager::Button::Back);
+      break;
+    case SystemSetting::METALIO_AI_BUTTON_TOGGLE_LIGHT:
+      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Toggle Light\n", millis());
+      frontlight_ui::toggle();
+      frontlight_ui::persist();
+      break;
+    case SystemSetting::METALIO_AI_BUTTON_REFRESH:
+      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Refresh\n", millis());
+      DeviceRuntime::refreshAfterPowerButton(display, renderer);
+      break;
+    case SystemSetting::METALIO_AI_BUTTON_DARK_MODE:
+      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Dark Mode\n", millis());
+      renderer.setDarkMode(!renderer.isDarkMode());
+      SETTINGS.darkMode = renderer.isDarkMode() ? 1 : 0;
+      SETTINGS.saveToFile();
+      renderer.invertScreen();
+      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+      break;
+    default:
+      break;
+  }
+  return true;
+}
+#endif
+
 /**
  * @brief Set up application.
  */
@@ -644,6 +687,12 @@ void loop() {
   syncStickyPowerButtonMode();
   gpio.update();
   logButtonEdges();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (handleMetalioAiButton()) {
+    delay(10);
+    return;
+  }
+#endif
 #if FREEINK_CAP_BLE_HID_HOST
   const bool bleActivity = pollBluetoothInput();
 #else
@@ -782,9 +831,7 @@ void loop() {
 
   DeviceRuntime::poll(gpio, display, renderer, enterDeepSleep);
 
-#if FREEINK_DEVICE_MURPHY_M4
-  display.serviceIdle();
-#elif FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS
   display.serviceIdle();
 #endif
 

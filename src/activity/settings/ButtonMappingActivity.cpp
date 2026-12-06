@@ -34,6 +34,9 @@ const char* previousButtonLabel() { return usesVerticalSideButtons() ? "Up" : "L
 const char* nextButtonLabel() { return usesVerticalSideButtons() ? "Down" : "Right"; }
 
 const char* buttonLabel(const int row) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (row == 5) return "Ai Button";
+#endif
   static const char* const kLabels[] = {previousButtonLabel(), "", nextButtonLabel(), "", "Power"};
   if (row < 0 || row >= 5) return "";
   if (row == 1) return usesVerticalSideButtons() ? "Up (Long)" : "Left (Long)";
@@ -63,9 +66,14 @@ std::vector<uint8_t> doubleTapActions() {
   return actions;
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kTapGridInset = 30;
+constexpr int kTapGridBottomPadding = 30;
+#else
 constexpr int kTapGridInset = 20;
-constexpr int kTapGridTopPadding = 10;
 constexpr int kTapGridBottomPadding = 20;
+#endif
+constexpr int kTapGridTopPadding = 10;
 constexpr int kTapGridGap = 0;
 constexpr int kTapGridDotSpacing = 4;
 int buttonMappingContentTop() {
@@ -350,6 +358,10 @@ uint8_t* ButtonMappingActivity::actionSlot(const int row) {
       return &READER_SETTINGS.btnRightLongAction;
     case kButtonStartRow + 4:
       return &READER_SETTINGS.btnPowerShortAction;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    case kButtonStartRow + 5:
+      return &READER_SETTINGS.btnAiAction;
+#endif
     default:
       return nullptr;
   }

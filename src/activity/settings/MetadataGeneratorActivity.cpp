@@ -23,8 +23,7 @@
 namespace {
 constexpr int kOptionCount = 12;
 constexpr int kRowHeight = SettingsListLayout::kRowHeight;
-constexpr int kButtonWidth = 180;
-constexpr int kButtonSideMargin = 20;
+constexpr int kButtonSideMargin = UiLayout::PAGE_INSET;
 constexpr int kButtonBottomMargin = 20;
 constexpr int kCardPadding = 20;
 constexpr const char* kOptionLabels[kOptionCount] = {
@@ -32,8 +31,11 @@ constexpr const char* kOptionLabels[kOptionCount] = {
     "Identifiers", "Title sort", "Author sort", "Description, dates, UUID + custom fields"};
 
 ButtonBounds actionBounds(const GfxRenderer& renderer) {
-  return {renderer.getScreenWidth() - kButtonSideMargin - kButtonWidth,
-          renderer.getScreenHeight() - kButtonBottomMargin - Button::height, kButtonWidth, Button::height};
+  const int font = systemFontId();
+  const int englishTextWidth = renderer.text.getUntranslatedWidth(font, "Generate");
+  const int buttonWidth = englishTextWidth + Button::horizontalPadding * 2 + UiLayout::PAGE_INSET;
+  return {renderer.getScreenWidth() - kButtonSideMargin - buttonWidth,
+          renderer.getScreenHeight() - kButtonBottomMargin - Button::height, buttonWidth, Button::height};
 }
 
 bool contains(const ButtonBounds& bounds, const int x, const int y) {
@@ -250,9 +252,10 @@ void MetadataGeneratorActivity::render() {
 
   if (state == READY) {
     const ButtonBounds bounds = actionBounds(renderer);
-    const int listSpace = std::max(kRowHeight, bounds.y - contentTop - 8);
+    const int listTop = SettingsListLayout::kHeaderContentTop;
+    const int listSpace = std::max(kRowHeight, bounds.y - listTop - 8);
     optionListRows = std::max(1, std::min(kOptionCount, listSpace / kRowHeight));
-    optionListTop = contentTop + std::max(0, (listSpace - optionListRows * kRowHeight) / 2);
+    optionListTop = listTop;
     scrollOffset = std::max(0, std::min(scrollOffset, kOptionCount - optionListRows));
     for (int row = 0; row < optionListRows && scrollOffset + row < kOptionCount; ++row) {
       const int index = scrollOffset + row;

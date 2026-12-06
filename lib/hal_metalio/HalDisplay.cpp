@@ -52,7 +52,22 @@ void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_
   display.displayBuffer(convertMode(mode));
 }
 void HalDisplay::displayBufferAsync(const RefreshMode mode) {
+  const unsigned long started = millis();
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] async-submit mode=%d\n", started, static_cast<int>(mode));
   display.displayBufferAsync(convertMode(mode));
+  asyncRefreshStartedAt = millis();
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] async-return mode=%d elapsed=%lu ms\n", millis(),
+                    static_cast<int>(mode), millis() - started);
+}
+
+void HalDisplay::serviceIdle() {
+  if (!display.isRefreshPending() || millis() - asyncRefreshStartedAt < 30 || display.refreshBusy()) return;
+  const unsigned long refreshAge = millis() - asyncRefreshStartedAt;
+  const unsigned long finishStartedAt = millis();
+  display.waitRefreshComplete();
+  INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] async-complete age=%lu ms finish=%lu ms total=%lu ms\n",
+                    millis(), refreshAge, static_cast<unsigned long>(millis() - finishStartedAt),
+                    static_cast<unsigned long>(millis() - asyncRefreshStartedAt));
 }
 bool HalDisplay::refreshBusy() { return display.refreshBusy(); }
 void HalDisplay::refreshDisplay(const RefreshMode mode, const bool turnOffScreen) {

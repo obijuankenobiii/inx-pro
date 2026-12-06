@@ -41,8 +41,9 @@ class ThumbnailList final {
   // 30pt of vertical breathing room around its thumbnail.
   static constexpr int metalioTopInset = 0;
   static constexpr int metalioBottomInset = 30;
-  static constexpr int thumbnailHeight = 152;
-  static constexpr int thumbnailWidth = 110;
+  // Add 20pt of cover height while retaining the existing cover aspect ratio.
+  static constexpr int thumbnailHeight = 172;
+  static constexpr int thumbnailWidth = 125;
   static constexpr int metalioItemVerticalPadding = 30;
   static constexpr int normalRowHeight = thumbnailHeight + metalioItemVerticalPadding * 2;
 #else

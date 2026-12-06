@@ -30,7 +30,6 @@ void readAndValidate(FsFile& file, uint8_t& member, uint8_t maxValue);
 ReaderSetting ReaderSetting::instance;
 
 namespace {
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 10;
 constexpr uint8_t READER_SETTINGS_LEGACY_VERSION = 1;
 constexpr uint8_t READER_SETTINGS_VERSION_2 = 2;
 constexpr uint8_t READER_SETTINGS_VERSION_2_COUNT = 38;
@@ -48,7 +47,15 @@ constexpr uint8_t READER_SETTINGS_VERSION_8 = 8;
 constexpr uint8_t READER_SETTINGS_VERSION_8_COUNT = 75;
 constexpr uint8_t READER_SETTINGS_VERSION_9 = 9;
 constexpr uint8_t READER_SETTINGS_VERSION_9_COUNT = 76;
-constexpr uint8_t READER_SETTINGS_COUNT = 77;
+constexpr uint8_t READER_SETTINGS_VERSION_10 = 10;
+constexpr uint8_t READER_SETTINGS_VERSION_10_COUNT = 77;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = 11;
+constexpr uint8_t READER_SETTINGS_COUNT = 78;
+#else
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = 10;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_10_COUNT;
+#endif
 constexpr uint8_t READER_SETTINGS_LEGACY_COUNT = 35;
 constexpr char READER_SETTINGS_FILE[] = "/.system/reader_settings.bin";
 constexpr char READER_FONT_FAMILY_FILE[] = "/.system/reader_font_family.txt";
@@ -182,6 +189,9 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
   hashPod(hash, settings.disableHighlight);
   hashPod(hash, settings.disableSwipeHighlight);
   hashPod(hash, settings.seamlessChapters);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  hashPod(hash, settings.btnAiAction);
+#endif
   return hash;
 }
 }
@@ -281,6 +291,9 @@ bool ReaderSetting::saveToFile() const {
   serialization::writePod(outputFile, disableHighlight);
   serialization::writePod(outputFile, disableSwipeHighlight);
   serialization::writePod(outputFile, seamlessChapters);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  serialization::writePod(outputFile, btnAiAction);
+#endif
 
   outputFile.close();
 
@@ -331,7 +344,9 @@ bool ReaderSetting::loadFromFile() {
                                                                                                                                ? READER_SETTINGS_VERSION_8_COUNT
                                                                                                                                : (version == READER_SETTINGS_VERSION_9
                                                                                                                                       ? READER_SETTINGS_VERSION_9_COUNT
-                                                                                                                                      : READER_SETTINGS_COUNT))))))));
+                                                                                                                                      : (version == READER_SETTINGS_VERSION_10
+                                                                                                                                             ? READER_SETTINGS_VERSION_10_COUNT
+                                                                                                                                             : READER_SETTINGS_COUNT)))))))));
   if (fileSettingsCount != expectedSettingsCount) {
     INX_SERIAL.printf("[%lu] [CPR] Deserialization failed: Expected %u settings, found %u\n", millis(),
                       expectedSettingsCount, fileSettingsCount);
@@ -345,6 +360,9 @@ bool ReaderSetting::loadFromFile() {
   disableHighlight = 0;
   disableSwipeHighlight = 0;
   seamlessChapters = 1;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  btnAiAction = SystemSetting::BTN_ACTION_NONE;
+#endif
 
   do {
     readAndValidate(inputFile, statusBar, SystemSetting::STATUS_BAR_MODE_COUNT);
@@ -602,7 +620,7 @@ bool ReaderSetting::loadFromFile() {
       if (disableHighlight > 1) disableHighlight = 0;
       ++settingsRead;
     }
-    if (version >= READER_SETTINGS_FILE_VERSION && settingsRead < fileSettingsCount) {
+    if (version >= READER_SETTINGS_VERSION_10 && settingsRead < fileSettingsCount) {
       serialization::readPod(inputFile, disableSwipeHighlight);
       if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
       ++settingsRead;
@@ -612,6 +630,12 @@ bool ReaderSetting::loadFromFile() {
       if (seamlessChapters > 1) seamlessChapters = 1;
       ++settingsRead;
     }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (version >= READER_SETTINGS_FILE_VERSION && settingsRead < fileSettingsCount) {
+      readAndValidate(inputFile, btnAiAction, SystemSetting::READER_BUTTON_ACTION_COUNT);
+      ++settingsRead;
+    }
+#endif
 
   } while (false);
 
@@ -651,6 +675,11 @@ bool ReaderSetting::loadFromFile() {
   if (disableHighlight > 1) disableHighlight = 0;
   if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
   if (seamlessChapters > 1) seamlessChapters = 1;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (btnAiAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
+    btnAiAction = SystemSetting::BTN_ACTION_NONE;
+  }
+#endif
   if (doubleTapAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
     doubleTapAction = SystemSetting::BTN_ACTION_NONE;
   }

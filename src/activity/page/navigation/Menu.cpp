@@ -228,6 +228,10 @@ void Menu::drawBattery(const GfxRenderer& renderer) const {
 }
 
 void Menu::drawHeaderStatus(const int rightMargin) const {
+  // The status cluster belongs to the Home header only. Main pages keep their
+  // existing navigation controls, but do not show the Home-only battery,
+  // clock, or Bluetooth icons.
+  if (!name() || std::strcmp(name(), "Home") != 0) return;
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
   if (isLightDrawerOpen()) return;
 #endif
@@ -263,6 +267,7 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
 }
 
 int Menu::headerStatusLeft(const int rightMargin) const {
+  if (!name() || std::strcmp(name(), "Home") != 0) return menuRenderer.getScreenWidth() - rightMargin;
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
   if (isLightDrawerOpen()) return menuRenderer.getScreenWidth() - rightMargin;
 #endif

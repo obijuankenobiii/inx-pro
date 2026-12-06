@@ -52,7 +52,7 @@ constexpr uint8_t kSelectorModeSetting = 0;
 constexpr uint8_t kSelectorModeSleepImage = 1;
 constexpr const char* kSleepImageRefreshValue = "__refresh";
 constexpr int kActionRowGap = 0;
-constexpr int kActionRowPadding = 20;
+constexpr int kActionRowPadding = UiLayout::PAGE_INSET;
 constexpr int kActionCaretSize = 30;
 constexpr int kActionCaretGap = 8;
 

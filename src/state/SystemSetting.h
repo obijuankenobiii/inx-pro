@@ -352,6 +352,18 @@ class SystemSetting {
     X4PRO_HOME_DOUBLE_TAP_COUNT
   };
 
+  /** Metalio Plus bezel AI/Home button action. */
+  enum METALIO_AI_BUTTON_ACTION {
+    // Keep Back at zero: this setting reuses the legacy X4 home-button slot,
+    // whose existing default is zero on devices that already have settings.
+    METALIO_AI_BUTTON_BACK = 0,
+    METALIO_AI_BUTTON_HOME = 1,
+    METALIO_AI_BUTTON_TOGGLE_LIGHT = 2,
+    METALIO_AI_BUTTON_REFRESH = 3,
+    METALIO_AI_BUTTON_DARK_MODE = 4,
+    METALIO_AI_BUTTON_ACTION_COUNT
+  };
+
   uint8_t sleepScreen = LIGHT;
   uint8_t sleepScreenCoverMode = FIT;
   /** Sleep image quality for the sleep-screen image renderer. */
@@ -436,6 +448,10 @@ class SystemSetting {
   uint8_t bootSetting = RECENT_PAGE;
   uint8_t x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
   uint8_t x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  /** The Metalio bezel HOME/AI button; stored in the legacy X4 button slot. */
+  uint8_t metalioAiButtonAction = METALIO_AI_BUTTON_BACK;
+#endif
   /** Metalio Plus button vibration feedback; enabled by default. */
   uint8_t metalioHapticFeedback = 1;
 

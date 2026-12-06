@@ -27,18 +27,21 @@ void drawLightGraySelection(const GfxRenderer& renderer, const int x, const int 
 
 }
 
-PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const int contentTop) {
+PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const int contentTop,
+                          const int rowHeightOverride) {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   constexpr int margin = 30;
-  constexpr int width = 330;
+  constexpr int width = 420;
 #else
   constexpr int margin = 20;
   constexpr int width = 300;
 #endif
+  const int row = rowHeightOverride > 0
+                      ? rowHeightOverride
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr int row = UiLayout::LIST_ITEM_HEIGHT + 20;
+                      : UiLayout::LIST_ITEM_HEIGHT + 20;
 #else
-  constexpr int row = UiLayout::LIST_ITEM_HEIGHT;
+                      : UiLayout::LIST_ITEM_HEIGHT;
 #endif
   const int boxWidth = std::min(renderer.getScreenWidth() - margin * 2, width);
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS

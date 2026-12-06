@@ -18,7 +18,8 @@ int standardCellHeight(const int cellWidth, const int) {
 
 ThumbLayout standardThumbLayout() {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr int topGap = -60;
+  // Move the 2x2 grid 20pt farther below the library header on Metalio.
+  constexpr int topGap = -30;
 #else
   constexpr int topGap = -5;
 #endif

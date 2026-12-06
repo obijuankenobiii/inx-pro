@@ -25,8 +25,20 @@ constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kBottomMargin = 44;
 constexpr int kScrollCaretSize = 40;
 constexpr int kValueColumnRight = 30;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kMetalioMaxItemsPerPage = 9;
+#endif
 int pageBodyTop() {
   return SettingsListLayout::kHeaderContentTop;
+}
+
+int itemsPerPage(const GfxRenderer& renderer, const int bodyTop) {
+  const int calculated = std::max(1, (renderer.getScreenHeight() - kBottomMargin - bodyTop) / kRowH + 1);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return std::min(calculated, kMetalioMaxItemsPerPage);
+#else
+  return calculated;
+#endif
 }
 
 ButtonBounds scrollCaretBounds(const GfxRenderer& renderer) {
@@ -102,7 +114,7 @@ void QuickActionsSettingsActivity::loop() {
   const int bodyTop = pageBodyTop();
 
 
-  const int visibleRows = std::max(1, (renderer.getScreenHeight() - kBottomMargin - bodyTop) / kRowH + 1);
+  const int visibleRows = itemsPerPage(renderer, bodyTop);
   const int maxScroll = std::max(0, total - visibleRows);
 
   if (mappedInput.hasTouch()) {
@@ -194,7 +206,7 @@ void QuickActionsSettingsActivity::render() {
 
   const int listBottom = screenH - kBottomMargin;
 
-  const int visibleRows = std::max(1, (listBottom - bodyTop) / kRowH + 1);
+  const int visibleRows = itemsPerPage(renderer, bodyTop);
   if (selectedIndex_ < scrollOffset_) {
     scrollOffset_ = selectedIndex_;
   } else if (selectedIndex_ >= scrollOffset_ + visibleRows) {

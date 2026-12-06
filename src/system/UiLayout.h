@@ -25,7 +25,7 @@ constexpr int PAGE_INSET = 20;
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr int ICON_SIZE = 40;
 #else
-constexpr int ICON_SIZE = 40;
+constexpr int ICON_SIZE = 30;
 #endif
 
 constexpr int LIST_ITEM_HEIGHT = 66;

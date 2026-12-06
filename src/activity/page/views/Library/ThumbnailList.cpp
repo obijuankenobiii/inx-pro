@@ -132,7 +132,7 @@ void ThumbnailList::setPage(const int value) { page = std::max(0, std::min(value
 
 int ThumbnailList::top() const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return navigation::Menu::height - 10 + metalioTopInset;
+  return navigation::Menu::height - 20 + metalioTopInset;
 #else
   return navigation::Menu::height - 10;
 #endif

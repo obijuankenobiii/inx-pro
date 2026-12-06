@@ -37,6 +37,8 @@ class HalGPIO {
   bool wasTouchActivity() const;
   bool wasTouchTap(float& nx, float& ny) const;
   unsigned long lastTouchHeldMs() const;
+  /** One-shot release edge for Metalio's bezel HOME/AI key. */
+  bool wasHomeKeyTapped() const;
 
   enum class TouchSwipe : uint8_t { None, Up, Down, Left, Right };
   TouchSwipe touchSwipe() const { return touchSwipeDirection; }
@@ -58,7 +60,7 @@ class HalGPIO {
   bool getTemperatureAndHumidity(float& outTempC, float& outHumidityPct) const;
 
   static constexpr uint8_t BTN_BACK = 0, BTN_CONFIRM = 1, BTN_LEFT = 2, BTN_RIGHT = 3;
-  static constexpr uint8_t BTN_UP = 4, BTN_DOWN = 5, BTN_POWER = 6;
+  static constexpr uint8_t BTN_UP = 4, BTN_DOWN = 5, BTN_POWER = 6, BTN_AI = 7;
 
  private:
   InputManager inputMgr;

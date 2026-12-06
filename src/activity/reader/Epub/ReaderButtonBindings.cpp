@@ -147,6 +147,12 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
                    READER_SETTINGS.btnRightLongAction)) {
     return true;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (handleButton(act, MappedInputManager::Button::Ai, aiState_, READER_SETTINGS.btnAiAction,
+                   READER_SETTINGS.btnAiAction)) {
+    return true;
+  }
+#endif
   return false;
 }
 
@@ -183,6 +189,7 @@ bool ReaderButtonBindings::handleButton(EpubActivity& act, const MappedInputMana
 void ReaderButtonBindings::reset() {
   upState_ = PressState{};
   downState_ = PressState{};
+  aiState_ = PressState{};
   pendingDoubleTap_ = false;
   pendingDoubleTapAction_ = SystemSetting::BTN_ACTION_NONE;
   pendingDoubleTapZone_ = 0;

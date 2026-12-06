@@ -83,7 +83,7 @@ int lightBrightnessLabelY() {
 
 int lightBrightnessY() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return 220;
+  return 240;
 #else
   return kLightBrightnessY;
 #endif
@@ -99,7 +99,7 @@ int lightTemperatureLabelY() {
 
 int lightTemperatureY() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return 400;
+  return 420;
 #else
   return kLightTemperatureY;
 #endif

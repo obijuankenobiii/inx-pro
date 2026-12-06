@@ -13,7 +13,7 @@ class GfxRenderer;
 
 class MappedInputManager {
  public:
-  enum class Button { Back, Confirm, Left, Right, Up, Down, Power, PageBack, PageForward };
+  enum class Button { Back, Confirm, Left, Right, Up, Down, Power, Ai, PageBack, PageForward };
   enum class MotionGesture : uint8_t { None, Previous, Next };
 
   struct Labels {

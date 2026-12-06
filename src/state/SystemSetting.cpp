@@ -235,7 +235,11 @@ uint32_t settingsHash(const SystemSetting& settings) {
   hashPod(hash, settings.hideMenuClock);
   hashPod(hash, settings.disableStatistics);
   hashPod(hash, settings.systemFontFamily);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  hashPod(hash, settings.metalioAiButtonAction);
+#else
   hashPod(hash, settings.x4proHomeButton);
+#endif
   hashPod(hash, settings.x4proHomeDoubleTap);
   hashPod(hash, settings.metalioHapticFeedback);
   return hash;
@@ -366,7 +370,11 @@ bool SystemSetting::saveToFile() const {
   serialization::writePod(outputFile, exitAnimation);
   serialization::writePod(outputFile, disableStatistics);
   serialization::writePod(outputFile, systemFontFamily);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  serialization::writePod(outputFile, metalioAiButtonAction);
+#else
   serialization::writePod(outputFile, x4proHomeButton);
+#endif
   serialization::writePod(outputFile, x4proHomeDoubleTap);
   serialization::writePod(outputFile, metalioHapticFeedback);
 
@@ -628,8 +636,15 @@ bool SystemSetting::loadFromFile() {
       ++settingsRead;
     }
     if (settingsRead < fileSettingsCount) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      serialization::readPod(inputFile, metalioAiButtonAction);
+      if (metalioAiButtonAction >= METALIO_AI_BUTTON_ACTION_COUNT) {
+        metalioAiButtonAction = METALIO_AI_BUTTON_BACK;
+      }
+#else
       serialization::readPod(inputFile, x4proHomeButton);
       if (x4proHomeButton >= X4PRO_HOME_BUTTON_COUNT) x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
+#endif
       ++settingsRead;
     }
     if (settingsRead < fileSettingsCount) {
@@ -654,7 +669,13 @@ bool SystemSetting::loadFromFile() {
   if (hiddenMenu > 1) hiddenMenu = 0;
   if (exitAnimation > 1) exitAnimation = 1;
   if (disableStatistics > 1) disableStatistics = 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (metalioAiButtonAction >= METALIO_AI_BUTTON_ACTION_COUNT) {
+    metalioAiButtonAction = METALIO_AI_BUTTON_BACK;
+  }
+#else
   if (x4proHomeButton >= X4PRO_HOME_BUTTON_COUNT) x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
+#endif
   if (x4proHomeDoubleTap >= X4PRO_HOME_DOUBLE_TAP_COUNT) {
     x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
   }

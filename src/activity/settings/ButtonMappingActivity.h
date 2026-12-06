@@ -25,7 +25,11 @@ class ButtonMappingActivity final : public ActivityWithSubactivity {
   void loop() override;
 
  private:
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr int kButtonCount = 6;
+#else
   static constexpr int kButtonCount = 5;
+#endif
   static constexpr int kGestureCount = 3;
   static constexpr int kMainRowCount = 6;
   static constexpr int kQuickActionRow = 0;
