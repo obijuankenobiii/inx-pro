@@ -6,6 +6,7 @@
 #include "Home.h"
 
 #include <GfxRenderer.h>
+#include <BoardConfig.h>
 #include <SDCardManager.h>
 #include <esp_heap_caps.h>
 #include <esp_task_wdt.h>
@@ -41,6 +42,15 @@ extern void onGoToHeatmapReport(HomeTheme::HeatmapView view);
 namespace {
 
 constexpr unsigned long longPressMs = 500;
+
+// Metalio keeps destination-sized image caches, so deferring their decode
+// causes a second full-panel refresh after navigation for no useful gain.
+constexpr bool kMetalioImmediateImageDecode =
+#if FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+    true;
+#else
+    false;
+#endif
 
 void logHomeHeap(const char* phase) {
 #if defined(ARDUINO_ARCH_ESP32)
@@ -101,7 +111,7 @@ void Home::onEnter() {
   flowIndex = 0;
   widgetLayout.invalidateFavorites();
   carouselThumbnailsPreloaded = false;
-  deferThumbnailDecode_ = true;
+  deferThumbnailDecode_ = !kMetalioImmediateImageDecode;
   thumbnailWarmupPending_ = false;
   popupBook = -1;
   favoritePopupOpen = false;

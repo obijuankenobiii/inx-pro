@@ -73,7 +73,7 @@ constexpr unsigned long bookmarkHoldMs = 1000;
 constexpr unsigned long wordSelectionHoldMs = 300;
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
-constexpr int kInitialProgressivePages = 300;
+constexpr int kInitialProgressivePages = 2000;
 constexpr bool kReaderHighQualityFastLut = true;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
@@ -478,6 +478,30 @@ void EpubActivity::initialSectionBuildTaskLoop() {
 }
 
 void EpubActivity::serviceInitialSectionBuild() {
+  if (!firstPagePresented_) return;
+
+  if (initialSectionBuildDeferred_) {
+    initialSectionBuildDeferred_ = false;
+#ifdef SIMULATOR
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter background build started after first page\n", millis());
+#else
+    initialSectionBuildStopRequested_ = false;
+    initialSectionBuildFinished_ = false;
+    const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
+    const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(
+        &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 8192, this, 1,
+        &initialSectionBuildTask_, workerCore, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (taskResult != pdPASS) {
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter task create failed after first page\n", millis());
+      while (section && section->progressiveActive()) section->pumpProgressive(4);
+    } else {
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter background build started after first page core=%d\n",
+                        millis(), static_cast<int>(workerCore));
+    }
+#endif
+    return;
+  }
+
 #ifdef SIMULATOR
   if (!section || !section->progressiveActive()) return;
   if (static_cast<int32_t>(millis() - initialSectionBuildPauseUntil_) < 0) return;
@@ -497,6 +521,7 @@ void EpubActivity::serviceInitialSectionBuild() {
 }
 
 void EpubActivity::stopInitialSectionBuild() {
+  initialSectionBuildDeferred_ = false;
   if (!initialSectionBuildTask_) return;
   initialSectionBuildStopRequested_ = true;
   while (!initialSectionBuildFinished_) {
@@ -548,23 +573,14 @@ bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int 
 
   initialSectionBuildStopRequested_ = false;
   initialSectionBuildFinished_ = false;
-  const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
+  initialSectionBuildDeferred_ = true;
 #ifdef SIMULATOR
-  INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter cooperative build core=simulator\n", millis());
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter progressive ready; deferring background build until first page\n",
+                    millis());
   return true;
 #else
-  const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(
-      &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 8192, this, 1,
-      &initialSectionBuildTask_, workerCore, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (taskResult != pdPASS) {
-    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter task create failed spine=%d\n", millis(), spineIndex);
-    while (section->progressiveActive()) section->pumpProgressive(4);
-    return !section->progressiveActive();
-  }
-
-  INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter progressive spine=%d available=%u target=%d core=%d build=%lu ms\n",
-                    millis(), spineIndex, static_cast<unsigned>(section->pageCount), targetPages,
-                    static_cast<int>(workerCore), millis() - start);
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter progressive ready spine=%d available=%u target=%d build=%lu ms\n",
+                    millis(), spineIndex, static_cast<unsigned>(section->pageCount), targetPages, millis() - start);
   return true;
 #endif
 }
@@ -1080,6 +1096,21 @@ void EpubActivity::updateExternalState() {
                        true, false);
 }
 
+void EpubActivity::servicePostOpenState() {
+  if (!postOpenStatePending_ || !firstPagePresented_ || !epub) {
+    return;
+  }
+
+  // These writes are bookkeeping only.  Do them after the first page has
+  // already been submitted so SD latency cannot delay the initial reader
+  // display or make a tap appear unresponsive.
+  postOpenStatePending_ = false;
+  const unsigned long start = millis();
+  updateExternalState();
+  BOOK_STATE.setReading(epub->getPath(), true, epub->getTitle());
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] post-open state persisted elapsed=%lu ms\n", millis(), millis() - start);
+}
+
 /**
  * @brief Fast path for books that were opened before
  */
@@ -1190,6 +1221,7 @@ void EpubActivity::onEnter() {
   deferredCoverPending_ = false;
   deferredCoverRunning_ = false;
   firstPagePresented_ = false;
+  postOpenStatePending_ = false;
   readerSuggestionAvailable_ = false;
   readerSuggestionPath_.clear();
   readerSuggestionTitle_.clear();
@@ -1206,8 +1238,9 @@ void EpubActivity::onEnter() {
 
   bookProgress.reset(new BookProgress(epub->getCachePath()));
 
-  BookState::Book bookState;
-  const bool isTracked = BOOK_STATE.findBook(epub->getPath(), bookState);
+  // ReaderActivity already performed this lookup to decide whether to show
+  // its opening feedback. Repeating the SD read here delays the first page.
+  const bool isTracked = !openingFeedbackDisplayed_;
   bool hasProgress = bookProgress->exists();
   const bool useFastPath = (epub->isLoaded() || epub->hasMetadataCache()) && isTracked && hasProgress;
 
@@ -1223,10 +1256,9 @@ void EpubActivity::onEnter() {
     }
   }
 
-  updateExternalState();
-  BOOK_STATE.setReading(epub->getPath(), true, epub->getTitle());
   bookmarks_.load(*epub);
   initStats();
+  postOpenStatePending_ = true;
 
   updateRequired = true;
   lastAutoPageTurnTime = millis();
@@ -1996,8 +2028,10 @@ void EpubActivity::onExit() {
     if (section) {
       float spineProgress = static_cast<float>(section->currentPage) / static_cast<float>(section->pageCount);
       float bookProgressValue = epub->calculateProgress(currentSpineIndex, spineProgress);
+      // The book is already in the recent list. Do not rehydrate book.bin
+      // while leaving the reader; that metadata read blocks the Home screen.
       RECENT_BOOKS.addBook(epub->getPath(), epub->getCachePath(), epub->getTitle(), epub->getAuthor(),
-                           bookProgressValue);
+                           bookProgressValue, true, false);
 
       saveProgress(currentSpineIndex, section->currentPage, section->pageCount, false);
     }
@@ -2383,7 +2417,6 @@ void EpubActivity::loop() {
       return;
     }
     pauseReadingStats();
-    vTaskDelay(pdMS_TO_TICKS(100));
     onGoBack();
     return;
   }
@@ -2391,6 +2424,7 @@ void EpubActivity::loop() {
   if (updateRequired) {
     updateRequired = false;
     renderScreen();
+    servicePostOpenState();
     return;
   }
 
@@ -3271,6 +3305,12 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
   lastGoodPageNumber_ = section->currentPage;
   chapterRecoveryAttempted_ = false;
   scheduleIdlePreparedPage();
+  if (initialSectionBuildDeferred_ && section->progressiveActive()) {
+    if (section->closeProgressiveFile()) {
+      initialSectionBuildPauseUntil_ = millis() + 50;
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter file handoff closed after first page\n", millis());
+    }
+  }
   firstPagePresented_ = true;
 }
 

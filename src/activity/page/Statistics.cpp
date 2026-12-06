@@ -974,12 +974,12 @@ void Statistics::loadIndexedBooks() {
   for (LibraryIndex::Book& book : indexedBooks_) {
     if (book.type != LibraryIndex::Book::Type::BOOK) continue;
 
-    const std::string cachePath = epubCachePathForBookPath(book.path);
+    const std::string cachePath = epubCachePathForBookPath(LibraryIndex::toStdString(book.path));
     const std::string thumbnailPath = thumbnailPathForBookCache(cachePath);
     const auto metadata = std::find_if(
         bookListMetadata_.begin(), bookListMetadata_.end(), [&book, &thumbnailPath](const BookListMetadata& item) {
           if (!thumbnailPath.empty() && item.thumbnailPath == thumbnailPath) return true;
-          return !book.title.empty() && item.title == book.title;
+          return !book.title.empty() && item.title == LibraryIndex::toStdString(book.title);
         });
     if (metadata != bookListMetadata_.end()) {
       book.progressPercent = metadata->progressPercent;
@@ -1475,14 +1475,15 @@ bool Statistics::handleBooksInput() {
     const int bookCount = static_cast<int>(indexedBooks_.size());
     if (index >= 0 && index < bookCount && rowY >= contentTop &&
         rowY + rowHeight <= contentBottom) {
-      const std::string cachePath = epubCachePathForBookPath(indexedBooks_[static_cast<size_t>(index)].path);
+      const std::string cachePath = epubCachePathForBookPath(
+          LibraryIndex::toStdString(indexedBooks_[static_cast<size_t>(index)].path));
       auto existing = std::find_if(allBooksStats.begin(), allBooksStats.end(), [&cachePath](const BookReadingStats& book) {
         return book.path == cachePath;
       });
       if (existing == allBooksStats.end()) {
         BookReadingStats loaded;
         loaded.path = cachePath;
-        loaded.title = indexedBooks_[static_cast<size_t>(index)].title;
+            loaded.title = LibraryIndex::toStdString(indexedBooks_[static_cast<size_t>(index)].title);
         allBooksStats.push_back(std::move(loaded));
         loadedBookStatsFlags_.push_back(0);
         selectedBookIndex_ = static_cast<int>(allBooksStats.size()) - 1;
@@ -2666,9 +2667,10 @@ void Statistics::renderBooksView(const int contentTop, const int contentBottom) 
 
     const LibraryIndex::Book& indexedBook = indexedBooks_[static_cast<size_t>(index)];
     BookListMetadata indexedMetadata;
-    indexedMetadata.title = indexedBook.title.empty() ? "Untitled" : indexedBook.title;
-    indexedMetadata.description = indexedBook.folder;
-    indexedMetadata.thumbnailPath = thumbnailPathForBookCache(epubCachePathForBookPath(indexedBook.path));
+    indexedMetadata.title = indexedBook.title.empty() ? "Untitled" : LibraryIndex::toStdString(indexedBook.title);
+    indexedMetadata.description = LibraryIndex::toStdString(indexedBook.folder);
+    indexedMetadata.thumbnailPath = thumbnailPathForBookCache(
+        epubCachePathForBookPath(LibraryIndex::toStdString(indexedBook.path)));
     indexedMetadata.progressPercent = indexedBook.progressPercent;
 
 

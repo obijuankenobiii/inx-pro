@@ -38,9 +38,14 @@ class ScreenComponents {
   static bool pageHeaderBackButtonHit(int x, int y);
 
   /** Draws a transient curved back-gesture guide anchored at the touch origin. */
-  static constexpr int BATTERY_ICON_WIDTH = 28;
-  static constexpr int BATTERY_ICON_HEIGHT = 14;
-  static constexpr int BATTERY_TEXT_GAP = 5;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr int BATTERY_ICON_WIDTH = 60;
+  static constexpr int BATTERY_ICON_HEIGHT = 26;
+#else
+  static constexpr int BATTERY_ICON_WIDTH = 40;
+  static constexpr int BATTERY_ICON_HEIGHT = 20;
+#endif
+  static constexpr int BATTERY_TEXT_GAP = 0;
   static constexpr int BATTERY_ICON_TOP_OFFSET = 8;
   static constexpr int BATTERY_RIGHT_MARGIN = 20;
 

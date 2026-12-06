@@ -7,7 +7,12 @@ namespace library {
 
 namespace {
 int standardCellHeight(const int cellWidth, const int) {
-  return std::max(40, (cellWidth * 3) / 2);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int kMetalioHeightExtra = 20;
+#else
+  constexpr int kMetalioHeightExtra = 0;
+#endif
+  return std::max(40, (cellWidth * 3) / 2 + kMetalioHeightExtra);
 }
 }
 

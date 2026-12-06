@@ -155,6 +155,8 @@ class Section {
                                    float wordSpacing, bool extraParagraphSpacing, uint8_t paragraphAlignment,
                                    uint16_t viewportWidth, uint16_t viewportHeight, bool hyphenationEnabled,
                                    bool respectCssParagraphIndent, bool bionicReadingEnabled, bool skipImages = false);
+  /** Flushes and closes the active progressive file for the first-page handoff. */
+  bool closeProgressiveFile();
   /** Advances the background build for at most budgetMs. */
   bool pumpProgressive(uint32_t budgetMs = 1);
   bool progressiveActive() const { return progressiveActive_; }

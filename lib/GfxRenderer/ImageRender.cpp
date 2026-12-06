@@ -30,7 +30,8 @@ uint8_t cacheCropAnchor(const float value) {
 }
 
 bool isBookThumbnailPath(const std::string& path) {
-  if (path.find("/.metadata/epub/") == std::string::npos && path.find("/.metadata/xtc/") == std::string::npos) {
+  if (path.find("/.metadata/epub/") == std::string::npos && path.find("/.metadata/xtc/") == std::string::npos &&
+      path.find("/.metadata/pdf/") == std::string::npos) {
     return false;
   }
   const size_t slash = path.find_last_of('/');
@@ -49,6 +50,16 @@ bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, co
   if ((targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Library &&
        targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Widgets) ||
       !isBookThumbnailPath(path)) {
+    return false;
+  }
+
+  // A source/book cache is not a ready-to-draw widget cache: converting it to
+  // the requested widget rectangle walks the entire source and target image.
+  // Home intentionally renders its first frame with image decoding deferred.
+  // Do not turn that deferred pass back into a synchronous resize here. An
+  // exact widget cache still renders above in ImageDisplayCache::renderIfAvailable;
+  // only cache misses wait for the existing follow-up pass.
+  if (renderer.shouldDeferImageDecode()) {
     return false;
   }
 

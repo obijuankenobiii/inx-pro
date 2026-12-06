@@ -21,15 +21,16 @@ namespace library {
 namespace {
 
 std::string bookTitle(const LibraryIndex::Book& book) {
-  std::string title = book.title;
+  std::string title = LibraryIndex::toStdString(book.title);
   if (title.empty()) {
-    const size_t slash = book.path.find_last_of('/');
+    const std::string path = LibraryIndex::toStdString(book.path);
+    const size_t slash = path.find_last_of('/');
     const size_t start = slash == std::string::npos ? 0 : slash + 1;
-    const size_t dot = book.path.find_last_of('.');
-    const size_t end = dot == std::string::npos || dot < start ? book.path.size() : dot;
-    title = book.path.substr(start, end - start);
+    const size_t dot = path.find_last_of('.');
+    const size_t end = dot == std::string::npos || dot < start ? path.size() : dot;
+    title = path.substr(start, end - start);
   }
-  return book.author.empty() ? title : book.author + " - " + title;
+  return book.author.empty() ? title : LibraryIndex::toStdString(book.author) + " - " + title;
 }
 
 bool isPdf(const std::string& path) {
@@ -125,7 +126,9 @@ void List::render() const {
     const bool favorite = isFavorite && isFavorite(item);
     const uint8_t* icon = item.type == LibraryIndex::Book::Type::FOLDER
                               ? Folder
-                              : (isPdf(item.path) ? Pdf24 : (isTxt(item.path) ? Txt24 : BookSmall));
+                              : (isPdf(LibraryIndex::toStdString(item.path))
+                                     ? Pdf24
+                                     : (isTxt(LibraryIndex::toStdString(item.path)) ? Txt24 : BookSmall));
     renderer.bitmap.icon(icon, sideMargin, y + (currentRowHeight - 24) / 2, 24, 24);
     constexpr int favoriteSize = 24;
     const int textX = sideMargin + 34;

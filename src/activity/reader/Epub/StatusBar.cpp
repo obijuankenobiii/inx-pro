@@ -288,12 +288,9 @@ void StatusBar::renderSection(int position, int sectionStart, int sectionCenter,
     case StatusBarItem::BATTERY_ICON_WITH_PERCENT: {
       int xPos;
       if (position == STATUS_BAR_RIGHT) {
-        xPos = getRightAlignedX(batteryPercentStr.c_str()) -
-               ScreenComponents::BATTERY_ICON_WIDTH - ScreenComponents::BATTERY_TEXT_GAP + 5;
+        xPos = sectionStart + sectionWidth - ScreenComponents::BATTERY_ICON_WIDTH - 5;
       } else if (position == STATUS_BAR_MIDDLE) {
-        const int groupWidth = ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP +
-                               m_renderer.text.getWidth(systemFontIdForPointSize(8), batteryPercentStr.c_str());
-        xPos = sectionCenter - groupWidth / 2;
+        xPos = sectionCenter - ScreenComponents::BATTERY_ICON_WIDTH / 2;
       } else {
         xPos = sectionStart + 5;
       }

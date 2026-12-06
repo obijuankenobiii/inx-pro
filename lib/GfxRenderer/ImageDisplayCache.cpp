@@ -37,11 +37,11 @@ constexpr uint8_t kWidgetCacheContentVersion = 3;
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 // Metalio has ample PSRAM but its SD-backed row-by-row cache path is costly on
-// the 1216x684 panel. Promote library cache entries once, then render their
-// packed rows from PSRAM on subsequent passes.
-constexpr bool kPreferRamLibraryCache = true;
+// the 1216x684 panel. Promote library and Home-widget cache entries once, then
+// render their packed rows from PSRAM on subsequent passes.
+constexpr bool kPreferRamDisplayCache = true;
 #else
-constexpr bool kPreferRamLibraryCache = false;
+constexpr bool kPreferRamDisplayCache = false;
 #endif
 
 
@@ -49,7 +49,7 @@ constexpr bool kPreferRamLibraryCache = false;
 constexpr size_t kSourceSizeCacheSlots = 64;
 
 std::string bookMetadataFolder(const std::string& sourcePath) {
-  constexpr const char* kMetadataRoots[] = {"/.metadata/epub/", "/.metadata/xtc/"};
+  constexpr const char* kMetadataRoots[] = {"/.metadata/epub/", "/.metadata/xtc/", "/.metadata/pdf/"};
   for (const char* root : kMetadataRoots) {
     const size_t rootStart = sourcePath.find(root);
     if (rootStart == std::string::npos) continue;
@@ -117,6 +117,60 @@ struct VisibleRect {
   int sourceOffsetX = 0;
   int sourceOffsetY = 0;
 };
+
+uint32_t fnv1aAdd(uint32_t hash, uint8_t byte);
+uint32_t fnv1aAddUint32(uint32_t hash, uint32_t value);
+
+uint32_t fixedWidgetCacheKey(const std::string& sourcePath, const int width, const int height,
+                             const VisibleRect& visible, const ImageDisplayCacheOptions& options,
+                             const bool combined) {
+  // Keep the filename deterministic without stat'ing the source image. The
+  // source path is included because one metadata folder can contain both
+  // thumb.* and cover.* files, while the geometry/options distinguish each
+  // widget slot and display plane.
+  uint32_t hash = 2166136261u;
+  for (const char c : sourcePath) hash = fnv1aAdd(hash, static_cast<uint8_t>(c));
+  hash = fnv1aAddUint32(hash, static_cast<uint32_t>(width));
+  hash = fnv1aAddUint32(hash, static_cast<uint32_t>(height));
+  hash = fnv1aAddUint32(hash, static_cast<uint32_t>(visible.sourceOffsetX));
+  hash = fnv1aAddUint32(hash, static_cast<uint32_t>(visible.sourceOffsetY));
+  hash = fnv1aAddUint32(hash, static_cast<uint32_t>(visible.width));
+  hash = fnv1aAddUint32(hash, static_cast<uint32_t>(visible.height));
+  hash = fnv1aAdd(hash, options.cropToFill ? 1 : 0);
+  hash = fnv1aAdd(hash, options.cropAnchor);
+  hash = fnv1aAdd(hash, options.cropAnchorY);
+  hash = fnv1aAdd(hash, static_cast<uint8_t>(options.mode));
+  hash = fnv1aAdd(hash, options.renderPlane);
+  hash = fnv1aAdd(hash, static_cast<uint8_t>(options.roundedOutside));
+  hash = fnv1aAdd(hash, options.cacheVariant);
+  hash = fnv1aAdd(hash, options.quality ? 1 : 0);
+  hash = fnv1aAdd(hash, combined ? 1 : 0);
+  hash = fnv1aAdd(hash, kWidgetCacheContentVersion);
+  return hash;
+}
+
+std::string fixedWidgetCachePath(const std::string& sourcePath, const int width, const int height,
+                                 const VisibleRect& visible, const ImageDisplayCacheOptions& options,
+                                 const bool combined) {
+  if (options.cacheNamespace != ImageDisplayCacheNamespace::Widgets || sourcePath.empty()) return "";
+  const std::string folder = bookMetadataFolder(sourcePath);
+  if (folder.empty()) return "";
+
+  const uint32_t key = fixedWidgetCacheKey(sourcePath, width, height, visible, options, combined);
+  char filename[32];
+  snprintf(filename, sizeof(filename), "widget-%08lx.%s", static_cast<unsigned long>(key),
+           combined ? "irdc2" : "irdc");
+  return folder + "/" + filename;
+}
+
+bool isWidgetCachePath(const std::string& cachePath) {
+  if (cachePath.find("/.system/cache/widgets/") != std::string::npos) return true;
+  const size_t slash = cachePath.find_last_of('/');
+  if (slash == std::string::npos) return false;
+  const std::string filename = cachePath.substr(slash + 1);
+  return filename.compare(0, 7, "widget-") == 0 &&
+         (filename.find(".irdc") != std::string::npos);
+}
 
 struct AsyncCacheJob {
   std::string cachePath;
@@ -832,6 +886,10 @@ std::string ImageDisplayCache::pathFor(GfxRenderer& renderer, const std::string&
   if (!fixedPath.empty()) {
     return fixedPath;
   }
+  const std::string fixedWidgetPath = fixedWidgetCachePath(sourcePath, width, height, visible, options, false);
+  if (!fixedWidgetPath.empty()) {
+    return fixedWidgetPath;
+  }
   const uint32_t hash = cacheHash(sourcePath, width, height, visible, options);
   char name[48];
   const char* group = options.cacheNamespace == ImageDisplayCacheNamespace::Library
@@ -863,6 +921,13 @@ std::string ImageDisplayCache::legacyPathFor(GfxRenderer& renderer, const std::s
   if (!visibleBounds(renderer, x, y, width, height, visible)) {
     return "";
   }
+  if (options.roundedOutside != BitmapRender::RoundedOutside::None && options.cacheVariant == 0) {
+    ImageDisplayCacheOptions unroundedOptions = options;
+    unroundedOptions.roundedOutside = BitmapRender::RoundedOutside::None;
+    const std::string fixedWidgetPath =
+        fixedWidgetCachePath(sourcePath, width, height, visible, unroundedOptions, false);
+    if (!fixedWidgetPath.empty() && cachePathAvailable(fixedWidgetPath)) return fixedWidgetPath;
+  }
   const uint32_t hash = legacyCacheHash(sourcePath, width, height, visible, options);
   char name[48];
   snprintf(name, sizeof(name), "/%02lx/%08lx.irdc", static_cast<unsigned long>((hash >> 24) & 0xFF),
@@ -880,6 +945,10 @@ std::string ImageDisplayCache::pathForCombined(GfxRenderer& renderer, const std:
   const std::string fixedPath = fixedBookCachePath(sourcePath, options, true);
   if (!fixedPath.empty()) {
     return fixedPath;
+  }
+  const std::string fixedWidgetPath = fixedWidgetCachePath(sourcePath, width, height, visible, options, true);
+  if (!fixedWidgetPath.empty()) {
+    return fixedWidgetPath;
   }
   const uint32_t hash = cacheHashCombined(sourcePath, width, height, visible, options);
   char name[48];
@@ -912,6 +981,13 @@ std::string ImageDisplayCache::legacyPathForCombined(GfxRenderer& renderer, cons
   if (!visibleBounds(renderer, x, y, width, height, visible)) {
     return "";
   }
+  if (options.roundedOutside != BitmapRender::RoundedOutside::None && options.cacheVariant == 0) {
+    ImageDisplayCacheOptions unroundedOptions = options;
+    unroundedOptions.roundedOutside = BitmapRender::RoundedOutside::None;
+    const std::string fixedWidgetPath =
+        fixedWidgetCachePath(sourcePath, width, height, visible, unroundedOptions, true);
+    if (!fixedWidgetPath.empty() && cachePathAvailable(fixedWidgetPath)) return fixedWidgetPath;
+  }
   const uint32_t hash = cacheHashCombined(sourcePath, width, height, visible, options);
   char name[48];
   snprintf(name, sizeof(name), "/%02lx/%08lx.irdc2", static_cast<unsigned long>((hash >> 24) & 0xFF),
@@ -932,6 +1008,14 @@ bool ImageDisplayCache::renderIfAvailable(GfxRenderer& renderer, const std::stri
   if (requestedPath.empty()) {
     return false;
   }
+  const unsigned long startedAt = micros();
+  const bool traceWidgetCache = options.cacheNamespace == ImageDisplayCacheNamespace::Widgets;
+  const auto reportWidgetCache = [&](const char* source, const std::string& cachePath) {
+    if (traceWidgetCache) {
+      INX_SERIAL.printf("[%lu] [IDC][WIDGETS] source=%s cache=%s elapsed=%luus\n", millis(), source,
+                        cachePath.c_str(), micros() - startedAt);
+    }
+  };
 
   const auto renderAndApplyRoundedMask = [&]() {
     if (options.roundedOutside != BitmapRender::RoundedOutside::None) {
@@ -941,25 +1025,38 @@ bool ImageDisplayCache::renderIfAvailable(GfxRenderer& renderer, const std::stri
   };
 
   if (drawRamCache(renderer, requestedPath, visible)) {
+    reportWidgetCache("ram", requestedPath);
     return renderAndApplyRoundedMask();
   }
-  const bool preferRamCache = kPreferRamLibraryCache && options.cacheNamespace == ImageDisplayCacheNamespace::Library;
+  const bool preferRamCache =
+      kPreferRamDisplayCache &&
+      (options.cacheNamespace == ImageDisplayCacheNamespace::Library ||
+       options.cacheNamespace == ImageDisplayCacheNamespace::Widgets);
   if (preferRamCache && loadSdCacheIntoRam(requestedPath, visible, options) &&
       drawRamCache(renderer, requestedPath, visible)) {
+    reportWidgetCache("sd-to-ram", requestedPath);
     return renderAndApplyRoundedMask();
   }
-  if (renderSdCacheDirect(renderer, requestedPath, visible)) return renderAndApplyRoundedMask();
+  if (renderSdCacheDirect(renderer, requestedPath, visible)) {
+    reportWidgetCache("sd", requestedPath);
+    return renderAndApplyRoundedMask();
+  }
 
   const std::string legacyPath = legacyPathFor(renderer, sourcePath, x, y, width, height, options);
   if (!legacyPath.empty() && legacyPath != requestedPath) {
     if (drawRamCache(renderer, legacyPath, visible)) {
+      reportWidgetCache("legacy-ram", legacyPath);
       return renderAndApplyRoundedMask();
     }
     if (preferRamCache && loadSdCacheIntoRam(legacyPath, visible, options) &&
         drawRamCache(renderer, legacyPath, visible)) {
+      reportWidgetCache("legacy-sd-to-ram", legacyPath);
       return renderAndApplyRoundedMask();
     }
-    if (renderSdCacheDirect(renderer, legacyPath, visible)) return renderAndApplyRoundedMask();
+    if (renderSdCacheDirect(renderer, legacyPath, visible)) {
+      reportWidgetCache("legacy-sd", legacyPath);
+      return renderAndApplyRoundedMask();
+    }
   }
   return false;
 }
@@ -1755,14 +1852,14 @@ bool ImageDisplayCache::storeAsync(GfxRenderer& renderer, const std::string& sou
   putRamCache(cachePath, header, packedRows);
 
   if (xQueueSend(gAsyncCacheQueue, &job, 0) != pdTRUE) {
-    if (cachePath.find("/.system/cache/widgets/") != std::string::npos) {
+    if (isWidgetCachePath(cachePath)) {
       INX_SERIAL.printf("[%lu] [IDC][WIDGETS] queue full path=%s\n", millis(), cachePath.c_str());
     }
     freeCacheRows(packedRows);
     delete job;
     return false;
   }
-  if (cachePath.find("/.system/cache/widgets/") != std::string::npos) {
+  if (isWidgetCachePath(cachePath)) {
     INX_SERIAL.printf("[%lu] [IDC][WIDGETS] queued path=%s\n", millis(), cachePath.c_str());
   }
   return true;
@@ -1799,7 +1896,7 @@ void ImageDisplayCache::flushDeferredWrites(const uint8_t maximumJobs) {
       return;
     }
     const bool written = writePackedCacheFile(*job);
-    if (job->cachePath.find("/.system/cache/widgets/") != std::string::npos) {
+    if (isWidgetCachePath(job->cachePath)) {
       INX_SERIAL.printf("[%lu] [IDC][WIDGETS] flush path=%s written=%d\n", millis(), job->cachePath.c_str(),
                         written ? 1 : 0);
     }

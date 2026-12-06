@@ -656,6 +656,15 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   return true;
 }
 
+bool Section::closeProgressiveFile() {
+  if (!progressiveActive_ || progressiveFilePath_.empty()) return false;
+  if (!file) return true;
+  EpubImagePrefetch::IoLock ioLock;
+  file.sync();
+  file.close();
+  return true;
+}
+
 bool Section::pumpProgressive(const uint32_t budgetMs) {
   if (!progressiveActive_ || !progressiveParser_ || progressiveSourcePath_.empty()) return false;
 
@@ -694,6 +703,16 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
 
 
   if (budgetMs == 0) return pageCount > 0;
+
+  if (!file) {
+    EpubImagePrefetch::IoLock ioLock;
+    file = SdMan.open(progressiveFilePath_.c_str(), O_RDWR);
+    if (!file || !file.seek(file.size())) {
+      INX_SERIAL.printf("[%lu] [SCT] progressive file reopen failed spine=%d path=%s\n", millis(), spineIndex,
+                        progressiveFilePath_.c_str());
+      return fail();
+    }
+  }
 
   if (!progressiveXml_) {
     size_t expectedBytes = 0;
@@ -831,8 +850,13 @@ Page* Section::loadPage(const int pageIndex) {
     }
   }
 
-  if (!file && !SdMan.openFileForRead("SCT", filePath, file)) {
-    return nullptr;
+  if (!file) {
+    if (progressive) {
+      file = SdMan.open(progressiveFilePath_.c_str(), O_RDWR);
+      if (!file || !file.seek(file.size())) return nullptr;
+    } else if (!SdMan.openFileForRead("SCT", filePath, file)) {
+      return nullptr;
+    }
   }
 
   uint32_t pagePos = 0;

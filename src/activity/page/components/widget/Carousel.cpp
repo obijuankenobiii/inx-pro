@@ -117,6 +117,8 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
                  const int height, const int font, const float cropAnchorX = 0.5f, const bool cropToFill = true,
                  const HomeTheme::CarouselShadowStyle shadowStyle = HomeTheme::CarouselShadowStyle::None,
                  const bool uniformFrame = false) {
+  // The first Home frame may use an already-generated display cache. ImageRender
+  // will draw cache hits immediately and only defer a source decode on a miss.
   const std::string path = usableThumbnailPath(book);
   CoverBounds background{x, y, width, height};
   if (!path.empty() && !cropToFill && !uniformFrame) {

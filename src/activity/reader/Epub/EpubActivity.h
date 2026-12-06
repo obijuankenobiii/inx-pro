@@ -101,6 +101,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   TaskHandle_t initialSectionBuildTask_ = nullptr;
   volatile bool initialSectionBuildStopRequested_ = false;
   volatile bool initialSectionBuildFinished_ = false;
+  bool initialSectionBuildDeferred_ = false;
   unsigned long initialSectionBuildNextPumpAt_ = 0;
   volatile unsigned long initialSectionBuildPauseUntil_ = 0;
   unsigned long lastLayoutBusyLogAt_ = 0;
@@ -114,6 +115,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool deferredCoverPending_ = false;
   bool deferredCoverRunning_ = false;
   bool firstPagePresented_ = false;
+  bool postOpenStatePending_ = false;
   std::unique_ptr<BookProgress> bookProgress = nullptr;
   std::unique_ptr<StatusBar> statusBar = nullptr;
   int currentSpineIndex = 0;
@@ -205,6 +207,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   void stopNextChapterPrefetch();
   void pauseNextChapterPrefetchForPageTurn();
   void serviceDeferredCoverGeneration();
+  void servicePostOpenState();
   void stopDeferredCoverGeneration();
   void generateDeferredCoverAsset();
 

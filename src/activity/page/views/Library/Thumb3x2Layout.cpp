@@ -15,7 +15,8 @@ constexpr int kMetalioThumbnailHeightExtra = 20;
 constexpr int kThreeByTwoCellWidthExtra = 0;
 #else
 constexpr int kMetalioThumbnailHeightExtra = 0;
-constexpr int kThreeByTwoCellWidthExtra = 10;
+// Keep the grid inside the shared 20pt page inset on non-Metalio devices.
+constexpr int kThreeByTwoCellWidthExtra = 0;
 #endif
 // Two title lines sit below the cover in this layout. This is deliberately
 // not clamped to fullHeight: the last row may continue below the viewport.

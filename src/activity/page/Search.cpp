@@ -209,9 +209,9 @@ void Search::loop() {
         if (keyboard.consumeGo() && !results.empty()) {
           const LibraryIndex::Book& result = results.front();
           if (result.type == LibraryIndex::Book::Type::FOLDER) {
-            onGoToLibrary(result.path);
+            onGoToLibrary(LibraryIndex::toStdString(result.path));
           } else {
-            onSelectBook(result.path);
+            onSelectBook(LibraryIndex::toStdString(result.path));
           }
         }
         return;
@@ -227,9 +227,9 @@ void Search::loop() {
             rowY + resultHeight() <= last) {
           const LibraryIndex::Book& result = results[static_cast<size_t>(row)];
           if (result.type == LibraryIndex::Book::Type::FOLDER) {
-            onGoToLibrary(result.path);
+            onGoToLibrary(LibraryIndex::toStdString(result.path));
           } else {
-            onSelectBook(result.path);
+            onSelectBook(LibraryIndex::toStdString(result.path));
           }
           return;
         }

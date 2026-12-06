@@ -44,7 +44,7 @@ class Menu {
                                            ? UiLayout::PAGE_INSET
                                            : (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 10 : 15;
   static constexpr int bottomSize = 70;
-  static constexpr int searchCircleSize = bottomSize + 10;
+  static constexpr int searchCircleSize = FREEINK_DEVICE_METALIO_EINK4_PLUS ? bottomSize + 10 : bottomSize;
   static constexpr int bottomHeight = bottomSize + bottomPadding;
   static constexpr int height = topPadding + iconSize + bottomPadding;
 

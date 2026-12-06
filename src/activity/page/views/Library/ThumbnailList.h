@@ -41,8 +41,8 @@ class ThumbnailList final {
   // 30pt of vertical breathing room around its thumbnail.
   static constexpr int metalioTopInset = 0;
   static constexpr int metalioBottomInset = 30;
-  static constexpr int thumbnailHeight = 100;
-  static constexpr int thumbnailWidth = 72;
+  static constexpr int thumbnailHeight = 152;
+  static constexpr int thumbnailWidth = 110;
   static constexpr int metalioItemVerticalPadding = 30;
   static constexpr int normalRowHeight = thumbnailHeight + metalioItemVerticalPadding * 2;
 #else
@@ -51,7 +51,11 @@ class ThumbnailList final {
   static constexpr int thumbnailHeight = 104;
 #endif
   static constexpr int sideMargin = UiLayout::PAGE_INSET;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr int textGap = 30;
+#else
   static constexpr int textGap = 14;
+#endif
   static constexpr int caretSize = 30;
 
   GfxRenderer& renderer;

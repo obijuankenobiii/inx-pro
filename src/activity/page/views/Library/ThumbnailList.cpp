@@ -39,10 +39,11 @@ std::string lower(std::string value) {
 }
 
 std::string folderFor(const LibraryIndex::Book& book) {
-  std::string folder = book.folder;
+  std::string folder = LibraryIndex::toStdString(book.folder);
   if (folder.empty()) {
-    const size_t slash = book.path.find_last_of('/');
-    folder = slash == std::string::npos || slash == 0 ? "/" : book.path.substr(0, slash);
+    const std::string path = LibraryIndex::toStdString(book.path);
+    const size_t slash = path.find_last_of('/');
+    folder = slash == std::string::npos || slash == 0 ? "/" : path.substr(0, slash);
   }
   if (folder.empty() || folder == "/" || folder == "Root") return "Library";
   while (!folder.empty() && folder.front() == '/') folder.erase(folder.begin());
@@ -148,7 +149,12 @@ int ThumbnailList::bottomInset() const {
 
 int ThumbnailList::rowHeight() const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return normalRowHeight;
+  const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
+  // Keep the larger covers, but use the available portrait height so five rows
+  // remain on the page when they fit. The 30pt spacing is the preferred size;
+  // it is reduced only when needed to avoid unnecessarily spilling the fifth row.
+  const int fiveRowHeight = available / 5;
+  return std::max(thumbnailHeight + 10, std::min(normalRowHeight, fiveRowHeight));
 #else
   if (SETTINGS.hiddenMenu == 0) return normalRowHeight;
   const int available = std::max(1, renderer.getScreenHeight() - top() - UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT);
@@ -214,20 +220,22 @@ std::string ThumbnailList::titleFor(const LibraryIndex::Book& book) {
   if (book.type == LibraryIndex::Book::Type::FOLDER) {
 
 
-    if (book.hasMetadata && !book.title.empty()) return book.title;
-    if (book.path == "/" || book.path.empty()) return "Library";
-    const size_t end = book.path.find_last_not_of('/');
+    if (book.hasMetadata && !book.title.empty()) return LibraryIndex::toStdString(book.title);
+    const std::string path = LibraryIndex::toStdString(book.path);
+    if (path == "/" || path.empty()) return "Library";
+    const size_t end = path.find_last_not_of('/');
     if (end == std::string::npos) return "Library";
-    const size_t slash = book.path.find_last_of('/', end);
+    const size_t slash = path.find_last_of('/', end);
     const size_t start = slash == std::string::npos ? 0 : slash + 1;
-    return book.path.substr(start, end - start + 1);
+    return path.substr(start, end - start + 1);
   }
-  if (!book.title.empty()) return book.title;
-  const size_t slash = book.path.find_last_of('/');
+  if (!book.title.empty()) return LibraryIndex::toStdString(book.title);
+  const std::string path = LibraryIndex::toStdString(book.path);
+  const size_t slash = path.find_last_of('/');
   const size_t start = slash == std::string::npos ? 0 : slash + 1;
-  const size_t dot = book.path.find_last_of('.');
-  const size_t end = dot == std::string::npos || dot < start ? book.path.size() : dot;
-  return book.path.substr(start, end - start);
+  const size_t dot = path.find_last_of('.');
+  const size_t end = dot == std::string::npos || dot < start ? path.size() : dot;
+  return path.substr(start, end - start);
 }
 
 std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) const {
@@ -236,37 +244,38 @@ std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) cons
     if (!custom.empty()) return custom;
   }
 
-  const auto cached = resolvedThumbnailPaths_.find(book.path);
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  const auto cached = resolvedThumbnailPaths_.find(bookPath);
   if (cached != resolvedThumbnailPaths_.end()) return cached->second;
 
   std::string resolved;
   if (book.type == LibraryIndex::Book::Type::FOLDER) {
     if (!book.thumbnailPath.empty()) {
-      resolved = book.thumbnailPath;
+      resolved = LibraryIndex::toStdString(book.thumbnailPath);
     } else {
-      resolved = folderImagePath(book.path);
+      resolved = folderImagePath(bookPath);
       if (resolved.empty() && !book.firstBookPath.empty()) {
-        resolved = metadataImagePath(book.firstBookPath);
+        resolved = metadataImagePath(LibraryIndex::toStdString(book.firstBookPath));
       }
     }
 
     if (resolved.empty()) {
-      const std::string prefix = book.path == "/" ? "/" : book.path + "/";
+      const std::string prefix = bookPath == "/" ? "/" : bookPath + "/";
       for (const LibraryIndex::Book& child : books) {
         if (child.type != LibraryIndex::Book::Type::BOOK ||
             child.path.compare(0, prefix.size(), prefix) != 0) {
           continue;
         }
-        resolved = metadataImagePath(child.path);
+        resolved = metadataImagePath(LibraryIndex::toStdString(child.path));
         break;
       }
     }
   } else if (!book.thumbnailPath.empty()) {
-    resolved = book.thumbnailPath;
+    resolved = LibraryIndex::toStdString(book.thumbnailPath);
   } else {
-    resolved = metadataImagePath(book.path);
+    resolved = metadataImagePath(bookPath);
   }
-  if (!resolved.empty()) resolvedThumbnailPaths_[book.path] = resolved;
+  if (!resolved.empty()) resolvedThumbnailPaths_[bookPath] = resolved;
   return resolved;
 }
 

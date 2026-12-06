@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <BitmapRender.h>
 #include <GfxRenderer.h>
+#include <BoardConfig.h>
 #include <SDCardManager.h>
 #include <Epub/BookMetadataCache.h>
 #include <esp_heap_caps.h>
@@ -60,6 +61,15 @@ extern void openBookDetails(const std::string& bookPath, const std::string& cach
 
 namespace {
 std::map<std::string, int> gLibraryPage;
+
+// Metalio keeps destination-sized image caches, so deferring their decode
+// causes a second full-panel refresh after navigation for no useful gain.
+constexpr bool kMetalioImmediateImageDecode =
+#if FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+    true;
+#else
+    false;
+#endif
 
 constexpr int kFilterCategoryCount = 5;
 constexpr int kFilterMenuRowCount = kFilterCategoryCount + 1;
@@ -239,7 +249,8 @@ const LibraryIndex::Book* singleBookInFolder(const std::string& folder,
   const std::string prefix = folder == "/" ? "/" : folder + "/";
   const LibraryIndex::Book* result = nullptr;
   for (const LibraryIndex::Book& book : books) {
-    if (book.type != LibraryIndex::Book::Type::BOOK || book.path.compare(0, prefix.size(), prefix) != 0) {
+    if (book.type != LibraryIndex::Book::Type::BOOK ||
+        LibraryIndex::toStdString(book.path).compare(0, prefix.size(), prefix) != 0) {
       continue;
     }
     if (result != nullptr) return nullptr;
@@ -458,9 +469,9 @@ void Library::onEnter() {
   filterOpen = false;
   controlModalOpen = false;
   controlTab = ControlTab::View;
-  listThumbDeferImageDecode_ = view == View::ListThumb;
+  listThumbDeferImageDecode_ = view == View::ListThumb && !kMetalioImmediateImageDecode;
   listThumbWarmupPending_ = false;
-  thumbDeferImageDecode_ = view == View::Thumb || view == View::Thumb3x2;
+  thumbDeferImageDecode_ = (view == View::Thumb || view == View::Thumb3x2) && !kMetalioImmediateImageDecode;
   thumbWarmupPending_ = false;
   popupBook = -1;
   folderDeleteConfirm = false;
@@ -595,7 +606,7 @@ void Library::load() {
       const int groupSize = static_cast<int>(group.second.size());
       for (size_t index = 0; index < group.second.size(); ++index) {
         LibraryIndex::Book& book = group.second[index];
-        const auto order = pluginOrderByPath_.find(cleanPath(book.path));
+        const auto order = pluginOrderByPath_.find(cleanPath(LibraryIndex::toStdString(book.path)));
         const int position = order != pluginOrderByPath_.end() && order->second > 0
                                  ? order->second
                                  : static_cast<int>(index) + 1;
@@ -643,7 +654,7 @@ void Library::load() {
         folder.folder = "/";
         folder.bookCount = static_cast<uint16_t>(std::min<uint32_t>(group.count, 65535));
         folder.hasMetadata = true;
-        metadataKeyByGroup_[folder.path] = group.key;
+      metadataKeyByGroup_[LibraryIndex::toStdString(folder.path)] = group.key;
         items.push_back(std::move(folder));
       }
     } else {
@@ -658,7 +669,7 @@ void Library::load() {
           book.path = cleanPath(std::move(entry.path));
           book.title = std::move(entry.title);
           book.author = std::move(entry.author);
-          book.folder = parent(book.path);
+          book.folder = parent(LibraryIndex::toStdString(book.path));
           if (metadataKind_ == MetadataIndex::Kind::Series) {
             const std::string position = entry.order.empty() ? std::to_string(i + 1)
                                                              : formatSeriesPosition(entry.order);
@@ -686,7 +697,7 @@ void Library::load() {
 
     items.erase(std::remove_if(items.begin(), items.end(), [&matchingPaths](const LibraryIndex::Book& item) {
                   return item.type != LibraryIndex::Book::Type::BOOK ||
-                         matchingPaths.find(cleanPath(item.path)) == matchingPaths.end();
+                         matchingPaths.find(cleanPath(LibraryIndex::toStdString(item.path))) == matchingPaths.end();
                 }),
                 items.end());
     books.clear();
@@ -719,8 +730,8 @@ void Library::load() {
 
       for (const auto& item : books) {
         if (item.type == LibraryIndex::Book::Type::BOOK) {
-          if (parent(item.path) == path) items.push_back(item);
-        } else if (isChild(item.path, path)) {
+          if (parent(LibraryIndex::toStdString(item.path)) == path) items.push_back(item);
+        } else if (isChild(LibraryIndex::toStdString(item.path), path)) {
           items.push_back(item);
         }
       }
@@ -734,14 +745,14 @@ void Library::load() {
     }
     items.erase(std::remove_if(items.begin(), items.end(), [&finishedPaths](const LibraryIndex::Book& item) {
                   return item.type == LibraryIndex::Book::Type::BOOK &&
-                         finishedPaths.find(cleanPath(item.path)) != finishedPaths.end();
+                         finishedPaths.find(cleanPath(LibraryIndex::toStdString(item.path))) != finishedPaths.end();
                 }),
                 items.end());
   }
 
   if (titleFilters_.any()) {
     items.erase(std::remove_if(items.begin(), items.end(), [this](const LibraryIndex::Book& item) {
-                  const char initial = firstLetter(item.title);
+                  const char initial = firstLetter(LibraryIndex::toStdString(item.title));
                   return initial < 'A' || initial > 'Z' || !titleFilters_.test(initial - 'A');
                 }),
                 items.end());
@@ -751,7 +762,7 @@ void Library::load() {
     if (selection.selectedKeys.empty()) continue;
     items.erase(std::remove_if(items.begin(), items.end(), [&selection](const LibraryIndex::Book& item) {
                   if (item.type != LibraryIndex::Book::Type::BOOK) return true;
-                  const std::string path = cleanPath(item.path);
+                    const std::string path = cleanPath(LibraryIndex::toStdString(item.path));
                   return selection.pathMatchCounts.find(std::string_view(path)) == selection.pathMatchCounts.end();
                 }),
                 items.end());
@@ -761,7 +772,8 @@ void Library::load() {
     items.erase(std::remove_if(items.begin(), items.end(), [this](const LibraryIndex::Book& item) {
                   if (item.type != LibraryIndex::Book::Type::BOOK) return false;
                   for (int index = 0; index < 4; ++index) {
-                    if (typeFilters_.test(index) && matchesTypeFilter(item.path, typeFilterCategory(index))) {
+                    if (typeFilters_.test(index) &&
+                        matchesTypeFilter(LibraryIndex::toStdString(item.path), typeFilterCategory(index))) {
                       return false;
                     }
                   }
@@ -779,8 +791,8 @@ void Library::load() {
   if (sort == Sort::RatingLowHigh || sort == Sort::RatingHighLow) {
     for (LibraryIndex::Book& item : items) {
       if (item.type != LibraryIndex::Book::Type::BOOK) continue;
-      BookMetadataCache metadata(dataPath(item.path));
-      if (metadata.load()) item.rating = metadata.coreMetadata.rating;
+      BookMetadataCache metadata(dataPath(LibraryIndex::toStdString(item.path)));
+      if (metadata.load()) item.rating = metadata.coreMetadata.rating.c_str();
     }
   }
 
@@ -788,8 +800,8 @@ void Library::load() {
     std::stable_sort(items.begin(), items.end(), [this](const LibraryIndex::Book& left,
                                                          const LibraryIndex::Book& right) {
     if (stateFilter == StateFilter::Plugin) {
-      const std::string leftPath = cleanPath(left.path);
-      const std::string rightPath = cleanPath(right.path);
+      const std::string leftPath = cleanPath(LibraryIndex::toStdString(left.path));
+      const std::string rightPath = cleanPath(LibraryIndex::toStdString(right.path));
       const auto leftGroup = pluginGroupByPath_.find(leftPath);
       const auto rightGroup = pluginGroupByPath_.find(rightPath);
       const std::string leftName = leftGroup == pluginGroupByPath_.end() ? "" : leftGroup->second;
@@ -801,13 +813,15 @@ void Library::load() {
         const float rightValue = rightOrder == pluginOrderByPath_.end() ? 0.0f : rightOrder->second;
       if (leftValue != rightValue) return leftValue < rightValue;
     }
-    const std::string leftTitle = lower(left.title);
-    const std::string rightTitle = lower(right.title);
-    const std::string leftFolder = lower(left.folder.empty() ? parent(left.path) : left.folder);
-    const std::string rightFolder = lower(right.folder.empty() ? parent(right.path) : right.folder);
+    const std::string leftTitle = lower(LibraryIndex::toStdString(left.title));
+    const std::string rightTitle = lower(LibraryIndex::toStdString(right.title));
+    const std::string leftFolder = lower(left.folder.empty() ? parent(LibraryIndex::toStdString(left.path))
+                                                              : LibraryIndex::toStdString(left.folder));
+    const std::string rightFolder = lower(right.folder.empty() ? parent(LibraryIndex::toStdString(right.path))
+                                                                : LibraryIndex::toStdString(right.folder));
     if (sort == Sort::AuthorAZ || sort == Sort::AuthorZA) {
-      const std::string leftAuthor = lower(left.author);
-      const std::string rightAuthor = lower(right.author);
+      const std::string leftAuthor = lower(LibraryIndex::toStdString(left.author));
+      const std::string rightAuthor = lower(LibraryIndex::toStdString(right.author));
       const int authorComparison = naturalCompare(leftAuthor, rightAuthor);
       if (authorComparison != 0) {
         return sort == Sort::AuthorAZ ? authorComparison < 0 : authorComparison > 0;
@@ -820,8 +834,8 @@ void Library::load() {
       }
     }
     if (sort == Sort::RatingLowHigh || sort == Sort::RatingHighLow) {
-      const float leftRating = ratingValue(left.rating);
-      const float rightRating = ratingValue(right.rating);
+      const float leftRating = ratingValue(LibraryIndex::toStdString(left.rating));
+      const float rightRating = ratingValue(LibraryIndex::toStdString(right.rating));
       if (leftRating != rightRating) {
         if (leftRating < 0.0f) return false;
         if (rightRating < 0.0f) return true;
@@ -854,16 +868,16 @@ void Library::open(const int index) {
   const LibraryIndex::Book& item = items[static_cast<size_t>(index)];
   if (item.type == LibraryIndex::Book::Type::FOLDER) {
     if (stateFilter == StateFilter::Plugin && activePluginGroup_.empty() &&
-        (pluginBooksByGroup_.find(item.path) != pluginBooksByGroup_.end() ||
-         pluginNameByGroup_.find(item.path) != pluginNameByGroup_.end())) {
-      activePluginGroup_ = item.path;
+        (pluginBooksByGroup_.find(LibraryIndex::toStdString(item.path)) != pluginBooksByGroup_.end() ||
+         pluginNameByGroup_.find(LibraryIndex::toStdString(item.path)) != pluginNameByGroup_.end())) {
+      activePluginGroup_ = LibraryIndex::toStdString(item.path);
       thumb.setPage(0);
       load();
       updateRequired = true;
       return;
     }
     if (stateFilter == StateFilter::Metadata && metadataGroupKey_.empty()) {
-      const auto group = metadataKeyByGroup_.find(item.path);
+      const auto group = metadataKeyByGroup_.find(LibraryIndex::toStdString(item.path));
       if (group == metadataKeyByGroup_.end()) return;
       metadataGroupKey_ = group->second;
       thumb.setPage(0);
@@ -872,10 +886,10 @@ void Library::open(const int index) {
       return;
     }
     rememberPage();
-    onGoToLibrary(item.path);
+    onGoToLibrary(LibraryIndex::toStdString(item.path));
   } else {
     const std::string libraryPath = path;
-    openReaderFromCallback(item.path, [libraryPath] { onGoToLibrary(libraryPath); });
+    openReaderFromCallback(LibraryIndex::toStdString(item.path), [libraryPath] { onGoToLibrary(libraryPath); });
   }
 }
 
@@ -986,14 +1000,14 @@ void Library::loop() {
     if (view == View::ListThumb) {
 
 
-      listThumbDeferImageDecode_ = true;
+      listThumbDeferImageDecode_ = !kMetalioImmediateImageDecode;
       listThumbWarmupPending_ = false;
     }
     if (view == View::Thumb || view == View::Thumb3x2) {
 
 
 
-      thumbDeferImageDecode_ = true;
+      thumbDeferImageDecode_ = !kMetalioImmediateImageDecode;
       thumbWarmupPending_ = false;
       thumbTimingPassesRemaining_ = 2;
     }
@@ -1087,11 +1101,11 @@ std::vector<std::string> Library::groupCovers(const LibraryIndex::Book& group, c
   }
 
   if (stateFilter == StateFilter::Plugin) {
-    const auto booksForGroup = pluginBooksByGroup_.find(group.path);
+  const auto booksForGroup = pluginBooksByGroup_.find(LibraryIndex::toStdString(group.path));
     if (booksForGroup == pluginBooksByGroup_.end()) return covers;
     const char* names[] = {"cover.jpg", "cover.png", "thumb.jpg", "thumb.png", "thumb.bmp", "cover.bmp"};
     for (const LibraryIndex::Book& book : booksForGroup->second) {
-      const std::string directory = dataPath(book.path);
+      const std::string directory = dataPath(LibraryIndex::toStdString(book.path));
       for (const char* name : names) {
         const std::string coverPath = directory + "/" + name;
         if (!SdMan.exists(coverPath.c_str())) continue;
@@ -1108,7 +1122,7 @@ std::vector<std::string> Library::groupCovers(const LibraryIndex::Book& group, c
        metadataKind_ != MetadataIndex::Kind::Tags)) {
     return covers;
   }
-  const auto metadataKey = metadataKeyByGroup_.find(group.path);
+  const auto metadataKey = metadataKeyByGroup_.find(LibraryIndex::toStdString(group.path));
   if (metadataKey == metadataKeyByGroup_.end()) return covers;
 
   MetadataIndex::Group groupIndex;
@@ -1189,7 +1203,7 @@ void Library::popup() const {
   if (folderDeleteConfirm) {
     const PopUpBounds box = PopUp::bounds(renderer, 1);
     PopUp::background(renderer, box);
-    PopUp::title(renderer, box, "Delete " + book.title + "?");
+    PopUp::title(renderer, box, "Delete " + LibraryIndex::toStdString(book.title) + "?");
 
     const int actionY = box.y + box.header;
     const int halfWidth = box.width / 2;
@@ -1215,7 +1229,7 @@ void Library::popup() const {
                                                    "Delete Book", "Reset"};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(actions.size()));
   PopUp::background(renderer, box);
-  PopUp::title(renderer, box, book.title.empty() ? "Book" : book.title);
+  PopUp::title(renderer, box, book.title.empty() ? "Book" : LibraryIndex::toStdString(book.title));
   PopUp::list(renderer, box, actions, -1, 0);
   PopUp::border(renderer, box);
 }
@@ -1285,7 +1299,8 @@ bool Library::popupInput() {
     popupBook = -1;
     folderDeleteConfirm = false;
     updateRequired = true;
-    openBookDetails(book.path, dataPath(book.path), libraryPath);
+    const std::string bookPath = LibraryIndex::toStdString(book.path);
+    openBookDetails(bookPath, dataPath(bookPath), libraryPath);
   } else if (action == 1) {
     markFavorite(book);
   } else if (action == 2) {
@@ -1299,24 +1314,27 @@ bool Library::popupInput() {
 }
 
 bool Library::isFavorite(const LibraryIndex::Book& book) const {
-  return book.type == LibraryIndex::Book::Type::BOOK && favorites.find(book.path) != favorites.end();
+  return book.type == LibraryIndex::Book::Type::BOOK &&
+         favorites.find(LibraryIndex::toStdString(book.path)) != favorites.end();
 }
 
 void Library::markFavorite(const LibraryIndex::Book& book) {
   const bool wasFavorite = isFavorite(book);
-  BOOK_STATE.toggleFavorite(book.path, book.title);
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  BOOK_STATE.toggleFavorite(bookPath, LibraryIndex::toStdString(book.title));
   if (wasFavorite) {
-    favorites.erase(book.path);
+    favorites.erase(bookPath);
   } else {
-    favorites.insert(book.path);
+    favorites.insert(bookPath);
   }
   popupBook = -1;
   updateRequired = true;
 }
 
 void Library::markCompleted(const LibraryIndex::Book& book) {
-  BOOK_STATE.setFinished(book.path, true, book.title);
-  RECENT_BOOKS.updateProgress(book.path, 1.0f);
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  BOOK_STATE.setFinished(bookPath, true, LibraryIndex::toStdString(book.title));
+  RECENT_BOOKS.updateProgress(bookPath, 1.0f);
   popupBook = -1;
   load();
   updateRequired = true;
@@ -1326,12 +1344,13 @@ void Library::reset(const LibraryIndex::Book& book) {
   int removed = 0;
   {
     SdIoMutex::Lock lock;
-    removeTree(dataPath(book.path), removed);
+    removeTree(dataPath(LibraryIndex::toStdString(book.path)), removed);
   }
-  RECENT_BOOKS.removeBook(book.path);
-  BOOK_STATE.setReading(book.path, false);
-  BOOK_STATE.setFinished(book.path, false);
-  if (APP_STATE.lastRead == book.path) {
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  RECENT_BOOKS.removeBook(bookPath);
+  BOOK_STATE.setReading(bookPath, false);
+  BOOK_STATE.setFinished(bookPath, false);
+  if (APP_STATE.lastRead == bookPath) {
     APP_STATE.lastRead.clear();
     APP_STATE.saveToFile();
   }
@@ -1345,7 +1364,8 @@ void Library::erase(const LibraryIndex::Book& book) {
   bool deleted = false;
   {
     SdIoMutex::Lock lock;
-    deleted = !SdMan.exists(book.path.c_str()) || SdMan.remove(book.path.c_str());
+    const std::string bookPath = LibraryIndex::toStdString(book.path);
+    deleted = !SdMan.exists(bookPath.c_str()) || SdMan.remove(bookPath.c_str());
   }
   if (!deleted) {
     popupBook = -1;
@@ -1354,16 +1374,17 @@ void Library::erase(const LibraryIndex::Book& book) {
   }
 
   reset(book);
-  BOOK_STATE.removeBook(book.path);
-  RECENT_BOOKS.removeBook(book.path);
-  favorites.erase(book.path);
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  BOOK_STATE.removeBook(bookPath);
+  RECENT_BOOKS.removeBook(bookPath);
+  favorites.erase(bookPath);
 
-  items.erase(std::remove_if(items.begin(), items.end(), [&book](const LibraryIndex::Book& item) {
-                return item.path == book.path;
+  items.erase(std::remove_if(items.begin(), items.end(), [&bookPath](const LibraryIndex::Book& item) {
+                return LibraryIndex::toStdString(item.path) == bookPath;
               }),
               items.end());
-  books.erase(std::remove_if(books.begin(), books.end(), [&book](const LibraryIndex::Book& item) {
-                return item.path == book.path;
+  books.erase(std::remove_if(books.begin(), books.end(), [&bookPath](const LibraryIndex::Book& item) {
+                return LibraryIndex::toStdString(item.path) == bookPath;
               }),
               books.end());
   resetViews();
@@ -1384,9 +1405,10 @@ void Library::eraseFolder(const LibraryIndex::Book& folder) {
 
   bool deleted = false;
   int removed = 0;
+  const std::string folderPath = LibraryIndex::toStdString(folder.path);
   {
     SdIoMutex::Lock lock;
-    deleted = removeTree(folder.path, removed);
+    deleted = removeTree(folderPath, removed);
   }
   if (!deleted) {
     popupBook = -1;
@@ -1395,26 +1417,27 @@ void Library::eraseFolder(const LibraryIndex::Book& folder) {
     return;
   }
 
-  const std::string prefix = folder.path + "/";
+  const std::string prefix = folderPath + "/";
   for (const LibraryIndex::Book& item : books) {
     if (item.type != LibraryIndex::Book::Type::BOOK ||
-        item.path.compare(0, prefix.size(), prefix) != 0) {
+        LibraryIndex::toStdString(item.path).compare(0, prefix.size(), prefix) != 0) {
       continue;
     }
-    BOOK_STATE.removeBook(item.path);
-    RECENT_BOOKS.removeBook(item.path);
-    favorites.erase(item.path);
+    const std::string itemPath = LibraryIndex::toStdString(item.path);
+    BOOK_STATE.removeBook(itemPath);
+    RECENT_BOOKS.removeBook(itemPath);
+    favorites.erase(itemPath);
   }
   EpubNotesIndex::invalidate();
   for (int viewIndex = static_cast<int>(View::List); viewIndex <= static_cast<int>(View::Thumb3x2); ++viewIndex) {
-    gLibraryPage.erase(folder.path + "|view=" + std::to_string(viewIndex));
+    gLibraryPage.erase(folderPath + "|view=" + std::to_string(viewIndex));
   }
-  items.erase(std::remove_if(items.begin(), items.end(), [&folder](const LibraryIndex::Book& item) {
-                return item.path == folder.path;
+  items.erase(std::remove_if(items.begin(), items.end(), [&folderPath](const LibraryIndex::Book& item) {
+                return LibraryIndex::toStdString(item.path) == folderPath;
               }),
               items.end());
   books.erase(std::remove_if(books.begin(), books.end(), [&prefix](const LibraryIndex::Book& item) {
-                return item.path.compare(0, prefix.size(), prefix) == 0;
+                return LibraryIndex::toStdString(item.path).compare(0, prefix.size(), prefix) == 0;
               }),
               books.end());
 
@@ -1513,7 +1536,7 @@ void Library::center() const {
     renderer.circle.render(searchCenterX, refreshCenterY, circleRadius - 2, false);
     renderer.bitmap.iconScaled(Refresh, searchCenterX - kRefreshIconSize / 2,
                                refreshCenterY - kRefreshIconSize / 2, 40, 40,
-                               kRefreshIconSize, kRefreshIconSize, BitmapRender::Orientation::None, true);
+                               kRefreshIconSize, kRefreshIconSize, BitmapRender::Orientation::None, false);
     drawCircleOutline(searchCenterX, refreshCenterY);
   } else {
     constexpr LineRender::Style borderStyle = LineRender::Style::Dotted;
@@ -1525,9 +1548,9 @@ void Library::center() const {
     // Metalio uses the dotted divider treatment for the top edge as well;
     // other devices retain their existing solid top border.
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    renderer.line.render(x, y, x + containerWidth - 1, y, true, borderStyle);
+    renderer.line.render(0, y, screenWidth - 1, y, true, borderStyle);
 #else
-    renderer.line.render(x, y, x + containerWidth - 1, y, true);
+    renderer.line.render(0, y, screenWidth - 1, y, true);
 #endif
 
     int currentPage = 0;
@@ -2014,11 +2037,11 @@ void Library::resetViews() {
   listThumb.reset();
   thumb.reset();
   if (view == View::ListThumb) {
-    listThumbDeferImageDecode_ = true;
+    listThumbDeferImageDecode_ = !kMetalioImmediateImageDecode;
     listThumbWarmupPending_ = false;
   }
   if (view == View::Thumb || view == View::Thumb3x2) {
-    thumbDeferImageDecode_ = true;
+    thumbDeferImageDecode_ = !kMetalioImmediateImageDecode;
     thumbWarmupPending_ = false;
     thumbTimingPassesRemaining_ = 2;
   }

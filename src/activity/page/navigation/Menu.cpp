@@ -100,9 +100,10 @@ uint16_t currentBatteryPercentage() {
 }
 
 int batteryPercentageWidth(const GfxRenderer& renderer, const bool showPercentage) {
-  if (!showPercentage) return 0;
-  const std::string percentage = std::to_string(currentBatteryPercentage()) + "%";
-  return renderer.text.getWidth(systemFontIdForPointSize(8), percentage.c_str());
+  (void)renderer;
+  (void)showPercentage;
+  // The percentage is rendered inside the enlarged battery icon.
+  return 0;
 }
 
 bool current(const navigation::Menu& menu, navigation::Menu::Action action);

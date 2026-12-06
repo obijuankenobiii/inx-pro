@@ -158,8 +158,9 @@ void LibraryWidget::invalidate() const {
 std::string LibraryWidget::folderName(const std::string& folder) const {
   if (!loaded_) load();
   for (const LibraryIndex::Book& entry : books_) {
-    if (entry.type == LibraryIndex::Book::Type::FOLDER && entry.path == folder && !entry.title.empty()) {
-      return entry.title;
+    if (entry.type == LibraryIndex::Book::Type::FOLDER && LibraryIndex::toStdString(entry.path) == folder &&
+        !entry.title.empty()) {
+      return LibraryIndex::toStdString(entry.title);
     }
   }
   return titleForFolder(folder);
@@ -171,7 +172,8 @@ std::vector<LibraryWidget::Folder> LibraryWidget::folders() {
   if (!LibraryIndex::search("", entries, LibraryIndex::all)) return result;
   for (const LibraryIndex::Book& entry : entries) {
     if (entry.type != LibraryIndex::Book::Type::FOLDER || entry.path.empty() || entry.path == "/") continue;
-    result.push_back({entry.path, entry.title.empty() ? titleForFolder(entry.path) : entry.title});
+    const std::string path = LibraryIndex::toStdString(entry.path);
+    result.push_back({path, entry.title.empty() ? titleForFolder(path) : LibraryIndex::toStdString(entry.title)});
   }
   std::sort(result.begin() + 1, result.end(), [](const Folder& left, const Folder& right) {
     return left.name < right.name;
@@ -192,18 +194,20 @@ std::vector<std::string> LibraryWidget::covers(const std::string& folder) const 
   std::vector<std::string> result;
   int checked = 0;
   for (const LibraryIndex::Book& book : books_) {
-    if (book.type != LibraryIndex::Book::Type::BOOK || parent(book.path) != folder) continue;
+    const std::string bookPath = LibraryIndex::toStdString(book.path);
+    if (book.type != LibraryIndex::Book::Type::BOOK || parent(bookPath) != folder) continue;
     if (checked++ == 32) break;
-    const std::string path = imagePathForBook(book.path);
+    const std::string path = imagePathForBook(bookPath);
     if (!path.empty()) result.push_back(path);
     if (result.size() == 3) return result;
   }
   const std::string prefix = folder == "/" ? "/" : folder + "/";
   checked = 0;
   for (const LibraryIndex::Book& book : books_) {
-    if (book.type != LibraryIndex::Book::Type::BOOK || book.path.compare(0, prefix.size(), prefix) != 0) continue;
+    const std::string bookPath = LibraryIndex::toStdString(book.path);
+    if (book.type != LibraryIndex::Book::Type::BOOK || bookPath.compare(0, prefix.size(), prefix) != 0) continue;
     if (checked++ == 64) break;
-    const std::string path = imagePathForBook(book.path);
+    const std::string path = imagePathForBook(bookPath);
     if (!path.empty()) result.push_back(path);
     if (result.size() == 3) break;
   }
@@ -214,7 +218,8 @@ int LibraryWidget::folderBookCount(const std::string& folder) const {
   if (!loaded_) load();
   const std::string prefix = folder == "/" ? "/" : folder + "/";
   return static_cast<int>(std::count_if(books_.begin(), books_.end(), [&prefix](const LibraryIndex::Book& book) {
-    return book.type == LibraryIndex::Book::Type::BOOK && book.path.compare(0, prefix.size(), prefix) == 0;
+    return book.type == LibraryIndex::Book::Type::BOOK &&
+           LibraryIndex::toStdString(book.path).compare(0, prefix.size(), prefix) == 0;
   }));
 }
 

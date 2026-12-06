@@ -25,15 +25,16 @@ namespace library {
 namespace {
 
 std::string bookTitle(const LibraryIndex::Book& book) {
-  std::string title = book.title;
+  std::string title = LibraryIndex::toStdString(book.title);
   if (title.empty()) {
-    const size_t slash = book.path.find_last_of('/');
+    const std::string path = LibraryIndex::toStdString(book.path);
+    const size_t slash = path.find_last_of('/');
     const size_t start = slash == std::string::npos ? 0 : slash + 1;
-    const size_t dot = book.path.find_last_of('.');
-    const size_t end = dot == std::string::npos || dot < start ? book.path.size() : dot;
-    title = book.path.substr(start, end - start);
+    const size_t dot = path.find_last_of('.');
+    const size_t end = dot == std::string::npos || dot < start ? path.size() : dot;
+    title = path.substr(start, end - start);
   }
-  return book.author.empty() ? title : book.author + " - " + title;
+  return book.author.empty() ? title : LibraryIndex::toStdString(book.author) + " - " + title;
 }
 
 bool isImage(const std::string& path) {
@@ -131,14 +132,16 @@ void drawItem(const GfxRenderer& renderer, const LibraryIndex::Book& item, const
   const int drawY = iconY + (iconHeight - iconSize) / 2;
   const uint8_t* icon = item.type == LibraryIndex::Book::Type::FOLDER
                             ? FolderLarge
-                            : (isImage(item.path)
+                            : (isImage(LibraryIndex::toStdString(item.path))
                                   ? ImageLarge
-                                  : (isPdf(item.path) ? Pdf72 : (isTxt(item.path) ? Txt72 : BookLarge)));
+                                  : (isPdf(LibraryIndex::toStdString(item.path))
+                                         ? Pdf72
+                                         : (isTxt(LibraryIndex::toStdString(item.path)) ? Txt72 : BookLarge)));
   // These library glyphs are 72x72 1-bit assets. Always use the scaler when
   // fitting them into the runtime-sized cell; treating the resized target as
   // the source stride produces corrupted/jibberish pixels.
   renderer.bitmap.iconScaled(icon, drawX, drawY, 72, 72, iconSize, iconSize);
-  drawItemBadge(renderer, x, y, width, item.badge);
+  drawItemBadge(renderer, x, y, width, LibraryIndex::toStdString(item.badge));
   if (favorite) renderer.bitmap.icon(Star, x + width - 30, y + 6, 24, 24);
   const int font = systemFontId();
   const int available = std::max(20, width - 10);
