@@ -133,7 +133,7 @@ constexpr unsigned long kPowerDownRestartHoldMs = 2000;
 constexpr unsigned long kPowerLongPressMs = 400;
 
 const char* buttonName(const uint8_t button) {
-  static constexpr const char* kNames[] = {"Back", "Confirm", "Left", "Right", "Up", "Down", "Power"};
+  static constexpr const char* kNames[] = {"Back", "Confirm", "Left", "Right", "Up", "Down", "Power", "Ai", "Side"};
   return button < (sizeof(kNames) / sizeof(kNames[0])) ? kNames[button] : "Unknown";
 }
 
@@ -156,6 +156,24 @@ void logButtonEdges() {
                         gpio.getHeldTime());
     }
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (gpio.wasPressed(HalGPIO::BTN_SIDE)) {
+    INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) pressed\n", buttonName(HalGPIO::BTN_SIDE), HalGPIO::BTN_SIDE);
+    HapticManager::getInstance().pulse();
+  }
+  if (gpio.wasReleased(HalGPIO::BTN_SIDE)) {
+    INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) released held_ms=%lu\n", buttonName(HalGPIO::BTN_SIDE),
+                      HalGPIO::BTN_SIDE, gpio.getHeldTime());
+  }
+  if (gpio.wasPressed(HalGPIO::BTN_AI)) {
+    INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) pressed\n", buttonName(HalGPIO::BTN_AI), HalGPIO::BTN_AI);
+    HapticManager::getInstance().pulse();
+  }
+  if (gpio.wasReleased(HalGPIO::BTN_AI)) {
+    INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) released held_ms=%lu\n", buttonName(HalGPIO::BTN_AI),
+                      HalGPIO::BTN_AI, gpio.getHeldTime());
+  }
+#endif
 }
 
 #if FREEINK_CAP_BLE_HID_HOST
@@ -608,35 +626,28 @@ bool handleGlobalPowerRefresh() {
 }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-bool handleMetalioAiButton() {
-  if (!gpio.wasHomeKeyTapped()) return false;
-  // While reading, a configured Reader AI action is dispatched by the EPUB
-  // button bindings so it can use the complete Quick Actions list.  The
-  // system-level action remains the fallback when the reader mapping is None.
-  if (isBookReaderActivity(currentActivity) && READER_SETTINGS.btnAiAction != SystemSetting::BTN_ACTION_NONE) {
-    return false;
-  }
-
-  switch (SETTINGS.metalioAiButtonAction) {
+bool dispatchMetalioMappedButtonAction(const uint8_t action, const char* source) {
+  if (action >= SystemSetting::METALIO_AI_BUTTON_ACTION_COUNT) return false;
+  switch (action) {
     case SystemSetting::METALIO_AI_BUTTON_HOME:
-      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Home\n", millis());
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Home\n", millis(), source);
       onGoToHome();
       break;
     case SystemSetting::METALIO_AI_BUTTON_BACK:
-      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Back\n", millis());
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Back\n", millis(), source);
       input.injectButtonEdge(MappedInputManager::Button::Back);
       break;
     case SystemSetting::METALIO_AI_BUTTON_TOGGLE_LIGHT:
-      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Toggle Light\n", millis());
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Toggle Light\n", millis(), source);
       frontlight_ui::toggle();
       frontlight_ui::persist();
       break;
     case SystemSetting::METALIO_AI_BUTTON_REFRESH:
-      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Refresh\n", millis());
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Refresh\n", millis(), source);
       DeviceRuntime::refreshAfterPowerButton(display, renderer);
       break;
     case SystemSetting::METALIO_AI_BUTTON_DARK_MODE:
-      INX_SERIAL.printf("[%lu] [INPUT][AI] -> Dark Mode\n", millis());
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Dark Mode\n", millis(), source);
       renderer.setDarkMode(!renderer.isDarkMode());
       SETTINGS.darkMode = renderer.isDarkMode() ? 1 : 0;
       SETTINGS.saveToFile();
@@ -647,6 +658,27 @@ bool handleMetalioAiButton() {
       break;
   }
   return true;
+}
+
+bool handleMetalioAiButton() {
+  if (!gpio.wasReleased(HalGPIO::BTN_AI)) return false;
+  // While reading, a configured Reader AI action is dispatched by the EPUB
+  // button bindings so it can use the complete Quick Actions list.  The
+  // system-level action remains the fallback when the reader mapping is None.
+  if (isBookReaderActivity(currentActivity) && READER_SETTINGS.btnAiAction != SystemSetting::BTN_ACTION_NONE) {
+    return false;
+  }
+  return dispatchMetalioMappedButtonAction(SETTINGS.metalioAiButtonAction, "AI");
+}
+
+bool handleMetalioSideButton() {
+  if (!gpio.wasReleased(HalGPIO::BTN_SIDE)) return false;
+  // The physical BOOT/Confirm key is exposed only as Side on Metalio. It never
+  // enters the generic Confirm path, even when its Side mapping is disabled.
+  if (isBookReaderActivity(currentActivity) && READER_SETTINGS.btnSideAction != SystemSetting::BTN_ACTION_NONE) {
+    return false;
+  }
+  return dispatchMetalioMappedButtonAction(SETTINGS.metalioSideButtonAction, "SIDE");
 }
 #endif
 
@@ -686,13 +718,20 @@ void setup() {
 void loop() {
   syncStickyPowerButtonMode();
   gpio.update();
-  logButtonEdges();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Dispatch configured bezel actions before diagnostics consume the one-shot
+  // release edges. This keeps the action available to nested activities such
+  // as the Preset Editor, not only the top-level reader.
   if (handleMetalioAiButton()) {
     delay(10);
     return;
   }
+  if (handleMetalioSideButton()) {
+    delay(10);
+    return;
+  }
 #endif
+  logButtonEdges();
 #if FREEINK_CAP_BLE_HID_HOST
   const bool bleActivity = pollBluetoothInput();
 #else

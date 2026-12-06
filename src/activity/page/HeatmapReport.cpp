@@ -18,7 +18,7 @@ namespace {
 
 constexpr int kHeatmapTop = 68;
 constexpr int kHeatmapHeight = 350;
-constexpr int kReportPadding = 20;
+constexpr int kReportPadding = UiLayout::PAGE_INSET;
 int smallFont() { return systemFontIdForPointSize(8); }
 int bodyFont() { return systemFontIdForPointSize(10); }
 

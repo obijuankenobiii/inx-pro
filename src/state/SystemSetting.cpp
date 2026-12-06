@@ -45,7 +45,11 @@ void readAndValidate(FsFile& file, uint8_t& member, const uint8_t maxValue) {
 
 namespace {
 constexpr uint8_t SETTINGS_FILE_VERSION = 1;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr uint8_t SETTINGS_COUNT = 51;
+#else
 constexpr uint8_t SETTINGS_COUNT = 50;
+#endif
 constexpr uint8_t RESERVED_THUMBNAIL_TITLE_SETTING = 0;
 constexpr uint8_t RESERVED_SLEEP_COVER_FILTER_SETTING = 0;
 constexpr char SETTINGS_FILE[] = "/.system/settings.bin";
@@ -237,6 +241,7 @@ uint32_t settingsHash(const SystemSetting& settings) {
   hashPod(hash, settings.systemFontFamily);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   hashPod(hash, settings.metalioAiButtonAction);
+  hashPod(hash, settings.metalioSideButtonAction);
 #else
   hashPod(hash, settings.x4proHomeButton);
 #endif
@@ -372,6 +377,7 @@ bool SystemSetting::saveToFile() const {
   serialization::writePod(outputFile, systemFontFamily);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   serialization::writePod(outputFile, metalioAiButtonAction);
+  serialization::writePod(outputFile, metalioSideButtonAction);
 #else
   serialization::writePod(outputFile, x4proHomeButton);
 #endif
@@ -641,6 +647,13 @@ bool SystemSetting::loadFromFile() {
       if (metalioAiButtonAction >= METALIO_AI_BUTTON_ACTION_COUNT) {
         metalioAiButtonAction = METALIO_AI_BUTTON_BACK;
       }
+      if (fileSettingsCount >= SETTINGS_COUNT) {
+        serialization::readPod(inputFile, metalioSideButtonAction);
+        if (metalioSideButtonAction > METALIO_AI_BUTTON_ACTION_COUNT) {
+          metalioSideButtonAction = METALIO_AI_BUTTON_ACTION_COUNT;
+        }
+        ++settingsRead;
+      }
 #else
       serialization::readPod(inputFile, x4proHomeButton);
       if (x4proHomeButton >= X4PRO_HOME_BUTTON_COUNT) x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
@@ -659,7 +672,6 @@ bool SystemSetting::loadFromFile() {
       if (metalioHapticFeedback > 1) metalioHapticFeedback = 1;
       ++settingsRead;
     }
-
   } while (false);
 
   inputFile.close();
@@ -680,6 +692,11 @@ bool SystemSetting::loadFromFile() {
     x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
   }
   if (metalioHapticFeedback > 1) metalioHapticFeedback = 1;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (metalioSideButtonAction > METALIO_AI_BUTTON_ACTION_COUNT) {
+    metalioSideButtonAction = METALIO_AI_BUTTON_ACTION_COUNT;
+  }
+#endif
   if (keyboardLayout >= KEYBOARD_LAYOUT_COUNT) keyboardLayout = KEYBOARD_QWERTY;
   if (systemTextSize >= SYSTEM_TEXT_SIZE_COUNT) systemTextSize = SYSTEM_TEXT_SMALL;
 #ifndef INX_SIMULATOR_WEB_ONLY

@@ -50,8 +50,12 @@ constexpr uint8_t READER_SETTINGS_VERSION_9_COUNT = 76;
 constexpr uint8_t READER_SETTINGS_VERSION_10 = 10;
 constexpr uint8_t READER_SETTINGS_VERSION_10_COUNT = 77;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 11;
-constexpr uint8_t READER_SETTINGS_COUNT = 78;
+constexpr uint8_t READER_SETTINGS_VERSION_11 = 11;
+constexpr uint8_t READER_SETTINGS_VERSION_11_COUNT = 78;
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = 12;
+constexpr uint8_t READER_SETTINGS_COUNT = 79;
 #else
 constexpr uint8_t READER_SETTINGS_FILE_VERSION = 10;
 constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_10_COUNT;
@@ -191,6 +195,7 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
   hashPod(hash, settings.seamlessChapters);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   hashPod(hash, settings.btnAiAction);
+  hashPod(hash, settings.btnSideAction);
 #endif
   return hash;
 }
@@ -293,6 +298,7 @@ bool ReaderSetting::saveToFile() const {
   serialization::writePod(outputFile, seamlessChapters);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   serialization::writePod(outputFile, btnAiAction);
+  serialization::writePod(outputFile, btnSideAction);
 #endif
 
   outputFile.close();
@@ -327,26 +333,20 @@ bool ReaderSetting::loadFromFile() {
 
   uint8_t fileSettingsCount = 0;
   serialization::readPod(inputFile, fileSettingsCount);
-  const uint8_t expectedSettingsCount = version == READER_SETTINGS_LEGACY_VERSION
-                                            ? READER_SETTINGS_LEGACY_COUNT
-                                            : (version == READER_SETTINGS_VERSION_2 ? READER_SETTINGS_VERSION_2_COUNT
-                                                                                     : (version == READER_SETTINGS_VERSION_3
-                                                                                            ? READER_SETTINGS_VERSION_3_COUNT
-                                                                                            : (version == READER_SETTINGS_VERSION_4
-                                                                                                   ? READER_SETTINGS_VERSION_4_COUNT
-                                                                                                   : (version == READER_SETTINGS_VERSION_5
-                                                                                                          ? READER_SETTINGS_VERSION_5_COUNT
-                                                                                                          : (version == READER_SETTINGS_VERSION_6
-                                                                                                                 ? READER_SETTINGS_VERSION_6_COUNT
-                                                                                                                 : (version == READER_SETTINGS_VERSION_7
-                                                                                                                        ? READER_SETTINGS_VERSION_7_COUNT
-                                                                                                                        : (version == READER_SETTINGS_VERSION_8
-                                                                                                                               ? READER_SETTINGS_VERSION_8_COUNT
-                                                                                                                               : (version == READER_SETTINGS_VERSION_9
-                                                                                                                                      ? READER_SETTINGS_VERSION_9_COUNT
-                                                                                                                                      : (version == READER_SETTINGS_VERSION_10
-                                                                                                                                             ? READER_SETTINGS_VERSION_10_COUNT
-                                                                                                                                             : READER_SETTINGS_COUNT)))))))));
+  uint8_t expectedSettingsCount = READER_SETTINGS_COUNT;
+  if (version == READER_SETTINGS_LEGACY_VERSION) expectedSettingsCount = READER_SETTINGS_LEGACY_COUNT;
+  else if (version == READER_SETTINGS_VERSION_2) expectedSettingsCount = READER_SETTINGS_VERSION_2_COUNT;
+  else if (version == READER_SETTINGS_VERSION_3) expectedSettingsCount = READER_SETTINGS_VERSION_3_COUNT;
+  else if (version == READER_SETTINGS_VERSION_4) expectedSettingsCount = READER_SETTINGS_VERSION_4_COUNT;
+  else if (version == READER_SETTINGS_VERSION_5) expectedSettingsCount = READER_SETTINGS_VERSION_5_COUNT;
+  else if (version == READER_SETTINGS_VERSION_6) expectedSettingsCount = READER_SETTINGS_VERSION_6_COUNT;
+  else if (version == READER_SETTINGS_VERSION_7) expectedSettingsCount = READER_SETTINGS_VERSION_7_COUNT;
+  else if (version == READER_SETTINGS_VERSION_8) expectedSettingsCount = READER_SETTINGS_VERSION_8_COUNT;
+  else if (version == READER_SETTINGS_VERSION_9) expectedSettingsCount = READER_SETTINGS_VERSION_9_COUNT;
+  else if (version == READER_SETTINGS_VERSION_10) expectedSettingsCount = READER_SETTINGS_VERSION_10_COUNT;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  else if (version == READER_SETTINGS_VERSION_11) expectedSettingsCount = READER_SETTINGS_VERSION_11_COUNT;
+#endif
   if (fileSettingsCount != expectedSettingsCount) {
     INX_SERIAL.printf("[%lu] [CPR] Deserialization failed: Expected %u settings, found %u\n", millis(),
                       expectedSettingsCount, fileSettingsCount);
@@ -362,6 +362,7 @@ bool ReaderSetting::loadFromFile() {
   seamlessChapters = 1;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   btnAiAction = SystemSetting::BTN_ACTION_NONE;
+  btnSideAction = SystemSetting::BTN_ACTION_NONE;
 #endif
 
   do {
@@ -631,8 +632,12 @@ bool ReaderSetting::loadFromFile() {
       ++settingsRead;
     }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    if (version >= READER_SETTINGS_FILE_VERSION && settingsRead < fileSettingsCount) {
+    if (version >= READER_SETTINGS_VERSION_11 && settingsRead < fileSettingsCount) {
       readAndValidate(inputFile, btnAiAction, SystemSetting::READER_BUTTON_ACTION_COUNT);
+      ++settingsRead;
+    }
+    if (version >= READER_SETTINGS_FILE_VERSION && settingsRead < fileSettingsCount) {
+      readAndValidate(inputFile, btnSideAction, SystemSetting::READER_BUTTON_ACTION_COUNT);
       ++settingsRead;
     }
 #endif
@@ -678,6 +683,9 @@ bool ReaderSetting::loadFromFile() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (btnAiAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
     btnAiAction = SystemSetting::BTN_ACTION_NONE;
+  }
+  if (btnSideAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
+    btnSideAction = SystemSetting::BTN_ACTION_NONE;
   }
 #endif
   if (doubleTapAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {

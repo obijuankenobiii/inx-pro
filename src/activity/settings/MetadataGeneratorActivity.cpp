@@ -25,7 +25,7 @@ constexpr int kOptionCount = 12;
 constexpr int kRowHeight = SettingsListLayout::kRowHeight;
 constexpr int kButtonSideMargin = UiLayout::PAGE_INSET;
 constexpr int kButtonBottomMargin = 20;
-constexpr int kCardPadding = 20;
+constexpr int kCardPadding = UiLayout::PAGE_INSET;
 constexpr const char* kOptionLabels[kOptionCount] = {
     "Thumbnails", "Authors", "Series", "Tags", "Publisher", "Language", "Rating", "Publication date",
     "Identifiers", "Title sort", "Author sort", "Description, dates, UUID + custom fields"};
@@ -201,7 +201,7 @@ void MetadataGeneratorActivity::render() {
   const int lineHeight = renderer.text.getLineHeight(font);
   constexpr int rowGap = 12;
   constexpr int barHeight = 8;
-  const int cardHeight = UiLayout::LIST_ITEM_HEIGHT;
+  const int cardHeight = lineHeight + 2 * kCardPadding;
   const int cardX = kCardPadding;
   const int cardWidth = screenWidth - 2 * kCardPadding;
   const bool rounded = SETTINGS.bitmapRoundedCorners != 0;

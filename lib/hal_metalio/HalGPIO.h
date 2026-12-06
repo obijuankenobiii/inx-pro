@@ -60,7 +60,7 @@ class HalGPIO {
   bool getTemperatureAndHumidity(float& outTempC, float& outHumidityPct) const;
 
   static constexpr uint8_t BTN_BACK = 0, BTN_CONFIRM = 1, BTN_LEFT = 2, BTN_RIGHT = 3;
-  static constexpr uint8_t BTN_UP = 4, BTN_DOWN = 5, BTN_POWER = 6, BTN_AI = 7;
+  static constexpr uint8_t BTN_UP = 4, BTN_DOWN = 5, BTN_POWER = 6, BTN_AI = 7, BTN_SIDE = 8;
 
  private:
   InputManager inputMgr;
@@ -70,6 +70,11 @@ class HalGPIO {
   float touchSwipeStartNx = 0.0f, touchSwipeStartNy = 0.0f;
   bool suppressTouchUntilRelease = false;
   bool touchSwipeLatchedDuringDisplay = false;
+  bool sideButtonPressed = false;
+  bool sideButtonPressedEvent = false;
+  bool sideButtonReleasedEvent = false;
+  unsigned long sideButtonPressAtMs = 0;
+  unsigned long sideButtonHeldMs = 0;
   mutable int batteryCachedPercent = 0;
   mutable unsigned long batteryLastPollMs = 0;
   mutable bool usbPowerCached = false;
@@ -79,6 +84,7 @@ class HalGPIO {
   bool motionSensorInitialized = false, motionGestureInProgress = false;
   unsigned long motionLastPollMs = 0, motionSensorStartedMs = 0, motionLastGestureMs = 0;
   void serviceTouchGestures();
+  void updateSideButton();
 };
 
 extern HalGPIO gpio;

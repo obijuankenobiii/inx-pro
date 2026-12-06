@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 void BaseCarousel::renderBackground(const int x, const int y, const int width, const int height,
                                     const bool background) const {
@@ -39,7 +40,7 @@ BaseCarousel::ContentArea BaseCarousel::contentArea(const int y, const int heigh
 
 void BaseCarousel::renderLabel(const int x, const int y, const char* label,
                                const HomeTheme::CarouselLabelColor color) const {
-  constexpr int leftPadding = 20;
+  constexpr int leftPadding = UiLayout::PAGE_INSET;
   constexpr int topPadding = 5;
   if (color == HomeTheme::CarouselLabelColor::Gray) {
     renderer_.text.renderGray(systemFontId(), x + leftPadding, y + topPadding, label, true, EpdFontFamily::BOLD);

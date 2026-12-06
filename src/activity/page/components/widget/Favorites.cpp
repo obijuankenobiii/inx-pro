@@ -14,12 +14,13 @@
 
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 #include "util/SdIoMutex.h"
 
 namespace {
-constexpr int kHorizontalPadding = 20;
-constexpr int kTopPadding = 20;
-constexpr int kBottomPadding = 20;
+constexpr int kHorizontalPadding = UiLayout::PAGE_INSET;
+constexpr int kTopPadding = UiLayout::PAGE_INSET;
+constexpr int kBottomPadding = UiLayout::PAGE_INSET;
 constexpr int kCardGap = 20;
 constexpr int kFallbackSourceWidth = 2;
 constexpr int kFallbackSourceHeight = 3;
@@ -62,7 +63,7 @@ CenteredCarouselLayout centeredBounds(const int areaX, const int areaY, const in
 
 CenteredCarouselLayout twoBookBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                                      const bool fullHeight) {
-  constexpr int leftMargin = 20;
+  constexpr int leftMargin = UiLayout::PAGE_INSET;
   const int gap = 20;
   const auto center = carouselCoverSize(std::min(204, std::max(40, areaW * 3 / 5)),
                                         std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28))));

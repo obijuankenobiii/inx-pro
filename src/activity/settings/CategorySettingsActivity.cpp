@@ -262,10 +262,12 @@ bool CategorySettingsActivity::groupInput() {
   std::vector<int> rows;
   detailRows(rows);
   const bool actionList = detailGroup == GroupType::DEVICE_ACTIONS;
+  const bool appsStyleList = detailGroup == GroupType::DEVICE_ADVANCED;
   const int itemFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const int rowHeight = actionList ? actionRowHeight(renderer, itemFont, subtitleFont)
-                                   : SettingsListLayout::kRowHeight;
+                                   : appsStyleList ? SettingsListLayout::kPageRowHeight
+                                                   : SettingsListLayout::kRowHeight;
   const int rowStep = actionList ? rowHeight + kActionRowGap : rowHeight;
   const int listTop = actionList ? SettingsListLayout::kHeaderContentTop + 5
                                  : SettingsListLayout::kHeaderContentTop;
@@ -330,8 +332,10 @@ void CategorySettingsActivity::renderGroupPage() {
   const int itemFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const bool actionList = detailGroup == GroupType::DEVICE_ACTIONS;
+  const bool appsStyleList = detailGroup == GroupType::DEVICE_ADVANCED;
   const int rowHeight = actionList ? actionRowHeight(renderer, itemFont, subtitleFont)
-                                   : SettingsListLayout::kRowHeight;
+                                   : appsStyleList ? SettingsListLayout::kPageRowHeight
+                                                   : SettingsListLayout::kRowHeight;
   const int rowGap = actionList ? kActionRowGap : 0;
   const int rowStep = rowHeight + rowGap;
   const int listTop = actionList ? SettingsListLayout::kHeaderContentTop + 5

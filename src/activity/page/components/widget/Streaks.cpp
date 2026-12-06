@@ -12,6 +12,7 @@
 #include "images/StreaksIcon.h"
 #include "state/Statistics.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -163,8 +164,8 @@ void Streaks::renderContent(const int x, const int y, const int width, const int
     }
   }
 
-  const int paddingX = compact20 ? 8 : std::min(20, std::max(8, width / 20));
-  const int paddingY = compact20 ? 10 : 20;
+  const int paddingX = compact20 ? 8 : std::min(UiLayout::PAGE_INSET, std::max(8, width / 20));
+  const int paddingY = compact20 ? 10 : UiLayout::PAGE_INSET;
   const int sectionGap = compact20 ? 8 : 40;
   const int iconWidth = compact20 ? std::min(50, std::max(8, width / 5)) : 64;
   const int iconHeight = compact20 ? std::min(51, std::max(8, height / 3)) : 65;
@@ -196,7 +197,8 @@ void Streaks::renderContent(const int x, const int y, const int width, const int
   const int contentHeight = std::max(0, height - paddingY * 2);
   int calendarRowStep = 0;
   if (monthly) {
-    const int availableGridHeight = std::max(1, contentHeight - topSectionHeight - 20 - calendarLine - 6);
+    const int availableGridHeight =
+        std::max(1, contentHeight - topSectionHeight - UiLayout::PAGE_INSET - calendarLine - 6);
     constexpr int monthlyDateGap = 6;
     calendarRowStep = std::max(circleRadius * 2 + monthlyDateGap,
                                availableGridHeight / std::max(1, monthRowCount) + monthlyDateGap);

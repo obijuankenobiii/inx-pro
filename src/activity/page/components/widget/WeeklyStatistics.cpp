@@ -12,6 +12,7 @@
 #include "state/ReadingGoal.h"
 #include "state/Statistics.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -82,8 +83,8 @@ void WeeklyStatistics::renderContent(const int x, const int y, const int width, 
   renderer_.rectangle.fill(x, y, width, height, false);
 
   constexpr const char* kWeekdays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-  constexpr int kHorizontalPadding = 20;
-  const int verticalPadding = compact ? 5 : 20;
+  constexpr int kHorizontalPadding = UiLayout::PAGE_INSET;
+  const int verticalPadding = compact ? 5 : UiLayout::PAGE_INSET;
   const int left = x + kHorizontalPadding;
   const int right = x + width - kHorizontalPadding;
   const int headerFont = systemFontIdForPointSize(10);

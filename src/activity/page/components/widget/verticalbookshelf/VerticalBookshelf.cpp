@@ -11,6 +11,7 @@
 #include "../WidgetRender.h"
 #include "state/RecentBooks.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 namespace widget::verticalbookshelf {
 namespace {
@@ -18,7 +19,7 @@ namespace {
 constexpr int kShelfCount = 2;
 constexpr int kBooksPerShelf = 5;
 constexpr int kTotalBooks = kShelfCount * kBooksPerShelf;
-constexpr int kOuterMargin = 20;
+constexpr int kOuterMargin = UiLayout::PAGE_INSET;
 constexpr int kBookGap = 15;
 constexpr int kShelfGap = 4;
 constexpr int kShelfFrontHeight = 10;

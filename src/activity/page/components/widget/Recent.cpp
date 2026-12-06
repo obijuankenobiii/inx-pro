@@ -13,6 +13,7 @@
 #include "state/RecentBooks.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -111,7 +112,7 @@ void Recent::render(const int x, const int y, const int width, const int height,
   if (books.empty()) return;
 
   const RecentBook& book = books.front();
-  constexpr int innerPadding = 20;
+  constexpr int innerPadding = UiLayout::PAGE_INSET;
   int thumbnailWidth = 0;
   int thumbnailHeight = 0;
   thumbnailDimensions(width, content.height, thumbnailWidth, thumbnailHeight, fullHeight);
@@ -192,7 +193,7 @@ void Recent::preview(const int x, const int y, const int width, const int height
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
   if (showLabel) renderLabel(x, y, "Recent", labelColor);
-  constexpr int innerPadding = 20;
+  constexpr int innerPadding = UiLayout::PAGE_INSET;
   int thumbnailWidth = 0;
   int thumbnailHeight = 0;
   thumbnailDimensions(width, content.height, thumbnailWidth, thumbnailHeight, fullHeight);

@@ -110,6 +110,8 @@ class ReaderSetting {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   /** Metalio bezel AI button action while an EPUB reader is active. */
   uint8_t btnAiAction = SystemSetting::BTN_ACTION_NONE;
+  /** Metalio physical BOOT/Confirm side button action while an EPUB reader is active. */
+  uint8_t btnSideAction = SystemSetting::BTN_ACTION_NONE;
 #endif
 
   /** Reader touch page-turn mode: 0 = swipe, 1 = tap. Tap preserves the existing default behavior. */

@@ -36,6 +36,7 @@ const char* nextButtonLabel() { return usesVerticalSideButtons() ? "Down" : "Rig
 const char* buttonLabel(const int row) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (row == 5) return "Ai Button";
+  if (row == 6) return "Side Button";
 #endif
   static const char* const kLabels[] = {previousButtonLabel(), "", nextButtonLabel(), "", "Power"};
   if (row < 0 || row >= 5) return "";
@@ -361,6 +362,8 @@ uint8_t* ButtonMappingActivity::actionSlot(const int row) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     case kButtonStartRow + 5:
       return &READER_SETTINGS.btnAiAction;
+    case kButtonStartRow + 6:
+      return &READER_SETTINGS.btnSideAction;
 #endif
     default:
       return nullptr;

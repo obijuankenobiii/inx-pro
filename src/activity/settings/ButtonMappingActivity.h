@@ -26,7 +26,7 @@ class ButtonMappingActivity final : public ActivityWithSubactivity {
 
  private:
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  static constexpr int kButtonCount = 6;
+  static constexpr int kButtonCount = 7;
 #else
   static constexpr int kButtonCount = 5;
 #endif

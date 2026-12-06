@@ -15,6 +15,7 @@
 #include "state/Statistics.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -218,13 +219,13 @@ void renderGoalMetric(GfxRenderer& renderer, const int cardX, const int cardY, c
   renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, true, true);
 
   const int iconSize = std::min(compact ? 30 : 40, std::max(18, cardHeight - 4));
-  const int iconX = cardX + 20;
+  const int iconX = cardX + UiLayout::PAGE_INSET;
   const int valueFont = systemFontIdForPointSize(compact ? 18 : 26);
   const int labelFont = systemFontIdForPointSize(compact ? 7 : 9);
   const int valueLine = renderer.text.getLineHeight(valueFont);
   const int labelLine = renderer.text.getLineHeight(labelFont);
   const int valueX = iconX + iconSize + (compact ? 8 : 12);
-  const int availableWidth = std::max(1, cardX + cardWidth - valueX - 20);
+  const int availableWidth = std::max(1, cardX + cardWidth - valueX - UiLayout::PAGE_INSET);
   const std::string valueDisplay = renderer.text.truncate(valueFont, value, availableWidth);
   const char* translatedLabel = LanguageManager::translateText(label);
   const std::string labelText(translatedLabel);
@@ -326,7 +327,7 @@ void TodaysStat::renderContent(int x, int y, int width, int height, const bool s
                                   const HomeTheme::TodaysReadingStyle style) const {
   if (width <= 0 || height <= 0) return;
   renderer_.rectangle.fill(x, y, width, height, false);
-  constexpr int kContentInset = 20;
+  constexpr int kContentInset = UiLayout::PAGE_INSET;
   if (width <= kContentInset * 2 || height <= kContentInset * 2) return;
   x += kContentInset;
   y += kContentInset;

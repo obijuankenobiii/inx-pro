@@ -152,6 +152,10 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
                    READER_SETTINGS.btnAiAction)) {
     return true;
   }
+  if (handleButton(act, MappedInputManager::Button::Side, sideState_, READER_SETTINGS.btnSideAction,
+                   READER_SETTINGS.btnSideAction)) {
+    return true;
+  }
 #endif
   return false;
 }
@@ -190,6 +194,7 @@ void ReaderButtonBindings::reset() {
   upState_ = PressState{};
   downState_ = PressState{};
   aiState_ = PressState{};
+  sideState_ = PressState{};
   pendingDoubleTap_ = false;
   pendingDoubleTapAction_ = SystemSetting::BTN_ACTION_NONE;
   pendingDoubleTapZone_ = 0;

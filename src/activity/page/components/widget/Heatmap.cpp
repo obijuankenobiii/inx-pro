@@ -12,6 +12,7 @@
 #include "state/ReadingGoal.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -91,8 +92,8 @@ uint32_t Heatmap::hitTestDateKey(const int px, const int py, const int x, const 
   const int titleFont = systemFontIdForPointSize(10);
   const int smallFont = systemFontIdForPointSize(8);
   const int titleLine = renderer_.text.getLineHeight(titleFont);
-  constexpr int paddingX = 20;
-  constexpr int paddingY = 20;
+  constexpr int paddingX = UiLayout::PAGE_INSET;
+  constexpr int paddingY = UiLayout::PAGE_INSET;
   const int titleY = y + paddingY;
   const int headerLine = showLabel ? titleLine : 0;
   const int gridTop = titleY + headerLine + 2;
@@ -193,8 +194,8 @@ void Heatmap::renderContent(const int x, const int y, const int width, const int
   const int smallFont = systemFontIdForPointSize(8);
   const int titleLine = renderer_.text.getLineHeight(titleFont);
   const int smallLine = renderer_.text.getLineHeight(smallFont);
-  const int paddingX = 20;
-  const int paddingY = oneByThreeLayout ? 10 : 20;
+  const int paddingX = UiLayout::PAGE_INSET;
+  const int paddingY = oneByThreeLayout ? 10 : UiLayout::PAGE_INSET;
   const int titleY = y + paddingY;
   if (showLabel) {
     if (labelColor == HomeTheme::CarouselLabelColor::Gray) {

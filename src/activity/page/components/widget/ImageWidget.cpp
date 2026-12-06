@@ -8,6 +8,7 @@
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
+#include "system/UiLayout.h"
 
 void ImageWidget::render(const int x, const int y, const int width, const int height, const char* path,
                          const bool cropToFill, const bool padding, const float cropAnchorX,
@@ -17,7 +18,7 @@ void ImageWidget::render(const int x, const int y, const int width, const int he
   const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
   const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
   renderer_.rectangle.fill(x, y, width, height, false, rounded, subtleRounded);
-  const int inset = padding ? 20 : 0;
+  const int inset = padding ? UiLayout::PAGE_INSET : 0;
   const int imageX = x + std::min(inset, width / 2);
   const int imageY = y + std::min(inset, height / 2);
   const int imageWidth = std::max(1, width - std::min(inset, width / 2) * 2);
@@ -49,7 +50,7 @@ void ImageWidget::render(const int x, const int y, const int width, const int he
   const int descriptionHeight = hasPath ? 0 : renderer_.text.getLineHeight(descriptionFont);
   const int contentHeight = titleHeight + (hasPath ? 0 : 4 + descriptionHeight);
   const int titleY = imageY + std::max(0, (imageHeight - contentHeight) / 2);
-  const int textWidth = std::max(8, imageWidth - 20);
+  const int textWidth = std::max(8, imageWidth - UiLayout::PAGE_INSET);
   const std::string shownTitle = renderer_.text.truncate(titleFont, title ? title : "", textWidth,
                                                          EpdFontFamily::REGULAR);
   const int titleWidth = renderer_.text.getWidth(titleFont, shownTitle.c_str(), EpdFontFamily::REGULAR);

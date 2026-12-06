@@ -13,6 +13,7 @@
 
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 #include "util/SdIoMutex.h"
 
 namespace {
@@ -294,7 +295,7 @@ void LibraryWidget::renderFolder(const int x, const int y, const int width, cons
 
 void LibraryWidget::renderFolders(const int x, const int y, const int width, const int height,
                                   const char (*folders)[128], const bool showLabel, const bool oneByThree) const {
-  constexpr int padding = 20;
+  constexpr int padding = UiLayout::PAGE_INSET;
   const int contentX = x + padding;
   const int contentY = y + padding;
   const int contentWidth = std::max(8, width - padding * 2);

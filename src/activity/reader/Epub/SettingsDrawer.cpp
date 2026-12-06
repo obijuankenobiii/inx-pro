@@ -67,6 +67,14 @@ const char* statusBarItemName(const StatusBarItem item) {
 constexpr int tabSize = 40;
 constexpr int inBookTabVerticalPadding = 20;
 constexpr int embeddedTabVerticalPadding = 14;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+// The Metalio panel has more vertical room; give both drawer variants a taller tab strip.
+constexpr int metalioTabVerticalPaddingExtra = 10;
+constexpr int metalioFrontlightRowHeightExtra = 20;
+#else
+constexpr int metalioTabVerticalPaddingExtra = 0;
+constexpr int metalioFrontlightRowHeightExtra = 0;
+#endif
 constexpr int selectorRows = 5;
 constexpr int selectorRowHeight = LIST_ITEM_HEIGHT;
 constexpr int standaloneRows = 5;
@@ -76,8 +84,8 @@ constexpr int standaloneRows = 5;
 #else
 #define FRONTLIGHT_ROWS 2
 #endif
-constexpr int kBottomControlHeight = 70 * FRONTLIGHT_ROWS;
-constexpr int kFrontlightRowHeight = kBottomControlHeight / FRONTLIGHT_ROWS;
+constexpr int kFrontlightRowHeight = 70 + metalioFrontlightRowHeightExtra;
+constexpr int kBottomControlHeight = kFrontlightRowHeight * FRONTLIGHT_ROWS;
 constexpr int kFrontlightCaretSize = 30;
 constexpr int kFrontlightCaretGap = 8;
 constexpr int kFrontlightIconSize = 40;
@@ -112,7 +120,7 @@ void freeSelectorFrame(uint8_t* frame) {
 }
 
 int tabVerticalPadding(const bool embedded) {
-  return embedded ? embeddedTabVerticalPadding : inBookTabVerticalPadding;
+  return (embedded ? embeddedTabVerticalPadding : inBookTabVerticalPadding) + metalioTabVerticalPaddingExtra;
 }
 
 int drawerTabHeight(const bool embedded) { return tabSize + tabVerticalPadding(embedded) * 2; }

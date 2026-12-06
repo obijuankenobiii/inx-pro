@@ -12,6 +12,7 @@
 #include "state/RecentBooks.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 #include "BaseCarousel.h"
 
 namespace {
@@ -20,7 +21,7 @@ constexpr int kColumns = 3;
 constexpr int kRows = 2;
 constexpr int kPageSize = RecentGrid::kPageSize;
 constexpr int kGapY = 25;
-constexpr int kMarginX = 20;
+constexpr int kMarginX = UiLayout::PAGE_INSET;
 constexpr int kMarginY = 15;
 int gridFont() { return systemFontIdForPointSize(12); }
 constexpr int kGridThumbnailWidth = 118;
@@ -28,7 +29,7 @@ constexpr int kGridThumbnailHeight = 180;
 constexpr int kFeaturedRowHeight = 200;
 constexpr int kFeaturedThumbnailWidth = kGridThumbnailWidth;
 constexpr int kFeaturedThumbnailHeight = kGridThumbnailHeight;
-constexpr int kFeaturedSideMargin = 20;
+constexpr int kFeaturedSideMargin = UiLayout::PAGE_INSET;
 constexpr int kFeaturedTextGap = 14;
 int featuredTitleFont() { return systemFontIdForPointSize(14); }
 int featuredDescriptionFont() { return systemFontIdForPointSize(10); }

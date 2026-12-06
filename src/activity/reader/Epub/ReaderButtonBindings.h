@@ -49,6 +49,7 @@ class ReaderButtonBindings {
   PressState upState_;
   PressState downState_;
   PressState aiState_;
+  PressState sideState_;
   bool pendingDoubleTap_ = false;
   uint8_t pendingDoubleTapAction_ = SystemSetting::BTN_ACTION_NONE;
   uint8_t pendingDoubleTapZone_ = 0;

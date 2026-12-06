@@ -12,6 +12,7 @@
 #include "images/LibraryFilterRight.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -241,7 +242,7 @@ bool TodaysReading::buttonHitTest(const int tapX, const int tapY, const int area
   if (areaWidth <= 0 || areaHeight <= 0) return false;
   if (compact20) return false;
   if (compact) {
-    constexpr int inset = 20;
+    constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, areaWidth / 2);
     const int verticalInset = std::min(inset, areaHeight / 2);
     const int contentX = areaX + horizontalInset;
@@ -312,7 +313,7 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
   }
 
   if (compact) {
-    constexpr int inset = 20;
+    constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, width / 2);
     const int verticalInset = std::min(compact20 ? 10 : inset, height / 2);
     const int contentX = x + horizontalInset;

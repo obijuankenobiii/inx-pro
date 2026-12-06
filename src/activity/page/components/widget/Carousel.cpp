@@ -18,9 +18,10 @@
 #include "state/RecentBooks.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 namespace {
-constexpr int kLeftCardMargin = 20;
+constexpr int kLeftCardMargin = UiLayout::PAGE_INSET;
 constexpr int kLeftCardGap = 20;
 
 bool evenThumbnails() { return SETTINGS.thumbnailSize == SystemSetting::THUMBNAIL_EVEN; }
@@ -255,8 +256,8 @@ size_t visibleBookIndex(const RecentBookVector& books, const int index, const bo
 LeftCardBounds leftCardBounds(const RecentBook& book, const int cardX, const int y, const int width, const int height,
                               const bool fullHeight, const int alignedBottom = -1) {
   constexpr int horizontalPadding = kLeftCardMargin;
-  const int topPadding = fullHeight ? 5 : 20;
-  const int bottomPadding = fullHeight ? 5 : 20;
+  const int topPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
+  const int bottomPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
   constexpr int gap = kLeftCardGap;
   const int contentHeight = std::max(24, height - topPadding - bottomPadding);
   const int sourceWidth = book.thumbnailWidth > 0 ? book.thumbnailWidth : 2;
@@ -275,8 +276,8 @@ LeftCardBounds leftCardBounds(const RecentBook& book, const int cardX, const int
 int leftCardAlignedBottom(const RecentBookVector& books, const int current, const int visible,
                           const bool hideFirst, const int y, const int width, const int height,
                           const bool fullHeight, const bool centerNoMenu) {
-  const int topPadding = fullHeight ? 5 : 20;
-  const int bottomPadding = fullHeight ? 5 : 20;
+  const int topPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
+  const int bottomPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
   const int defaultBottom = y + height - bottomPadding;
   if (!centerNoMenu || visible <= 0) return defaultBottom;
 
@@ -297,7 +298,7 @@ CarouselBounds bounds(const int areaX, const int areaY, const int areaW, const i
 
 CarouselBounds twoBookBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                              const bool fullHeight) {
-  constexpr int leftMargin = 20;
+  constexpr int leftMargin = UiLayout::PAGE_INSET;
   const int gap = 20;
   const auto center = carouselCoverSize(std::min(204, std::max(40, areaW * 3 / 5)),
                                        std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28))));
@@ -330,7 +331,7 @@ struct LargeCenterCarouselBounds {
 
 LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                                             const bool fullHeight) {
-  const int verticalPadding = fullHeight ? 2 : 20;
+  const int verticalPadding = fullHeight ? 2 : UiLayout::PAGE_INSET;
   const int maxHeight = std::max(40, areaH - verticalPadding * 2);
 
 
@@ -691,8 +692,8 @@ void Carousel::previewLeft(const int x, const int y, const int width, const int 
                            const HomeTheme::CarouselShadowStyle shadowStyle, const bool showProgress,
                            const bool fullHeight) const {
   constexpr int horizontalPadding = kLeftCardMargin;
-  const int topPadding = fullHeight ? 5 : 20;
-  const int bottomPadding = fullHeight ? 5 : 20;
+  const int topPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
+  const int bottomPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
   constexpr int gap = kLeftCardGap;
   const int cardHeight = std::max(24, height - topPadding - bottomPadding);
   const int naturalWidth = std::max(24, cardHeight * 2 / 3);

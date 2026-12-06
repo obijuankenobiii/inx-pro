@@ -138,6 +138,15 @@ std::vector<SettingInfo> buildSystemSettings() {
                                         SystemSetting::METALIO_AI_BUTTON_REFRESH,
                                         SystemSetting::METALIO_AI_BUTTON_DARK_MODE},
                                        GroupType::BUTTONS));
+  settings.push_back(SettingInfo::Enum("Side Button", &SystemSetting::metalioSideButtonAction,
+                                       {"None", "Home", "Back", "Toggle Light", "Refresh", "Dark Mode"},
+                                       {SystemSetting::METALIO_AI_BUTTON_ACTION_COUNT,
+                                        SystemSetting::METALIO_AI_BUTTON_HOME,
+                                        SystemSetting::METALIO_AI_BUTTON_BACK,
+                                        SystemSetting::METALIO_AI_BUTTON_TOGGLE_LIGHT,
+                                        SystemSetting::METALIO_AI_BUTTON_REFRESH,
+                                        SystemSetting::METALIO_AI_BUTTON_DARK_MODE},
+                                       GroupType::BUTTONS));
   settings.push_back(SettingInfo::Toggle("Haptic feedback", &SystemSetting::metalioHapticFeedback,
                                          GroupType::BUTTONS));
 #endif

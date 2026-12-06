@@ -130,6 +130,8 @@ void HalGPIO::begin() {
   // captures contacts at 100 Hz while EPDiy is busy, preventing long refreshes
   // from losing a swipe or releasing it into the next activity.
   inputMgr.begin();
+  sideButtonPressed = BoardConfig::ACTIVE.input.confirm >= 0 &&
+                      digitalRead(BoardConfig::ACTIVE.input.confirm) == LOW;
   const bool buffered = inputMgr.beginBufferedTouch();
   if (buffered) {
     inputMgr.discardInitialPowerButtonGesture();
@@ -182,9 +184,27 @@ void HalGPIO::serviceTouchGestures() {
 void HalGPIO::update() {
   if (touchSwipeLatchedDuringDisplay) { touchSwipeLatchedDuringDisplay = false; return; }
   inputMgr.update();
+  updateSideButton();
   const auto& touch = BoardConfig::ACTIVE.touch;
   touchGesture.update(inputMgr, touch.rawMaxX - touch.rawMinX, touch.rawMaxY - touch.rawMinY);
   serviceTouchGestures();
+}
+
+void HalGPIO::updateSideButton() {
+  sideButtonPressedEvent = false;
+  sideButtonReleasedEvent = false;
+  if (BoardConfig::ACTIVE.input.confirm < 0) return;
+
+  const bool pressed = digitalRead(BoardConfig::ACTIVE.input.confirm) == LOW;
+  if (pressed == sideButtonPressed) return;
+  sideButtonPressed = pressed;
+  if (pressed) {
+    sideButtonPressAtMs = millis();
+    sideButtonPressedEvent = true;
+  } else {
+    sideButtonHeldMs = millis() - sideButtonPressAtMs;
+    sideButtonReleasedEvent = true;
+  }
 }
 
 void HalGPIO::updateDuringDisplay() {
@@ -211,21 +231,24 @@ bool HalGPIO::touchSwipeStart(float& x, float& y) const {
 void HalGPIO::injectOneShotPress(uint8_t) {}
 bool HalGPIO::isPressed(uint8_t i) const {
   if (i == BTN_AI) return inputMgr.isHomeKeyDown();
+  if (i == BTN_SIDE) return sideButtonPressed;
   return inputMgr.isPressed(i);
 }
 bool HalGPIO::wasPressed(uint8_t i) const {
   if (i == BTN_AI) return inputMgr.wasHomeKeyPressed();
+  if (i == BTN_SIDE) return sideButtonPressedEvent;
   return inputMgr.wasPressed(i) || ((touchPressedEvents >> i) & 1);
 }
 bool HalGPIO::wasAnyPressed() const {
-  return inputMgr.wasAnyPressed() || inputMgr.wasHomeKeyPressed() || touchPressedEvents != 0;
+  return inputMgr.wasAnyPressed() || inputMgr.wasHomeKeyPressed() || sideButtonPressedEvent || touchPressedEvents != 0;
 }
 bool HalGPIO::wasReleased(uint8_t i) const {
   if (i == BTN_AI) return inputMgr.wasHomeKeyTapped();
+  if (i == BTN_SIDE) return sideButtonReleasedEvent;
   return inputMgr.wasReleased(i) || ((touchReleasedEvents >> i) & 1);
 }
 bool HalGPIO::wasAnyReleased() const {
-  return inputMgr.wasAnyReleased() || inputMgr.wasHomeKeyTapped() || touchReleasedEvents != 0;
+  return inputMgr.wasAnyReleased() || inputMgr.wasHomeKeyTapped() || sideButtonReleasedEvent || touchReleasedEvents != 0;
 }
 unsigned long HalGPIO::getHeldTime() const {
   // Metalio's buffered TCA9555 power sampler records its own press/release
@@ -236,6 +259,7 @@ unsigned long HalGPIO::getHeldTime() const {
   if (inputMgr.isPressed(InputManager::BTN_POWER) || inputMgr.wasReleased(InputManager::BTN_POWER)) {
     return inputMgr.getPowerButtonHeldTime();
   }
+  if (sideButtonPressed || sideButtonReleasedEvent) return sideButtonPressed ? millis() - sideButtonPressAtMs : sideButtonHeldMs;
   return inputMgr.getHeldTime();
 }
 

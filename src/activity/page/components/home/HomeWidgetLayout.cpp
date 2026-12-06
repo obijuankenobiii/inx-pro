@@ -3,6 +3,7 @@
 #include <GfxRenderer.h>
 
 #include "../../navigation/Menu.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -400,9 +401,11 @@ HomeWidgetLayout::Bounds HomeWidgetLayout::slotBounds(const Grid& layout, const 
 
 void HomeWidgetLayout::renderClassic(const int carouselIndex) const {
   carousel_.render(carouselIndex, 0, navigation::Menu::height, renderer_.getScreenWidth(), Carousel::kHeight);
+  const int inset = UiLayout::PAGE_INSET;
   shortcut_.render(
-      20, navigation::Menu::height + Carousel::kHeight + 20, renderer_.getScreenWidth() - 40,
-      renderer_.getScreenHeight() - navigation::Menu::height - Carousel::kHeight - navigation::Menu::bottomInset() - 40);
+      inset, navigation::Menu::height + Carousel::kHeight + inset, renderer_.getScreenWidth() - inset * 2,
+      renderer_.getScreenHeight() - navigation::Menu::height - Carousel::kHeight - navigation::Menu::bottomInset() -
+          inset * 2);
 }
 
 void HomeWidgetLayout::renderGrid(const HomeTheme::Theme& theme, const int carouselIndex, const int favoriteIndex,
@@ -962,10 +965,11 @@ const char* HomeWidgetLayout::libraryFolder(const HomeTheme::Theme& theme, const
 
 int HomeWidgetLayout::shortcutAt(const HomeTheme::Theme& theme, const int x, const int y) const {
   if (theme.layout == HomeTheme::Layout::Classic) {
-    const int visible = shortcut_.hitTest(x, y, 20, navigation::Menu::height + Carousel::kHeight + 20,
-                                          renderer_.getScreenWidth() - 40,
+    const int inset = UiLayout::PAGE_INSET;
+    const int visible = shortcut_.hitTest(x, y, inset, navigation::Menu::height + Carousel::kHeight + inset,
+                                          renderer_.getScreenWidth() - inset * 2,
                                           renderer_.getScreenHeight() - navigation::Menu::height - Carousel::kHeight -
-                                              navigation::Menu::bottomInset() - 40, false);
+                                              navigation::Menu::bottomInset() - inset * 2, false);
     return shortcut_.itemForVisibleIndex(visible);
   }
   if (theme.layout == HomeTheme::Layout::OneByOne) return -1;

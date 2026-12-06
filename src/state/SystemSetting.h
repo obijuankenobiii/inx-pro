@@ -451,6 +451,8 @@ class SystemSetting {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   /** The Metalio bezel HOME/AI button; stored in the legacy X4 button slot. */
   uint8_t metalioAiButtonAction = METALIO_AI_BUTTON_BACK;
+  /** The Metalio physical BOOT/Confirm side button; independent from the bezel AI button. */
+  uint8_t metalioSideButtonAction = METALIO_AI_BUTTON_ACTION_COUNT;
 #endif
   /** Metalio Plus button vibration feedback; enabled by default. */
   uint8_t metalioHapticFeedback = 1;
