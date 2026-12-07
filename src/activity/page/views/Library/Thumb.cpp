@@ -1040,19 +1040,39 @@ int Thumb::top() const { return navigation::Menu::height + 5; }
 void Thumb::calculate() {
   constexpr int gridMargin = 0;
   const int availableWidth = renderer.getScreenWidth() - sideMargin * 2;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   const int availableHeight = renderer.getScreenHeight() - top() - contentBottomInset(layout) - gridMargin * 2 -
                               layout.topGap - layout.bottomGap;
+#else
+  // Non-Metalio panels have different heights and may use negative layout
+  // gaps. Clamp the content rectangle so cells never start above the header
+  // or extend below the reserved bottom controls.
+  const int contentTop = top() + gridMargin + std::max(0, layout.topGap);
+  const int contentBottom = renderer.getScreenHeight() - contentBottomInset(layout) - gridMargin -
+                            std::max(0, layout.bottomGap);
+  const int availableHeight = std::max(40, contentBottom - contentTop);
+#endif
   const int columns = columnCount();
   const int rows = rowCount();
-  const int width = std::max(40, (availableWidth - layout.columnGap * (columns - 1)) / columns +
-                                      layout.cellWidthExtra);
+  const int baseCellWidth = std::max(40, (availableWidth - layout.columnGap * (columns - 1)) / columns);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int width = std::max(40, baseCellWidth + layout.cellWidthExtra);
+#else
+  const int maxCellWidth = std::max(8, (availableWidth - layout.columnGap * (columns - 1)) / columns);
+  const int width = std::max(8, std::min(maxCellWidth, baseCellWidth + layout.cellWidthExtra));
+#endif
   const int fullHeight = std::max(40, (availableHeight - layout.rowGap * (rows - 1)) / rows);
-  const int height = layout.cellHeight == nullptr ? fullHeight : layout.cellHeight(width, fullHeight);
+  const int requestedHeight = layout.cellHeight == nullptr ? fullHeight : layout.cellHeight(width, fullHeight);
+  const int height = std::max(40, std::min(fullHeight, requestedHeight));
   const int gridWidth = width * columns + layout.columnGap * (columns - 1);
   const int gridHeight = height * rows + layout.rowGap * (rows - 1);
   const int x = sideMargin + (layout.alignTop ? 0 : std::max(0, (availableWidth - gridWidth) / 2));
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   const int y = top() + gridMargin + layout.topGap +
                 (layout.alignTop ? 0 : std::max(0, (availableHeight - gridHeight) / 2));
+#else
+  const int y = contentTop + (layout.alignTop ? 0 : std::max(0, (availableHeight - gridHeight) / 2));
+#endif
 
   for (int index = 0; index < itemsPerPage(); ++index) {
     Rect& cell = cells[static_cast<size_t>(index)];

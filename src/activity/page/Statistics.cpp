@@ -1279,16 +1279,16 @@ void Statistics::menu() {
   drawStatisticsRefreshButton(renderer);
   renderer.bitmap.iconScaled(Close,
                              renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize,
-                             navigation::Menu::topPadding, 40, 40, navigation::Menu::iconSize,
+                             navigation::Menu::headerContentTop, 40, 40, navigation::Menu::iconSize,
                              navigation::Menu::iconSize);
   if (controlDrawerOpen_) drawControlDrawer();
 }
 
 void Statistics::title() const {
-  renderer.bitmap.icon(Hamburger, navigation::Menu::leftMargin, navigation::Menu::topPadding,
+  renderer.bitmap.icon(Hamburger, navigation::Menu::leftMargin, navigation::Menu::headerContentTop,
                        navigation::Menu::iconSize, navigation::Menu::iconSize);
   const int font = systemFontIdForPointSize(16);
-  const int textY = navigation::Menu::topPadding +
+  const int textY = navigation::Menu::headerContentTop +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
   const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
   const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);

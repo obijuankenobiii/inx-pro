@@ -108,6 +108,10 @@ class EpubActivity final : public ActivityWithSubactivity {
   int nextChapterPrefetchSpine_ = -1;
   unsigned long nextChapterPrefetchRetryAt_ = 0;
   TaskHandle_t nextChapterPrefetchTask_ = nullptr;
+  // EEGO's dedicated HSPI is still a single Arduino SPIClass/SdFat owner.
+  // Keep its prefetch cooperative so the foreground reader never releases a
+  // transaction opened by the prefetch task on the other core.
+  bool nextChapterPrefetchCooperative_ = false;
   SemaphoreHandle_t nextChapterPrefetchMutex_ = nullptr;
   SemaphoreHandle_t readerLayoutMutex_ = nullptr;
   volatile bool nextChapterPrefetchStopRequested_ = false;

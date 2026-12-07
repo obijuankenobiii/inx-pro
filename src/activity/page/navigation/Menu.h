@@ -9,7 +9,8 @@ class GfxRenderer;
 #include "system/MappedInputManager.h"
 #include "state/SystemSetting.h"
 #include "system/UiLayout.h"
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
 #include "LightDrawer.h"
 #endif
 
@@ -39,6 +40,8 @@ class Menu {
                                         ? UiLayout::PAGE_INSET
                                         : (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 20 : 15;
   static constexpr int iconSize = UiLayout::ICON_SIZE;
+  // EEGO's taller header grows on both sides of the existing content.
+  static constexpr int headerContentTop = topPadding + UiLayout::HEADER_EXTRA_HEIGHT / 2;
   static constexpr int leftMargin = UiLayout::PAGE_INSET;
   static constexpr int bottomPadding = FREEINK_DEVICE_METALIO_EINK4_PLUS
                                            ? UiLayout::PAGE_INSET
@@ -46,7 +49,7 @@ class Menu {
   static constexpr int bottomSize = 70;
   static constexpr int searchCircleSize = FREEINK_DEVICE_METALIO_EINK4_PLUS ? bottomSize + 10 : bottomSize;
   static constexpr int bottomHeight = bottomSize + bottomPadding;
-  static constexpr int height = topPadding + iconSize + bottomPadding;
+  static constexpr int height = topPadding + iconSize + bottomPadding + UiLayout::HEADER_EXTRA_HEIGHT;
 
   /** Bottom space reserved by the tab bar, or zero when the hidden menu replaces it. */
   static int bottomInset() { return SETTINGS.hiddenMenu != 0 ? 0 : bottomHeight; }
@@ -59,7 +62,7 @@ class Menu {
     constexpr int touchPadding = 10;
 #endif
     return x >= leftMargin - touchPadding && x < leftMargin + iconSize + touchPadding &&
-           y >= topPadding - touchPadding && y < topPadding + iconSize + touchPadding;
+           y >= headerContentTop - touchPadding && y < headerContentTop + iconSize + touchPadding;
   }
 
   explicit Menu(GfxRenderer& renderer);
@@ -75,7 +78,8 @@ class Menu {
     open = false;
     selectedVisible = false;
   }
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
   bool isLightDrawerOpen() const { return globalLightDrawer(menuRenderer).isOpen(); }
   bool isLightDrawerSliderDragging() const { return globalLightDrawer(menuRenderer).isSliderDragging(); }
 #endif

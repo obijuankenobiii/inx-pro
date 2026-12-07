@@ -170,7 +170,7 @@ void SleepImagePickerActivity::drawPickerChrome(const int pageStart, const int r
                                                 const bool localRandomEnabled, const bool drawCells) {
   const int pageWidth = renderer.getScreenWidth();
   const int pageHeight = renderer.getScreenHeight();
-  constexpr int headerTop = navigation::Menu::topPadding;
+  constexpr int headerTop = navigation::Menu::headerContentTop;
   constexpr int headerSize = navigation::Menu::iconSize;
   const int titleFont = systemFontIdForPointSize(16);
   const int titleY = headerTop + (headerSize - renderer.text.getLineHeight(titleFont)) / 2 - 2;

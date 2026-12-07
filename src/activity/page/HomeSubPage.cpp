@@ -862,8 +862,8 @@ bool HomeSubPage::contentInput() {
   const int x = static_cast<int>(tapX * renderer.getScreenWidth());
   const int y = static_cast<int>(tapY * renderer.getScreenHeight());
   const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
-  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::topPadding &&
-      y < navigation::Menu::topPadding + navigation::Menu::iconSize) {
+  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::headerContentTop &&
+      y < navigation::Menu::headerContentTop + navigation::Menu::iconSize) {
     selected = -1;
     headerName_.clear();
     updateRequired = true;
@@ -930,7 +930,7 @@ void HomeSubPage::menu() {
   } else {
     renderer.bitmap.iconScaled(Close,
                                renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize,
-                               navigation::Menu::topPadding, 40, 40, navigation::Menu::iconSize,
+                               navigation::Menu::headerContentTop, 40, 40, navigation::Menu::iconSize,
                                navigation::Menu::iconSize);
   }
   if ((section == Section::Bookmarks || section == Section::Highlights) && selected >= 0 &&
@@ -1243,8 +1243,8 @@ bool HomeSubPage::dictionaryLookupInput() {
   const int x = static_cast<int>(tapNx * renderer.getScreenWidth());
   const int y = static_cast<int>(tapNy * renderer.getScreenHeight());
   const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
-  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::topPadding &&
-      y < navigation::Menu::topPadding + navigation::Menu::iconSize) {
+  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::headerContentTop &&
+      y < navigation::Menu::headerContentTop + navigation::Menu::iconSize) {
     closeDictionaryLookup();
     return true;
   }

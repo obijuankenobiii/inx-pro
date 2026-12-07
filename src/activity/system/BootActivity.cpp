@@ -22,7 +22,8 @@
 #include <HapticManager.h>
 #endif
 #include "util/StringUtils.h"
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
 #include "system/Frontlight.h"
 #include "system/FrontlightPreferences.h"
 #endif
@@ -57,10 +58,14 @@ void BootActivity::onEnter() {
       haptic.setEnabled(SETTINGS.metalioHapticFeedback != 0);
     }
 #endif
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
     frontlight_preferences::Settings lightSettings;
     if (frontlight_preferences::load(lightSettings)) {
       frontlight.setColorTemperature(lightSettings.warmPercent);
+#if FREEINK_DEVICE_EEGO_A4
+      frontlight.setEegoBalance(lightSettings.eegoBalance);
+#endif
       frontlight.setBrightness(lightSettings.brightness);
       if (lightSettings.enabled == 0) frontlight.off();
     }

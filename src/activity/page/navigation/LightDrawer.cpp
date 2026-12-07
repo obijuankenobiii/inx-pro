@@ -1,6 +1,7 @@
 #include "LightDrawer.h"
 
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
 
 #include <Arduino.h>
 #include <GfxRenderer.h>
@@ -24,7 +25,7 @@
 namespace navigation {
 namespace {
 constexpr int lightButtonSize = Menu::iconSize;
-constexpr int lightButtonY = Menu::topPadding;
+constexpr int lightButtonY = Menu::headerContentTop;
 constexpr int lightButtonRightMargin = Menu::leftMargin;
 constexpr int lightButtonGap = 10;
 constexpr int lightCaretSize = 30;
@@ -47,8 +48,17 @@ constexpr int lightIconSourceSize = 40;
 
 
 bool hasTemperatureSlider() { return frontlight.hasColorTemperature(); }
+bool hasBalanceSlider() {
+#if FREEINK_DEVICE_EEGO_A4
+  return hasTemperatureSlider();
+#else
+  return false;
+#endif
+}
 int lightDrawerHeight() {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#if FREEINK_DEVICE_EEGO_A4
+  return hasBalanceSlider() ? 500 : 340;
+#elif FREEINK_DEVICE_METALIO_EINK4_PLUS
   return hasTemperatureSlider() ? 520 : 340;
 #else
   return hasTemperatureSlider() ? 380 : 240;
@@ -105,12 +115,56 @@ int lightTemperatureY() {
 #endif
 }
 
-int lightValueFromTrack(const int tapX, const bool brightness, const int width) {
+int lightBalanceLabelY() {
+#if FREEINK_DEVICE_EEGO_A4
+  return 350;
+#else
+  return 0;
+#endif
+}
+
+int lightBalanceY() {
+#if FREEINK_DEVICE_EEGO_A4
+  return 416;
+#else
+  return 0;
+#endif
+}
+
+int lightSliderY(const uint8_t control) {
+  if (control == 0) return lightBrightnessY();
+  if (control == 1) return lightTemperatureY();
+  return lightBalanceY();
+}
+
+int lightSliderValue(const uint8_t control) {
+  if (control == 0) return frontlight.brightness();
+  if (control == 1) return frontlight.colorTemperature();
+#if FREEINK_DEVICE_EEGO_A4
+  return frontlight.eegoBalance();
+#else
+  return 50;
+#endif
+}
+
+void setLightSliderValue(const uint8_t control, const int value) {
+  if (control == 0) {
+    frontlight.setBrightness(static_cast<uint8_t>(value));
+  } else if (control == 1) {
+    frontlight.setColorTemperature(static_cast<uint8_t>(value));
+#if FREEINK_DEVICE_EEGO_A4
+  } else {
+    frontlight.setEegoBalance(static_cast<uint8_t>(value));
+#endif
+  }
+}
+
+int lightValueFromTrack(const int tapX, const uint8_t control, const int width) {
   const int trackX = lightTrackX(width);
   const int trackWidth = lightTrackWidth(width);
   const int clamped = std::max(trackX, std::min(trackX + trackWidth, tapX));
   const float fraction = static_cast<float>(clamped - trackX) / static_cast<float>(trackWidth);
-  return brightness ? frontlight_ui::percentFromFraction(fraction)
+  return control == 0 ? frontlight_ui::percentFromFraction(fraction)
                     : static_cast<int>(fraction * 100.0f + 0.5f);
 }
 
@@ -124,10 +178,13 @@ void drawLightCarets(const GfxRenderer& renderer, const int y, const int width) 
                        lightCaretSize);
 }
 
-void drawLightTrackBody(const GfxRenderer& renderer, const int y, const int value, const int width) {
+void drawLightTrackBody(const GfxRenderer& renderer, const int y, const int value, const int width,
+                        const bool brightness) {
   const int trackX = lightTrackX(width);
   const int trackWidth = lightTrackWidth(width);
-  const int markerX = trackX + static_cast<int>(trackWidth * frontlight_ui::fractionFromPercent(value));
+  const float fraction = brightness ? frontlight_ui::fractionFromPercent(value)
+                                   : static_cast<float>(value) / 100.0f;
+  const int markerX = trackX + static_cast<int>(trackWidth * fraction);
   constexpr int activeTrackHeight = 8;
   constexpr int inactiveTrackHeight = 4;
   if (markerX > trackX) {
@@ -143,9 +200,10 @@ void drawLightTrackBody(const GfxRenderer& renderer, const int y, const int valu
   renderer.circle.render(markerX, y, lightKnobRadius - lightKnobBorder, false);
 }
 
-void drawLightTrack(const GfxRenderer& renderer, const int y, const int value, const int width) {
+void drawLightTrack(const GfxRenderer& renderer, const int y, const int value, const int width,
+                    const bool brightness) {
   drawLightCarets(renderer, y, width);
-  drawLightTrackBody(renderer, y, value, width);
+  drawLightTrackBody(renderer, y, value, width, brightness);
 }
 
 void drawLightDrawerIndicator(const GfxRenderer& renderer, const int width) {
@@ -192,6 +250,9 @@ void saveLightPreferences() {
   }
   settings.enabled = frontlight.brightness() > 0 ? 1 : 0;
   settings.warmPercent = frontlight.colorTemperature();
+#if FREEINK_DEVICE_EEGO_A4
+  settings.eegoBalance = frontlight.eegoBalance();
+#endif
   frontlight_preferences::save(settings);
 }
 }
@@ -263,10 +324,10 @@ void LightDrawer::renderSliderRowLive() const {
   }
   sliderRepaintPending = false;
 
-  const bool brightness = sliderControl == 0;
   const int width = drawerRenderer.getScreenWidth();
-  const int trackY = brightness ? lightBrightnessY() : lightTemperatureY();
-  const int value = brightness ? frontlight.brightness() : frontlight.colorTemperature();
+  const bool brightness = sliderControl == 0;
+  const int trackY = lightSliderY(sliderControl);
+  const int value = lightSliderValue(sliderControl);
 
 
 
@@ -276,7 +337,7 @@ void LightDrawer::renderSliderRowLive() const {
 
 
   clearLightSliderRow(drawerRenderer, trackY, width);
-  drawLightTrackBody(drawerRenderer, trackY, value, width);
+  drawLightTrackBody(drawerRenderer, trackY, value, width, brightness);
 
   drawerRenderer.displayBufferAsync(HalDisplay::FAST_REFRESH);
 }
@@ -290,7 +351,7 @@ void LightDrawer::render() const {
                                 static_cast<int>(GfxRenderer::FillTone::Paper));
   drawerRenderer.rectangle.render(0, 0, width, lightDrawerHeight(), true);
   const int titleFont = systemFontIdForPointSize(16);
-  const int titleY = Menu::topPadding + (Menu::iconSize - drawerRenderer.text.getLineHeight(titleFont)) / 2;
+  const int titleY = Menu::headerContentTop + (Menu::iconSize - drawerRenderer.text.getLineHeight(titleFont)) / 2;
   drawerRenderer.text.render(titleFont, Menu::leftMargin, titleY, "Light", true, EpdFontFamily::BOLD);
 
   const bool on = frontlight.brightness() > 0;
@@ -308,12 +369,22 @@ void LightDrawer::render() const {
   const int brightnessValueWidth = drawerRenderer.text.getWidth(labelFont, brightnessValue.c_str());
   drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - brightnessValueWidth, lightBrightnessLabelY(),
                              brightnessValue.c_str(), true);
-  drawLightTrack(drawerRenderer, lightBrightnessY(), frontlight.brightness(), width);
+  drawLightTrack(drawerRenderer, lightBrightnessY(), frontlight.brightness(), width, true);
   if (!hasTemperatureSlider()) return;
   drawerRenderer.text.render(labelFont, UiLayout::PAGE_INSET, lightTemperatureLabelY(), "Cool", true);
   const int warmWidth = drawerRenderer.text.getWidth(labelFont, "Warm");
   drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - warmWidth, lightTemperatureLabelY(), "Warm", true);
-  drawLightTrack(drawerRenderer, lightTemperatureY(), frontlight.colorTemperature(), width);
+  drawLightTrack(drawerRenderer, lightTemperatureY(), frontlight.colorTemperature(), width, false);
+#if FREEINK_DEVICE_EEGO_A4
+  if (hasBalanceSlider()) {
+    drawerRenderer.text.render(labelFont, UiLayout::PAGE_INSET, lightBalanceLabelY(), "Balance", true);
+    const std::string balanceValue = std::to_string(frontlight.eegoBalance()) + "%";
+    const int balanceWidth = drawerRenderer.text.getWidth(labelFont, balanceValue.c_str());
+    drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - balanceWidth, lightBalanceLabelY(),
+                               balanceValue.c_str(), true);
+    drawLightTrack(drawerRenderer, lightBalanceY(), frontlight.eegoBalance(), width, false);
+  }
+#endif
   drawLightDrawerIndicator(drawerRenderer, width);
 }
 
@@ -326,14 +397,10 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
       float ny = 0.0f;
       if (input.isTouchHeldInScreen(drawerRenderer, nx, ny)) {
         const int value = lightValueFromTrack(static_cast<int>(nx * drawerRenderer.getScreenWidth()),
-                                              sliderControl == 0, drawerRenderer.getScreenWidth());
-        const int current = sliderControl == 0 ? frontlight.brightness() : frontlight.colorTemperature();
+                                              sliderControl, drawerRenderer.getScreenWidth());
+        const int current = lightSliderValue(sliderControl);
         if (value != current) {
-          if (sliderControl == 0) {
-            frontlight.setBrightness(static_cast<uint8_t>(value));
-          } else {
-            frontlight.setColorTemperature(static_cast<uint8_t>(value));
-          }
+          setLightSliderValue(sliderControl, value);
           sliderDragChanged = true;
           sliderRepaintPending = true;
         }
@@ -367,6 +434,7 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
       const int width = drawerRenderer.getScreenWidth();
       const int brightnessY = lightBrightnessY();
       const int temperatureY = lightTemperatureY();
+      const int balanceY = lightBalanceY();
       const int trackX = lightTrackX(width);
       const int trackWidth = lightTrackWidth(width);
 
@@ -375,26 +443,26 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
       const bool onCaret = isInCaret(x, y, brightnessY, false, width) ||
                            isInCaret(x, y, brightnessY, true, width) ||
                            isInCaret(x, y, temperatureY, false, width) ||
-                           isInCaret(x, y, temperatureY, true, width);
+                           isInCaret(x, y, temperatureY, true, width) ||
+                           (hasBalanceSlider() && (isInCaret(x, y, balanceY, false, width) ||
+                                                   isInCaret(x, y, balanceY, true, width)));
       const bool inBrightnessTrack = !onCaret && y >= brightnessY - 24 && y <= brightnessY + 24 &&
                                      x >= trackX - lightKnobRadius && x <= trackX + trackWidth + lightKnobRadius;
       const bool inTemperatureTrack = !onCaret && hasTemperatureSlider() && y >= temperatureY - 24 &&
                                       y <= temperatureY + 24 && x >= trackX - lightKnobRadius &&
                                       x <= trackX + trackWidth + lightKnobRadius;
-      if (inBrightnessTrack || inTemperatureTrack) {
-        sliderControl = inBrightnessTrack ? 0 : 1;
+      const bool inBalanceTrack = !onCaret && hasBalanceSlider() && y >= balanceY - 24 && y <= balanceY + 24 &&
+                                  x >= trackX - lightKnobRadius && x <= trackX + trackWidth + lightKnobRadius;
+      if (inBrightnessTrack || inTemperatureTrack || inBalanceTrack) {
+        sliderControl = inBrightnessTrack ? 0 : (inTemperatureTrack ? 1 : 2);
         sliderDragging = true;
         sliderDragChanged = false;
 
 
-        const int value = lightValueFromTrack(x, sliderControl == 0, width);
-        const int current = sliderControl == 0 ? frontlight.brightness() : frontlight.colorTemperature();
+        const int value = lightValueFromTrack(x, sliderControl, width);
+        const int current = lightSliderValue(sliderControl);
         if (value != current) {
-          if (sliderControl == 0) {
-            frontlight.setBrightness(static_cast<uint8_t>(value));
-          } else {
-            frontlight.setColorTemperature(static_cast<uint8_t>(value));
-          }
+          setLightSliderValue(sliderControl, value);
           sliderDragChanged = true;
         }
 
@@ -496,19 +564,40 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     return Action::Opened;
   }
 
+#if FREEINK_DEVICE_EEGO_A4
+  if (hasBalanceSlider() && (isInCaret(tapX, tapY, lightBalanceY(), false, width) ||
+                             isInCaret(tapX, tapY, lightBalanceY(), true, width))) {
+    const bool increase = isInCaret(tapX, tapY, lightBalanceY(), true, width);
+    const int next = std::max(0, std::min(100, frontlight.eegoBalance() + (increase ? 5 : -5)));
+    frontlight.setEegoBalance(static_cast<uint8_t>(next));
+    drawerRenderer.syncWriteBufferFromActive();
+    saveLightPreferences();
+    return Action::Opened;
+  }
+#endif
+
   if (tapY >= lightBrightnessY() - 24 && tapY <= lightBrightnessY() + 24) {
-    frontlight.setBrightness(static_cast<uint8_t>(lightValueFromTrack(tapX, true, width)));
+    frontlight.setBrightness(static_cast<uint8_t>(lightValueFromTrack(tapX, 0, width)));
     drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
     return Action::Opened;
   }
 
   if (tapY >= lightTemperatureY() - 24 && tapY <= lightTemperatureY() + 24) {
-    frontlight.setColorTemperature(static_cast<uint8_t>(lightValueFromTrack(tapX, false, width)));
+    frontlight.setColorTemperature(static_cast<uint8_t>(lightValueFromTrack(tapX, 1, width)));
     drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
     return Action::Opened;
   }
+
+#if FREEINK_DEVICE_EEGO_A4
+  if (hasBalanceSlider() && tapY >= lightBalanceY() - 24 && tapY <= lightBalanceY() + 24) {
+    frontlight.setEegoBalance(static_cast<uint8_t>(lightValueFromTrack(tapX, 2, width)));
+    drawerRenderer.syncWriteBufferFromActive();
+    saveLightPreferences();
+    return Action::Opened;
+  }
+#endif
 
   return Action::Opened;
 }

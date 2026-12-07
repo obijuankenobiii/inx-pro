@@ -4,7 +4,8 @@
 
 #include "system/MappedInputManager.h"
 
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
 #include "activity/page/navigation/LightDrawer.h"
 #endif
 
@@ -19,7 +20,8 @@ bool GlobalGestureHandler::handleInput(MappedInputManager& input, const bool all
                                        const bool allowGlobalDrawer,
                                        const std::function<void()>& onGlobalExit,
                                        const std::function<void()>& onGlobalLeftEdgeHome) {
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
   auto& drawer = navigation::globalLightDrawer(renderer_);
   const navigation::LightDrawer::Action drawerAction = drawer.handleInput(input, allowGlobalDrawer);
 

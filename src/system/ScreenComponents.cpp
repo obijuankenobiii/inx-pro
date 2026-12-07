@@ -75,83 +75,47 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
   const uint16_t percentage = gpio.getBatteryPercentage();
   const bool charging = gpio.isUsbConnected();
 #endif
-  // Metalio keeps the current percentage size; other devices scale it down so
-  // three digits remain comfortably inside their compact battery body.
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr uint8_t percentageScale = 100;
-#else
-  constexpr uint8_t percentageScale = 80;
-#endif
-  const int font = systemFontIdForPointSize(4);
-  const std::string percentageText = showPercentage ? std::to_string(percentage) : "";
+  const int font = systemFontIdForPointSize(8);
+  const auto percentageText = showPercentage ? std::to_string(percentage) + "%" : "";
+
+  const int textY = top + BATTERY_ICON_TOP_OFFSET +
+                    (BATTERY_ICON_HEIGHT - renderer.text.getLineHeight(font)) / 2;
+  renderer.text.render(font, left + BATTERY_ICON_WIDTH + BATTERY_TEXT_GAP, textY, percentageText.c_str());
+
   const int iconTop = top + BATTERY_ICON_TOP_OFFSET;
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Metalio keeps the larger battery geometry for its larger panel.
-  constexpr int bodyLeft = 6;
-  constexpr int bodyTop = 2;
-  constexpr int bodyWidth = 43;
-  constexpr int bodyHeight = 22;
-  constexpr int terminalWidth = 5;
-  constexpr int terminalHeight = 10;
-#else
-  // Other devices use a compact battery while keeping the percentage inside.
-  constexpr int bodyLeft = 4;
-  constexpr int bodyTop = 2;
-  constexpr int bodyWidth = 29;
-  constexpr int bodyHeight = 16;
-  constexpr int terminalWidth = 4;
-  constexpr int terminalHeight = 8;
-#endif
-  constexpr int terminalLeft = bodyLeft + bodyWidth;
-  constexpr int terminalTop = bodyTop + (bodyHeight - terminalHeight) / 2;
-  constexpr int innerPadding = 2;
-  constexpr int innerLeft = bodyLeft + innerPadding;
-  constexpr int innerTop = bodyTop + innerPadding;
-  constexpr int innerWidth = bodyWidth - (innerPadding * 2);
-  constexpr int innerHeight = bodyHeight - (innerPadding * 2);
-  const int clampedPercentage = std::min(100, static_cast<int>(percentage));
-  const int filledWidth = (innerWidth * clampedPercentage + 50) / 100;
+  renderer.bitmap.icon(BatteryIcon, left, iconTop, BATTERY_ICON_WIDTH, BATTERY_ICON_HEIGHT);
 
-  // Use a solid outer body plus a square paper cutout for a visibly thicker border.
-  renderer.rectangle.fill(left + bodyLeft, iconTop + bodyTop, bodyWidth, bodyHeight, true, false);
-  renderer.rectangle.fill(left + innerLeft, iconTop + innerTop, innerWidth, innerHeight, false, false);
-  if (filledWidth > 0) {
-    renderer.rectangle.fill(left + innerLeft, iconTop + innerTop, filledWidth, innerHeight, true, false);
-  }
-  renderer.rectangle.fill(left + terminalLeft, iconTop + terminalTop, terminalWidth, terminalHeight, true);
+  const int bars = percentage >= 75 ? 4 : percentage >= 50 ? 3 : percentage >= 25 ? 2 : 1;
+  constexpr int barHeight = 6;
+  constexpr int firstBarX = 4;
+  constexpr int fillWidth = 17;
+  const int barY = top + BATTERY_ICON_TOP_OFFSET + 4;
+  const int filledWidth = (fillWidth * bars + 3) / 4;
+  renderer.rectangle.fill(left + firstBarX, barY, filledWidth, barHeight, true);
 
-  if (showPercentage) {
-    const int percentageFont = font;
-    const int textWidth = (renderer.text.getWidth(percentageFont, percentageText.c_str()) * percentageScale + 99) / 100;
-    const int textX = left + innerLeft + std::max(0, (innerWidth - textWidth) / 2);
-    const int textHeight = (renderer.text.getLineHeight(percentageFont) * percentageScale + 99) / 100;
-    // renderScaled() keeps the font's original ascender as its baseline
-    // anchor. Compensate for the reduced ascender so the scaled percentage
-    // remains centered inside the battery body on non-Metalio devices.
-    const int ascender = renderer.text.getFontAscenderSize(percentageFont);
-    const int scaledAscender = (ascender * percentageScale + 99) / 100;
-    const int textY = iconTop + bodyTop + (bodyHeight - textHeight) / 2 + scaledAscender - ascender;
-    const int textCenterX = textX + textWidth / 2;
-    const int fillRight = left + innerLeft + filledWidth;
-    const bool textOverInk = filledWidth > 0 && textCenterX < fillRight;
-    renderer.text.renderScaled(percentageFont, textX, textY, percentageText.c_str(), percentageScale, !textOverInk);
-  }
-
-  if (charging && !showPercentage) {
+  if (charging) {
     constexpr int lightningSourceSize = 20;
-    constexpr int lightningSize = 14;
-    const int lightningX = left + bodyLeft + (bodyWidth - lightningSize) / 2;
+    constexpr int lightningSize = 12;
+    constexpr int batteryBodyWidth = BATTERY_ICON_WIDTH - 4;
+    const int lightningX = left + (batteryBodyWidth - lightningSize) / 2;
     const int lightningY = iconTop + (BATTERY_ICON_HEIGHT - lightningSize) / 2;
-    const int lightningCenterX = lightningX + lightningSize / 2;
-    const bool lightningOverInk = filledWidth > 0 && lightningCenterX < left + innerLeft + filledWidth;
     renderer.bitmap.iconScaled(BatteryLightning, lightningX, lightningY, lightningSourceSize, lightningSourceSize,
-                               lightningSize, lightningSize, BitmapRender::Orientation::None, lightningOverInk);
+                               lightningSize, lightningSize, BitmapRender::Orientation::None, true);
   }
 }
 
 void ScreenComponents::drawBatteryRightAligned(const GfxRenderer& renderer, const int right, const int top,
                                                const bool showPercentage) {
-  drawBattery(renderer, right - BATTERY_ICON_WIDTH, top, showPercentage);
+#ifdef SIMULATOR
+  const uint16_t percentage = 100;
+#else
+  const uint16_t percentage = gpio.getBatteryPercentage();
+#endif
+  const int font = systemFontIdForPointSize(8);
+  const std::string percentageText = showPercentage ? std::to_string(percentage) + "%" : "";
+  const int textWidth = showPercentage ? renderer.text.getWidth(font, percentageText.c_str()) : 0;
+  const int width = showPercentage ? BATTERY_ICON_WIDTH + BATTERY_TEXT_GAP + textWidth : BATTERY_ICON_WIDTH;
+  drawBattery(renderer, right - width, top, showPercentage);
 }
 
 bool ScreenComponents::drawMenuClock(const GfxRenderer& renderer, const int left, const int top) {

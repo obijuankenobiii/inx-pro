@@ -289,8 +289,8 @@ bool CategorySettingsActivity::groupInput() {
       const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
       const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
-      if (tapX >= closeLeft && tapX < closeLeft + navigation::Menu::iconSize && tapY >= navigation::Menu::topPadding &&
-          tapY < navigation::Menu::topPadding + navigation::Menu::iconSize) {
+      if (tapX >= closeLeft && tapX < closeLeft + navigation::Menu::iconSize && tapY >= navigation::Menu::headerContentTop &&
+          tapY < navigation::Menu::headerContentTop + navigation::Menu::iconSize) {
         closeGroup();
         return true;
       }
@@ -355,7 +355,7 @@ void CategorySettingsActivity::renderGroupPage() {
   const char* translatedTitle = LanguageManager::translateText(title ? title : "");
   const std::string shownTitle = renderer.text.truncate(titleFont, translatedTitle ? translatedTitle : "",
                                                          std::max(8, pageWidth - 100), EpdFontFamily::BOLD);
-  constexpr int headerTop = navigation::Menu::topPadding;
+  constexpr int headerTop = navigation::Menu::headerContentTop;
   constexpr int headerSize = navigation::Menu::iconSize;
   const int titleY = headerTop + (headerSize - renderer.text.getLineHeight(titleFont)) / 2 - 2;
   renderer.text.render(titleFont, navigation::Menu::leftMargin, titleY, shownTitle.c_str(), true,
@@ -944,8 +944,8 @@ void CategorySettingsActivity::loop() {
                                               (pageHeight - listTop - 10) / rowHeight));
 
         const int closeLeft = pageWidth - navigation::Menu::leftMargin - navigation::Menu::iconSize;
-        if (tapX >= closeLeft && tapX < closeLeft + navigation::Menu::iconSize && tapY >= navigation::Menu::topPadding &&
-            tapY < navigation::Menu::topPadding + navigation::Menu::iconSize) {
+        if (tapX >= closeLeft && tapX < closeLeft + navigation::Menu::iconSize && tapY >= navigation::Menu::headerContentTop &&
+            tapY < navigation::Menu::headerContentTop + navigation::Menu::iconSize) {
           closeSelector(false);
           return;
         }
@@ -1212,7 +1212,7 @@ void CategorySettingsActivity::renderSelectorOverlay() {
     const char* translatedTitle = LanguageManager::translateText(title);
     const std::string shownTitle = renderer.text.truncate(titleFont, translatedTitle ? translatedTitle : "",
                                                            std::max(8, pageWidth - 100), EpdFontFamily::BOLD);
-    constexpr int headerTop = navigation::Menu::topPadding;
+    constexpr int headerTop = navigation::Menu::headerContentTop;
     constexpr int headerSize = navigation::Menu::iconSize;
     const int titleY = headerTop + (headerSize - renderer.text.getLineHeight(titleFont)) / 2 - 2;
     renderer.text.render(titleFont, navigation::Menu::leftMargin, titleY, shownTitle.c_str(), true,

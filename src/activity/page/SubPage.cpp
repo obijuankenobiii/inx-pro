@@ -26,7 +26,7 @@ void SubPage::closeIcon(const GfxRenderer& renderer, const int x, const int y, c
 }
 
 int SubPage::header(const GfxRenderer& renderer, const char* name) {
-  constexpr int top = navigation::Menu::topPadding;
+  constexpr int top = navigation::Menu::headerContentTop;
   constexpr int size = navigation::Menu::iconSize;
   const int font = systemFontIdForPointSize(SettingsListLayout::kHeaderFontSize);
   const int textY = top + (size - renderer.text.getLineHeight(font)) / 2 - 2;
@@ -38,14 +38,14 @@ int SubPage::header(const GfxRenderer& renderer, const char* name) {
   renderer.text.render(font, navigation::Menu::leftMargin, textY, shownName.c_str(), true,
                        EpdFontFamily::BOLD);
   closeIcon(renderer, renderer.getScreenWidth() - navigation::Menu::leftMargin - size, top, size);
-  return top + size + 20;
+  return top + size + 20 + UiLayout::HEADER_EXTRA_HEIGHT;
 }
 
 int SubPage::header(const GfxRenderer& renderer, const char* name, const char* mode) {
   const int contentTop = header(renderer, name);
   if (!mode || mode[0] == '\0') return contentTop;
 
-  constexpr int top = navigation::Menu::topPadding;
+  constexpr int top = navigation::Menu::headerContentTop;
   constexpr int size = navigation::Menu::iconSize;
   const int titleFont = systemFontIdForPointSize(SettingsListLayout::kHeaderFontSize);
   const int modeFont = systemFontIdForPointSize(12);
@@ -99,7 +99,7 @@ bool SubPage::closeInput(GfxRenderer& renderer, MappedInputManager& mappedInput,
 
   const int x = static_cast<int>(tapX * renderer.getScreenWidth());
   const int y = static_cast<int>(tapY * renderer.getScreenHeight());
-  constexpr int headerTop = navigation::Menu::topPadding;
+  constexpr int headerTop = navigation::Menu::headerContentTop;
   constexpr int closeSize = navigation::Menu::iconSize;
   constexpr int closeTouchPadding = 10;
   const int closeIconLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - closeSize;
@@ -123,7 +123,7 @@ SubPage::SubPage(const char* name, GfxRenderer& renderer, MappedInputManager& ma
 void SubPage::menu() {
   title();
   closeIcon(renderer, renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize,
-            navigation::Menu::topPadding, navigation::Menu::iconSize);
+            navigation::Menu::headerContentTop, navigation::Menu::iconSize);
 }
 
 bool SubPage::closeInput(const bool closeOnSwipeUp, const bool closeOnSwipeRight) {
@@ -160,8 +160,8 @@ bool SubPage::closeInput(const bool closeOnSwipeUp, const bool closeOnSwipeRight
   const int x = static_cast<int>(tapX * renderer.getScreenWidth());
   const int y = static_cast<int>(tapY * renderer.getScreenHeight());
   const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
-  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::topPadding &&
-      y < navigation::Menu::topPadding + navigation::Menu::iconSize) {
+  if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::headerContentTop &&
+      y < navigation::Menu::headerContentTop + navigation::Menu::iconSize) {
     dismiss();
     return true;
   }

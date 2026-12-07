@@ -223,7 +223,7 @@ void Menu::drawBattery(const GfxRenderer& renderer) const {
   const int width = showPercentage ? ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP + textWidth
                                    : ScreenComponents::BATTERY_ICON_WIDTH;
   const int x = renderer.getScreenWidth() - ScreenComponents::BATTERY_RIGHT_MARGIN - width;
-  const int y = topPadding + (iconSize - 18) / 2;
+  const int y = headerContentTop + (iconSize - 18) / 2;
   ScreenComponents::drawBattery(renderer, x, y, showPercentage);
 }
 
@@ -232,7 +232,8 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
   // existing navigation controls, but do not show the Home-only battery,
   // clock, or Bluetooth icons.
   if (!name() || std::strcmp(name(), "Home") != 0) return;
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
   if (isLightDrawerOpen()) return;
 #endif
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
@@ -242,7 +243,7 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
                                : ScreenComponents::BATTERY_ICON_WIDTH;
 
 
-  const int top = topPadding + (iconSize - ScreenComponents::BATTERY_ICON_HEIGHT) / 2 -
+  const int top = headerContentTop + (iconSize - ScreenComponents::BATTERY_ICON_HEIGHT) / 2 -
                   ScreenComponents::BATTERY_ICON_TOP_OFFSET;
   const int right = menuRenderer.getScreenWidth() - rightMargin;
   constexpr int bluetoothIconSize = 24;
@@ -268,7 +269,8 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
 
 int Menu::headerStatusLeft(const int rightMargin) const {
   if (!name() || std::strcmp(name(), "Home") != 0) return menuRenderer.getScreenWidth() - rightMargin;
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
   if (isLightDrawerOpen()) return menuRenderer.getScreenWidth() - rightMargin;
 #endif
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
@@ -350,7 +352,7 @@ void Menu::render() const {
 
 void Menu::title() const {
   const int font = systemFontIdForPointSize(SettingsListLayout::kHeaderFontSize);
-  const int textY = topPadding + (iconSize - menuRenderer.text.getLineHeight(font)) / 2 - 2;
+  const int textY = headerContentTop + (iconSize - menuRenderer.text.getLineHeight(font)) / 2 - 2;
   const char* title = name();
   if (title && title[0] != '\0') {
     const char* translatedTitle = LanguageManager::translateText(title);

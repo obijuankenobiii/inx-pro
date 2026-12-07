@@ -499,7 +499,15 @@ void EpubActivity::serviceInitialSectionBuild() {
 
   if (initialSectionBuildDeferred_) {
     initialSectionBuildDeferred_ = false;
-#ifdef SIMULATOR
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+    // EEGO's SD card uses one Arduino SPIClass on the dedicated HSPI bus. Its
+    // transaction state is shared by the object rather than owned per task, so
+    // keep the initial chapter builder on the reader loop as well. This still
+    // builds incrementally after the first page, but prevents a second core
+    // from releasing the foreground task's SPI mutex.
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter cooperative build started after first page\n", millis());
+    return;
+#elif defined(SIMULATOR)
     INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter background build started after first page\n", millis());
 #else
     initialSectionBuildStopRequested_ = false;
@@ -519,7 +527,22 @@ void EpubActivity::serviceInitialSectionBuild() {
     return;
   }
 
-#ifdef SIMULATOR
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (!section || !section->progressiveActive()) return;
+  if (static_cast<int32_t>(millis() - initialSectionBuildPauseUntil_) < 0) return;
+  if (pageTurnTracePending_) return;
+  if (static_cast<int32_t>(millis() - initialSectionBuildNextPumpAt_) < 0) return;
+  initialSectionBuildNextPumpAt_ = millis() + 5;
+  const uint16_t pagesBefore = section->pageCount;
+  section->pumpProgressive(4);
+  if (!section->progressiveActive()) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter cooperative build complete pages=%u\n", millis(),
+                      static_cast<unsigned>(section->pageCount));
+  } else if (section->pageCount != pagesBefore && section->pageCount % 100 == 0) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter cooperative pages=%u\n", millis(),
+                      static_cast<unsigned>(section->pageCount));
+  }
+#elif defined(SIMULATOR)
   if (!section || !section->progressiveActive()) return;
   if (static_cast<int32_t>(millis() - initialSectionBuildPauseUntil_) < 0) return;
   if (pageTurnTracePending_) return;
@@ -674,6 +697,7 @@ void EpubActivity::stopNextChapterPrefetch() {
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   nextChapterPrefetchTask_ = nullptr;
+  nextChapterPrefetchCooperative_ = false;
   if (nextChapterPrefetchMutex_) {
     xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY);
     nextChapterPrefetch_.reset();
@@ -748,6 +772,48 @@ void EpubActivity::serviceNextChapterPrefetch() {
     }
     return;
   }
+
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  // SdFat uses one dedicated Arduino SPIClass for EEGO's HSPI card.  Its
+  // transaction state is stored on that SPIClass, not per FreeRTOS task, so a
+  // foreground page read can otherwise release a transaction opened by the
+  // background prefetch task and trip xTaskPriorityDisinherit().  Pump EEGO's
+  // prefetch from the reader loop instead; the device remains dual-core and
+  // only this shared filesystem owner is serialized.
+  if (nextChapterPrefetch_ && nextChapterPrefetchCooperative_) {
+    if (!nextChapterPrefetchMutex_ || xSemaphoreTake(nextChapterPrefetchMutex_, 0) != pdTRUE) return;
+
+    const bool shouldRun = !nextChapterPrefetchStopRequested_ && nextChapterPrefetch_->progressiveActive();
+    const bool sourceReady = shouldRun && nextChapterPrefetch_->progressiveSourceReady();
+    bool layoutLocked = false;
+    if (shouldRun &&
+        (!sourceReady || readerLayoutMutex_ == nullptr ||
+         xSemaphoreTake(readerLayoutMutex_, 0) == pdTRUE)) {
+      layoutLocked = sourceReady;
+      nextChapterPrefetch_->pumpProgressive(1);
+      if (layoutLocked) xSemaphoreGive(readerLayoutMutex_);
+    }
+
+    const bool finished = !shouldRun || !nextChapterPrefetch_->progressiveActive();
+    if (finished) {
+      const int finishedSpine = nextChapterPrefetchSpine_;
+      const uint16_t finishedPages = nextChapterPrefetch_->pageCount;
+      if (finishedPages > 0 && !nextChapterPrefetchStopRequested_) {
+        INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetched spine=%d pages=%u cooperative=1\n", millis(),
+                          finishedSpine, static_cast<unsigned>(finishedPages));
+        nextChapterPrefetchRetryAt_ = 0;
+      } else if (finishedPages == 0) {
+        nextChapterPrefetchRetryAt_ = millis() + 30000;
+      }
+      nextChapterPrefetch_.reset();
+      nextChapterPrefetchSpine_ = -1;
+      nextChapterPrefetchStopRequested_ = false;
+      nextChapterPrefetchFinished_ = false;
+    }
+    xSemaphoreGive(nextChapterPrefetchMutex_);
+    return;
+  }
+#endif
 
   bool prefetchFinished = false;
   if (nextChapterPrefetchTask_ && nextChapterPrefetchMutex_) {
@@ -838,7 +904,16 @@ void EpubActivity::serviceNextChapterPrefetch() {
   nextChapterPrefetch_ = std::move(candidate);
   nextChapterPrefetchStopRequested_ = false;
   nextChapterPrefetchFinished_ = false;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  nextChapterPrefetchCooperative_ = true;
+#endif
   xSemaphoreGive(nextChapterPrefetchMutex_);
+
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetch scheduled cooperative=1 spine=%d\n", millis(),
+                    nextSpine);
+  return;
+#endif
 
   const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
   const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(

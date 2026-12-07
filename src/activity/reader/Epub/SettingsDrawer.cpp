@@ -27,7 +27,7 @@
 #include "images/AlignRight.h"
 #include "images/Check.h"
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
 #include <BoardConfig.h>
 #include "images/Temp.h"
 #include "images/LightOff.h"
@@ -196,15 +196,51 @@ void drawSettingsDropdown(const GfxRenderer& renderer, int left, int right, int 
   renderer.bitmap.icon(LibraryFilterRight, caretX, itemY + (itemHeight - iconSize) / 2, iconSize, iconSize);
 }
 
+struct ValueStepperGeometry {
+  int x;
+  int valueWidth;
+  int width;
+};
+
+ValueStepperGeometry valueStepperGeometry(const GfxRenderer& renderer, const char* value, const int left,
+                                          const int right) {
+  constexpr int iconSize = 30;
+  constexpr int gap = 8;
+  const int maxTextWidth = std::max(1, right - left - iconSize * 2 - gap * 2);
+  const std::string shown = renderer.text.truncate(systemFontId(), value ? value : "", maxTextWidth,
+                                                    EpdFontFamily::REGULAR);
+  const int valueWidth = renderer.text.getWidth(systemFontId(), shown.c_str(), EpdFontFamily::REGULAR);
+  const int width = iconSize + gap + valueWidth + gap + iconSize;
+  return {std::max(left, right - width), valueWidth, width};
+}
+
+bool valueStepperLeftHit(const int tapX, const ValueStepperGeometry& geometry) {
+  constexpr int iconSize = 30;
+  constexpr int gap = 8;
+  constexpr int touchPadding = 10;
+  const int left = geometry.x - touchPadding;
+  const int right = geometry.x + iconSize + gap / 2;
+  return tapX >= left && tapX < right;
+}
+
+bool valueStepperRightHit(const int tapX, const ValueStepperGeometry& geometry) {
+  constexpr int iconSize = 30;
+  constexpr int gap = 8;
+  constexpr int touchPadding = 10;
+  const int left = geometry.x + iconSize + gap + geometry.valueWidth + gap / 2;
+  const int right = geometry.x + geometry.width + touchPadding;
+  return tapX >= left && tapX < right;
+}
+
 void drawValueStepper(GfxRenderer& renderer, const char* value, int left, int right, int itemY, int itemHeight) {
   constexpr int iconSize = 30;
   constexpr int gap = 8;
   const int maxTextWidth = std::max(1, right - left - iconSize * 2 - gap * 2);
   const std::string shown = renderer.text.truncate(systemFontId(), value ? value : "", maxTextWidth,
                                                     EpdFontFamily::REGULAR);
-  const int valueW = renderer.text.getWidth(systemFontId(), shown.c_str(), EpdFontFamily::REGULAR);
-  const int width = iconSize + gap + valueW + gap + iconSize;
-  const int x = std::max(left, right - width);
+  const ValueStepperGeometry geometry = valueStepperGeometry(renderer, value, left, right);
+  const int valueW = geometry.valueWidth;
+  const int x = geometry.x;
   const int iconY = itemY + (itemHeight - iconSize) / 2 + 5;
   const int textY = itemY + (itemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
 
@@ -371,7 +407,7 @@ void SettingsDrawer::syncLayoutFromRenderer() {
 
   int bottomReserve = 24;
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
   if (!landscapeDrawer(renderer) && frontlight.present()) bottomReserve = kBottomControlHeight;
 #endif
   const int maxRows = std::max(1, (sh - drawerListTop(embedded_) - bottomReserve) / itemHeight);
@@ -1089,17 +1125,16 @@ bool SettingsDrawer::handleMarginEditorInput(MappedInputManager& input) {
                                    settings.marginBottom};
         snprintf(value, sizeof(value), "%u px", current[row]);
         const int valueAreaLeft = marginEditorValueAreaLeft(renderer, controlsLeft, drawerX, drawerWidth, value);
-        constexpr int iconSize = 30;
-        constexpr int gap = 8;
-        const int valueW = renderer.text.getWidth(systemFontId(), value, EpdFontFamily::REGULAR);
-        const int x = std::max(valueAreaLeft, valueColumnRight - (iconSize + gap + valueW + gap + iconSize));
-        const int rightX = x + iconSize + gap + valueW + gap;
-        if (tapX >= x && tapX < x + iconSize) {
+        const ValueStepperGeometry geometry = valueStepperGeometry(renderer, value, valueAreaLeft, valueColumnRight);
+        if (valueStepperLeftHit(tapX, geometry)) {
           applyMarginChange(-1);
-        } else if (tapX >= rightX && tapX < rightX + iconSize) {
+        } else if (valueStepperRightHit(tapX, geometry)) {
           applyMarginChange(1);
         } else {
-          applyMarginChange(1);
+          // Selecting a margin row is separate from changing its value. Only the
+          // explicit caret hitboxes adjust the selected margin.
+          lastInputTime = currentTime;
+          return true;
         }
         lastInputTime = currentTime;
         renderWithRefresh(HalDisplay::FAST_REFRESH);
@@ -1148,7 +1183,7 @@ bool SettingsDrawer::handleMarginEditorInput(MappedInputManager& input) {
 }
 
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
 namespace {
 int frontlightPercentFromTrack(const int x, const int left, const int width, const bool brightness) {
   const int clamped = std::max(left, std::min(left + width, x));
@@ -1161,7 +1196,7 @@ int frontlightPercentFromTrack(const int x, const int left, const int width, con
 
 void SettingsDrawer::drawFrontlightBar() {
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
   if (embedded_ || !frontlight.present() || landscapeDrawer(renderer)) return;
 
   const int barY = renderer.getScreenHeight() - kBottomControlHeight;
@@ -1215,7 +1250,7 @@ void SettingsDrawer::drawFrontlightBar() {
 
 bool SettingsDrawer::handleFrontlightInput(MappedInputManager& input, const uint32_t currentTime) {
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
   if (embedded_ || !frontlight.present() || landscapeDrawer(renderer)) return false;
 
   const int barY = renderer.getScreenHeight() - kBottomControlHeight;
@@ -2040,23 +2075,16 @@ void SettingsDrawer::handleInput(MappedInputManager& input) {
               selectedItem == MenuItem::TextSpace) {
             const auto& entry = menuItems[static_cast<size_t>(selectedIndex)];
             const char* value = entry.getValueText(settings);
-            constexpr int iconSize = 30;
-            constexpr int gap = 8;
             const int valueColumnRight = drawerX + drawerWidth - 24;
             const char* translatedValue = LanguageManager::translateText(value ? value : "");
             const int valueAreaLeft = settingsStepperValueAreaLeft(renderer, drawerX, drawerWidth, valueColumnRight,
                                                                     entry.name, translatedValue);
-            const int maxTextWidth = std::max(1, valueColumnRight - valueAreaLeft - iconSize * 2 - gap * 2);
-            const std::string shown = renderer.text.truncate(systemFontId(), value ? value : "", maxTextWidth,
-                                                              EpdFontFamily::REGULAR);
-            const int valueW = renderer.text.getWidth(systemFontId(), shown.c_str(), EpdFontFamily::REGULAR);
-            const int width = iconSize + gap + valueW + gap + iconSize;
-            const int x = std::max(valueAreaLeft, valueColumnRight - width);
-            const int rightX = x + iconSize + gap + valueW + gap;
-            if (tapX >= x && tapX < x + iconSize) {
+            const ValueStepperGeometry geometry = valueStepperGeometry(renderer, translatedValue, valueAreaLeft,
+                                                                        valueColumnRight);
+            if (valueStepperLeftHit(tapX, geometry)) {
               applyChange(-1);
               appliedTouchPosition = true;
-            } else if (tapX >= rightX && tapX < rightX + iconSize) {
+            } else if (valueStepperRightHit(tapX, geometry)) {
               applyChange(1);
               appliedTouchPosition = true;
             }

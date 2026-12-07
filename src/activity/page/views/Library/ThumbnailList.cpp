@@ -160,9 +160,8 @@ int ThumbnailList::rowHeight() const {
   const int fiveRowHeight = available / 5;
   return std::max(thumbnailHeight + 10, std::min(normalRowHeight, fiveRowHeight));
 #else
-  if (SETTINGS.hiddenMenu == 0) return normalRowHeight;
-  const int available = std::max(1, renderer.getScreenHeight() - top() - UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT);
-  return std::max(thumbnailHeight + 10, available / 5);
+  const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
+  return std::max(1, available / visibleRows());
 #endif
 }
 
@@ -171,8 +170,11 @@ int ThumbnailList::visibleRows() const {
   const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
   return std::max(1, available / rowHeight());
 #else
-  const int available = renderer.getScreenHeight() - top() - bottomInset();
-  return std::max(1, available / rowHeight());
+  const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
+  // Keep the cover and text block intact, then let the actual remaining
+  // height decide how many rows fit on the current device.
+  constexpr int minimumRowHeight = thumbnailHeight + 20;
+  return std::max(1, available / minimumRowHeight);
 #endif
 }
 

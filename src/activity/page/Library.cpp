@@ -1178,7 +1178,7 @@ std::vector<std::string> Library::groupCovers(const LibraryIndex::Book& group, c
 }
 
 void Library::title() const {
-  renderer.bitmap.iconScaled(Hamburger, navigation::Menu::leftMargin, navigation::Menu::topPadding,
+  renderer.bitmap.iconScaled(Hamburger, navigation::Menu::leftMargin, navigation::Menu::headerContentTop,
                              40, 40, navigation::Menu::iconSize, navigation::Menu::iconSize);
 
   const char* seriesLabel = LanguageManager::translateText("Series");
@@ -1212,7 +1212,7 @@ void Library::title() const {
 #else
   const int font = systemFontIdForPointSize(16);
 #endif
-  const int textY = navigation::Menu::topPadding +
+  const int textY = navigation::Menu::headerContentTop +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
   const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
   const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);

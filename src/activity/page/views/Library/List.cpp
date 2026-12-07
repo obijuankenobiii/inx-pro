@@ -71,18 +71,31 @@ int List::availableHeight() const {
   return std::max(1, renderer.getScreenHeight() - top() - bottomInset);
 }
 
-int List::rowHeight() const { return std::max(1, availableHeight() / itemsPerPage); }
+int List::itemsPerPage() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Preserve Metalio's established nine-row layout.
+  return 9;
+#else
+  // Other panels have different heights. Derive the page size from the
+  // remaining content area instead of forcing nine rows into every panel.
+  return std::max(1, availableHeight() / std::max(1, UiLayout::LIST_ITEM_HEIGHT));
+#endif
+}
+
+int List::rowHeight() const { return std::max(1, availableHeight() / itemsPerPage()); }
 
 int List::pageCount() const {
-  return std::max(1, (static_cast<int>(items.size()) + itemsPerPage - 1) / itemsPerPage);
+  const int rows = itemsPerPage();
+  return std::max(1, (static_cast<int>(items.size()) + rows - 1) / rows);
 }
 
 int List::itemAt(const int x, const int y) const {
   (void)x;
   const int currentRowHeight = rowHeight();
-  if (y < top() || y >= top() + itemsPerPage * currentRowHeight) return -1;
+  const int rows = itemsPerPage();
+  if (y < top() || y >= top() + rows * currentRowHeight) return -1;
   const int row = (y - top()) / currentRowHeight;
-  const int index = page * itemsPerPage + row;
+  const int index = page * rows + row;
   return index >= 0 && index < static_cast<int>(items.size()) ? index : -1;
 }
 
@@ -114,8 +127,9 @@ bool List::handleInput() {
 }
 
 void List::render() const {
-  const int start = page * itemsPerPage;
-  const int count = std::min(itemsPerPage, static_cast<int>(items.size()) - start);
+  const int rows = itemsPerPage();
+  const int start = page * rows;
+  const int count = std::min(rows, static_cast<int>(items.size()) - start);
   const int width = renderer.getScreenWidth();
   const int font = systemFontId();
   const int currentRowHeight = rowHeight();

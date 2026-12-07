@@ -8,12 +8,12 @@ class GfxRenderer;
 /** Shared left sidebar frame and simple text-list layout used by top-level pages. */
 class Sidebar final {
  public:
-  // Keep the standard row as the base, then add the requested device-specific
-  // breathing room so the text remains vertically separated.
+  // Metalio keeps its taller sidebar rows; other devices use the standard row
+  // height so adjacent items do not have an oversized gap.
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   static constexpr int rowHeight = UiLayout::LIST_ITEM_HEIGHT + 30;
 #else
-  static constexpr int rowHeight = UiLayout::LIST_ITEM_HEIGHT + 20;
+  static constexpr int rowHeight = UiLayout::LIST_ITEM_HEIGHT;
 #endif
 
   static int width(const GfxRenderer& renderer);

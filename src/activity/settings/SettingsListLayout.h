@@ -11,11 +11,12 @@ namespace SettingsListLayout {
 // Keep this compile-time so every other device keeps the existing geometry.
 constexpr int kMetalioRowExtra = 40;
 constexpr int kHeaderFontSize = 20;
-constexpr int kPageContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + UiLayout::PAGE_INSET;
+constexpr int kPageContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + UiLayout::PAGE_INSET +
+                                UiLayout::HEADER_EXTRA_HEIGHT;
 #else
 constexpr int kMetalioRowExtra = 0;
 constexpr int kHeaderFontSize = 16;
-constexpr int kPageContentTop = 70;
+constexpr int kPageContentTop = 70 + UiLayout::HEADER_EXTRA_HEIGHT;
 #endif
 
 constexpr int kRowHeight = UiLayout::LIST_ITEM_HEIGHT + 10 + kMetalioRowExtra;
@@ -30,6 +31,6 @@ constexpr int kPanelTabToListGap = 0;
 #endif
 constexpr int kHeaderToContentGap = 10;
 constexpr int kHeaderContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + UiLayout::PAGE_INSET +
-                                  kHeaderToContentGap;
+                                  UiLayout::HEADER_EXTRA_HEIGHT + kHeaderToContentGap;
 
 }

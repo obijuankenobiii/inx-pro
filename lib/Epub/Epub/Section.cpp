@@ -668,6 +668,16 @@ bool Section::closeProgressiveFile() {
 bool Section::pumpProgressive(const uint32_t budgetMs) {
   if (!progressiveActive_ || !progressiveParser_ || progressiveSourcePath_.empty()) return false;
 
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  // EEGO keeps the Arduino loop and the progressive chapter worker on separate
+  // ESP32-S3 cores.  The parser callback writes page records through the open
+  // FsFile, so locking only the individual finalization calls still lets the
+  // foreground reader enter SdFat while a page is being serialized.  Keep the
+  // whole cooperative pump inside the recursive SD/SPI lock; nested IoLock
+  // scopes below remain valid for the same task.
+  EpubImagePrefetch::IoLock eegoPumpIoLock;
+#endif
+
 
 #if defined(ARDUINO_ARCH_ESP32)
   const size_t kChunkBytes = budgetMs >= 4 ? 8 * 1024 : 4 * 1024;

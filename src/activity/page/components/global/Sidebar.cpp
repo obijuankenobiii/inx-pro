@@ -37,7 +37,7 @@ void Sidebar::renderFrame(const GfxRenderer& renderer, const char* title) {
   renderer.rectangle.fill(0, 0, drawerWidth, renderer.getScreenHeight(), false);
   renderer.line.render(drawerWidth - 1, 0, drawerWidth - 1, renderer.getScreenHeight(), true);
   const int font = systemFontIdForPointSize(16);
-  const int textY = navigation::Menu::topPadding +
+  const int textY = navigation::Menu::headerContentTop +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
   const char* translatedTitle = LanguageManager::translateText(title ? title : "");
   const int closeX = drawerWidth - kHeaderRightPadding - kHeaderIconSize;
@@ -46,7 +46,7 @@ void Sidebar::renderFrame(const GfxRenderer& renderer, const char* title) {
                                                         EpdFontFamily::BOLD);
   renderer.text.render(font, navigation::Menu::leftMargin, textY, shownTitle.c_str(), true,
                        EpdFontFamily::BOLD);
-  const int closeY = navigation::Menu::topPadding + (navigation::Menu::iconSize - kHeaderIconSize) / 2;
+  const int closeY = navigation::Menu::headerContentTop + (navigation::Menu::iconSize - kHeaderIconSize) / 2;
   SubPage::closeIcon(renderer, closeX, closeY, kHeaderIconSize);
 }
 
@@ -78,7 +78,7 @@ void Sidebar::renderTextList(const GfxRenderer& renderer, const char* const* lab
 bool Sidebar::closeHitTest(const GfxRenderer& renderer, const int tapX, const int tapY) {
   constexpr int touchPadding = 10;
   const int closeX = width(renderer) - kHeaderRightPadding - kHeaderIconSize;
-  const int closeY = navigation::Menu::topPadding + (navigation::Menu::iconSize - kHeaderIconSize) / 2;
+  const int closeY = navigation::Menu::headerContentTop + (navigation::Menu::iconSize - kHeaderIconSize) / 2;
   return tapX >= closeX - touchPadding && tapX < closeX + kHeaderIconSize + touchPadding &&
          tapY >= closeY - touchPadding && tapY < closeY + kHeaderIconSize + touchPadding;
 }

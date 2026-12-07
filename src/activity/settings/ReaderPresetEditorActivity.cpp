@@ -200,7 +200,7 @@ void ReaderPresetEditorActivity::renderPreview() {
 
   renderer.rectangle.fill(0, 0, screenW, previewHeight_, false);
   renderer.bitmap.iconScaled(Close, screenW - navigation::Menu::leftMargin - navigation::Menu::iconSize,
-                             navigation::Menu::topPadding, 40, 40, navigation::Menu::iconSize,
+                             navigation::Menu::headerContentTop, 40, 40, navigation::Menu::iconSize,
                              navigation::Menu::iconSize);
 
   const bool hasStatusBar = (working_.statusBarLeft.item != StatusBarItem::NONE ||
@@ -629,8 +629,8 @@ void ReaderPresetEditorActivity::loop() {
       const int x = static_cast<int>(tapX * renderer.getScreenWidth());
       const int y = static_cast<int>(tapY * renderer.getScreenHeight());
       const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
-      if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::topPadding &&
-          y < navigation::Menu::topPadding + navigation::Menu::iconSize) {
+      if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::headerContentTop &&
+          y < navigation::Menu::headerContentTop + navigation::Menu::iconSize) {
         beginExit();
         return;
       }
