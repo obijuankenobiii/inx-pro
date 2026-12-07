@@ -32,7 +32,7 @@ class Mp3Stream final {
   void close();
   /** Moves approximately by the requested number of seconds and resets the decoder. */
   bool seekSeconds(int32_t deltaSeconds);
-  uint32_t durationSeconds();
+  uint32_t durationSeconds() const;
   bool isOpen() const { return file_.isOpen(); }
   const std::string& path() const { return path_; }
   /** Path to the cached embedded JPEG/PNG cover, if the MP3 contains one. */
@@ -50,7 +50,7 @@ class Mp3Stream final {
   std::string extractEmbeddedCover();
   void* allocatePsram(size_t bytes);
 
-  FsFile file_;
+  mutable FsFile file_;
   std::string path_;
   uint8_t* input_ = nullptr;
   size_t inputBytes_ = 0;

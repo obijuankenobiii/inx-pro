@@ -23,6 +23,7 @@
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
 #include "util/SdIoMutex.h"
+#include "util/AudioFolderCover.h"
 #include "../../navigation/Menu.h"
 
 namespace views {
@@ -302,6 +303,11 @@ std::string parent(const std::string& path) {
 std::unordered_set<std::string>& failedThumbnailPaths();
 
 std::string imagePathForBook(const std::string& bookPath) {
+  const std::string folderCover = AudioFolderCover::find(bookPath);
+  if (!folderCover.empty() && failedThumbnailPaths().find(folderCover) == failedThumbnailPaths().end()) {
+    return folderCover;
+  }
+
   std::string extension = bookPath;
   std::transform(extension.begin(), extension.end(), extension.begin(), [](const unsigned char c) {
     return static_cast<char>(std::tolower(c));
@@ -886,8 +892,11 @@ void Thumb::load() {
 
 
 
-      thumbnail.image = !item.thumbnailPath.empty() ? LibraryIndex::toStdString(item.thumbnailPath)
-                                                    : thumbnailPathForBook(itemPath);
+      const std::string folderCover = AudioFolderCover::find(itemPath);
+      thumbnail.image = !folderCover.empty()
+                            ? folderCover
+                            : (!item.thumbnailPath.empty() ? LibraryIndex::toStdString(item.thumbnailPath)
+                                                           : thumbnailPathForBook(itemPath));
       thumbnail.pathResolved = true;
       if (layout.titleLines > 1 || (layout.columns == 2 && layout.rows == 2)) {
         thumbnail.progressPercent = item.progressCached
@@ -983,8 +992,11 @@ bool Thumb::loadNext() {
           }
         } else {
           const std::string itemPath = LibraryIndex::toStdString(item->path);
-          thumbnail.image = !item->thumbnailPath.empty() ? LibraryIndex::toStdString(item->thumbnailPath)
-                                                         : thumbnailPathForBook(itemPath);
+          const std::string folderCover = AudioFolderCover::find(itemPath);
+          thumbnail.image = !folderCover.empty()
+                                ? folderCover
+                                : (!item->thumbnailPath.empty() ? LibraryIndex::toStdString(item->thumbnailPath)
+                                                               : thumbnailPathForBook(itemPath));
           thumbnail.pathResolved = true;
           if (layout.titleLines > 1 || (layout.columns == 2 && layout.rows == 2)) {
             thumbnail.progressPercent = item->progressCached

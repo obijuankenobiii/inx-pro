@@ -146,6 +146,10 @@ bool MappedInputManager::wasPressed(const Button button) const {
   return button == swipeButton;
 }
 
+bool MappedInputManager::wasPhysicalPressed(const Button button) const {
+  return mapButton(button, &HalGPIO::wasPressed);
+}
+
 bool MappedInputManager::wasReleased(const Button button) const {
   if (injectedReleasedButton_ == static_cast<int8_t>(button)) {
     injectedReleasedButton_ = -1;

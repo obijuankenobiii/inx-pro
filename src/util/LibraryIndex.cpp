@@ -13,6 +13,7 @@
 #include "SdIoMutex.h"
 #include "state/BookProgress.h"
 #include "state/RecentBooks.h"
+#include "util/AudioFolderCover.h"
 
 namespace {
 
@@ -289,6 +290,9 @@ struct FolderSummary {
 };
 
 std::string indexedThumbnailPath(const std::string& bookPath) {
+  const std::string folderCover = AudioFolderCover::find(bookPath);
+  if (!folderCover.empty()) return folderCover;
+
   std::string extension = bookPath;
   std::transform(extension.begin(), extension.end(), extension.begin(), [](const unsigned char character) {
     return static_cast<char>(std::tolower(character));
@@ -686,7 +690,8 @@ int LibraryIndex::countBooks(FsFile& dir, const int depth) {
       if (extension && (strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
                         strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
                         strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0 ||
-                        strcasecmp(extension, ".mp3") == 0)) {
+                        strcasecmp(extension, ".mp3") == 0 || strcasecmp(extension, ".m4a") == 0 ||
+                        strcasecmp(extension, ".m4b") == 0)) {
         ++count;
       }
     }
@@ -1049,7 +1054,8 @@ void LibraryIndex::indexDirectory(FsFile& dir, FsFile& index, int& currentBook, 
       if (extension && (strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
                         strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
                         strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0 ||
-                        strcasecmp(extension, ".mp3") == 0)) {
+                        strcasecmp(extension, ".mp3") == 0 || strcasecmp(extension, ".m4a") == 0 ||
+                        strcasecmp(extension, ".m4b") == 0)) {
         uint8_t bookMarker = 0x01;
         index.write(&bookMarker, 1);
 

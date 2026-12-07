@@ -18,6 +18,7 @@
 #include "system/UiLayout.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "util/AudioFolderCover.h"
 #include "../../navigation/Menu.h"
 
 namespace views {
@@ -53,6 +54,9 @@ std::string folderFor(const LibraryIndex::Book& book) {
 }
 
 std::string metadataImagePath(const std::string& bookPath) {
+  const std::string folderCover = AudioFolderCover::find(bookPath);
+  if (!folderCover.empty()) return folderCover;
+
   const std::string extension = lower(bookPath);
   const bool xtc = extension.size() >= 4 && extension.compare(extension.size() - 4, 4, ".xtc") == 0;
   const char* roots[] = {xtc ? "/.metadata/xtc" : "/.metadata/epub",
@@ -270,10 +274,17 @@ std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) cons
         break;
       }
     }
-  } else if (!book.thumbnailPath.empty()) {
-    resolved = LibraryIndex::toStdString(book.thumbnailPath);
   } else {
-    resolved = metadataImagePath(bookPath);
+    // Folder artwork is shared by every audio chapter and must win over an
+    // older per-file cache path that may already be stored in folder.idx.
+    const std::string folderCover = AudioFolderCover::find(bookPath);
+    if (!folderCover.empty()) {
+      resolved = folderCover;
+    } else if (!book.thumbnailPath.empty()) {
+      resolved = LibraryIndex::toStdString(book.thumbnailPath);
+    } else {
+      resolved = metadataImagePath(bookPath);
+    }
   }
   if (!resolved.empty()) resolvedThumbnailPaths_[bookPath] = resolved;
   return resolved;

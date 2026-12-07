@@ -95,6 +95,8 @@ class ReaderActivity final : public ActivityWithSubactivity {
   static bool isMobiFile(const std::string& path);
 
   static bool isMp3File(const std::string& path);
+  static bool isM4aFile(const std::string& path);
+  static bool isM4bFile(const std::string& path);
 
   /**
    * @brief Extracts the parent directory path from a file path
@@ -133,7 +135,7 @@ class ReaderActivity final : public ActivityWithSubactivity {
    */
   void onGoToPdfReader(std::unique_ptr<Pdf> pdf);
 
-  void onGoToMp3Reader();
+  void onGoToMp3Reader(const std::string& path = "");
 
   /**
    * @brief Shows a recoverable error before returning to the previous activity

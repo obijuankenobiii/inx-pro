@@ -75,6 +75,10 @@ bool ReaderActivity::isPdfFile(const std::string& path) { return StringUtils::ch
 
 bool ReaderActivity::isMp3File(const std::string& path) { return StringUtils::checkFileExtension(path, ".mp3"); }
 
+bool ReaderActivity::isM4aFile(const std::string& path) { return StringUtils::checkFileExtension(path, ".m4a"); }
+
+bool ReaderActivity::isM4bFile(const std::string& path) { return StringUtils::checkFileExtension(path, ".m4b"); }
+
 /**
  * @brief Loads an EPUB file from the given path
  * @param path Path to the EPUB file
@@ -259,10 +263,13 @@ void ReaderActivity::onGoToPdfReader(std::unique_ptr<Pdf> pdf) {
       renderer, mappedInput, std::move(pdf), [this, pdfPath] { onGoBack(pdfPath); }, [this] { onGoBack(""); }));
 }
 
-void ReaderActivity::onGoToMp3Reader() {
-  const std::string path = currentBookPath;
+void ReaderActivity::onGoToMp3Reader(const std::string& requestedPath) {
+  const std::string path = requestedPath.empty() ? currentBookPath : requestedPath;
+  currentBookPath = path;
   exitActivity();
-  enterNewActivity(new Mp3ReaderActivity(renderer, mappedInput, path, [this, path] { onGoBack(path); }));
+  enterNewActivity(new Mp3ReaderActivity(
+      renderer, mappedInput, path, [this, path] { onGoBack(path); },
+      [this](const std::string& nextPath) { onGoToMp3Reader(nextPath); }));
 }
 
 void ReaderActivity::showCorruptedBookError() {
@@ -339,8 +346,9 @@ void ReaderActivity::onEnter() {
       return;
     }
     onGoToEpubReader(std::move(epub), showOpeningFeedback);
-  } else if (isMp3File(initialBookPath)) {
-    INX_SERIAL.printf("[%lu] [OPEN-TIME] reader branch=MP3\n", millis());
+  } else if (isMp3File(initialBookPath) || isM4aFile(initialBookPath) || isM4bFile(initialBookPath)) {
+    const char* format = isM4bFile(initialBookPath) ? "M4B" : (isM4aFile(initialBookPath) ? "M4A" : "MP3");
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] reader branch=%s\n", millis(), format);
     onGoToMp3Reader();
   } else {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] reader branch=EPUB\n", millis());

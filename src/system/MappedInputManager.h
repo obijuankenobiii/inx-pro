@@ -40,6 +40,8 @@ class MappedInputManager {
   bool invertDirectionalAxes180() const { return invertDirectionalAxes180_; }
 
   bool wasPressed(Button button) const;
+  /** Physical button edge only; unlike wasPressed(), this never consumes touch swipes. */
+  bool wasPhysicalPressed(Button button) const;
   bool wasReleased(Button button) const;
   bool isPressed(Button button) const;
   bool wasAnyPressed() const;

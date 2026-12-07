@@ -85,7 +85,9 @@ void BootActivity::loop() {
     // Never auto-resume MP3 playback at boot: it temporarily claims the
     // shared ESP32-S3 USB PHY and would hide the flashing port.
     if (SETTINGS.bootSetting == SystemSetting::RECENT_PAGE && !APP_STATE.lastRead.empty() &&
-        !StringUtils::checkFileExtension(APP_STATE.lastRead, ".mp3")) {
+        !StringUtils::checkFileExtension(APP_STATE.lastRead, ".mp3") &&
+        !StringUtils::checkFileExtension(APP_STATE.lastRead, ".m4a") &&
+        !StringUtils::checkFileExtension(APP_STATE.lastRead, ".m4b")) {
       openReaderFromCallback(APP_STATE.lastRead, [] { onGoToHome(); });
       return;
     }

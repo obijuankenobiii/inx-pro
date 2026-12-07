@@ -6,6 +6,7 @@
 #include <cstring>
 #include <functional>
 
+#include "util/AudioFolderCover.h"
 #include "util/SdIoMutex.h"
 
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
@@ -69,7 +70,10 @@ bool Mp3Stream::open(const std::string& path) {
   inputBytes_ = 0;
   eof_ = false;
   bitrateKbps_ = 192;
-  coverPath_ = extractEmbeddedCover();
+  // A folder cover is shared by all chapter files and takes precedence over
+  // per-file artwork so a multi-file audiobook has one consistent identity.
+  coverPath_ = AudioFolderCover::find(path_);
+  if (coverPath_.empty()) coverPath_ = extractEmbeddedCover();
   file_.seek(0);
   return true;
 }
@@ -115,7 +119,7 @@ bool Mp3Stream::seekSeconds(const int32_t deltaSeconds) {
 #endif
 }
 
-uint32_t Mp3Stream::durationSeconds() {
+uint32_t Mp3Stream::durationSeconds() const {
 #if !defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
   return 0;
 #else
