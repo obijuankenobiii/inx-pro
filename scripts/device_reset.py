@@ -73,39 +73,6 @@ env.AddCustomTarget(
     description="Write bootloader+partitions+otadata+app, then reset",
 )
 
-# PlatformIO prepends UPLOAD_FLAGS before the esptool subcommand, but
-# --no-compress belongs to write-flash.  Keep the normal upload command
-# compatible with esptool 5 by replacing its generated compression flag after
-# the platform has assembled UPLOADERFLAGS.
-if env["PIOENV"] == "metalio":
-    _upload_flags = list(env.get("UPLOADERFLAGS", []))
-    if "-z" in _upload_flags:
-        _upload_flags[_upload_flags.index("-z")] = "-u"
-    elif "--compress" in _upload_flags:
-        _upload_flags[_upload_flags.index("--compress")] = "--no-compress"
-    env.Replace(UPLOADERFLAGS=_upload_flags)
-    env.Replace(
-        UPLOADCMD=(
-            '"$PYTHONEXE" "$PROJECT_DIR/scripts/metalio_upload.py"'
-            ' --python "$PYTHONEXE" --esptool "$UPLOADER"'
-            ' --port "$UPLOAD_PORT" --baud "$UPLOAD_SPEED"'
-            ' --bootloader "$BUILD_DIR/bootloader.bin"'
-            ' --partitions "$BUILD_DIR/partitions.bin"'
-            ' --boot-app0 "$PROJECT_PACKAGES_DIR/framework-arduinoespressif32/tools/partitions/boot_app0.bin"'
-            ' --firmware "$SOURCE"'
-        )
-    )
-
-# --- Note on `-t upload` ----------------------------------------------------
-# No override is needed here. PlatformIO's FLASH_EXTRA_IMAGES is populated on the
-# arduino path too, so a plain `-t upload` already writes:
-#     0x0000  bootloader.bin
-#     0x8000  partitions.bin
-#     0xe000  boot_app0.bin   <- otadata; re-selects app0
-#     0x10000 firmware.bin    <- the app
-# and UPLOADERFLAGS carries `--after hard-reset`, so the board reboots into the
-# firmware it just wrote. An earlier version of this script repointed UPLOADCMD at
-# the merged factory image at 0x0; that duplicated the three extra images and made
-# esptool fail with "Detected overlap at address: 0x0". Do not reintroduce it.
-# `flashall` below remains available for writing the single merged image, and it
-# builds its own esptool argv rather than reusing UPLOADERFLAGS, so it cannot clash.
+# A plain `-t upload` uses PlatformIO's normal uploader. The custom `flashall`
+# target above remains available for deliberately writing the merged factory
+# image during board recovery.

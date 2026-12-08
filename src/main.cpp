@@ -60,9 +60,6 @@
 #include "system/Bluetooth.h"
 #endif
 #include "system/PluginManager.h"
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-#include "system/MetalioGrayMatrixExperiment.h"
-#endif
 #include "util/LibraryIndexRefresh.h"
 #include "util/StringUtils.h"
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -720,12 +717,6 @@ void setup() {
 void loop() {
   syncStickyPowerButtonMode();
   gpio.update();
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  if (metalio_gray_matrix::poll(display)) {
-    delay(1);
-    return;
-  }
-#endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // Dispatch configured bezel actions before diagnostics consume the one-shot
   // release edges. This keeps the action available to nested activities such
