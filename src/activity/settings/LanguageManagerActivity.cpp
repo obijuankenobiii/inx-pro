@@ -28,7 +28,7 @@ constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kActionIconSize = UiLayout::ICON_SIZE;
 constexpr int kActionIconGap = 12;
 
-int pageBodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+int pageBodyTop() { return SettingsListLayout::kHeaderContentTop; }
 
 bool contains(const ButtonBounds& bounds, const int x, const int y) {
   return x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height;
@@ -305,7 +305,7 @@ void LanguageManagerActivity::onWifiSelectionComplete(const bool connected) {
 void LanguageManagerActivity::render() {
   renderer.clearScreen();
   const int bodyTop = SubPage::header(renderer, "Language");
-  const int listTop = bodyTop + 20;
+  const int listTop = bodyTop;
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
   const int screenH = renderer.getScreenHeight();
@@ -405,7 +405,7 @@ void LanguageManagerActivity::loop() {
   if (SubPage::closeInput(renderer, mappedInput, goBack_, false)) return;
 
   if (state_ == State::Ready && !packages_.empty() && mappedInput.hasTouch()) {
-    const int listTop = pageBodyTop() + 20;
+    const int listTop = pageBodyTop();
     const bool swipeUp = mappedInput.wasTouchSwipeUpForRenderer(renderer);
     const bool swipeDown = mappedInput.wasTouchSwipeDownForRenderer(renderer);
     if (swipeUp || swipeDown) {

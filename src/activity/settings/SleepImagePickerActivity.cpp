@@ -16,6 +16,7 @@
 #include <iterator>
 
 #include "state/SystemSetting.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "activity/page/navigation/Menu.h"
 #include "images/Close.h"
 #include "images/LibraryFilterLeft.h"
@@ -32,7 +33,7 @@ constexpr int GRID_ITEMS = GRID_COLS * GRID_ROWS;
 constexpr int GRID_MARGIN_X = 18;
 constexpr int GRID_GAP_X = 12;
 constexpr int GRID_GAP_Y = 12;
-constexpr int GRID_TOP = 90;
+constexpr int GRID_TOP = SettingsListLayout::kHeaderContentTop;
 constexpr int THUMB_INSET_X = 18;
 constexpr int THUMB_INSET_Y = 12;
 constexpr int RANDOM_BUTTON_W = 178;

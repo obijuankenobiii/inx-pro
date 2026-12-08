@@ -32,7 +32,7 @@ class AppsActivity final : public UiPage {
   int selectedIndex_ = 0;
   bool subActivityFinished_ = false;
 
-  static int bodyTop();
+  int bodyTop() const;
   int rowHeight() const;
   int visibleItemCount() const;
   int itemIndex(int visibleIndex) const;

@@ -37,7 +37,8 @@ constexpr int kSourcePadding = 20;
 constexpr int kSourceCaretSize = 30;
 constexpr int kSourceCaretGap = 8;
 constexpr int kSourceItemGap = 0;
-constexpr int kUpdateContentGap = SettingsListLayout::kHeaderToContentGap + 5;
+// SubPage::header() already returns the shared header/inset/list start.
+constexpr int kUpdateContentGap = 0;
 const std::string kEmptyPath;
 
 int sourceTextTopPadding(const GfxRenderer& renderer, const int font) {
@@ -569,7 +570,7 @@ void OtaUpdateActivity::loop() {
       const int screenHeight = renderer.getScreenHeight();
       const int tapX = static_cast<int>(tapNx * screenWidth);
       const int tapY = static_cast<int>(tapNy * screenHeight);
-      const int bodyTop = UiLayout::PAGE_HEADER_HEIGHT + kUpdateContentGap;
+      const int bodyTop = SettingsListLayout::kHeaderContentTop + kUpdateContentGap;
 
       if (state == SOURCE_SELECTION && tapY >= bodyTop) {
         const int sourceOffset = tapY - bodyTop;

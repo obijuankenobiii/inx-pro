@@ -47,7 +47,9 @@ class Menu {
                                            ? UiLayout::PAGE_INSET
                                            : (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 10 : 15;
   static constexpr int bottomSize = 70;
-  static constexpr int searchCircleSize = FREEINK_DEVICE_METALIO_EINK4_PLUS ? bottomSize + 10 : bottomSize;
+  // Metalio keeps its larger search accent; other devices use a 10pt smaller
+  // circle so it does not dominate the navigation strip.
+  static constexpr int searchCircleSize = FREEINK_DEVICE_METALIO_EINK4_PLUS ? bottomSize + 10 : bottomSize - 10;
   static constexpr int bottomHeight = bottomSize + bottomPadding;
   static constexpr int height = topPadding + iconSize + bottomPadding + UiLayout::HEADER_EXTRA_HEIGHT;
 
@@ -96,8 +98,8 @@ class Menu {
   MappedInputManager::Button itemPrevButton() const;
   MappedInputManager::Button itemNextButton() const;
   void drawBattery(const GfxRenderer& renderer) const;
-  void drawHeaderStatus(int rightMargin = 20) const;
-  int headerStatusLeft(int rightMargin = 20) const;
+  void drawHeaderStatus(int rightMargin = UiLayout::PAGE_INSET) const;
+  int headerStatusLeft(int rightMargin = UiLayout::PAGE_INSET) const;
   virtual void navigateToSelectedMenu() {}
   void handleTabNavigation(bool leftPressed, bool rightPressed);
   bool handleTabBarTouch(MappedInputManager& mappedInput, const GfxRenderer& renderer);

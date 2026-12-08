@@ -347,7 +347,7 @@ bool BluetoothActivity::handleTouchInput() {
   if (!mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) return false;
 
   const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-  const int bodyTop = navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
+  const int bodyTop = SettingsListLayout::kHeaderContentTop;
   const int row = (tapY - bodyTop) / kRowHeight;
   if (tapY < bodyTop || row < 0) return true;
 

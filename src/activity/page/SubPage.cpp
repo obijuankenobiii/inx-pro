@@ -35,10 +35,14 @@ int SubPage::header(const GfxRenderer& renderer, const char* name) {
   const int titleWidth = std::max(8, closeLeft - UiLayout::PAGE_INSET - navigation::Menu::leftMargin);
   const std::string shownName = renderer.text.truncate(font, translatedName ? translatedName : "", titleWidth,
                                                        EpdFontFamily::BOLD);
-  renderer.text.render(font, navigation::Menu::leftMargin, textY, shownName.c_str(), true,
+  renderer.text.render(font, SettingsListLayout::kListTextInset, textY, shownName.c_str(), true,
                        EpdFontFamily::BOLD);
   closeIcon(renderer, renderer.getScreenWidth() - navigation::Menu::leftMargin - size, top, size);
-  return top + size + 20 + UiLayout::HEADER_EXTRA_HEIGHT;
+  // Align the first standard row's text with the main Settings tab label.
+  // The row text uses the regular system font, while the page title uses the
+  // larger header font.  Use the row font for the geometry calculation so the
+  // first row's glyphs, rather than its row box, align with the main tab label.
+  return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, systemFontId());
 }
 
 int SubPage::header(const GfxRenderer& renderer, const char* name, const char* mode) {

@@ -28,6 +28,9 @@ namespace {
 constexpr uint32_t kMagic = 0x43445249;
 constexpr uint16_t kVersion = 1;
 constexpr uint32_t kCombinedMagic = 0x32435249;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr uint32_t kGray16Magic = 0x34445249;
+#endif
 constexpr const char* kCacheDir = "/.system/cache";
 constexpr size_t kIoBufferSize = 16384;
 constexpr size_t kAsyncCacheQueueLength = 24;
@@ -873,6 +876,33 @@ bool renderSdCacheDirect(GfxRenderer& renderer, const std::string& cachePath, co
   file.close();
   return !allInk;
 }
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+std::string gray16CachePath(GfxRenderer& renderer, const std::string& sourcePath, const int x, const int y,
+                            const int width, const int height, const ImageDisplayCacheOptions& options) {
+  VisibleRect visible;
+  if (!visibleBounds(renderer, x, y, width, height, visible)) return "";
+
+  // Keep the native 4bpp namespace separate from the existing 1bpp and
+  // combined two-plane cache files. Include source size so replacing an image
+  // at the same path cannot reuse stale grayscale pixels.
+  uint32_t hash = cacheHashFor(sourcePath, width, height, visible, options, true, false);
+  hash = fnv1aAdd(hash, 0x35);  // native 4bpp cache format + contrast mapping marker
+
+  char name[48];
+  const char* group = options.cacheNamespace == ImageDisplayCacheNamespace::Library
+                          ? "library"
+                          : options.cacheNamespace == ImageDisplayCacheNamespace::Widgets ? "widgets" : "book";
+  if (options.cacheNamespace == ImageDisplayCacheNamespace::Default) {
+    snprintf(name, sizeof(name), "/%02lx/%08lx.irdc4", static_cast<unsigned long>((hash >> 24) & 0xFF),
+             static_cast<unsigned long>(hash));
+    return std::string(kCacheDir) + name;
+  }
+  snprintf(name, sizeof(name), "/%s/%02lx/%08lx.irdc4", group,
+           static_cast<unsigned long>((hash >> 24) & 0xFF), static_cast<unsigned long>(hash));
+  return std::string(kCacheDir) + name;
+}
+#endif
 
 }
 
@@ -1914,3 +1944,117 @@ bool ImageDisplayCache::hasCached(GfxRenderer& renderer, const std::string& sour
   const std::string legacyPath = legacyPathFor(renderer, sourcePath, x, y, width, height, options);
   return !legacyPath.empty() && legacyPath != cachePath && cachePathAvailable(legacyPath);
 }
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool ImageDisplayCache::renderGray16IfAvailable(GfxRenderer& renderer, const std::string& sourcePath, const int x,
+                                                const int y, const int width, const int height,
+                                                const ImageDisplayCacheOptions& options, const bool fast) {
+  SdIoMutex::Lock ioLock;
+  if (!renderer.supportsGray16Image()) return false;
+
+  const std::string path = gray16CachePath(renderer, sourcePath, x, y, width, height, options);
+  if (path.empty() || !SdMan.exists(path.c_str())) return false;
+
+  const uint16_t nativeWidth = renderer.getPanelWidth();
+  const uint16_t nativeHeight = renderer.getPanelHeight();
+  const uint16_t rowBytes = static_cast<uint16_t>((nativeWidth + 1u) / 2u);
+  const size_t dataBytes = static_cast<size_t>(nativeHeight) * rowBytes;
+
+  FsFile file;
+  if (!SdMan.openFileForRead("IDC", path, file)) return false;
+
+  CacheHeader header;
+  const bool headerOk = file.read(&header, sizeof(header)) == sizeof(header) && header.magic == kGray16Magic &&
+                        header.version == kVersion && header.headerSize == sizeof(CacheHeader) &&
+                        header.width == nativeWidth && header.height == nativeHeight && header.rowBytes == rowBytes;
+  const uint64_t expectedSize = sizeof(CacheHeader) + static_cast<uint64_t>(dataBytes);
+  if (!headerOk || static_cast<uint64_t>(file.size()) != expectedSize) {
+    file.close();
+    SdMan.remove(path.c_str());
+    return false;
+  }
+
+  std::unique_ptr<uint8_t, decltype(&freeCacheRows)> levels(allocateCacheRows(dataBytes), freeCacheRows);
+  if (!levels) {
+    file.close();
+    return false;
+  }
+  size_t offset = 0;
+  while (offset < dataBytes) {
+    const size_t chunk = std::min(kIoBufferSize, dataBytes - offset);
+    if (file.read(levels.get() + offset, chunk) != chunk) {
+      file.close();
+      SdMan.remove(path.c_str());
+      return false;
+    }
+    offset += chunk;
+  }
+  file.close();
+
+  const bool displayed = renderer.displayGray16Image(levels.get(), true, fast);
+  if (displayed) {
+    INX_SERIAL.printf("[%lu] [IDC][GRAY16] hit path=%s bytes=%lu\n", millis(), path.c_str(),
+                      static_cast<unsigned long>(dataBytes));
+  }
+  return displayed;
+}
+
+bool ImageDisplayCache::storeGray16(GfxRenderer& renderer, const std::string& sourcePath, const int x, const int y,
+                                    const int width, const int height, const ImageDisplayCacheOptions& options,
+                                    const uint8_t* levels) {
+  SdIoMutex::Lock ioLock;
+  if (!levels || !renderer.supportsGray16Image()) return false;
+
+  VisibleRect visible;
+  if (!visibleBounds(renderer, x, y, width, height, visible)) return false;
+  if (visible.x != 0 || visible.y != 0 || visible.width != renderer.getScreenWidth() ||
+      visible.height != renderer.getScreenHeight()) {
+    return false;
+  }
+
+  const std::string path = gray16CachePath(renderer, sourcePath, x, y, width, height, options);
+  if (path.empty() || !ensureCacheDir(path)) return false;
+
+  const uint16_t nativeWidth = renderer.getPanelWidth();
+  const uint16_t nativeHeight = renderer.getPanelHeight();
+  const uint16_t rowBytes = static_cast<uint16_t>((nativeWidth + 1u) / 2u);
+  const size_t dataBytes = static_cast<size_t>(nativeHeight) * rowBytes;
+  const std::string tempPath = path + ".tmp";
+
+  FsFile file;
+  if (!SdMan.openFileForWrite("IDC", tempPath, file)) return false;
+  const CacheHeader header = {.magic = kGray16Magic,
+                              .version = kVersion,
+                              .headerSize = sizeof(CacheHeader),
+                              .width = nativeWidth,
+                              .height = nativeHeight,
+                              .rowBytes = rowBytes,
+                              .reserved = 0};
+  if (file.write(&header, sizeof(header)) != sizeof(header)) {
+    file.close();
+    SdMan.remove(tempPath.c_str());
+    return false;
+  }
+
+  size_t offset = 0;
+  while (offset < dataBytes) {
+    const size_t chunk = std::min(kIoBufferSize, dataBytes - offset);
+    if (file.write(levels + offset, chunk) != chunk) {
+      file.close();
+      SdMan.remove(tempPath.c_str());
+      return false;
+    }
+    offset += chunk;
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
+  file.close();
+  SdMan.remove(path.c_str());
+  if (!SdMan.rename(tempPath.c_str(), path.c_str())) {
+    SdMan.remove(tempPath.c_str());
+    return false;
+  }
+  INX_SERIAL.printf("[%lu] [IDC][GRAY16] stored path=%s bytes=%lu\n", millis(), path.c_str(),
+                    static_cast<unsigned long>(dataBytes));
+  return true;
+}
+#endif

@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "system/UiLayout.h"
+
 class GfxRenderer;
 
 struct TabInfo {
@@ -42,7 +44,7 @@ class ScreenComponents {
   static constexpr int BATTERY_ICON_HEIGHT = 14;
   static constexpr int BATTERY_TEXT_GAP = 5;
   static constexpr int BATTERY_ICON_TOP_OFFSET = 8;
-  static constexpr int BATTERY_RIGHT_MARGIN = 20;
+  static constexpr int BATTERY_RIGHT_MARGIN = UiLayout::PAGE_INSET;
 
   struct PopupLayout {
     int x;

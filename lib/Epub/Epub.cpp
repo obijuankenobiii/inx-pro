@@ -1332,6 +1332,7 @@ std::string Epub::getSmallThumbBmpPath() const { return cachePath + "/small_thum
  * @return true if the size was successfully retrieved, false otherwise
  */
 bool Epub::getItemSize(const std::string& href, size_t* size) const {
+  EpubImagePrefetch::IoLock ioLock;
   return zipForNestedOperation().getInflatedFileSize(
       FsHelpers::normalisePath(FsHelpers::decodeUriPath(href)).c_str(), size);
 }
@@ -1425,6 +1426,7 @@ int Epub::getSpineItemsCount() const {
  */
 BookMetadataCache::SpineEntry Epub::getSpineItem(int spineIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getSpineEntry(spineIndex);
 }
 
@@ -1445,6 +1447,7 @@ int Epub::getTocItemsCount() const {
  */
 BookMetadataCache::TocEntry Epub::getTocItem(int tocIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getTocEntry(tocIndex);
 }
 
@@ -1465,6 +1468,7 @@ int Epub::getCssItemsCount() const {
  */
 BookMetadataCache::CssEntry Epub::getCssItem(int cssIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getCssEntry(cssIndex);
 }
 
@@ -1476,6 +1480,7 @@ BookMetadataCache::CssEntry Epub::getCssItem(int cssIndex) const {
  */
 std::string Epub::getCssContent(const std::string& cssPath) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return "";
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getCssContent(cssPath);
 }
 
@@ -1486,6 +1491,7 @@ std::string Epub::getCssContent(const std::string& cssPath) const {
  */
 std::vector<std::string> Epub::getAllCssPaths() const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getAllCssPaths();
 }
 

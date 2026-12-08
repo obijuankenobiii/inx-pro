@@ -23,7 +23,9 @@ constexpr int kBottomMargin = 44;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kActionIconSize = UiLayout::ICON_SIZE;
 
-int pageBodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+int pageBodyTop(const GfxRenderer& renderer) {
+  return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, systemFontId());
+}
 
 void drawProgressBar(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
                      const int percent) {
@@ -236,7 +238,7 @@ void DictionaryManagerActivity::render() {
 
   if (state_ == State::Ready && !packages_.empty()) {
     const auto& package = packages_[0];
-    const int y = pageBodyTop() + 20;
+    const int y = pageBodyTop(renderer);
     const int textY = y + (kRowHeight - renderer.text.getLineHeight(font)) / 2;
     renderer.text.render(font, kSideMargin, textY, package.name.c_str(), true, EpdFontFamily::REGULAR);
     const int iconX = screenW - kSideMargin - kActionIconSize;
@@ -278,7 +280,7 @@ void DictionaryManagerActivity::loop() {
     float ny = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, nx, ny)) {
       const int y = static_cast<int>(ny * renderer.getScreenHeight());
-      const int listTop = pageBodyTop() + 20;
+      const int listTop = pageBodyTop(renderer);
       if (y >= listTop && y < listTop + kRowHeight) installSelected();
       return;
     }

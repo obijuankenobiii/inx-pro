@@ -291,17 +291,41 @@ int leftCardAlignedBottom(const RecentBookVector& books, const int current, cons
   return y + topPadding + (usableHeight + maxCardHeight) / 2;
 }
 
-CarouselBounds bounds(const int areaX, const int areaY, const int areaW, const int areaH, const bool fullHeight) {
+CarouselBounds bounds(const int areaX, const int areaY, const int areaW, const int areaH, const bool fullHeight,
+                      const bool sparse) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (sparse) {
+    const int inset = fullHeight ? 5 : UiLayout::PAGE_INSET;
+    const int targetHeight = std::max(50, areaH - inset * 2);
+    return centeredCarouselBounds(areaX, areaY, areaW, areaH, fullHeight,
+                                  std::max(40, areaW - inset * 2), targetHeight + kCarouselCenterReduction,
+                                  SETTINGS.hiddenMenu != 0 ? 5 : 0);
+  }
+#else
+  (void)sparse;
+#endif
   return centeredCarouselBounds(areaX, areaY, areaW, areaH, fullHeight, 200, 300,
-                                 SETTINGS.hiddenMenu != 0 ? 5 : 0);
+                                SETTINGS.hiddenMenu != 0 ? 5 : 0);
 }
 
 CarouselBounds twoBookBounds(const int areaX, const int areaY, const int areaW, const int areaH,
-                             const bool fullHeight) {
+                             const bool fullHeight, const bool sparse) {
   constexpr int leftMargin = UiLayout::PAGE_INSET;
   const int gap = 20;
-  const auto center = carouselCoverSize(std::min(204, std::max(40, areaW * 3 / 5)),
-                                       std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28))));
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int inset = fullHeight ? 5 : UiLayout::PAGE_INSET;
+  const int targetHeight = std::max(50, areaH - inset * 2);
+  const int centerWidthLimit = sparse
+                                   ? std::max(40, (areaW - inset * 2 - gap) * 10 / 19)
+                                   : std::min(204, std::max(40, areaW * 3 / 5));
+  const int centerHeightLimit = sparse ? targetHeight + kCarouselCenterReduction
+                                       : std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28)));
+#else
+  (void)sparse;
+  const int centerWidthLimit = std::min(204, std::max(40, areaW * 3 / 5));
+  const int centerHeightLimit = std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28)));
+#endif
+  const auto center = carouselCoverSize(centerWidthLimit, centerHeightLimit);
   const int centerWidth = center.width;
   const int centerHeight = center.height;
   const auto originalSide = carouselCoverSize(centerWidth, centerHeight * 9 / 10);
@@ -331,7 +355,13 @@ struct LargeCenterCarouselBounds {
 
 LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                                             const bool fullHeight) {
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  // EEGO keeps its 40pt page inset horizontally, but its short display needs
+  // only 20pt of vertical allowance in the 50% carousel row.
+  const int verticalPadding = fullHeight ? 2 : 20;
+#else
   const int verticalPadding = fullHeight ? 2 : UiLayout::PAGE_INSET;
+#endif
   const int maxHeight = std::max(40, areaH - verticalPadding * 2);
 
 
@@ -349,7 +379,11 @@ LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, co
   const int sideWidth = std::max(24, (areaW - center.width - baseGap * 2) / 2);
 
 
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  const int sideHeight = center.height;
+#else
   const int sideHeight = std::max(24, center.height * 4 / 5);
+#endif
   const int centerX = areaX + (areaW - center.width) / 2;
   const int centerY = areaY + (areaH - center.height) / 2;
   const int edgeOffset = gap - baseGap;
@@ -471,9 +505,10 @@ void Carousel::render(const int index, const int x, const int y, const int width
     return;
   }
 
+  const bool sparse = count <= 2;
   const CarouselBounds layout =
-      count == 2 ? twoBookBounds(x, content.y, width, content.height, fullHeight)
-                 : bounds(x, content.y, width, content.height, fullHeight);
+      count == 2 ? twoBookBounds(x, content.y, width, content.height, fullHeight, sparse)
+                 : bounds(x, content.y, width, content.height, fullHeight, sparse);
   const int current = index;
   if (count == 2) {
     renderCover(renderer_, books[visibleBookIndex(books, 0, hideFirst)], layout.centerX, layout.centerY,
@@ -615,9 +650,10 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
     return;
   }
 
+  const bool sparse = count <= 2;
   const CarouselBounds layout =
-      count == 2 ? twoBookBounds(x, content.y, width, content.height, fullHeight)
-                 : bounds(x, content.y, width, content.height, fullHeight);
+      count == 2 ? twoBookBounds(x, content.y, width, content.height, fullHeight, sparse)
+                 : bounds(x, content.y, width, content.height, fullHeight, sparse);
   (void)index;
   if (count == 2) {
     preloadCover(renderer_, books[visibleBookIndex(books, 0, hideFirst)], layout.centerX, layout.centerY,
@@ -656,7 +692,7 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
     previewLeft(x, content.y, width, content.height, shadowStyle, showProgress, fullHeight);
     return;
   }
-  const CarouselBounds layout = bounds(x, content.y, width, content.height, fullHeight);
+  const CarouselBounds layout = bounds(x, content.y, width, content.height, fullHeight, false);
 
   auto renderCoverPlaceholder = [this, shadowStyle, showProgress](const int coverX, const int coverY,
                                                                   const int coverWidth, const int coverHeight,
@@ -758,8 +794,10 @@ int Carousel::hitTest(const int index, const int count, const int x, const int y
     }
     return static_cast<int>(visibleBookIndex(books, index, hideFirst));
   }
-  const CarouselBounds layout = visibleCount == 2 ? twoBookBounds(areaX, content.y, areaW, content.height, fullHeight)
-                                                  : bounds(areaX, content.y, areaW, content.height, fullHeight);
+  const bool sparse = visibleCount <= 2;
+  const CarouselBounds layout = visibleCount == 2
+                                    ? twoBookBounds(areaX, content.y, areaW, content.height, fullHeight, sparse)
+                                    : bounds(areaX, content.y, areaW, content.height, fullHeight, sparse);
   if (visibleCount == 2) {
     if (x >= layout.centerX && x < layout.centerX + layout.centerWidth && y >= layout.centerY &&
         y < layout.centerY + layout.centerHeight) {

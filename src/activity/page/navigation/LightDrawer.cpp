@@ -32,8 +32,6 @@ constexpr int lightCaretSize = 30;
 constexpr int lightCaretGap = 8;
 constexpr int lightCaretTouchWidth = 60;
 constexpr int lightCaretTouchHeight = 72;
-constexpr int kLightTrackX = 56;
-constexpr int kLightTrackWidth = 368;
 constexpr int lightKnobRadius = 15;
 constexpr int lightKnobBorder = 2;
 constexpr int kLightBrightnessLabelY = 110;
@@ -66,21 +64,15 @@ int lightDrawerHeight() {
 }
 
 int lightTrackX(const int width) {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return UiLayout::PAGE_INSET + lightCaretSize + lightCaretGap;
-#else
   (void)width;
-  return kLightTrackX;
-#endif
+  return UiLayout::PAGE_INSET + lightCaretSize + lightCaretGap;
 }
 
 int lightTrackWidth(const int width) {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Keep the complete control (left caret, track, right caret) inside the
+  // device width. The page inset is the only device-specific input; this
+  // automatically fits short-wide Eego panels and the larger Metalio panel.
   return std::max(1, width - 2 * (UiLayout::PAGE_INSET + lightCaretSize + lightCaretGap));
-#else
-  (void)width;
-  return kLightTrackWidth;
-#endif
 }
 
 int lightBrightnessLabelY() {

@@ -60,6 +60,9 @@
 #include "system/Bluetooth.h"
 #endif
 #include "system/PluginManager.h"
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include "system/MetalioGrayMatrixExperiment.h"
+#endif
 #include "util/LibraryIndexRefresh.h"
 #include "util/StringUtils.h"
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -404,12 +407,9 @@ void openSearchFromCallback(std::function<void()> returnToCaller) {
   switchTo<Search>(render, input, std::move(returnToCaller));
 }
 
-bool isExportedNoteImage(const std::string& path) {
-  constexpr const char* root = "/Bookmarks & Annotations";
-  const size_t rootLen = strlen(root);
-  const bool inRoot = path.compare(0, rootLen, root) == 0 && (path.size() == rootLen || path[rootLen] == '/');
-  return inRoot && (StringUtils::checkFileExtension(path, ".bmp") || StringUtils::checkFileExtension(path, ".jpg") ||
-                    StringUtils::checkFileExtension(path, ".jpeg") || StringUtils::checkFileExtension(path, ".png"));
+bool isStandaloneImagePath(const std::string& path) {
+  return StringUtils::checkFileExtension(path, ".bmp") || StringUtils::checkFileExtension(path, ".jpg") ||
+         StringUtils::checkFileExtension(path, ".jpeg") || StringUtils::checkFileExtension(path, ".png");
 }
 
 /**
@@ -424,7 +424,7 @@ void openReaderFromCallback(const std::string& path, std::function<void()> retur
   const std::string pathCopy = path;
   INX_SERIAL.printf("[%lu] [READER-OPEN] request path=%s spine=%d page=%d\n", millis(), pathCopy.c_str(), spineIndex,
                     pageNumber);
-  if (isExportedNoteImage(pathCopy)) {
+  if (isStandaloneImagePath(pathCopy)) {
     switchTo<ImageViewerActivity>(render, input, pathCopy, std::move(returnToCaller));
     return;
   }
@@ -721,6 +721,12 @@ void loop() {
   syncStickyPowerButtonMode();
   gpio.update();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (metalio_gray_matrix::poll(display)) {
+    delay(1);
+    return;
+  }
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // Dispatch configured bezel actions before diagnostics consume the one-shot
   // release edges. This keeps the action available to nested activities such
   // as the Preset Editor, not only the top-level reader.
@@ -739,16 +745,16 @@ void loop() {
 #else
   constexpr bool bleActivity = false;
 #endif
-#if FREEINK_DEVICE_X4PRO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_EEGO_A4
 #ifndef SIMULATOR
   if (gpio.wasHomeKeyDoubleTapped()) {
     switch (SETTINGS.x4proHomeDoubleTap) {
       case SystemSetting::X4PRO_HOME_DOUBLE_TAP_PAGE_REFRESH:
-        INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro double tap -> Page Refresh\n", millis());
+        INX_SERIAL.printf("[%lu] [INPUT][HOME] double tap -> Page Refresh\n", millis());
         DeviceRuntime::refreshAfterPowerButton(display, renderer);
         break;
       case SystemSetting::X4PRO_HOME_DOUBLE_TAP_TOGGLE_LIGHT:
-        INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro double tap -> Toggle Light\n", millis());
+        INX_SERIAL.printf("[%lu] [INPUT][HOME] double tap -> Toggle Light\n", millis());
         frontlight_ui::toggle();
         frontlight_ui::persist();
         break;
@@ -762,7 +768,7 @@ void loop() {
 #endif
   if (SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_HOME &&
       gpio.touchSwipe() == HalGPIO::TouchSwipe::None && gpio.wasHomeKeyTapped()) {
-    INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro Home button -> Home\n", millis());
+    INX_SERIAL.printf("[%lu] [INPUT][HOME] Home button -> Home\n", millis());
     onGoToHome();
     delay(10);
     return;

@@ -90,7 +90,7 @@ void remapStoredBookSettings(const std::vector<std::string>& oldLabels,
   root.close();
 }
 
-int pageBodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+int pageBodyTop() { return SettingsListLayout::kHeaderContentTop; }
 
 #if FREEINK_DEVICE_X4PRO
 const uint8_t* const kTransferImage = X4ProWifiTransferSetup;
@@ -301,7 +301,8 @@ void FontManagerActivity::categoryFilterDropdown() const {
   for (int index = 0; index < categoryFilterCount(); ++index) {
     const int rowY = y + index * kCategoryFilterRowHeight;
     const int textY = rowY + (kCategoryFilterRowHeight - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, x + 20, textY, labels[index], true, EpdFontFamily::REGULAR);
+    renderer.text.render(font, x + SettingsListLayout::kListTextInset, textY, labels[index], true,
+                         EpdFontFamily::REGULAR);
     if (index + 1 < categoryFilterCount()) {
       renderer.line.render(x + 10, rowY + kCategoryFilterRowHeight, x + kCategoryFilterWidth - 10,
                            rowY + kCategoryFilterRowHeight, true, LineRender::Style::Dotted);

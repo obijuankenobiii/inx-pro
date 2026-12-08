@@ -28,7 +28,13 @@ constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kSubtitleGap = 5;
 constexpr int kBottomMargin = UiLayout::PAGE_INSET;
 
-int listTop() { return FREEINK_DEVICE_X4PRO ? 80 : SettingsListLayout::kPageContentTop; }
+int listTop(const GfxRenderer& renderer) {
+  const int labelFont = systemFontIdForPointSize(8);
+  const int valueFont = systemFontId();
+  const int contentHeight = renderer.text.getLineHeight(labelFont) + kSubtitleGap +
+                            renderer.text.getLineHeight(valueFont);
+  return SettingsListLayout::tabTextTop(renderer) - (kRowHeight - contentHeight) / 2;
+}
 
 std::string formatBytes(const size_t bytes) {
   char buffer[24];
@@ -120,7 +126,7 @@ void DeviceInfoActivity::onEnter() {
 
 void DeviceInfoActivity::loop() {
   if (SubPage::closeInput(renderer, mappedInput, onClose)) return;
-  const int visibleRows = std::max(1, (renderer.getScreenHeight() - listTop() - kBottomMargin) / kRowHeight);
+  const int visibleRows = std::max(1, (renderer.getScreenHeight() - listTop(renderer) - kBottomMargin) / kRowHeight);
   const int maxScroll = std::max(0, static_cast<int>(rows.size()) - visibleRows);
   if (mappedInput.hasTouch()) {
     if (mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
@@ -148,14 +154,13 @@ void DeviceInfoActivity::render() {
   renderer.clearScreen();
   SubPage::header(renderer, "Device Information");
   const int screenWidth = renderer.getScreenWidth();
-  const int startY = listTop();
-  const int visibleRows = std::max(1, (renderer.getScreenHeight() - startY - kBottomMargin) / kRowHeight);
-
   const int labelFont = systemFontIdForPointSize(8);
   const int valueFont = systemFontId();
   const int labelHeight = renderer.text.getLineHeight(labelFont);
   const int valueHeight = renderer.text.getLineHeight(valueFont);
   const int contentHeight = labelHeight + kSubtitleGap + valueHeight;
+  const int startY = listTop(renderer);
+  const int visibleRows = std::max(1, (renderer.getScreenHeight() - startY - kBottomMargin) / kRowHeight);
 
   for (int visible = 0; visible < visibleRows; ++visible) {
     const size_t index = static_cast<size_t>(scrollOffset + visible);

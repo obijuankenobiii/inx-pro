@@ -24,7 +24,7 @@ class StoreActivity final : public ActivityWithSubactivity {
   bool subActivityFinished_ = false;
   bool comingSoonPopup_ = false;
 
-  static int bodyTop();
+  int bodyTop() const;
   void openSelected();
   void renderComingSoon();
   void render();

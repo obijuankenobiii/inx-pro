@@ -1,8 +1,11 @@
 #pragma once
 
 /** Shared geometry for every settings list, including nested settings pages. */
+#include <GfxRenderer.h>
 #include "system/UiLayout.h"
+#include "activity/page/components/global/Button.h"
 #include "activity/page/navigation/Menu.h"
+#include "system/Fonts.h"
 
 namespace SettingsListLayout {
 
@@ -11,26 +14,40 @@ namespace SettingsListLayout {
 // Keep this compile-time so every other device keeps the existing geometry.
 constexpr int kMetalioRowExtra = 40;
 constexpr int kHeaderFontSize = 20;
-constexpr int kPageContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + UiLayout::PAGE_INSET +
-                                UiLayout::HEADER_EXTRA_HEIGHT;
 #else
 constexpr int kMetalioRowExtra = 0;
 constexpr int kHeaderFontSize = 16;
-constexpr int kPageContentTop = 70 + UiLayout::HEADER_EXTRA_HEIGHT;
 #endif
 
 constexpr int kRowHeight = UiLayout::LIST_ITEM_HEIGHT + 10 + kMetalioRowExtra;
 constexpr int kPageRowHeight = 100 + kMetalioRowExtra;
 constexpr int kCompactPageRowHeight = 92 + kMetalioRowExtra;
 constexpr int kDividerInset = UiLayout::PAGE_INSET;
-// Extra space between the Settings System/Reader/Presets tab strip and its list.
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr int kPanelTabToListGap = 30;
+// The left edge of every Settings row label. This is also the start of the
+// first tab label ("System").
+constexpr int kListTextInset = UiLayout::PAGE_INSET;
+// This is the actual top edge of the System/Reader/Presets tab strip.
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kTabStripTop = navigation::Menu::headerContentTop + navigation::Menu::iconSize;
 #else
-constexpr int kPanelTabToListGap = 0;
+constexpr int kTabStripTop = navigation::Menu::topPadding + navigation::Menu::iconSize + UiLayout::PAGE_INSET +
+                             UiLayout::HEADER_EXTRA_HEIGHT;
 #endif
-constexpr int kHeaderToContentGap = 10;
-constexpr int kHeaderContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + UiLayout::PAGE_INSET +
-                                  UiLayout::HEADER_EXTRA_HEIGHT + kHeaderToContentGap;
+
+// The visible text in each settings row is vertically centered. Offset the
+// row box so that its text top aligns with the tab label's text top.
+constexpr int kPanelTabHeight = Button::height + 25;
+constexpr int kHeaderContentTop = kTabStripTop + (kPanelTabHeight - kRowHeight) / 2;
+constexpr int kPageContentTop = kTabStripTop;
+constexpr int kPanelTabToListGap = 10;
+
+inline int tabTextTop(const GfxRenderer& renderer) {
+  const int font = systemFontId();
+  return kTabStripTop + (kPanelTabHeight - renderer.text.getLineHeight(font)) / 2;
+}
+
+inline int centeredRowTop(const GfxRenderer& renderer, const int rowHeight, const int font) {
+  return tabTextTop(renderer) - (rowHeight - renderer.text.getLineHeight(font)) / 2;
+}
 
 }

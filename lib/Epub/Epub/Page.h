@@ -258,7 +258,11 @@ class PageImage final : public PageElement {
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
               ImageRenderMode imageMode = ImageRenderMode::OneBit) override;
   void renderImage(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, ImageRenderMode imageMode,
-                   bool quality);
+                   bool quality, bool fastQuality = true);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool renderNativeQualityWindow(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
+                                 bool fastQuality = false) const;
+#endif
   bool warmDisplayCache(GfxRenderer& renderer, int xOffset, int yOffset, ImageRenderMode imageMode, bool quality) const;
   bool hasCachedTwoBitImage(GfxRenderer& renderer, int xOffset, int yOffset, bool quality) const;
   bool serialize(FsFile& file) override;
@@ -451,7 +455,11 @@ class Page {
               ImageRenderMode imageMode = ImageRenderMode::OneBit, bool skipOnlyGrayscaleImages = false) const;
   void renderImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
                     ImageRenderMode imageMode = ImageRenderMode::OneBit, bool quality = false,
-                    bool onlyGrayscale = false) const;
+                    bool onlyGrayscale = false, bool fastQuality = true) const;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool renderNativeQualityImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
+                                 bool onlyGrayscale = true, bool fastQuality = false) const;
+#endif
   int warmImageDisplayCache(GfxRenderer& renderer, int xOffset, int yOffset,
                             ImageRenderMode imageMode = ImageRenderMode::OneBit, bool quality = false) const;
   bool allGrayscaleImagesCachedTwoBit(GfxRenderer& renderer, int xOffset, int yOffset, bool quality) const;

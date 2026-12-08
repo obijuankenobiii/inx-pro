@@ -191,7 +191,7 @@ void QuickActionsSettingsActivity::render() {
   renderer.clearScreen();
   const int screenW = renderer.getScreenWidth();
   const int screenH = renderer.getScreenHeight();
-  const int bodyTop = SubPage::header(renderer, "Quick Actions") + SettingsListLayout::kHeaderToContentGap;
+  const int bodyTop = SubPage::header(renderer, "Quick Actions");
 
   const std::vector<uint8_t> actions = eligibleActions();
   const int total = static_cast<int>(actions.size());

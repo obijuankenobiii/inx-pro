@@ -30,12 +30,13 @@ extern void onGoToStatistics();
 
 namespace {
 
-constexpr int panelTabY = SettingsListLayout::kHeaderContentTop - 10;
+// Keep the tab strip and every Settings subpage list on the same top anchor.
+constexpr int panelTabY = SettingsListLayout::kTabStripTop;
 constexpr int panelTabHeight = Button::height + 25;
 constexpr int panelTabCount = 3;
 
 int panelTabHorizontalPadding() {
-  return UiLayout::PAGE_INSET;
+  return SettingsListLayout::kListTextInset;
 }
 
 int panelTabX(const GfxRenderer& renderer, const int index) {
@@ -106,7 +107,7 @@ std::vector<SettingInfo> buildSystemSettings() {
                                          GroupType::DEVICE_ADVANCED));
 
   settings.push_back(SettingInfo::Separator("Buttons", GroupType::BUTTONS));
-#if FREEINK_DEVICE_X4PRO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_EEGO_A4
   settings.push_back(SettingInfo::Enum("Home Button", &SystemSetting::x4proHomeButton, {"Back", "Home"},
                                        {SystemSetting::X4PRO_HOME_BUTTON_BACK,
                                         SystemSetting::X4PRO_HOME_BUTTON_HOME},
@@ -185,7 +186,8 @@ void Settings::onExit() {
 }
 
 void Settings::loop() {
-#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_MURPHY_M4
+#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_MURPHY_M4 || \
+    FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 
 
 

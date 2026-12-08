@@ -8,16 +8,27 @@
 #include <cstdint>
 
 const uint8_t* grayscaleCodeTable() {
-  static constexpr uint8_t kTable[4] = {
-      0b11,  // white
-      0b01,  // dark gray
-      0b10,  // light gray
-      0b00,  // black
+  // Overlay text codes: 00=hold/base, 11=dark, 01=light, 00=black/base.
+  static constexpr uint8_t kOverlayTable[4] = {
+      0b00,
+      0b11,
+      0b01,
+      0b00,
   };
-  return kTable;
+  return kOverlayTable;
 }
 
-uint8_t mapQualityGray2Level(const uint8_t level) { return grayscaleCodeTable()[level & 3u]; }
+uint8_t mapQualityGray2Level(const uint8_t level) {
+  // Absolute four-gray images use the UC8279C's direct plane order, not the
+  // overlay text codes above.
+  static constexpr uint8_t kAbsoluteImageTable[4] = {
+      0b11,
+      0b01,
+      0b10,
+      0b00,
+  };
+  return kAbsoluteImageTable[level & 3u];
+}
 
 const uint8_t* mediumTextCodeTable() { return grayscaleCodeTable(); }
 

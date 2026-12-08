@@ -13,6 +13,10 @@
 #include <cmath>
 #include <memory>
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <esp_heap_caps.h>
+#endif
+
 #include "../../src/util/StringUtils.h"
 #include "Bitmap.h"
 #include "BitmapUtil.h"
@@ -383,6 +387,152 @@ bool ImageRender::hasCachedGrayscale(int x, int y, int width, int height, const 
 bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Options& options,
                                    const bool quality, const std::function<void()>& overlay) const {
   ImageRenderScope imageScope(renderer_);
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio's EPDiy driver accepts a native 4bpp frame (0=paper, 15=black).
+  // Ultra page images use the native window API; the surrounding page remains
+  // in the existing framebuffer and is not replaced by a full-panel image.
+  // Native 4bpp is Ultra only.  High must remain on the existing fast
+  // grayscale renderer, including callers that do not provide an overlay.
+  const bool nativeGray16Eligible = quality && !options.fastQuality && !overlay && renderer_.supportsGray16Image() &&
+                                    (format_ == Format::Jpeg || format_ == Format::Png);
+  if (quality) {
+    INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] attempt path=%s format=%d eligible=%d fast=%d window=%d\n", millis(),
+                      path_.c_str(), static_cast<int>(format_), nativeGray16Eligible ? 1 : 0,
+                      options.fastQuality ? 1 : 0,
+                      (x == 0 && y == 0 && width == renderer_.getScreenWidth() &&
+                       height == renderer_.getScreenHeight()) ? 0 : 1);
+  }
+  if (nativeGray16Eligible) {
+    ImageDisplayCacheOptions gray16CacheOptions;
+    gray16CacheOptions.cropToFill = options.cropToFill;
+    gray16CacheOptions.roundedOutside = options.roundedOutside;
+    gray16CacheOptions.cacheVariant = options.cacheVariant;
+    gray16CacheOptions.quality = true;
+    gray16CacheOptions.cacheNamespace = options.cacheNamespace;
+    const bool fullScreenNativeImage = x == 0 && y == 0 && width == renderer_.getScreenWidth() &&
+                                       height == renderer_.getScreenHeight();
+    if (options.useDisplayCache && fullScreenNativeImage &&
+        ImageDisplayCache::renderGray16IfAvailable(renderer_, path_, x, y, width, height, gray16CacheOptions,
+                                                   options.fastQuality)) {
+      return true;
+    }
+
+    const size_t logicalPixels = static_cast<size_t>(width) * height;
+    const size_t logicalBytes = (logicalPixels + 1u) / 2u;
+    auto* logicalGray16 =
+        static_cast<uint8_t*>(heap_caps_calloc(logicalBytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (logicalGray16) {
+      JpegLevelCapture capture;
+      capture.gray16Values = logicalGray16;
+      capture.gray16Capacity = logicalBytes;
+      Options nativeOptions = options;
+      nativeOptions.mode = ImageRenderMode::OneBit;
+      nativeOptions.quality = false;
+      nativeOptions.fastQuality = false;
+      nativeOptions.useDisplayCache = false;
+      const bool decoded = render(x, y, width, height, nativeOptions, &capture);
+      bool shown = false;
+      // Jpeg/Png capture reports drawOffset in page coordinates, while this
+      // temporary buffer is relative to the requested image region.
+      const int localOffsetX = capture.drawOffsetX - x;
+      const int localOffsetY = capture.drawOffsetY - y;
+      const bool capturedImage = decoded && capture.gray16Captured && capture.width > 0 && capture.height > 0 &&
+                                 localOffsetX >= 0 && localOffsetY >= 0 &&
+                                 localOffsetX + capture.width <= width && localOffsetY + capture.height <= height;
+      if (capturedImage) {
+        const uint16_t nativeWidth = renderer_.getPanelWidth();
+        const uint16_t nativeHeight = renderer_.getPanelHeight();
+        const size_t nativeBytes = (static_cast<size_t>(nativeWidth) * nativeHeight + 1u) / 2u;
+        auto* nativeGray16 =
+            static_cast<uint8_t*>(heap_caps_calloc(nativeBytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        auto* fullLogicalGray16 =
+            static_cast<uint8_t*>(heap_caps_calloc(logicalBytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (nativeGray16 && fullLogicalGray16) {
+          // The decoder capture is packed using the fitted image width. Expand it
+          // into a screen-sized white canvas before applying panel orientation.
+          for (int ly = 0; ly < capture.height; ++ly) {
+            for (int lx = 0; lx < capture.width; ++lx) {
+              const size_t sourceIndex = static_cast<size_t>(ly) * capture.width + lx;
+              const uint8_t sourcePacked = logicalGray16[sourceIndex / 2u];
+              const uint8_t level = (sourceIndex & 1u) == 0u ? static_cast<uint8_t>(sourcePacked >> 4)
+                                                            : static_cast<uint8_t>(sourcePacked & 0x0F);
+              const size_t targetIndex = static_cast<size_t>(localOffsetY + ly) * width + localOffsetX + lx;
+              uint8_t& targetPacked = fullLogicalGray16[targetIndex / 2u];
+              if ((targetIndex & 1u) == 0u) {
+                targetPacked = static_cast<uint8_t>((level << 4) | (targetPacked & 0x0F));
+              } else {
+                targetPacked = static_cast<uint8_t>((targetPacked & 0xF0) | level);
+              }
+            }
+          }
+
+          auto readLogical = [&](const int lx, const int ly) -> uint8_t {
+            const size_t index = static_cast<size_t>(ly) * width + lx;
+            const uint8_t packed = fullLogicalGray16[index / 2u];
+            return (index & 1u) == 0u ? static_cast<uint8_t>(packed >> 4) : static_cast<uint8_t>(packed & 0x0F);
+          };
+          auto writeNative = [&](const int nx, const int ny, const uint8_t level) {
+            const size_t index = static_cast<size_t>(ny) * nativeWidth + nx;
+            uint8_t& packed = nativeGray16[index / 2u];
+            if ((index & 1u) == 0u) packed = static_cast<uint8_t>((level << 4) | (packed & 0x0F));
+            else packed = static_cast<uint8_t>((packed & 0xF0) | level);
+          };
+          for (int ly = 0; ly < height; ++ly) {
+            for (int lx = 0; lx < width; ++lx) {
+              // The native buffer is panel-sized.  Apply the logical image's
+              // absolute page origin before rotating it; using lx/ly alone
+              // places every window at the panel origin.
+              const int logicalX = x + lx;
+              const int logicalY = y + ly;
+              int nx = logicalX;
+              int ny = logicalY;
+              switch (renderer_.getOrientation()) {
+                case GfxRenderer::Portrait:
+                  nx = logicalY;
+                  ny = nativeHeight - 1 - logicalX;
+                  break;
+                case GfxRenderer::LandscapeClockwise:
+                  nx = nativeWidth - 1 - logicalX;
+                  ny = nativeHeight - 1 - logicalY;
+                  break;
+                case GfxRenderer::PortraitInverted:
+                  nx = nativeWidth - 1 - logicalY;
+                  ny = logicalX;
+                  break;
+                case GfxRenderer::LandscapeCounterClockwise:
+                  break;
+              }
+              if (nx >= 0 && nx < nativeWidth && ny >= 0 && ny < nativeHeight) {
+                writeNative(nx, ny, readLogical(lx, ly));
+              }
+            }
+          }
+          if (fullScreenNativeImage) {
+            shown = renderer_.displayGray16Image(nativeGray16, true, options.fastQuality);
+          } else {
+            const GfxRenderer::DisplayRegion nativeRegion{x, y, width, height};
+            shown = renderer_.displayGray16ImageWindow(nativeGray16, nativeRegion, true, options.fastQuality);
+          }
+          INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] native result=%d captured=%d decoded=%d rect=%d,%d %dx%d fast=%d\n",
+                            millis(), shown ? 1 : 0, capturedImage ? 1 : 0, decoded ? 1 : 0, x, y, width, height,
+                            options.fastQuality ? 1 : 0);
+          if (shown && options.useDisplayCache && fullScreenNativeImage) {
+            ImageDisplayCache::storeGray16(renderer_, path_, x, y, width, height, gray16CacheOptions, nativeGray16);
+          }
+        }
+        if (fullLogicalGray16) heap_caps_free(fullLogicalGray16);
+        if (nativeGray16) heap_caps_free(nativeGray16);
+      } else {
+        INX_SERIAL.printf("[IMAGE][GRAY16] capture rejected decoded=%d captured=%d size=%dx%d offset=%d,%d\n",
+                          decoded ? 1 : 0, capture.gray16Captured ? 1 : 0, capture.width, capture.height,
+                          capture.drawOffsetX, capture.drawOffsetY);
+      }
+      heap_caps_free(logicalGray16);
+      if (shown) return true;
+    }
+  }
+#endif
 
   if (format_ == Format::Png) {
     Options lowOptions = options;

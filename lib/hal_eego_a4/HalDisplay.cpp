@@ -116,13 +116,18 @@ void HalDisplay::displayGrayBufferWindow(const uint16_t x, const uint16_t y, con
   }
 }
 
-bool HalDisplay::supportsWindowedQuality() const { return display.canUpdateGrayBufferWindow(); }
-
 void HalDisplay::displayGrayscaleBase(const RefreshMode fallback, const bool turnOffScreen) {
   display.displayGrayscaleBase(convertRefreshMode(fallback), turnOffScreen);
 }
 
-void HalDisplay::prepareQualityGrayscale() { display.prepareGrayscaleTarget(); }
+void HalDisplay::prepareQualityGrayscale() {
+  // EEGO's UC8279C quality path is the controller's direct four-gray mode.
+  // Selecting it here is required before the two rendered planes are copied;
+  // merely calling prepareGrayscaleTarget() leaves FreeInkDisplay in the
+  // overlay/Gray3 mode used by text anti-aliasing, so image quality requests
+  // are interpreted as masks instead of absolute image planes.
+  display.displayGrayscaleBase(freeink::GrayscaleMode::Direct, EInkDisplay::HALF_REFRESH, false);
+}
 
 void HalDisplay::prepareQualityGrayscaleWindow(const uint16_t x, const uint16_t y, const uint16_t w,
                                                const uint16_t h) {
@@ -130,9 +135,14 @@ void HalDisplay::prepareQualityGrayscaleWindow(const uint16_t x, const uint16_t 
   (void)y;
   (void)w;
   (void)h;
-  // EEGO's UC8279C driver stages grayscale planes for the complete panel;
-  // the final update can still be windowed through displayGrayBufferWindow().
-  display.prepareGrayscaleTarget();
+  prepareQualityGrayscale();
+}
+
+bool HalDisplay::supportsWindowedQuality() const {
+  // The EEGO window implementation is the retained Gray3 overlay path. HQ
+  // images use the direct four-gray path above and must be sent as a complete
+  // image, not mixed with the overlay window protocol.
+  return false;
 }
 
 void HalDisplay::forceGrayWaveformVariant(const uint8_t variant) {

@@ -41,11 +41,7 @@ namespace {
 constexpr int NTP_TIMEOUT_MS = 20000;
 constexpr int HTTP_TIMEOUT_MS = 8000;
 constexpr int TIMEZONE_ROW_HEIGHT = SettingsListLayout::kRowHeight;
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr int TIMEZONE_SIDE_MARGIN = 30;
-#else
-constexpr int TIMEZONE_SIDE_MARGIN = 20;
-#endif
+constexpr int TIMEZONE_SIDE_MARGIN = UiLayout::PAGE_INSET;
 constexpr int TIMEZONE_BOTTOM_MARGIN = 44;
 constexpr int TIMEZONE_CARET_SIZE = 40;
 constexpr int TIMEZONE_KEYBOARD_CONTROL_HEIGHT = SettingsListLayout::kRowHeight;

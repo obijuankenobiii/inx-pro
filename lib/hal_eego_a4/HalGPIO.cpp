@@ -10,6 +10,8 @@
 
 #include <cmath>
 
+#include "state/SystemSetting.h"
+
 namespace {
 
 uint8_t weekdayFromCalendarDate(const uint16_t year, const uint8_t month, const uint8_t day) {
@@ -63,24 +65,60 @@ void HalGPIO::serviceTouchGestures() {
   }
 }
 
+void HalGPIO::updateHomeKeyTapEvents() {
+  homeKeyTapEvent = false;
+  homeKeyDoubleTapEvent = false;
+
+  const bool rawTap = inputMgr.wasHomeKeyTapped();
+  if (SETTINGS.x4proHomeDoubleTap == SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE) {
+    homeKeyTapPending = false;
+    homeKeyTapEvent = rawTap;
+    return;
+  }
+
+  const unsigned long now = millis();
+  if (rawTap) {
+    if (homeKeyTapPending && now - homeKeyTapPendingAtMs <= HOME_DOUBLE_TAP_WINDOW_MS) {
+      homeKeyTapPending = false;
+      homeKeyDoubleTapEvent = true;
+      INX_SERIAL.printf("[%lu] [INPUT][HOME] EEGO double tap\n", now);
+    } else {
+      homeKeyTapPending = true;
+      homeKeyTapPendingAtMs = now;
+    }
+  }
+
+  if (homeKeyTapPending && now - homeKeyTapPendingAtMs > HOME_DOUBLE_TAP_WINDOW_MS) {
+    homeKeyTapPending = false;
+    homeKeyTapEvent = true;
+  }
+}
+
 void HalGPIO::update() {
   if (touchSwipeLatchedDuringDisplay) {
     touchSwipeLatchedDuringDisplay = false;
     return;
   }
   inputMgr.update();
-  // EEGO's physical back key is reported by the GSLX680 as its standalone
-  // screen-key event rather than a GPIO button. Convert a short key tap into
-  // the normal logical Back edges so every activity and button mapping sees
-  // the same input as the other devices.
-  if (inputMgr.wasHomeKeyTapped()) {
-    touchPressedEvents |= static_cast<uint8_t>(1u << BTN_BACK);
-    touchReleasedEvents |= static_cast<uint8_t>(1u << BTN_BACK);
-    INX_SERIAL.println("[EEGO_A4][INPUT] screen back tapped");
-  }
+  updateHomeKeyTapEvents();
   const auto& touch = BoardConfig::ACTIVE.touch;
   touchGesture.update(inputMgr, touch.rawMaxX - touch.rawMinX, touch.rawMaxY - touch.rawMinY);
   serviceTouchGestures();
+
+  // serviceTouchGestures() resets the synthesized edge latches at its start,
+  // so publish the GSLX680 screen-key mapping after it has finished. This
+  // keeps the configured Back action visible to every activity for this loop.
+  if (SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_BACK &&
+      ((SETTINGS.x4proHomeDoubleTap == SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE &&
+        inputMgr.wasHomeKeyPressed()) || homeKeyTapEvent)) {
+    touchPressedEvents |= static_cast<uint8_t>(1u << BTN_BACK);
+  }
+  if (SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_BACK &&
+      ((SETTINGS.x4proHomeDoubleTap == SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE &&
+        inputMgr.wasHomeKeyTapped()) || homeKeyTapEvent)) {
+    touchReleasedEvents |= static_cast<uint8_t>(1u << BTN_BACK);
+    INX_SERIAL.println("[EEGO_A4][INPUT] screen back tapped");
+  }
 }
 
 void HalGPIO::updateDuringDisplay() {

@@ -42,13 +42,19 @@ constexpr AppItem kMenuItems[] = {
 
 constexpr int kIconSize = UiLayout::ICON_SIZE;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
-constexpr int kIconX = 24;
+constexpr int kIconX = kSideMargin;
 constexpr int kTextX = 88;
 constexpr int kSubtitleGap = 5;
 }
 
 
-int AppsActivity::bodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : SettingsListLayout::kPageContentTop; }
+int AppsActivity::bodyTop() const {
+  const int titleFont = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
+  const int contentHeight = renderer.text.getLineHeight(titleFont) + kSubtitleGap +
+                            renderer.text.getLineHeight(subtitleFont);
+  return SettingsListLayout::tabTextTop(renderer) - (rowHeight() - contentHeight) / 2;
+}
 
 int AppsActivity::rowHeight() const {
   return SETTINGS.hiddenMenu == 0 ? kCompactRowHeight : kRowHeight;

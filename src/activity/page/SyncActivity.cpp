@@ -45,7 +45,7 @@ constexpr int kSideMargin = UiLayout::PAGE_INSET;
 // Keep the Device list aligned with AppsActivity: the icon and text columns
 // are intentionally fixed to the same visual rhythm, while the row dividers
 // still respect the page inset.
-constexpr int kIconX = 24;
+constexpr int kIconX = kSideMargin;
 constexpr int kTextX = 88;
 constexpr int kDividerInset = UiLayout::PAGE_INSET;
 constexpr int kSubtitleGap = 5;

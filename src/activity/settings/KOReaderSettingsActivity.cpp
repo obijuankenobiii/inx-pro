@@ -73,7 +73,7 @@ void KOReaderSettingsActivity::loop() {
     float tapNy = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-      const int bodyTop = (FREEINK_DEVICE_X4PRO ? 20 : 10) + 40 + 20;
+      const int bodyTop = SettingsListLayout::kHeaderContentTop;
       if (tapY >= bodyTop && tapY < bodyTop + MENU_ITEMS * LIST_ITEM_HEIGHT) {
         selectedIndex = (tapY - bodyTop) / LIST_ITEM_HEIGHT;
         handleSelection();

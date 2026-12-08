@@ -252,7 +252,7 @@ void MetadataGeneratorActivity::render() {
 
   if (state == READY) {
     const ButtonBounds bounds = actionBounds(renderer);
-    const int listTop = SettingsListLayout::kHeaderContentTop;
+    const int listTop = SettingsListLayout::centeredRowTop(renderer, kRowHeight, font);
     const int listSpace = std::max(kRowHeight, bounds.y - listTop - 8);
     optionListRows = std::max(1, std::min(kOptionCount, listSpace / kRowHeight));
     optionListTop = listTop;

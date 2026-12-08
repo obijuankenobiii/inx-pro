@@ -177,6 +177,14 @@ class GfxRenderer {
   /** Drops a stored BW frame without restoring it or touching grayscale driver state. */
   void freeBwBufferChunks();
   void cleanupGrayscaleWithFrameBuffer() const;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool supportsGray16Image() const { return display.supportsGray16Image(); }
+  bool displayGray16Image(const uint8_t* levels, bool turnOffScreen = true, bool fast = false) const {
+    return display.displayGray16Image(levels, turnOffScreen, fast);
+  }
+  bool displayGray16ImageWindow(const uint8_t* levels, const DisplayRegion& region,
+                                bool turnOffScreen = true, bool fast = false) const;
+#endif
 
   void renderGrayscalePasses(bool quality, bool preserveText, const std::function<void()>& drawPlane,
                              bool fastQuality = false, const DisplayRegion* window = nullptr);

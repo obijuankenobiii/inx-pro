@@ -115,6 +115,18 @@ bool Mp3Stream::seekSeconds(const int32_t deltaSeconds) {
   decoder_ = replacement;
   inputBytes_ = 0;
   eof_ = false;
+  // The byte estimate can land in the middle of an MP3 frame, especially for
+  // VBR files. Prime the input window and align it to a real sync word before
+  // the playback task calls MP3Decode; this avoids a long resync loop and
+  // prevents invalid frame data from reaching the PCM output.
+  if (readMore() && inputBytes_ > 0) {
+    const int syncOffset = MP3FindSyncWord(input_, static_cast<int>(inputBytes_));
+    if (syncOffset > 0) {
+      compactInput(static_cast<size_t>(syncOffset));
+    } else if (syncOffset < 0 && inputBytes_ > 1) {
+      compactInput(inputBytes_ - 1);
+    }
+  }
   return true;
 #endif
 }

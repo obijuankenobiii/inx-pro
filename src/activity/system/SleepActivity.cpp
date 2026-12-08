@@ -414,7 +414,11 @@ void SleepActivity::onEnter() {
 
   const bool renderSleepImage =
       (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 ||
+#if defined(SIMULATOR)
+       false) &&
+#else
        BoardConfig::isMetalioEInk4Plus()) &&
+#endif
       (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
        SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
   if (renderSleepImage) {

@@ -360,9 +360,9 @@ bool EpubActivity::buildSection(int spineIndex, const ViewportInfo& info, bool s
       bookSettings.hyphenationEnabled, bookSettings.paragraphCssIndentEnabled != 0,
       bookSettings.bionicReadingEnabled != 0, nullptr, skipImages, nullptr,
       /*warmImageDisplayCache=*/false,
-      /*warmImageRenderMode=*/READER_SETTINGS.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit
+      /*warmImageRenderMode=*/bookSettings.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit
                                                                            : ImageRenderMode::OneBit,
-      /*warmImageQuality=*/readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale),
+      /*warmImageQuality=*/readerImageUsesHighQuality(bookSettings.readerImageGrayscale),
       info.totalMarginTop);
 
   INX_SERIAL.printf("[%lu] [OPEN-TIME] chapter build spine=%d success=%d total=%lu ms\n", millis(), spineIndex,
@@ -499,15 +499,7 @@ void EpubActivity::serviceInitialSectionBuild() {
 
   if (initialSectionBuildDeferred_) {
     initialSectionBuildDeferred_ = false;
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-    // EEGO's SD card uses one Arduino SPIClass on the dedicated HSPI bus. Its
-    // transaction state is shared by the object rather than owned per task, so
-    // keep the initial chapter builder on the reader loop as well. This still
-    // builds incrementally after the first page, but prevents a second core
-    // from releasing the foreground task's SPI mutex.
-    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter cooperative build started after first page\n", millis());
-    return;
-#elif defined(SIMULATOR)
+#if defined(SIMULATOR)
     INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter background build started after first page\n", millis());
 #else
     initialSectionBuildStopRequested_ = false;
@@ -527,22 +519,7 @@ void EpubActivity::serviceInitialSectionBuild() {
     return;
   }
 
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  if (!section || !section->progressiveActive()) return;
-  if (static_cast<int32_t>(millis() - initialSectionBuildPauseUntil_) < 0) return;
-  if (pageTurnTracePending_) return;
-  if (static_cast<int32_t>(millis() - initialSectionBuildNextPumpAt_) < 0) return;
-  initialSectionBuildNextPumpAt_ = millis() + 5;
-  const uint16_t pagesBefore = section->pageCount;
-  section->pumpProgressive(4);
-  if (!section->progressiveActive()) {
-    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter cooperative build complete pages=%u\n", millis(),
-                      static_cast<unsigned>(section->pageCount));
-  } else if (section->pageCount != pagesBefore && section->pageCount % 100 == 0) {
-    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter cooperative pages=%u\n", millis(),
-                      static_cast<unsigned>(section->pageCount));
-  }
-#elif defined(SIMULATOR)
+#if defined(SIMULATOR)
   if (!section || !section->progressiveActive()) return;
   if (static_cast<int32_t>(millis() - initialSectionBuildPauseUntil_) < 0) return;
   if (pageTurnTracePending_) return;
@@ -697,7 +674,6 @@ void EpubActivity::stopNextChapterPrefetch() {
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   nextChapterPrefetchTask_ = nullptr;
-  nextChapterPrefetchCooperative_ = false;
   if (nextChapterPrefetchMutex_) {
     xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY);
     nextChapterPrefetch_.reset();
@@ -772,48 +748,6 @@ void EpubActivity::serviceNextChapterPrefetch() {
     }
     return;
   }
-
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  // SdFat uses one dedicated Arduino SPIClass for EEGO's HSPI card.  Its
-  // transaction state is stored on that SPIClass, not per FreeRTOS task, so a
-  // foreground page read can otherwise release a transaction opened by the
-  // background prefetch task and trip xTaskPriorityDisinherit().  Pump EEGO's
-  // prefetch from the reader loop instead; the device remains dual-core and
-  // only this shared filesystem owner is serialized.
-  if (nextChapterPrefetch_ && nextChapterPrefetchCooperative_) {
-    if (!nextChapterPrefetchMutex_ || xSemaphoreTake(nextChapterPrefetchMutex_, 0) != pdTRUE) return;
-
-    const bool shouldRun = !nextChapterPrefetchStopRequested_ && nextChapterPrefetch_->progressiveActive();
-    const bool sourceReady = shouldRun && nextChapterPrefetch_->progressiveSourceReady();
-    bool layoutLocked = false;
-    if (shouldRun &&
-        (!sourceReady || readerLayoutMutex_ == nullptr ||
-         xSemaphoreTake(readerLayoutMutex_, 0) == pdTRUE)) {
-      layoutLocked = sourceReady;
-      nextChapterPrefetch_->pumpProgressive(1);
-      if (layoutLocked) xSemaphoreGive(readerLayoutMutex_);
-    }
-
-    const bool finished = !shouldRun || !nextChapterPrefetch_->progressiveActive();
-    if (finished) {
-      const int finishedSpine = nextChapterPrefetchSpine_;
-      const uint16_t finishedPages = nextChapterPrefetch_->pageCount;
-      if (finishedPages > 0 && !nextChapterPrefetchStopRequested_) {
-        INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetched spine=%d pages=%u cooperative=1\n", millis(),
-                          finishedSpine, static_cast<unsigned>(finishedPages));
-        nextChapterPrefetchRetryAt_ = 0;
-      } else if (finishedPages == 0) {
-        nextChapterPrefetchRetryAt_ = millis() + 30000;
-      }
-      nextChapterPrefetch_.reset();
-      nextChapterPrefetchSpine_ = -1;
-      nextChapterPrefetchStopRequested_ = false;
-      nextChapterPrefetchFinished_ = false;
-    }
-    xSemaphoreGive(nextChapterPrefetchMutex_);
-    return;
-  }
-#endif
 
   bool prefetchFinished = false;
   if (nextChapterPrefetchTask_ && nextChapterPrefetchMutex_) {
@@ -904,16 +838,7 @@ void EpubActivity::serviceNextChapterPrefetch() {
   nextChapterPrefetch_ = std::move(candidate);
   nextChapterPrefetchStopRequested_ = false;
   nextChapterPrefetchFinished_ = false;
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  nextChapterPrefetchCooperative_ = true;
-#endif
   xSemaphoreGive(nextChapterPrefetchMutex_);
-
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetch scheduled cooperative=1 spine=%d\n", millis(),
-                    nextSpine);
-  return;
-#endif
 
   const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
   const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(
@@ -2591,7 +2516,7 @@ uint32_t EpubActivity::preparedPageRenderSignature() {
   hash = addPreparedPageSignature(hash, StatusBar::layoutSignature(bookSettings));
   hash = addPreparedPageSignature(hash, static_cast<uint32_t>(bookSettings.readingGuideLinesEnabled));
   hash = addPreparedPageSignature(hash, static_cast<uint32_t>(bookSettings.darkMode));
-  hash = addPreparedPageSignature(hash, static_cast<uint32_t>(READER_SETTINGS.readerImageGrayscale));
+  hash = addPreparedPageSignature(hash, static_cast<uint32_t>(bookSettings.readerImageGrayscale));
   hash = addPreparedPageSignature(hash, static_cast<uint32_t>(READER_SETTINGS.textAntiAliasing));
   hash = addPreparedPageSignature(hash, static_cast<uint32_t>(refreshFrequencyPages()));
   return hash;
@@ -2657,11 +2582,11 @@ bool EpubActivity::composePreparedForwardPage() {
   const bool pageHasImages = page->hasImages();
   const bool textAa = bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
                       renderer.text.supportsAntiAliasing(fontId);
-  const bool readerImageTwoBit = READER_SETTINGS.readerImageGrayscale != 0 && pageHasImages;
-  const bool highImageMode = readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && pageHasImages;
+  const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
+  const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
   const bool mediumImageGrayscale =
-      (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
+      (bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
       (highImageMode && !highQuality && textAa);
   const bool needsImageGrayscale = mediumImageGrayscale || highQuality;
   const ImageRenderMode imageMode = readerImageTwoBit ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
@@ -2693,7 +2618,7 @@ bool EpubActivity::composePreparedForwardPage() {
       hasImages && pageImageFootprintAtLeastHalfScreen(*page, renderer, info.totalMarginLeft, info.totalMarginTop);
   const int refreshFrequency = refreshFrequencyPages();
   const bool smartImageRefreshEnabled =
-      readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
+      readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
   const bool smartRefreshAfterQualityImage = lastPageHadHighQualityImage;
   const bool smartRefreshAfterLargeImage = lastPageHadImages && lastPageHadLargeImage;
   const bool forceHalfRefresh =
@@ -2767,11 +2692,11 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   const bool pageHasImages = page->hasImages();
   const bool textAa = bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
                       renderer.text.supportsAntiAliasing(fontId);
-  const bool readerImageTwoBit = READER_SETTINGS.readerImageGrayscale != 0 && pageHasImages;
-  const bool highImageMode = readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && pageHasImages;
+  const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
+  const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
   const bool mediumImageGrayscale =
-      (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
+      (bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
       (highImageMode && !highQuality && textAa);
   const ImageRenderMode imageMode = readerImageTwoBit ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
 
@@ -2784,37 +2709,64 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
     return true;
   }
 
-  const bool combinedMetalioTextAa =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool combinedTextAaBase =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
       !prepared.highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias &&
       prepared.refreshMode == HalDisplay::FAST_REFRESH;
 #else
       false;
 #endif
-  if (!combinedMetalioTextAa) renderer.syncWriteBufferFromActive();
+  if (!combinedTextAaBase) renderer.syncWriteBufferFromActive();
   const bool bwStored = renderer.storeBwBuffer();
   if (!bwStored) {
     return false;
   }
 
   if (highQuality) {
+    const bool metalioUltraQuality =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
+#else
+        false;
+#endif
     GfxRenderer::DisplayRegion imageRegion{};
     const bool useWindowedQuality = renderer.supportsWindowedQuality() &&
                                     pageGrayscaleImageRegion(*page, renderer, info.totalMarginLeft,
                                                              info.totalMarginTop, imageRegion);
-    ImageRender::displayGrayscale(
-        renderer, /*quality=*/true, /*preserveText=*/true,
-        [&] {
-          renderer.copyStoredBwToFramebuffer();
-#if !FREEINK_DEVICE_PICCO
-          renderer.invertScreen();
+    INX_SERIAL.printf("[%lu] [EPUB][IMAGE-QUALITY] value=%u high=%d ultra=%d window=%d fast=%d\n", millis(),
+                      static_cast<unsigned>(bookSettings.readerImageGrayscale), highQuality ? 1 : 0,
+                      metalioUltraQuality ? 1 : 0, useWindowedQuality ? 1 : 0,
+                      readerImageUsesFastQuality(bookSettings.readerImageGrayscale) ? 1 : 0);
+    const bool metalioNativeQuality =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        useWindowedQuality && metalioUltraQuality &&
+        page->renderNativeQualityImages(renderer, fontId, info.totalMarginLeft, info.totalMarginTop,
+                                        /*onlyGrayscale=*/true,
+                                        /*fastQuality=*/false);
+#else
+        false;
 #endif
-          page->fillImageRects(renderer, info.totalMarginLeft, info.totalMarginTop, false, /*onlyGrayscale=*/true);
-          page->renderImages(renderer, fontId, info.totalMarginLeft, info.totalMarginTop, imageMode, /*quality=*/true,
-                             /*onlyGrayscale=*/true);
-        },
-        readerImageUsesFastQuality(READER_SETTINGS.readerImageGrayscale),
-        useWindowedQuality ? &imageRegion : nullptr);
+    if (!metalioNativeQuality) {
+      INX_SERIAL.printf("[%lu] [EPUB][IMAGE-QUALITY] native route unavailable; using generic grayscale fallback\n", millis());
+      ImageRender::displayGrayscale(
+          renderer, /*quality=*/true, /*preserveText=*/true,
+          [&] {
+            renderer.copyStoredBwToFramebuffer();
+#if !FREEINK_DEVICE_PICCO && !FREEINK_DEVICE_EEGO_A4
+            renderer.invertScreen();
+#endif
+            page->fillImageRects(renderer, info.totalMarginLeft, info.totalMarginTop, false, /*onlyGrayscale=*/true);
+            page->renderImages(renderer, fontId, info.totalMarginLeft, info.totalMarginTop, imageMode,
+                               /*quality=*/true, /*onlyGrayscale=*/true,
+                               /*fastQuality=*/readerImageUsesFastQuality(bookSettings.readerImageGrayscale));
+          },
+          readerImageUsesFastQuality(bookSettings.readerImageGrayscale),
+          useWindowedQuality ? &imageRegion : nullptr);
+    } else {
+      // Native Ultra bypasses ImageRender::displayGrayscale(), so perform the
+      // same stored-B/W restoration that the original High path performs.
+      renderer.restoreBwBuffer();
+    }
 #if FREEINK_DEVICE_X4PRO
     constexpr bool kAaAfterHqImage = false;
 #else
@@ -2892,8 +2844,8 @@ bool EpubActivity::presentPreparedForwardPage() {
 
   // The Plus EPDiy driver can stage the B/W base and the text AA planes in
   // one activation. Do not submit a separate B/W refresh first.
-  const bool combineMetalioTextAa =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool combineTextAaBase =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
       !presented.highQuality && !presented.mediumImageGrayscale && presented.textAntiAlias &&
       turnRefresh == HalDisplay::FAST_REFRESH;
 #else
@@ -2906,7 +2858,7 @@ bool EpubActivity::presentPreparedForwardPage() {
 
 
   const unsigned long displaySubmitStart = millis();
-  if (combineMetalioTextAa) {
+  if (combineTextAaBase) {
     renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
   } else {
     renderer.displayBufferAsync(turnRefresh);
@@ -3490,11 +3442,11 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
   const bool textAa = bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
                       renderer.text.supportsAntiAliasing(fontId);
 
-  const bool readerImageTwoBit = READER_SETTINGS.readerImageGrayscale != 0 && pageHasImages;
-  const bool highImageMode = readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && pageHasImages;
+  const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
+  const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
   const bool mediumImageGrayscale =
-      (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
+      (bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
       (highImageMode && !highQuality && textAa);
   const bool needsImageGrayscale = mediumImageGrayscale || highQuality;
   const ImageRenderMode imageMode = readerImageTwoBit ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
@@ -3506,7 +3458,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
   const bool needsTextAntiAliasPass = textAa;
 
   const bool smartImageRefreshEnabled =
-      readerImageUsesHighQuality(READER_SETTINGS.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
+      readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
   const bool smartRefreshAfterQualityImage = lastPageHadHighQualityImage;
   const bool smartRefreshAfterLargeImage = lastPageHadImages && lastPageHadLargeImage;
   const int periodicRefreshPages = READER_SETTINGS.getRefreshFrequency();
@@ -3565,8 +3517,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
   const bool tracePageTurn = pageTurnTracePending_;
   const uint32_t traceId = pageTurnTraceId_;
   const unsigned long traceStart = pageTurnTraceStartedAt_;
-  const bool combineMetalioTextAa =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool combineTextAaBase =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
       needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale &&
       !smartRefreshThisPageAfterLargeImage && !smartRefreshAfterQualityImage &&
       !(periodicRefreshEnabled && pagesUntilFullRefresh <= 1);
@@ -3612,28 +3564,55 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
 
 
     INX_SERIAL.printf("[%lu] [HQ-WINDOW] skipping Sticky/Murphy full page refresh\n", millis());
-  } else if (combineMetalioTextAa) {
-    // EPDiy stages this base and joins it to the two AA selector planes in
-    // displayGrayBuffer(), avoiding the visible B/W-then-gray double pulse.
+  } else if (combineTextAaBase) {
+    // Combined grayscale drivers stage the B/W base and join it to the AA
+    // selector planes in displayGrayBuffer(), avoiding a separate refresh.
     renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
   } else {
     displayPageBuffer();
   }
 
   if (highQuality && bwStored) {
-    ImageRender::displayGrayscale(
-        renderer, /*quality=*/true, /*preserveText=*/true,
-        [&] {
-          renderer.copyStoredBwToFramebuffer();
-#if !FREEINK_DEVICE_PICCO
-          renderer.invertScreen();
+    const bool metalioUltraQuality =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
+#else
+        false;
 #endif
-          page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, false, /*onlyGrayscale=*/true);
-          page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop, imageMode, /*quality=*/true,
-                             /*onlyGrayscale=*/true);
-        },
-        readerImageUsesFastQuality(READER_SETTINGS.readerImageGrayscale),
-        useWindowedQuality ? &imageRegion : nullptr);
+    INX_SERIAL.printf("[%lu] [EPUB][IMAGE-QUALITY] value=%u high=%d ultra=%d window=%d fast=%d\n", millis(),
+                      static_cast<unsigned>(bookSettings.readerImageGrayscale), highQuality ? 1 : 0,
+                      metalioUltraQuality ? 1 : 0, useWindowedQuality ? 1 : 0,
+                      readerImageUsesFastQuality(bookSettings.readerImageGrayscale) ? 1 : 0);
+    const bool metalioNativeQuality =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        useWindowedQuality && metalioUltraQuality &&
+        page->renderNativeQualityImages(renderer, fontId, orientedMarginLeft, orientedMarginTop,
+                                        /*onlyGrayscale=*/true,
+                                        /*fastQuality=*/false);
+#else
+        false;
+#endif
+    if (!metalioNativeQuality) {
+      INX_SERIAL.printf("[%lu] [EPUB][IMAGE-QUALITY] native route unavailable; using generic grayscale fallback\n", millis());
+      ImageRender::displayGrayscale(
+          renderer, /*quality=*/true, /*preserveText=*/true,
+          [&] {
+            renderer.copyStoredBwToFramebuffer();
+#if !FREEINK_DEVICE_PICCO && !FREEINK_DEVICE_EEGO_A4
+            renderer.invertScreen();
+#endif
+            page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, false, /*onlyGrayscale=*/true);
+            page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop, imageMode, /*quality=*/true,
+                               /*onlyGrayscale=*/true,
+                               /*fastQuality=*/readerImageUsesFastQuality(bookSettings.readerImageGrayscale));
+          },
+          readerImageUsesFastQuality(bookSettings.readerImageGrayscale),
+          useWindowedQuality ? &imageRegion : nullptr);
+    } else {
+      // Keep the native Ultra branch from leaving its grayscale framebuffer
+      // state active for the next High/fast page.
+      renderer.restoreBwBuffer();
+    }
 #if FREEINK_DEVICE_X4PRO
     constexpr bool kAaAfterHqImage = false;
 #else
@@ -3715,9 +3694,13 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
     }
   }
 
-  // Do this after the first display submission. It keeps the initial page
-  // responsive while preserving the warm glyph cache for later page turns.
+  // EEGO's SD font prewarm takes about 2.4 seconds for a 1.3 MB TTF.  Keep
+  // the first page on-demand there; later background page preparation can
+  // warm glyphs without delaying initial book entry. Other devices retain
+  // their existing warm-cache behavior.
+#if !FREEINK_DEVICE_EEGO_A4
   FontManager::prewarmReaderGlyphs(fontId, renderer);
+#endif
 }
 
 /**

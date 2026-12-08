@@ -10,6 +10,7 @@
 #include <cmath>
 
 #include "activity/page/SubPage.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
 
@@ -134,7 +135,7 @@ void ImagePositionActivity::updatePreviewBounds() {
   const int height = renderer.getScreenHeight();
   const int font = systemFontIdForPointSize(12);
   const int lineHeight = renderer.text.getLineHeight(font);
-  const int contentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
+  const int contentTop = SettingsListLayout::kHeaderContentTop;
   const int availableHeight = std::max(1, height - contentTop - lineHeight - 10);
 
   outerPreviewWidth_ = widgetWidth_ > 0 ? widgetWidth_ : std::max(1, width);

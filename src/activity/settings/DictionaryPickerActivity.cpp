@@ -121,7 +121,7 @@ void DictionaryPickerActivity::loop() {
     float tapNy = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int screenH = renderer.getScreenHeight();
-      const int bodyTop = UiLayout::PAGE_HEADER_HEIGHT;
+      const int bodyTop = SettingsListLayout::kHeaderContentTop;
       const int visibleRows = std::max(1, (screenH - 44 - bodyTop) / kRowH);
       const int tapY = static_cast<int>(tapNy * screenH);
       if (tapY >= bodyTop && tapY < bodyTop + visibleRows * kRowH) {

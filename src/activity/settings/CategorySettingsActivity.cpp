@@ -52,7 +52,6 @@ constexpr uint8_t kSelectorModeSetting = 0;
 constexpr uint8_t kSelectorModeSleepImage = 1;
 constexpr const char* kSleepImageRefreshValue = "__refresh";
 constexpr int kActionRowGap = 0;
-constexpr int kActionRowPadding = UiLayout::PAGE_INSET;
 constexpr int kActionCaretSize = 30;
 constexpr int kActionCaretGap = 8;
 
@@ -63,18 +62,18 @@ const char* actionDescription(const char* name) {
   return "";
 }
 
-int actionTextTopPadding(const GfxRenderer& renderer, const int font) {
-  return std::max(0, kActionRowPadding - renderer.text.getFontTopInset(font));
+int actionRowHeight() {
+  return SettingsListLayout::kRowHeight;
 }
 
-int actionTextBottomPadding(const GfxRenderer& renderer, const int font) {
-  return std::max(0, kActionRowPadding - renderer.text.getGlyphBottomInset(font, 'g'));
-}
-
-int actionRowHeight(const GfxRenderer& renderer, const int titleFont, const int subtitleFont) {
-  const int contentHeight = renderer.text.getLineHeight(titleFont) + 4 + renderer.text.getLineHeight(subtitleFont);
-  return contentHeight + actionTextTopPadding(renderer, titleFont) +
-         actionTextBottomPadding(renderer, subtitleFont);
+int categoryListTop(const GfxRenderer& renderer, const int rowHeight, const int itemFont,
+                    const bool hasDescription) {
+  if (hasDescription) {
+    const int subtitleFont = systemFontIdForPointSize(8);
+    const int contentHeight = renderer.text.getLineHeight(itemFont) + 4 + renderer.text.getLineHeight(subtitleFont);
+    return SettingsListLayout::tabTextTop(renderer) - (rowHeight - contentHeight) / 2;
+  }
+  return SettingsListLayout::centeredRowTop(renderer, rowHeight, itemFont);
 }
 
 bool isSupportedSleepImageFile(const std::string& filename) {
@@ -262,15 +261,10 @@ bool CategorySettingsActivity::groupInput() {
   std::vector<int> rows;
   detailRows(rows);
   const bool actionList = detailGroup == GroupType::DEVICE_ACTIONS;
-  const bool appsStyleList = detailGroup == GroupType::DEVICE_ADVANCED;
   const int itemFont = systemFontId();
-  const int subtitleFont = systemFontIdForPointSize(8);
-  const int rowHeight = actionList ? actionRowHeight(renderer, itemFont, subtitleFont)
-                                   : appsStyleList ? SettingsListLayout::kPageRowHeight
-                                                   : SettingsListLayout::kRowHeight;
+  const int rowHeight = actionList ? actionRowHeight() : SettingsListLayout::kRowHeight;
   const int rowStep = actionList ? rowHeight + kActionRowGap : rowHeight;
-  const int listTop = actionList ? SettingsListLayout::kHeaderContentTop + 5
-                                 : SettingsListLayout::kHeaderContentTop;
+  const int listTop = categoryListTop(renderer, rowHeight, itemFont, actionList);
   const int visible = std::max(1, (renderer.getScreenHeight() - listTop - 10 + (actionList ? kActionRowGap : 0)) / rowStep);
 
   if (mappedInput.hasTouch() && mappedInput.wasTouchSwipeUp()) {
@@ -332,14 +326,10 @@ void CategorySettingsActivity::renderGroupPage() {
   const int itemFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const bool actionList = detailGroup == GroupType::DEVICE_ACTIONS;
-  const bool appsStyleList = detailGroup == GroupType::DEVICE_ADVANCED;
-  const int rowHeight = actionList ? actionRowHeight(renderer, itemFont, subtitleFont)
-                                   : appsStyleList ? SettingsListLayout::kPageRowHeight
-                                                   : SettingsListLayout::kRowHeight;
+  const int rowHeight = actionList ? actionRowHeight() : SettingsListLayout::kRowHeight;
   const int rowGap = actionList ? kActionRowGap : 0;
   const int rowStep = rowHeight + rowGap;
-  const int listTop = actionList ? SettingsListLayout::kHeaderContentTop + 5
-                                 : SettingsListLayout::kHeaderContentTop;
+  const int listTop = categoryListTop(renderer, rowHeight, itemFont, actionList);
   const int visible = std::max(1, (pageHeight - listTop - 10 + rowGap) / rowStep);
 
   std::vector<int> rows;
@@ -372,8 +362,10 @@ void CategorySettingsActivity::renderGroupPage() {
     const char* rawDescription = actionList ? actionDescription(entry.name) : "";
     const char* translatedDescription = LanguageManager::translateText(rawDescription);
     const bool hasDescription = actionList && rawDescription[0] != '\0';
-    const int titleY = hasDescription ? itemY + actionTextTopPadding(renderer, itemFont)
-                                      : itemY + (rowHeight - renderer.text.getLineHeight(itemFont)) / 2;
+    const int contentHeight = hasDescription
+                                  ? renderer.text.getLineHeight(itemFont) + 4 + renderer.text.getLineHeight(subtitleFont)
+                                  : renderer.text.getLineHeight(itemFont);
+    const int titleY = itemY + (rowHeight - contentHeight) / 2;
     const int textY = titleY;
     const char* rawValue = entry.getValueText ? entry.getValueText() : "";
     const char* translatedValue = LanguageManager::translateText(rawValue ? rawValue : "");
@@ -1055,7 +1047,7 @@ void CategorySettingsActivity::loop() {
         if (entry.type == SettingType::ENUM && entry.name && strcmp(entry.name, "Font Size") == 0) {
           constexpr int iconSize = 30;
           constexpr int gap = 8;
-          const int textX = entry.group == GroupType::NONE ? 20 : 28;
+          const int textX = SettingsListLayout::kListTextInset;
           const int valueLeft = std::max(textX + 88, renderer.getScreenWidth() * 38 / 100);
           const int valueRight = renderer.getScreenWidth() - 24;
           const char* value = entry.getValueText();
@@ -1334,8 +1326,7 @@ void CategorySettingsActivity::render() {
       continue;
     }
 
-    int textX = entry.group == GroupType::NONE ? SettingsListLayout::kDividerInset
-                                               : SettingsListLayout::kDividerInset + 8;
+    const int textX = SettingsListLayout::kListTextInset;
     int textY = itemY + (itemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
     const char* translatedName = LanguageManager::translateText(entry.name ? entry.name : "");
     const char* rawValue = entry.getValueText ? entry.getValueText() : "";

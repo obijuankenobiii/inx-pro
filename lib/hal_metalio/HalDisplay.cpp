@@ -82,7 +82,14 @@ void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* m
 }
 void HalDisplay::copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer) { display.copyGrayscaleLsbBuffers(lsbBuffer); }
 void HalDisplay::copyGrayscaleMsbBuffers(const uint8_t* msbBuffer) { display.copyGrayscaleMsbBuffers(msbBuffer); }
-void HalDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) { display.cleanupGrayscaleBuffers(bwBuffer); }
+void HalDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) {
+  display.cleanupGrayscaleBuffers(bwBuffer);
+  // EPDiy keeps the displayed 4bpp image in its own front buffer. Once the
+  // facade is restored to the current page's B/W frame, make that frame the
+  // host-side active baseline too; otherwise a manual half-refresh copies the
+  // pre-Ultra page back into the write buffer before the next page turn.
+  display.syncActiveFromWriteBuffer();
+}
 
 void HalDisplay::displayGrayBuffer(const bool quality, const bool trackForRevert) {
   (void)trackForRevert;
@@ -106,6 +113,17 @@ void HalDisplay::displayGrayscaleBase(const RefreshMode fallback, const bool tur
 void HalDisplay::prepareQualityGrayscale() {}
 void HalDisplay::prepareQualityGrayscaleWindow(const uint16_t, const uint16_t, const uint16_t, const uint16_t) {}
 void HalDisplay::forceGrayWaveformVariant(const uint8_t) {}
+bool HalDisplay::supportsGray16Image() const { return display.supportsGray16Image(); }
+bool HalDisplay::displayGray16Image(const uint8_t* levels, const bool turnOffScreen, const bool fast) {
+  return display.displayGray16Image(levels, turnOffScreen, fast);
+}
+bool HalDisplay::displayGray16ImageWindow(const uint8_t* levels, const uint16_t x, const uint16_t y,
+                                          const uint16_t w, const uint16_t h, const bool turnOffScreen,
+                                          const bool fast) {
+  return display.displayGray16ImageWindow(levels, x, y, w, h, turnOffScreen, fast);
+}
+bool HalDisplay::setGray16Levels(const uint8_t (*paths)[3]) { return display.setGray16Levels(paths); }
+bool HalDisplay::getGray16Levels(uint8_t (*paths)[3]) const { return display.getGray16Levels(paths); }
 
 uint16_t HalDisplay::getDisplayWidth() const { return display.getDisplayWidth(); }
 uint16_t HalDisplay::getDisplayHeight() const { return display.getDisplayHeight(); }

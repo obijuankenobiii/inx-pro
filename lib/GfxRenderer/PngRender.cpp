@@ -35,6 +35,22 @@ constexpr uint8_t kPngSignature[8] = {137, 80, 78, 71, 13, 10, 26, 10};
 constexpr size_t kPngReadBufferSize = 16 * 1024;
 constexpr uint32_t kPngServiceTimeBudgetMs = 16;
 
+int gray16Tone(const int gray) {
+  int tone = std::max(0, std::min(255, gray));
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (tone <= 12) return 0;
+  if (tone >= 218) return 255;
+  if (tone < 128) {
+    tone = ((tone - 64) * 122) / 100 + 64;
+  } else {
+    tone = ((tone - 128) * 162) / 100 + 128;
+  }
+  if (tone <= 8) return 0;
+  if (tone >= 238) return 255;
+#endif
+  return std::max(0, std::min(255, tone));
+}
+
 class PngServiceBudget {
  public:
   void service() {
@@ -524,6 +540,23 @@ void drawQuantizedPixel(const RenderContext& ctx, const int x, const int y, cons
 bool drawGrayRow(RenderContext& ctx, const uint8_t* grayRow, const uint8_t* alphaRow, int width, int rowIndex) {
   if (!grayRow || width <= 0 || width != ctx.width) return false;
   const int screenY = ctx.y + rowIndex;
+  if (ctx.capture && ctx.capture->gray16Captured) {
+    for (int step = 0; step < width; ++step) {
+      const int gray = ctx.preserveTransparency && alphaRow && alphaRow[step] == 0 ? 255 : grayRow[step];
+      const size_t pixelIndex = static_cast<size_t>(rowIndex) * width + step;
+      const size_t byteIndex = pixelIndex / 2u;
+      if (byteIndex >= ctx.capture->gray16Capacity) return false;
+      const uint8_t level = static_cast<uint8_t>(((255 - gray16Tone(gray)) * 15 + 127) / 255);
+      if ((pixelIndex & 1u) == 0u) {
+        ctx.capture->gray16Values[byteIndex] = static_cast<uint8_t>(
+            (level << 4) | (ctx.capture->gray16Values[byteIndex] & 0x0F));
+      } else {
+        ctx.capture->gray16Values[byteIndex] = static_cast<uint8_t>(
+            (ctx.capture->gray16Values[byteIndex] & 0xF0) | level);
+      }
+    }
+    return true;
+  }
   const bool packOneBit = ctx.mode == ImageRenderMode::OneBit && !ctx.preserveTransparency &&
                           ctx.packedOneBitRow != nullptr;
   if (packOneBit) memset(ctx.packedOneBitRow, 0, (static_cast<size_t>(width) + 7u) / 8u);
@@ -893,6 +926,19 @@ bool PngRender::render(FsFile& pngFile, int x, int y, int targetWidth, int targe
       capture->drawOffsetY = drawY;
       memset(capture->values, 0, needed);
       capture->captured = true;
+    } else {
+      capture = nullptr;
+    }
+  } else if (capture && capture->gray16Values) {
+    const size_t pixelCount = static_cast<size_t>(outW) * static_cast<size_t>(outH);
+    const size_t needed = (pixelCount + 1u) / 2u;
+    if (needed > 0 && needed <= capture->gray16Capacity) {
+      capture->width = outW;
+      capture->height = outH;
+      capture->drawOffsetX = drawX;
+      capture->drawOffsetY = drawY;
+      capture->gray16Captured = true;
+      memset(capture->gray16Values, 0, needed);
     } else {
       capture = nullptr;
     }

@@ -886,6 +886,11 @@ void Mp3ReaderActivity::playbackLoop() {
   uint32_t localPositionMs = playbackPositionMs_.load();
   uint32_t frameCount = 0;
   uint32_t speakerMissCount = 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] task-start resume=%d position=%lums paused=%d\n",
+                    static_cast<unsigned long>(millis()), resumeFromProgress_ ? 1 : 0,
+                    static_cast<unsigned long>(localPositionMs), paused_.load() ? 1 : 0);
+#endif
   while (!stopRequested_) {
     const int32_t seekSeconds = pendingSeekSeconds_.exchange(0);
     if (seekSeconds != 0) {
@@ -905,6 +910,13 @@ void Mp3ReaderActivity::playbackLoop() {
     const uint32_t frameStartMs = millis();
     CrashLog::stage("mp3:decode");
     AudioClass::Frame frame{};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (frameCount < 5) {
+      INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] decode-start frame=%lu pending-first=%d\n",
+                        static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount + 1),
+                        pendingFirstFrame ? 1 : 0);
+    }
+#endif
     if (pendingFirstFrame) {
       frame = firstFrame_;
       pendingFirstFrame = false;
@@ -914,6 +926,14 @@ void Mp3ReaderActivity::playbackLoop() {
       playbackEnded_.store(true);
       break;
     }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (frameCount < 5) {
+      INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] decode-done frame=%lu rate=%luHz ch=%u samples=%lu\n",
+                        static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount + 1),
+                        static_cast<unsigned long>(frame.sampleRate), frame.channels,
+                        static_cast<unsigned long>(frame.sampleCount));
+    }
+#endif
     if (stopRequested_) break;
     const uint32_t frameDurationMs = frame.channels > 0 && frame.sampleRate > 0
                                          ? static_cast<uint32_t>((static_cast<uint64_t>(frame.sampleCount) * 1000ULL) /
@@ -923,8 +943,19 @@ void Mp3ReaderActivity::playbackLoop() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     if (speaker_.present()) {
       CrashLog::stage("mp3:write");
+      if (frameCount < 5) {
+        INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] write-start frame=%lu pos=%lums rate=%luHz ch=%u samples=%lu\n",
+                          static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount + 1),
+                          static_cast<unsigned long>(localPositionMs), static_cast<unsigned long>(frame.sampleRate),
+                          frame.channels, static_cast<unsigned long>(frame.sampleCount));
+      }
       sentToSpeaker = speaker_.writePcm(frame.samples, frame.sampleCount, frame.channels, frame.sampleRate, 1000);
       CrashLog::stage("mp3:write-done");
+      if (frameCount < 5) {
+        INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] write-done frame=%lu sent=%d\n",
+                          static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount + 1),
+                          sentToSpeaker);
+      }
     } else {
       CrashLog::stage("mp3:speaker-not-ready");
       ++speakerMissCount;
@@ -953,13 +984,21 @@ void Mp3ReaderActivity::playbackLoop() {
       if (durationMs_ > 0) localPositionMs = std::min(localPositionMs, durationMs_);
       playbackPositionMs_.store(localPositionMs);
     }
-    // The Metalio I2S write may only queue samples and return before they are
-    // consumed. Pace the decode loop against the frame's real duration so
-    // playback position and audio cannot run ahead of wall time. If the
-    // driver already blocked for the frame, this adds no delay.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // The Metalio I2S channel already blocks when its DMA queue is full. An
+    // additional frame-duration sleep here can let the external clock drain
+    // the queue between decoder frames, producing audible stutter. Keep the
+    // timing delay only when there is no speaker path to provide backpressure.
+    if (!speaker_.present()) {
+      const uint32_t elapsedMs = millis() - frameStartMs;
+      const uint32_t targetFrameMs = std::max<uint32_t>(1, frameDurationMs);
+      if (elapsedMs < targetFrameMs) vTaskDelay(pdMS_TO_TICKS(targetFrameMs - elapsedMs));
+    }
+#else
     const uint32_t elapsedMs = millis() - frameStartMs;
     const uint32_t targetFrameMs = std::max<uint32_t>(1, frameDurationMs);
     if (elapsedMs < targetFrameMs) vTaskDelay(pdMS_TO_TICKS(targetFrameMs - elapsedMs));
+#endif
   }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   CrashLog::trace("mp3 playback task exit stop=%d frames=%lu position=%lums speaker_misses=%lu", stopRequested_,

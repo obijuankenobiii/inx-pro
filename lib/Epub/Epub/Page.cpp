@@ -544,7 +544,7 @@ void PageImage::render(GfxRenderer& renderer, const int fontId, const int xOffse
 }
 
 void PageImage::renderImage(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                            const ImageRenderMode imageMode, const bool quality) {
+                            const ImageRenderMode imageMode, const bool quality, const bool fastQuality) {
   ImageRenderScope imageScope(renderer);
   const ImageRenderMode effectiveImageMode =
       StringUtils::checkFileExtension(cachePath, ".png") ? ImageRenderMode::OneBit : imageMode;
@@ -565,7 +565,11 @@ void PageImage::renderImage(GfxRenderer& renderer, const int fontId, const int x
   ImageRender::Options options;
   options.mode = effectiveImageMode;
   options.quality = quality;
-  options.fastQuality = quality;
+  options.fastQuality = quality && fastQuality;
+  // High uses the fast image dither; Metalio Ultra uses the quality dither.
+  // Keep their durable page-image planes separate so Ultra cannot reuse a
+  // previously generated High-quality cache entry.
+  options.cacheVariant = options.quality && !options.fastQuality ? 1 : 0;
   options.asyncDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
   const ImageRender image = ImageRender::create(renderer, cachePath);
@@ -630,6 +634,32 @@ void PageImage::renderImage(GfxRenderer& renderer, const int fontId, const int x
   EPUB_PERF_LOG("[%lu] [IMG-TIMING] renderImage(%s) plain-path: %lums\n", millis(), cachePath.c_str(),
                 static_cast<unsigned long>(millis() - tImageStart));
 }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool PageImage::renderNativeQualityWindow(GfxRenderer& renderer, const int fontId, const int xOffset,
+                                           const int yOffset, const bool fastQuality) const {
+  (void)fontId;
+  (void)xOffset;
+  const int screenW = renderer.getScreenWidth();
+  int renderX = (screenW - width) / 2;
+  int renderY = yPos + yOffset;
+  if (renderX < 0) renderX = 0;
+  if (renderY < 0) renderY = 0;
+  if (!ensureSourceCached()) return false;
+
+  ImageRender::Options options;
+  options.mode = ImageRenderMode::TwoBit;
+  options.quality = true;
+  options.fastQuality = fastQuality;
+  options.cacheVariant = fastQuality ? 0 : 1;
+  options.cacheNamespace = ImageDisplayCacheNamespace::Book;
+  const bool shown = ImageRender::create(renderer, cachePath).displayGrayscale(
+      renderX, renderY, width, height, options, /*quality=*/true);
+  INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] native-window path=%s rect=%d,%d %dx%d fast=%d shown=%d\n", millis(),
+                    cachePath.c_str(), renderX, renderY, width, height, fastQuality ? 1 : 0, shown ? 1 : 0);
+  return shown;
+}
+#endif
 
 bool PageImage::hasCachedTwoBitImage(GfxRenderer& renderer, const int xOffset, const int yOffset,
                                      const bool quality) const {
@@ -1219,7 +1249,8 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
 }
 
 void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                        const ImageRenderMode imageMode, const bool quality, const bool onlyGrayscale) const {
+                        const ImageRenderMode imageMode, const bool quality, const bool onlyGrayscale,
+                        const bool fastQuality) const {
   for (auto& element : elements) {
     if (element->getTag() != TAG_PageImage) {
       continue;
@@ -1231,9 +1262,23 @@ void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffs
     if (onlyGrayscale && !needsGrayscalePass(*image)) {
       continue;
     }
-    image->renderImage(renderer, fontId, xOffset, yOffset, imageMode, quality);
+    image->renderImage(renderer, fontId, xOffset, yOffset, imageMode, quality, fastQuality);
   }
 }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool Page::renderNativeQualityImages(GfxRenderer& renderer, const int fontId, const int xOffset,
+                                     const int yOffset, const bool onlyGrayscale, const bool fastQuality) const {
+  bool rendered = false;
+  for (const auto& element : elements) {
+    if (element->getTag() != TAG_PageImage) continue;
+    const auto* image = static_cast<const PageImage*>(element.get());
+    if (onlyGrayscale && !needsGrayscalePass(*image)) continue;
+    rendered = image->renderNativeQualityWindow(renderer, fontId, xOffset, yOffset, fastQuality) || rendered;
+  }
+  return rendered;
+}
+#endif
 
 int Page::warmImageDisplayCache(GfxRenderer& renderer, const int xOffset, const int yOffset,
                                 const ImageRenderMode imageMode, const bool quality) const {

@@ -119,7 +119,7 @@ void BaseLibraryActivity::handleTouch(const int x, const int y) {
     }
     return;
   }
-  const int contentTop = FREEINK_DEVICE_X4PRO ? 80 : 70;
+  const int contentTop = SettingsListLayout::kHeaderContentTop;
   if (y >= contentTop && y < contentTop + kRowHeight * LibraryWidget::kVisibleFolderCount) {
     folderPopupIndex_ = std::min(LibraryWidget::kVisibleFolderCount - 1, (y - contentTop) / kRowHeight);
     const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(availableFolders_.size()));

@@ -303,6 +303,18 @@ std::string parent(const std::string& path) {
 std::unordered_set<std::string>& failedThumbnailPaths();
 
 std::string imagePathForBook(const std::string& bookPath) {
+  std::string lowerPath = bookPath;
+  std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](const unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  const auto hasSuffix = [&lowerPath](const char* suffix) {
+    const size_t length = std::char_traits<char>::length(suffix);
+    return lowerPath.size() >= length && lowerPath.compare(lowerPath.size() - length, length, suffix) == 0;
+  };
+  // Standalone images are their own thumbnail source. Check this before
+  // folder-cover lookup so a directory cover cannot replace the selected file.
+  if (hasSuffix(".jpg") || hasSuffix(".jpeg") || hasSuffix(".png") || hasSuffix(".bmp")) return bookPath;
+
   const std::string folderCover = AudioFolderCover::find(bookPath);
   if (!folderCover.empty() && failedThumbnailPaths().find(folderCover) == failedThumbnailPaths().end()) {
     return folderCover;

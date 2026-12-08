@@ -1506,7 +1506,7 @@ int Library::miniMenuX() const {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     return std::max(0, renderer.getScreenWidth() - bottomButtonSize * bottomBarButtonCount);
 #else
-    constexpr int bottomBarRightMargin = 0;
+    constexpr int bottomBarRightMargin = UiLayout::PAGE_INSET;
     return std::max(0, renderer.getScreenWidth() - bottomBarRightMargin - buttonSize * bottomBarButtonCount);
 #endif
   }
@@ -1583,13 +1583,7 @@ void Library::center() const {
                          borderStyle);
     renderer.line.render(x, y + containerHeight - 1, x + containerWidth, y + containerHeight - 1, true,
                          borderStyle);
-    // Metalio uses the dotted divider treatment for the top edge as well;
-    // other devices retain their existing solid top border.
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
     renderer.line.render(0, y, screenWidth - 1, y, true, borderStyle);
-#else
-    renderer.line.render(0, y, screenWidth - 1, y, true);
-#endif
 
     int currentPage = 0;
     int totalPages = 1;

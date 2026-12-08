@@ -44,12 +44,14 @@ class HalGPIO {
   bool wasTouchTap(float& nx, float& ny) const;
   unsigned long lastTouchHeldMs() const;
 
+  // EEGO's screen key supports the same configurable single/double-tap
+  // behavior as the X4 Pro home key.
+  bool wasHomeKeyTapped() const { return homeKeyTapEvent; }
+  bool wasHomeKeyDoubleTapped() const { return homeKeyDoubleTapEvent; }
+
   enum class TouchSwipe : uint8_t { None, Up, Down, Left, Right };
   TouchSwipe touchSwipe() const { return touchSwipeDirection; }
   bool touchSwipeStart(float& nx, float& ny) const;
-
-  bool wasHomeKeyTapped() const { return false; }
-  bool wasHomeKeyDoubleTapped() const { return false; }
 
   enum class MotionGesture : uint8_t { None, Previous, Next };
   MotionGesture readMotionGesture(uint8_t orientation, uint8_t mode, uint8_t sensitivity);
@@ -92,6 +94,13 @@ class HalGPIO {
   static constexpr unsigned long BATTERY_POLL_MS = 1500;
 
   void serviceTouchGestures();
+  void updateHomeKeyTapEvents();
+
+  bool homeKeyTapEvent = false;
+  bool homeKeyDoubleTapEvent = false;
+  bool homeKeyTapPending = false;
+  unsigned long homeKeyTapPendingAtMs = 0;
+  static constexpr unsigned long HOME_DOUBLE_TAP_WINDOW_MS = 400;
 };
 
 extern HalGPIO gpio;

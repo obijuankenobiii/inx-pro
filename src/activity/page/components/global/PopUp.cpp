@@ -66,12 +66,7 @@ void PopUp::background(GfxRenderer& renderer, const PopUpBounds& box) {
 
 void PopUp::title(GfxRenderer& renderer, const PopUpBounds& box, const std::string& value) {
   const int font = systemFontId();
-  const int horizontalInset =
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-      30;
-#else
-      16;
-#endif
+  const int horizontalInset = UiLayout::PAGE_INSET;
   const std::string shown = renderer.text.truncate(font, value.c_str(), box.width - horizontalInset * 2,
                                                    EpdFontFamily::BOLD);
   const int y = box.y + (box.header - renderer.text.getLineHeight(font)) / 2;
@@ -80,13 +75,8 @@ void PopUp::title(GfxRenderer& renderer, const PopUpBounds& box, const std::stri
 
 void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vector<std::string>& values,
                  const int selected, const int scroll) {
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr int dividerInset = 30;
-  constexpr int textInset = 30;
-#else
-  constexpr int dividerInset = 20;
-  constexpr int textInset = 20;
-#endif
+  constexpr int dividerInset = UiLayout::PAGE_INSET;
+  constexpr int textInset = UiLayout::PAGE_INSET;
   const int font = systemFontId();
   const int maxScroll = std::max(0, static_cast<int>(values.size()) - box.rows);
   const int start = std::max(0, std::min(scroll, maxScroll));
@@ -117,11 +107,7 @@ void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vecto
 }
 
 void PopUp::border(GfxRenderer& renderer, const PopUpBounds& box) {
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr int dividerInset = 30;
-#else
-  constexpr int dividerInset = 20;
-#endif
+  constexpr int dividerInset = UiLayout::PAGE_INSET;
   const int dividerY = box.y + box.header;
   renderer.line.render(box.x + dividerInset, dividerY, box.x + box.width - dividerInset, dividerY, true,
                        LineRender::Style::Dotted);

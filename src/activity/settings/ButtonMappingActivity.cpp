@@ -916,7 +916,7 @@ void ButtonMappingActivity::renderSwipeGrid() {
 }
 
 void ButtonMappingActivity::renderMain() {
-  const int bodyTop = SubPage::header(renderer, "Button & Gestures") + SettingsListLayout::kHeaderToContentGap;
+  const int bodyTop = SubPage::header(renderer, "Button & Gestures");
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
   constexpr int rowCount = kMainRowCount;
@@ -959,7 +959,7 @@ void ButtonMappingActivity::renderMain() {
 
 void ButtonMappingActivity::renderSection() {
   const char* title = section_ == Section::Buttons ? "Buttons" : "Gestures";
-  const int bodyTop = SubPage::header(renderer, title) + SettingsListLayout::kHeaderToContentGap;
+  const int bodyTop = SubPage::header(renderer, title);
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
   const int valueRight = screenW - 30;

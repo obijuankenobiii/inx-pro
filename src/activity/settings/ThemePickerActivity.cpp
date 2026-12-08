@@ -41,12 +41,15 @@ constexpr int kModeCaretSize = 30;
 constexpr int kModeCaretGap = 8;
 constexpr int kHomeThemesPerPage = 6;
 
-constexpr int kThemeContentTop = navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
-constexpr int kThemeModeListGap = SettingsListLayout::kHeaderToContentGap + 5;
+constexpr int kThemeModeListGap = 0;
 constexpr int kWidgetPopupOffsetY = -50;
 
 int modeTextTopPadding(const GfxRenderer& renderer, const int font) {
   return std::max(0, kModePadding - renderer.text.getFontTopInset(font));
+}
+
+int themeListTop(const GfxRenderer& renderer, const int titleFont) {
+  return SettingsListLayout::tabTextTop(renderer) - modeTextTopPadding(renderer, titleFont);
 }
 
 int modeTextBottomPadding(const GfxRenderer& renderer, const int font) {
@@ -723,11 +726,11 @@ void ThemePickerActivity::render() {
 }
 
 void ThemePickerActivity::renderMode() {
-  const int contentTop = SubPage::header(renderer, "Theme");
-  const int listTop = contentTop + kThemeModeListGap;
   const int width = renderer.getScreenWidth();
   const int titleFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
+  SubPage::header(renderer, "Theme");
+  const int listTop = themeListTop(renderer, titleFont) + kThemeModeListGap;
   const int titleHeight = renderer.text.getLineHeight(titleFont);
   const int itemContentTopPadding = modeTextTopPadding(renderer, titleFont);
   const int listItemHeight = themeListItemHeight(renderer, titleFont, subtitleFont);
@@ -759,10 +762,11 @@ void ThemePickerActivity::renderMode() {
 
 void ThemePickerActivity::renderList() {
   const char* subtitle = sleepMode_ ? "Sleep" : "Home";
-  const int contentTop = SubPage::header(renderer, "Theme", subtitle) + kThemeModeListGap;
   const int titleFont = systemFontIdForPointSize(16);
   const int font = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
+  SubPage::header(renderer, "Theme", subtitle);
+  const int contentTop = themeListTop(renderer, font) + kThemeModeListGap;
   const int width = renderer.getScreenWidth();
   const int itemContentTopPadding = modeTextTopPadding(renderer, font);
   const int listItemHeight = themeListItemHeight(renderer, font, subtitleFont);
@@ -2311,7 +2315,7 @@ void ThemePickerActivity::switchLayout(const HomeTheme::Layout layout) {
 
 void ThemePickerActivity::handleTouch(const int x, const int y, const bool longPress) {
   if (screen_ == Screen::Mode) {
-    const int top = kThemeContentTop + kThemeModeListGap;
+    const int top = themeListTop(renderer, systemFontId()) + kThemeModeListGap;
     const int listItemHeight = themeListItemHeight(renderer, systemFontId(), systemFontIdForPointSize(8));
     for (int index = 0; index < 2; ++index) {
       const int itemY = top + index * (listItemHeight + kModeItemGap);
@@ -2326,7 +2330,7 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
     return;
   }
   if (screen_ == Screen::List) {
-    const int contentTop = kThemeContentTop + kThemeModeListGap;
+    const int contentTop = themeListTop(renderer, systemFontId()) + kThemeModeListGap;
     if (themeActionPopup_) {
       const int actionCount = sleepFixedOptionPopup_ ? 1 : 3;
       const PopUpBounds box = PopUp::bounds(renderer, actionCount);
@@ -2414,7 +2418,7 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
     return;
   }
   if (screen_ == Screen::Layouts) {
-    const int contentTop = kThemeContentTop + kThemeModeListGap;
+    const int contentTop = themeListTop(renderer, systemFontId()) + kThemeModeListGap;
     const int availableHeight = std::max(1, renderer.getScreenHeight() - contentTop);
     const int sectionHeight = std::max(1, availableHeight / kLayoutsPerPage);
     if (y >= contentTop && y < contentTop + availableHeight) {
@@ -2459,7 +2463,8 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
     if (widgetPopup_) {
       const int options = widgetOptionCount(layout_, editingSleep_);
       const WidgetGridBounds box =
-          widgetGridBounds(renderer, kThemeContentTop + kThemeModeListGap + kWidgetPopupOffsetY);
+          widgetGridBounds(renderer, themeListTop(renderer, systemFontId()) + kThemeModeListGap +
+                                      kWidgetPopupOffsetY);
       if (!inside(x, y, box.x, box.y, box.width, box.height)) {
         widgetPopup_ = false;
         render();
@@ -2555,7 +2560,8 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
       render();
       return;
     }
-    const PreviewBounds preview = widgetPreviewBounds(renderer, kThemeContentTop + kThemeModeListGap);
+    const PreviewBounds preview =
+        widgetPreviewBounds(renderer, themeListTop(renderer, systemFontId()) + kThemeModeListGap);
     const int previewX = preview.x;
     const int previewY = preview.y;
     const int previewW = preview.width;

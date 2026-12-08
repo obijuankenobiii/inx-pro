@@ -53,7 +53,10 @@ def device_flashall(*_, **__):
     image = env.subst("$BUILD_DIR/${PROGNAME}.factory.bin")
     _esptool(
         env,
-        ["--before", _resetMode(env), "--after", "hard-reset", "write-flash", "0x0", image],
+        [
+            "--before", _resetMode(env), "--after", "hard-reset",
+            "--no-stub", "write-flash", "--no-compress", "0x0", image,
+        ],
         "flashall",
     )
     print("[flashall] wrote the full factory image at 0x0 and reset; otadata now selects app0")
@@ -69,6 +72,29 @@ env.AddCustomTarget(
     title="Flash full image",
     description="Write bootloader+partitions+otadata+app, then reset",
 )
+
+# PlatformIO prepends UPLOAD_FLAGS before the esptool subcommand, but
+# --no-compress belongs to write-flash.  Keep the normal upload command
+# compatible with esptool 5 by replacing its generated compression flag after
+# the platform has assembled UPLOADERFLAGS.
+if env["PIOENV"] == "metalio":
+    _upload_flags = list(env.get("UPLOADERFLAGS", []))
+    if "-z" in _upload_flags:
+        _upload_flags[_upload_flags.index("-z")] = "-u"
+    elif "--compress" in _upload_flags:
+        _upload_flags[_upload_flags.index("--compress")] = "--no-compress"
+    env.Replace(UPLOADERFLAGS=_upload_flags)
+    env.Replace(
+        UPLOADCMD=(
+            '"$PYTHONEXE" "$PROJECT_DIR/scripts/metalio_upload.py"'
+            ' --python "$PYTHONEXE" --esptool "$UPLOADER"'
+            ' --port "$UPLOAD_PORT" --baud "$UPLOAD_SPEED"'
+            ' --bootloader "$BUILD_DIR/bootloader.bin"'
+            ' --partitions "$BUILD_DIR/partitions.bin"'
+            ' --boot-app0 "$PROJECT_PACKAGES_DIR/framework-arduinoespressif32/tools/partitions/boot_app0.bin"'
+            ' --firmware "$SOURCE"'
+        )
+    )
 
 # --- Note on `-t upload` ----------------------------------------------------
 # No override is needed here. PlatformIO's FLASH_EXTRA_IMAGES is populated on the

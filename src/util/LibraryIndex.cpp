@@ -24,7 +24,9 @@ constexpr char searchPath[] = "/.metadata/library/search";
 constexpr char searchMagic[] = "LIXS";
 constexpr char folderIndexMagic[] = "FLDX";
 constexpr char thumbnailIndexMagic[] = "T3IX";
-constexpr uint8_t indexVersion = 2;
+// The record layout is unchanged; version 3 invalidates indexes created
+// before standalone image files were included in the library scan.
+constexpr uint8_t indexVersion = 3;
 constexpr uint8_t legacyIndexVersion = 1;
 constexpr uint8_t searchVersion = 1;
 constexpr uint8_t folderIndexVersion = 3;
@@ -56,6 +58,27 @@ std::string lower(const std::string& value) {
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
   return out;
+}
+
+bool isIndexedFileExtension(const char* name) {
+  if (!name) return false;
+  const char* extension = strrchr(name, '.');
+  if (!extension) return false;
+  return strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
+         strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
+         strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0 ||
+         strcasecmp(extension, ".mp3") == 0 || strcasecmp(extension, ".m4a") == 0 ||
+         strcasecmp(extension, ".m4b") == 0 || strcasecmp(extension, ".jpg") == 0 ||
+         strcasecmp(extension, ".jpeg") == 0 || strcasecmp(extension, ".png") == 0 ||
+         strcasecmp(extension, ".bmp") == 0;
+}
+
+bool isStandaloneImagePath(const std::string& path) {
+  const std::string value = lower(path);
+  return (value.size() >= 4 && (value.compare(value.size() - 4, 4, ".jpg") == 0 ||
+                               value.compare(value.size() - 4, 4, ".png") == 0 ||
+                               value.compare(value.size() - 4, 4, ".bmp") == 0)) ||
+         (value.size() >= 5 && value.compare(value.size() - 5, 5, ".jpeg") == 0);
 }
 
 uint32_t folderHash(const std::string& value) {
@@ -290,6 +313,7 @@ struct FolderSummary {
 };
 
 std::string indexedThumbnailPath(const std::string& bookPath) {
+  if (isStandaloneImagePath(bookPath)) return bookPath;
   const std::string folderCover = AudioFolderCover::find(bookPath);
   if (!folderCover.empty()) return folderCover;
 
@@ -686,12 +710,7 @@ int LibraryIndex::countBooks(FsFile& dir, const int depth) {
     if (file.isDirectory()) {
       count += countBooks(file, depth + 1);
     } else {
-      const char* extension = strrchr(name, '.');
-      if (extension && (strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
-                        strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
-                        strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0 ||
-                        strcasecmp(extension, ".mp3") == 0 || strcasecmp(extension, ".m4a") == 0 ||
-                        strcasecmp(extension, ".m4b") == 0)) {
+      if (isIndexedFileExtension(name)) {
         ++count;
       }
     }
@@ -1050,12 +1069,7 @@ void LibraryIndex::indexDirectory(FsFile& dir, FsFile& index, int& currentBook, 
       ++entryCount;
       ++folderCount;
     } else {
-      const char* extension = strrchr(name, '.');
-      if (extension && (strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
-                        strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
-                        strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0 ||
-                        strcasecmp(extension, ".mp3") == 0 || strcasecmp(extension, ".m4a") == 0 ||
-                        strcasecmp(extension, ".m4b") == 0)) {
+      if (isIndexedFileExtension(name)) {
         uint8_t bookMarker = 0x01;
         index.write(&bookMarker, 1);
 

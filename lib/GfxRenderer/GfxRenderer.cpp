@@ -524,6 +524,18 @@ void GfxRenderer::displayGrayBufferWindow(const DisplayRegion& region, const boo
 
 bool GfxRenderer::supportsWindowedQuality() const { return display.supportsWindowedQuality(); }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool GfxRenderer::displayGray16ImageWindow(const uint8_t* levels, const DisplayRegion& region,
+                                            const bool turnOffScreen, const bool fast) const {
+  uint16_t x = 0;
+  uint16_t y = 0;
+  uint16_t width = 0;
+  uint16_t height = 0;
+  if (!mapDisplayRegion(region, &x, &y, &width, &height)) return false;
+  return display.displayGray16ImageWindow(levels, x, y, width, height, turnOffScreen, fast);
+}
+#endif
+
 void GfxRenderer::displayGrayscaleBase(const HalDisplay::RefreshMode fallback, const bool turnOffScreen) const {
   display.displayGrayscaleBase(fallback, turnOffScreen);
 }

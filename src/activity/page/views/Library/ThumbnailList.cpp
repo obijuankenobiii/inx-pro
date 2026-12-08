@@ -277,10 +277,24 @@ std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) cons
       }
     }
   } else {
+    std::string lowerPath = bookPath;
+    std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](const unsigned char c) {
+      return static_cast<char>(std::tolower(c));
+    });
+    const auto hasSuffix = [&lowerPath](const char* suffix) {
+      const size_t length = std::char_traits<char>::length(suffix);
+      return lowerPath.size() >= length && lowerPath.compare(lowerPath.size() - length, length, suffix) == 0;
+    };
+    if (hasSuffix(".jpg") || hasSuffix(".jpeg") || hasSuffix(".png") || hasSuffix(".bmp")) {
+      resolved = bookPath;
+    }
+
     // Folder artwork is shared by every audio chapter and must win over an
     // older per-file cache path that may already be stored in folder.idx.
     const std::string folderCover = AudioFolderCover::find(bookPath);
-    if (!folderCover.empty()) {
+    if (!resolved.empty()) {
+      // Standalone image: keep its source path.
+    } else if (!folderCover.empty()) {
       resolved = folderCover;
     } else if (!book.thumbnailPath.empty()) {
       resolved = LibraryIndex::toStdString(book.thumbnailPath);

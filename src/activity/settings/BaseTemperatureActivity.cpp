@@ -72,7 +72,7 @@ void BaseTemperatureActivity::handleTouch(const int x, const int y) {
     return;
   }
 
-  const int contentTop = FREEINK_DEVICE_X4PRO ? 80 : 70;
+  const int contentTop = SettingsListLayout::kHeaderContentTop;
   if (inside(x, y, 0, contentTop, renderer.getScreenWidth(), kRowHeight)) {
     unitPopup_ = true;
     render();

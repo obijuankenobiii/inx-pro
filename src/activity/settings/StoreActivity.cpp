@@ -11,6 +11,7 @@
 #include "activity/settings/DictionaryManagerActivity.h"
 #include "activity/settings/FontManagerActivity.h"
 #include "activity/settings/PluginManagerActivity.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "images/BookAtlas.h"
 #include "images/Language.h"
 #include "images/Plugins.h"
@@ -34,14 +35,20 @@ constexpr StoreItem kMenuItems[] = {
 };
 constexpr int kIconSize = UiLayout::ICON_SIZE;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
-constexpr int kIconX = 24;
+constexpr int kIconX = kSideMargin;
 constexpr int kTextX = 88;
 constexpr int kSubtitleGap = 5;
 
 bool comingSoonItem(const int index) { return index == 1; }
 }
 
-int StoreActivity::bodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+int StoreActivity::bodyTop() const {
+  const int titleFont = systemFontId();
+  const int subtitleFont = systemFontIdForPointSize(8);
+  const int contentHeight = renderer.text.getLineHeight(titleFont) + kSubtitleGap +
+                            renderer.text.getLineHeight(subtitleFont);
+  return SettingsListLayout::tabTextTop(renderer) - (kRowHeight - contentHeight) / 2;
+}
 
 void StoreActivity::onEnter() {
   ActivityWithSubactivity::onEnter();

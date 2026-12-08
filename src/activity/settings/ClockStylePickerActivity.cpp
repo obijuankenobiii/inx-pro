@@ -11,29 +11,25 @@
 
 #include "activity/page/SubPage.h"
 #include "activity/page/components/global/Paginator.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
 #include <ClockRender.h>
 
 namespace {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr int kPickerSideInset = 30;
-#else
-constexpr int kPickerSideInset = 20;
-#endif
-constexpr int kPickerTopInset = 10;
+constexpr int kPickerSideInset = UiLayout::PAGE_INSET;
 constexpr int kPickerBottomInset = 20;
 constexpr int kPickerRowGap = 10;
 constexpr int kItemsPerPage = 3;
 
-int pickerContentTop() {
-  constexpr int headerTop = FREEINK_DEVICE_X4PRO ? 20 : 15;
-  return headerTop + 40 + 20 + kPickerTopInset;
+int pickerContentTop(const GfxRenderer& renderer) {
+  // The preview row's label is drawn two pixels below its row box.
+  return SettingsListLayout::tabTextTop(renderer) - 2;
 }
 
-int pickerRowHeight(const int screenHeight) {
-  return std::max(1, (screenHeight - pickerContentTop() - kPickerBottomInset -
+int pickerRowHeight(const int screenHeight, const int contentTop) {
+  return std::max(1, (screenHeight - contentTop - kPickerBottomInset -
                       kPickerRowGap * (kItemsPerPage - 1)) /
                          kItemsPerPage);
 }
@@ -105,8 +101,8 @@ void ClockStylePickerActivity::render() {
   pageIndex = std::max(0, std::min(pageCount - 1, pageIndex));
   const int pageStart = pageIndex * itemsPerPage;
   const int pageItems = std::min(itemsPerPage, styleCount - pageStart);
-  const int contentTop = pickerContentTop();
-  const int rowHeight = pickerRowHeight(pageHeight);
+  const int contentTop = pickerContentTop(renderer);
+  const int rowHeight = pickerRowHeight(pageHeight, contentTop);
 
   renderer.clearScreen();
   SubPage::header(renderer, "Clock face");
@@ -192,9 +188,9 @@ void ClockStylePickerActivity::loop() {
       const int screenWidth = renderer.getScreenWidth();
       const int screenHeight = renderer.getScreenHeight();
       const int tapX = static_cast<int>(tapNx * screenWidth);
-      const int rowHeight = pickerRowHeight(screenHeight);
       const int tapY = static_cast<int>(tapNy * screenHeight);
-      const int contentTop = pickerContentTop();
+      const int contentTop = pickerContentTop(renderer);
+      const int rowHeight = pickerRowHeight(screenHeight, contentTop);
       if (tapX >= kPickerSideInset && tapX < screenWidth - kPickerSideInset && tapY >= contentTop) {
         const int row = (tapY - contentTop) / (rowHeight + kPickerRowGap);
         const int rowY = contentTop + row * (rowHeight + kPickerRowGap);

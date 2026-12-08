@@ -29,6 +29,10 @@ constexpr size_t kMinimumStreamChunkSize = 16 * 1024;
 constexpr size_t kPsramStreamChunkSize = 64 * 1024;
 constexpr size_t kPsramStreamReserveBytes = 128 * 1024;
 #endif
+// Keep an individual SdFat/SPI transaction bounded.  Some boards, especially
+// EEGO's SPI SD path, can spend long enough inside one large read for the idle
+// task watchdog to fire before ZipServiceBudget gets a chance to yield.
+constexpr size_t kMaxZipReadChunkSize = 16 * 1024;
 constexpr size_t kZipServiceByteBudget = 64 * 1024;
 constexpr uint32_t kZipServiceTimeBudgetMs = 8;
 
@@ -736,13 +740,14 @@ bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t re
   constexpr bool usePsramBuffers = false;
   const size_t chunkSize = baseChunkSize;
 #endif
+  const size_t readChunkSize = std::min(chunkSize, kMaxZipReadChunkSize);
   ZipServiceBudget service;
 
   if (fileStat.method == MZ_NO_COMPRESSION) {
-    size_t effectiveChunkSize = chunkSize;
-    auto buffer = static_cast<uint8_t*>(allocateZipStreamBuffer(chunkSize, usePsramBuffers));
+    size_t effectiveChunkSize = readChunkSize;
+    auto buffer = static_cast<uint8_t*>(allocateZipStreamBuffer(effectiveChunkSize, usePsramBuffers));
     if (!buffer && usePsramBuffers) {
-      effectiveChunkSize = baseChunkSize;
+      effectiveChunkSize = std::min(baseChunkSize, kMaxZipReadChunkSize);
       buffer = static_cast<uint8_t*>(allocateZipStreamBuffer(effectiveChunkSize, false));
     }
     if (!buffer) {
@@ -797,10 +802,10 @@ bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t re
     memset(inflator, 0, sizeof(tinfl_decompressor));
     tinfl_init(inflator);
 
-    auto fileReadBuffer = static_cast<uint8_t*>(allocateZipStreamBuffer(chunkSize, usePsramBuffers));
-    size_t effectiveChunkSize = chunkSize;
+    auto fileReadBuffer = static_cast<uint8_t*>(allocateZipStreamBuffer(readChunkSize, usePsramBuffers));
+    size_t effectiveChunkSize = readChunkSize;
     if (!fileReadBuffer && usePsramBuffers) {
-      effectiveChunkSize = baseChunkSize;
+      effectiveChunkSize = std::min(baseChunkSize, kMaxZipReadChunkSize);
       fileReadBuffer = static_cast<uint8_t*>(allocateZipStreamBuffer(effectiveChunkSize, false));
     }
     if (!fileReadBuffer) {

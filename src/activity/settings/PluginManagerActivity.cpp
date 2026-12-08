@@ -25,7 +25,7 @@ namespace {
 constexpr uint32_t kTaskStack = 8192;
 constexpr int kRowHeight = 100;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
-constexpr int kLogoX = 24;
+constexpr int kLogoX = kSideMargin;
 constexpr int kTextX = 88;
 constexpr int kLogoSize = UiLayout::ICON_SIZE;
 constexpr int kIconSize = UiLayout::ICON_SIZE;

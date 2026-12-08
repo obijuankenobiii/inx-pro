@@ -69,7 +69,7 @@ void CalibreSettingsActivity::loop() {
     float tapNy = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-      const int bodyTop = UiLayout::PAGE_HEADER_HEIGHT;
+      const int bodyTop = SettingsListLayout::kHeaderContentTop;
       if (tapY >= bodyTop && tapY < bodyTop + MENU_ITEMS * kListItemHeight) {
         selectedIndex = (tapY - bodyTop) / kListItemHeight;
         handleSelection();

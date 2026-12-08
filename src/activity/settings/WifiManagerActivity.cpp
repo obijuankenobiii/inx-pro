@@ -7,6 +7,7 @@
 
 #include "activity/network/WifiSelectionActivity.h"
 #include "activity/page/SubPage.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "images/LibraryFilterRight.h"
 #include "images/Trash.h"
 #include "state/NetworkCredential.h"
@@ -24,12 +25,15 @@ constexpr int kTrashSize = 40;
 constexpr int kTrashTouchWidth = 60;
 constexpr int kCardHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
 
-int listTop() {
-  return navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
+int listTop(const GfxRenderer& renderer) {
+  // Cards draw their title at cardTop + kCardPadding.  Place that title on
+  // the same anchor as the System tab label.
+  return SettingsListLayout::tabTextTop(renderer) - kCardPadding;
 }
 
 int visibleCardCount(const GfxRenderer& renderer) {
-  return std::max(1, (renderer.getScreenHeight() - listTop() - 20 + kCardGap) / (kCardHeight + kCardGap));
+  return std::max(1, (renderer.getScreenHeight() - listTop(renderer) - 20 + kCardGap) /
+                         (kCardHeight + kCardGap));
 }
 
 void renderCard(GfxRenderer& renderer, const int x, const int y, const int width, const std::string& title,
@@ -129,7 +133,7 @@ void WifiManagerActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-      const int top = listTop();
+      const int top = listTop(renderer);
       if (tapY >= top && tapY < top + visible * (kCardHeight + kCardGap)) {
         const int row = (tapY - top) / (kCardHeight + kCardGap);
         const int cardY = top + row * (kCardHeight + kCardGap);

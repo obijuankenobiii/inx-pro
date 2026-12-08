@@ -34,6 +34,7 @@ class ReaderPresetEditorActivity final : public ActivityWithSubactivity {
   void loop() override;
 
  private:
+  void ensurePreviewFontsReady();
   void renderPreview();
   void renderPreviewStatusBar(int barTop, int barHeight);
   /** Full: a single full-width loading/progress-bar mock, not 3 text sections. */

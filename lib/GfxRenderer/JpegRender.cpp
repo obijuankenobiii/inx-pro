@@ -358,6 +358,43 @@ int quantizeGray(const int corrected, const ImageRenderMode mode) {
   return corrected < 128 ? 0 : 255;
 }
 
+int gray16Tone(const int gray) {
+  int tone = std::max(0, std::min(255, gray));
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Keep the native 4bpp path's contrast consistent with the established
+  // quality renderer. The panel gets all 16 input levels, but its midtone
+  // response needs this same shadow/highlight separation to avoid a flat image.
+  if (tone <= 12) return 0;
+  if (tone >= 218) return 255;
+  if (tone < 128) {
+    tone = ((tone - 64) * 122) / 100 + 64;
+  } else {
+    tone = ((tone - 128) * 162) / 100 + 128;
+  }
+  if (tone <= 8) return 0;
+  if (tone >= 238) return 255;
+#endif
+  return std::max(0, std::min(255, tone));
+}
+
+uint8_t gray16Level(const int gray) {
+  const int toned = gray16Tone(gray);
+  // The decoder is white=255/black=0; EPDiy's 4bpp image API is the inverse.
+  return static_cast<uint8_t>(((255 - toned) * 15 + 127) / 255);
+}
+
+void storeGray16(JpegLevelCapture* capture, const size_t pixelIndex, const int gray) {
+  if (!capture || !capture->gray16Captured || !capture->gray16Values) return;
+  const size_t byteIndex = pixelIndex / 2;
+  if (byteIndex >= capture->gray16Capacity) return;
+  const uint8_t level = gray16Level(gray);
+  if ((pixelIndex & 1u) == 0u) {
+    capture->gray16Values[byteIndex] = static_cast<uint8_t>((level << 4) | (capture->gray16Values[byteIndex] & 0x0F));
+  } else {
+    capture->gray16Values[byteIndex] = static_cast<uint8_t>((capture->gray16Values[byteIndex] & 0xF0) | level);
+  }
+}
+
 void drawPixelForLevel(const GfxRenderer& renderer, const int x, const int y, const uint8_t level) {
   const GfxRenderer::RenderMode renderMode = renderer.getRenderMode();
   const uint8_t grayscaleCode = grayscaleCodeTable()[level & 3];
@@ -577,6 +614,12 @@ struct ProgressiveRenderOutput {
       esp_task_wdt_reset();
     }
     const int screenY = output->drawY + row;
+    if (output->capture && output->capture->gray16Captured) {
+      for (uint16_t x = 0; x < width; ++x) {
+        storeGray16(output->capture, static_cast<size_t>(row) * width + x, pixels[x]);
+      }
+      return true;
+    }
     if (output->mode == ImageRenderMode::OneBit && output->packedOneBitRow) {
       memset(output->packedOneBitRow, 0, (static_cast<size_t>(width) + 7u) / 8u);
     }
@@ -750,6 +793,20 @@ bool renderGrayscaleBuffer(uint8_t* decoded, const int sourceWidth, const int so
       capture->drawOffsetY = output.drawY;
       capture->captured = true;
       memset(capture->values, 0, needed);
+    } else {
+      output.capture = nullptr;
+    }
+  }
+  if (capture && capture->gray16Values) {
+    const size_t pixels = static_cast<size_t>(outputWidth) * outputHeight;
+    const size_t needed = (pixels + 1u) / 2u;
+    if (needed > 0 && needed <= capture->gray16Capacity) {
+      capture->width = outputWidth;
+      capture->height = outputHeight;
+      capture->drawOffsetX = output.drawX;
+      capture->drawOffsetY = output.drawY;
+      capture->gray16Captured = true;
+      memset(capture->gray16Values, 0, needed);
     } else {
       output.capture = nullptr;
     }
@@ -1137,6 +1194,20 @@ bool renderProgressiveJpegFull(FsFile& file, GfxRenderer& renderer, int x, int y
       capture->drawOffsetY = output.drawY;
       capture->captured = true;
       memset(capture->values, 0, needed);
+    } else {
+      output.capture = nullptr;
+    }
+  }
+  if (capture && capture->gray16Values) {
+    const size_t pixels = static_cast<size_t>(outputWidth) * outputHeight;
+    const size_t needed = (pixels + 1u) / 2u;
+    if (needed > 0 && needed <= capture->gray16Capacity) {
+      capture->width = outputWidth;
+      capture->height = outputHeight;
+      capture->drawOffsetX = output.drawX;
+      capture->drawOffsetY = output.drawY;
+      capture->gray16Captured = true;
+      memset(capture->gray16Values, 0, needed);
     } else {
       output.capture = nullptr;
     }
@@ -1898,17 +1969,25 @@ bool JpegRender::render(FsFile& jpegFile, int x, int y, int targetWidth, int tar
   const bool verticalUpscale = outHeight > cropSrcHeight;
   const bool horizontalUpscale = outWidth > cropSrcWidth;
 
-  const bool captureRequested = capture != nullptr && mode == ImageRenderMode::TwoBit;
+  const bool captureRequested = capture != nullptr &&
+                                (mode == ImageRenderMode::TwoBit || capture->gray16Values != nullptr);
   if (captureRequested) {
     const size_t pixelCount = static_cast<size_t>(outWidth) * static_cast<size_t>(outHeight);
-    const size_t needed = (pixelCount + 3) / 4;
-    if (needed > 0 && needed <= capture->capacity) {
+    const bool gray16 = capture->gray16Values != nullptr;
+    const size_t needed = gray16 ? (pixelCount + 1u) / 2u : (pixelCount + 3u) / 4u;
+    const size_t capacity = gray16 ? capture->gray16Capacity : capture->capacity;
+    if (needed > 0 && needed <= capacity) {
       capture->width = outWidth;
       capture->height = outHeight;
       capture->drawOffsetX = drawOffsetX;
       capture->drawOffsetY = drawOffsetY;
-      capture->captured = true;
-      memset(capture->values, 0, needed);
+      if (gray16) {
+        capture->gray16Captured = true;
+        memset(capture->gray16Values, 0, needed);
+      } else {
+        capture->captured = true;
+        memset(capture->values, 0, needed);
+      }
     } else {
       capture = nullptr;
     }

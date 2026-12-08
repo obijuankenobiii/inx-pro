@@ -51,6 +51,30 @@ constexpr int hiddenSidebarIconSourceSize = 40;
 constexpr int hiddenSidebarIconSize = 32;
 constexpr int hiddenSidebarIconLabelGap = 16;
 
+void drawDitheredSearchCircle(const GfxRenderer& renderer, const int centerX, const int centerY, const int radius) {
+  constexpr int kDitherSpacing = 3;
+  constexpr int kBorderWidth = 2;
+  const bool inkPixel = !(renderer.isDarkMode() && !renderer.isImageRendering());
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      if (dx * dx + dy * dy > radius * radius) continue;
+      if ((dx + radius) % kDitherSpacing == 0 && (dy + radius) % kDitherSpacing == 0) {
+        renderer.drawPixel(centerX + dx, centerY + dy, inkPixel);
+      }
+    }
+  }
+
+  // Keep the search accent legible over the dithered bottom menu.
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      const int distance = dx * dx + dy * dy;
+      if (distance <= radius * radius && distance > (radius - kBorderWidth) * (radius - kBorderWidth)) {
+        renderer.drawPixel(centerX + dx, centerY + dy, true);
+      }
+    }
+  }
+}
+
 
 
 #if FREEINK_DEVICE_STICKY
@@ -100,10 +124,9 @@ uint16_t currentBatteryPercentage() {
 }
 
 int batteryPercentageWidth(const GfxRenderer& renderer, const bool showPercentage) {
-  (void)renderer;
-  (void)showPercentage;
-  // The percentage is rendered inside the enlarged battery icon.
-  return 0;
+  if (!showPercentage) return 0;
+  const std::string text = std::to_string(currentBatteryPercentage()) + "%";
+  return renderer.text.getWidth(systemFontIdForPointSize(8), text.c_str());
 }
 
 bool current(const navigation::Menu& menu, navigation::Menu::Action action);
@@ -398,9 +421,9 @@ void Menu::navigation() const {
     menuRenderer.rectangle.fill(appsCenterX - underline / 2, iconY + iconSize + 5, underline, 4, true);
   }
   const int searchCenterX = left + slot++ * step;
-  menuRenderer.circle.render(searchCenterX, centerY + 5, searchCircleSize / 2, true);
+  drawDitheredSearchCircle(menuRenderer, searchCenterX, centerY + 5, searchCircleSize / 2);
   menuRenderer.bitmap.iconScaled(Search, searchCenterX - iconSize / 2, iconY + 5, 40, 40, iconSize, iconSize,
-                                 BitmapRender::Orientation::None, true);
+                                 BitmapRender::Orientation::None, false);
 }
 
 void Menu::bottom() const {}

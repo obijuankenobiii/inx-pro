@@ -85,8 +85,7 @@ void SleepWallpaperActivity::onEnter() {
 void SleepWallpaperActivity::render() {
   renderer.clearScreen();
   const bool coverSettings = bookCover_ || SETTINGS.sleepScreen == SystemSetting::COVER;
-  contentTop_ = SubPage::header(renderer, "Sleep", coverSettings ? "Book Cover" : "Wallpaper") +
-                SettingsListLayout::kHeaderToContentGap;
+  contentTop_ = SubPage::header(renderer, "Sleep", coverSettings ? "Book Cover" : "Wallpaper");
   const int font = systemFontId();
   const int width = renderer.getScreenWidth();
   const int qualityRow = coverSettings ? 0 : 3;
@@ -113,13 +112,15 @@ void SleepWallpaperActivity::render() {
   renderer.text.render(font, SettingsListLayout::kDividerInset,
                        randomY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "Random", true,
                          EpdFontFamily::REGULAR);
-    Toggle::render(renderer, width - 24, randomY, kRowHeight, SETTINGS.sleepCustomBmp[0] == '\0', false);
+    Toggle::render(renderer, width - SettingsListLayout::kDividerInset, randomY, kRowHeight,
+                   SETTINGS.sleepCustomBmp[0] == '\0', false);
 
     const int transparentY = contentTop_ + kRowHeight * 2;
   renderer.text.render(font, SettingsListLayout::kDividerInset,
                        transparentY + (kRowHeight - renderer.text.getLineHeight(font)) / 2,
                          "Transparent", true, EpdFontFamily::REGULAR);
-    Toggle::render(renderer, width - 24, transparentY, kRowHeight, transparent_, false);
+    Toggle::render(renderer, width - SettingsListLayout::kDividerInset, transparentY, kRowHeight, transparent_,
+                   false);
   }
 
   const int qualityY = contentTop_ + kRowHeight * qualityRow;
@@ -129,7 +130,7 @@ void SleepWallpaperActivity::render() {
   static constexpr const char* labels[] = {"Low", "Medium", "High"};
   const int quality = std::min<int>(SETTINGS.sleepImageQuality, 2);
   const int valueWidth = renderer.text.getWidth(font, labels[quality]);
-  renderer.text.render(font, width - valueWidth - 30,
+  renderer.text.render(font, width - valueWidth - SettingsListLayout::kDividerInset,
                        qualityY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, labels[quality], true,
                        EpdFontFamily::REGULAR);
 
@@ -139,7 +140,7 @@ void SleepWallpaperActivity::render() {
                        "Cover mode", true, EpdFontFamily::REGULAR);
   const char* coverMode = SETTINGS.sleepScreenCoverMode == SystemSetting::CROP ? "Crop" : "Fill";
   const int coverModeWidth = renderer.text.getWidth(font, coverMode);
-  renderer.text.render(font, width - coverModeWidth - 30,
+  renderer.text.render(font, width - coverModeWidth - SettingsListLayout::kDividerInset,
                        coverModeY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, coverMode, true,
                        EpdFontFamily::REGULAR);
 

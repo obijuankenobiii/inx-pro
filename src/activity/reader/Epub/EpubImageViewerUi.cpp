@@ -190,15 +190,16 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   }
 
   ImageRender::Options options;
-  options.mode = READER_SETTINGS.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
-  options.quality = READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH;
+  options.mode = activity.bookSettings.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
+  options.quality = activity.bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_HIGH;
   options.fastQuality = true;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  if (READER_SETTINGS.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA) {
+  if (activity.bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA) {
     options.quality = true;
     options.fastQuality = false;
   }
 #endif
+  options.cacheVariant = options.quality && !options.fastQuality ? 1 : 0;
   options.useDisplayCache = true;
   options.asyncDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
