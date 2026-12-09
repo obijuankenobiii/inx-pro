@@ -41,7 +41,8 @@ class List final {
   int top() const;
   int availableHeight() const;
   int itemsPerPage() const;
-  int rowHeight() const;
+  int rowTop(int row) const;
+  int rowHeight(int row) const;
   int pageCount() const;
   int itemAt(int x, int y) const;
 };

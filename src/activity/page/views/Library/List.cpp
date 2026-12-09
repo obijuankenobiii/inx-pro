@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "images/BookSmall.h"
+#include "images/AudioFile.h"
 #include "images/Folder.h"
 #include "images/Pdf24.h"
 #include "images/Star.h"
@@ -19,6 +20,16 @@ namespace views {
 namespace library {
 
 namespace {
+
+int libraryBottomBarHeight() {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Library::center() uses a 40px icon with the 30px Metalio page inset on
+  // both sides, so its actual bottom control bar is 100px tall.
+  return UiLayout::ICON_SIZE + UiLayout::PAGE_INSET * 2;
+#else
+  return UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT;
+#endif
+}
 
 std::string bookTitle(const LibraryIndex::Book& book) {
   std::string title = LibraryIndex::toStdString(book.title);
@@ -49,6 +60,16 @@ bool isTxt(const std::string& path) {
   return value.size() >= 4 && value.compare(value.size() - 4, 4, ".txt") == 0;
 }
 
+bool isAudio(const std::string& path) {
+  std::string value = path;
+  std::transform(value.begin(), value.end(), value.begin(), [](const unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return (value.size() >= 4 && value.compare(value.size() - 4, 4, ".mp3") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4a") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4b") == 0);
+}
+
 }
 
 List::List(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -63,26 +84,25 @@ void List::reset() { page = 0; }
 
 void List::setPage(const int value) { page = std::max(0, std::min(value, pageCount() - 1)); }
 
-int List::top() const { return navigation::Menu::topPadding + navigation::Menu::iconSize; }
+int List::top() const { return navigation::Menu::height - UiLayout::PAGE_INSET/2; }
 
 int List::availableHeight() const {
-  const int bottomInset = SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT
+  const int bottomInset = SETTINGS.hiddenMenu != 0 ? libraryBottomBarHeight()
                                                    : navigation::Menu::bottomInset();
   return std::max(1, renderer.getScreenHeight() - top() - bottomInset);
 }
 
 int List::itemsPerPage() const {
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Preserve Metalio's established nine-row layout.
-  return 9;
-#else
-  // Other panels have different heights. Derive the page size from the
-  // remaining content area instead of forcing nine rows into every panel.
-  return std::max(1, availableHeight() / std::max(1, UiLayout::LIST_ITEM_HEIGHT));
-#endif
+  // Keep pagination predictable: the list has ten slots per page and the
+  // available content height is distributed across those slots below.
+  return 10;
 }
 
-int List::rowHeight() const { return std::max(1, availableHeight() / itemsPerPage()); }
+int List::rowTop(const int row) const {
+  return top() + (availableHeight() * row) / itemsPerPage();
+}
+
+int List::rowHeight(const int row) const { return rowTop(row + 1) - rowTop(row); }
 
 int List::pageCount() const {
   const int rows = itemsPerPage();
@@ -91,10 +111,10 @@ int List::pageCount() const {
 
 int List::itemAt(const int x, const int y) const {
   (void)x;
-  const int currentRowHeight = rowHeight();
+  const int contentHeight = availableHeight();
   const int rows = itemsPerPage();
-  if (y < top() || y >= top() + rows * currentRowHeight) return -1;
-  const int row = (y - top()) / currentRowHeight;
+  if (y < top() || y >= top() + contentHeight) return -1;
+  const int row = ((y - top()) * rows) / contentHeight;
   const int index = page * rows + row;
   return index >= 0 && index < static_cast<int>(items.size()) ? index : -1;
 }
@@ -132,18 +152,25 @@ void List::render() const {
   const int count = std::min(rows, static_cast<int>(items.size()) - start);
   const int width = renderer.getScreenWidth();
   const int font = systemFontId();
-  const int currentRowHeight = rowHeight();
   for (int row = 0; row < count; ++row) {
     const int index = start + row;
-    const int y = top() + row * currentRowHeight;
+    const int y = rowTop(row);
+    const int currentRowHeight = rowHeight(row);
     const LibraryIndex::Book& item = items[static_cast<size_t>(index)];
     const bool favorite = isFavorite && isFavorite(item);
     const uint8_t* icon = item.type == LibraryIndex::Book::Type::FOLDER
                               ? Folder
-                              : (isPdf(LibraryIndex::toStdString(item.path))
+                              : (isAudio(LibraryIndex::toStdString(item.path))
+                                     ? AudioFile
+                                     : (isPdf(LibraryIndex::toStdString(item.path))
                                      ? Pdf24
-                                     : (isTxt(LibraryIndex::toStdString(item.path)) ? Txt24 : BookSmall));
-    renderer.bitmap.icon(icon, sideMargin, y + (currentRowHeight - 24) / 2, 24, 24);
+                                     : (isTxt(LibraryIndex::toStdString(item.path)) ? Txt24 : BookSmall)));
+    renderer.bitmap.iconScaled(icon, sideMargin, y + (currentRowHeight - 24) / 2,
+                               item.type == LibraryIndex::Book::Type::FOLDER ? 24 :
+                               (isAudio(LibraryIndex::toStdString(item.path)) ? 40 : 24),
+                               item.type == LibraryIndex::Book::Type::FOLDER ? 24 :
+                               (isAudio(LibraryIndex::toStdString(item.path)) ? 40 : 24),
+                               24, 24);
     constexpr int favoriteSize = 24;
     const int textX = sideMargin + 34;
     const int available = std::max(40, width - textX - sideMargin - (favorite ? favoriteSize + 10 : 0));

@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "images/LibraryFilterRight.h"
+#include "images/AudioFile.h"
 #include "images/Star.h"
 #include "state/SystemSetting.h"
 #include "system/UiLayout.h"
@@ -37,6 +38,13 @@ std::string lower(std::string value) {
     return static_cast<char>(std::tolower(character));
   });
   return value;
+}
+
+bool isAudio(const std::string& path) {
+  const std::string value = lower(path);
+  return (value.size() >= 4 && value.compare(value.size() - 4, 4, ".mp3") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4a") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4b") == 0);
 }
 
 std::string folderFor(const LibraryIndex::Book& book) {
@@ -390,6 +398,12 @@ bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
     renderer.rectangle.dotted(x, y, thumbnailWidth, thumbnailHeight, true);
   } else {
     renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true, subtle);
+  }
+  if (book.type == LibraryIndex::Book::Type::BOOK && isAudio(LibraryIndex::toStdString(book.path))) {
+    constexpr int audioIconSize = 40;
+    renderer.bitmap.iconScaled(AudioFile, x + (thumbnailWidth - audioIconSize) / 2,
+                               y + (thumbnailHeight - audioIconSize) / 2, 40, 40,
+                               audioIconSize, audioIconSize);
   }
   drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
   return !path.empty() && renderer.shouldDeferImageDecode();

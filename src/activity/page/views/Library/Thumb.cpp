@@ -18,6 +18,7 @@
 #include "state/SystemSetting.h"
 #include "state/BookProgress.h"
 #include "state/RecentBooks.h"
+#include "images/AudioFile.h"
 #include "images/Star.h"
 #include "system/UiLayout.h"
 #include "system/Fonts.h"
@@ -40,6 +41,16 @@ int contentBottomInset(const ThumbLayout& layout) {
     return navigation::Menu::bottomHeight;
   }
   return SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT : navigation::Menu::bottomInset();
+}
+
+bool isAudio(const std::string& path) {
+  std::string value = path;
+  std::transform(value.begin(), value.end(), value.begin(), [](const unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return (value.size() >= 4 && value.compare(value.size() - 4, 4, ".mp3") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4a") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4b") == 0);
 }
 
 BitmapRender::RoundedOutside thumbnailRoundedOutside() {
@@ -1284,6 +1295,12 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
                     millis(), itemPath.c_str(), liveBookImage.c_str(), renderer.shouldDeferImageDecode() ? 1 : 0,
                     placeholderX, imageAreaY, placeholderWidth, imageAreaHeight);
   placeholder(renderer, placeholderX, imageAreaY, placeholderWidth, imageAreaHeight, "");
+  if (isAudio(itemPath)) {
+    constexpr int audioIconSize = 40;
+    renderer.bitmap.iconScaled(AudioFile, placeholderX + (placeholderWidth - audioIconSize) / 2,
+                               imageAreaY + (imageAreaHeight - audioIconSize) / 2, 40, 40,
+                               audioIconSize, audioIconSize);
+  }
   if (!layout.thumbnailTitleOverlay && layout.titleLines > 1) {
     bookLabelWithProgress(renderer, bookTitle(item), x + padding, std::max(8, width - padding * 2), imageAreaY,
                           imageAreaHeight, thumbnail ? thumbnail->progressPercent : 0, layout.thumbnailLabelGap);

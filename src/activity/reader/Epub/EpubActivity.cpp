@@ -73,7 +73,7 @@ constexpr unsigned long bookmarkHoldMs = 1000;
 constexpr unsigned long wordSelectionHoldMs = 300;
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
-constexpr int kInitialProgressivePages = 2000;
+constexpr int kInitialProgressivePages = 20;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
 constexpr int kWordSelectionActionBarPadding = 20;
@@ -2111,9 +2111,6 @@ void EpubActivity::loop() {
     return;
   }
 
-
-
-
   serviceInitialSectionBuild();
   serviceNextChapterPrefetch();
   serviceDeferredCoverGeneration();
@@ -3506,9 +3503,6 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
 
   const bool skipBasePageRefresh = FREEINK_DEVICE_STICKY && useWindowedQuality;
 #if FREEINK_DEVICE_PICCO
-
-
-
   const bool skipPiccoBasePageRefresh = displayWithQualityPass && !useWindowedQuality;
 #else
   const bool skipPiccoBasePageRefresh = false;
@@ -3694,10 +3688,6 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop,
     }
   }
 
-  // EEGO's SD font prewarm takes about 2.4 seconds for a 1.3 MB TTF.  Keep
-  // the first page on-demand there; later background page preparation can
-  // warm glyphs without delaying initial book entry. Other devices retain
-  // their existing warm-cache behavior.
 #if !FREEINK_DEVICE_EEGO_A4
   FontManager::prewarmReaderGlyphs(fontId, renderer);
 #endif
@@ -3736,8 +3726,6 @@ void EpubActivity::displayBookTitle() {
 
   renderer.text.renderUntranslated(titleFont, (renderer.getScreenWidth() - titleWidth) / 2,
                                    renderer.getScreenHeight() / 2, bookTitle.c_str(), true, EpdFontFamily::BOLD);
-  // Same wake-frame rule as a real cover: the title fallback must not be
-  // painted with a differential waveform against discarded controller RAM.
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
 
@@ -3843,10 +3831,6 @@ void EpubActivity::loadBookSettings() {
     bool loaded = bookSettings.loadFromFile(epub->getCachePath());
     if (!loaded) {
       READER_PRESETS.applyToBook(READER_PRESETS.defaultPresetIndex(), bookSettings);
-
-
-
-
       bookSettings.darkMode = SETTINGS.darkMode ? 1 : 0;
     } else if (bookSettings.readerPresetIndex == 0) {
       READER_PRESETS.applyToBook(0, bookSettings);
@@ -3861,8 +3845,6 @@ void EpubActivity::loadBookSettings() {
 }
 
 int EpubActivity::refreshFrequencyPages() const {
-  // Refresh Frequency is a reader-wide setting. Do not let a custom book
-  // profile's default Off value suppress the selected global cadence.
   return READER_SETTINGS.getRefreshFrequency();
 }
 

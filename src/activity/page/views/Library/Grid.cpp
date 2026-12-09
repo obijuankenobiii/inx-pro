@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "images/BookLarge.h"
+#include "images/AudioFile.h"
 #include "images/FolderLarge.h"
 #include "images/ImageLarge.h"
 #include "images/Pdf72.h"
@@ -63,6 +64,16 @@ bool isTxt(const std::string& path) {
     return static_cast<char>(std::tolower(c));
   });
   return value.size() >= 4 && value.compare(value.size() - 4, 4, ".txt") == 0;
+}
+
+bool isAudio(const std::string& path) {
+  std::string value = path;
+  std::transform(value.begin(), value.end(), value.begin(), [](const unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return (value.size() >= 4 && value.compare(value.size() - 4, 4, ".mp3") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4a") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4b") == 0);
 }
 
 void titleLines(const GfxRenderer& renderer, const std::string& value, const int font, const int width,
@@ -134,13 +145,16 @@ void drawItem(const GfxRenderer& renderer, const LibraryIndex::Book& item, const
                             ? FolderLarge
                             : (isImage(LibraryIndex::toStdString(item.path))
                                   ? ImageLarge
-                                  : (isPdf(LibraryIndex::toStdString(item.path))
+                                  : (isAudio(LibraryIndex::toStdString(item.path))
+                                         ? AudioFile
+                                         : (isPdf(LibraryIndex::toStdString(item.path))
                                          ? Pdf72
-                                         : (isTxt(LibraryIndex::toStdString(item.path)) ? Txt72 : BookLarge)));
+                                         : (isTxt(LibraryIndex::toStdString(item.path)) ? Txt72 : BookLarge))));
   // These library glyphs are 72x72 1-bit assets. Always use the scaler when
   // fitting them into the runtime-sized cell; treating the resized target as
   // the source stride produces corrupted/jibberish pixels.
-  renderer.bitmap.iconScaled(icon, drawX, drawY, 72, 72, iconSize, iconSize);
+  const int sourceSize = isAudio(LibraryIndex::toStdString(item.path)) ? 40 : 72;
+  renderer.bitmap.iconScaled(icon, drawX, drawY, sourceSize, sourceSize, iconSize, iconSize);
   drawItemBadge(renderer, x, y, width, LibraryIndex::toStdString(item.badge));
   if (favorite) renderer.bitmap.icon(Star, x + width - 30, y + 6, 24, 24);
   const int font = systemFontId();
