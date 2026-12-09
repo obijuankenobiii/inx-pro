@@ -127,8 +127,6 @@ void UiPage::discardOverlayFrame() {
 bool UiPage::routeMenuAction(const navigation::Menu::Action action) {
   switch (action) {
     case navigation::Menu::Action::Opened:
-
-
       if (!overlayFrameStored_) storeOverlayFrame();
       updateRequired = true;
       break;

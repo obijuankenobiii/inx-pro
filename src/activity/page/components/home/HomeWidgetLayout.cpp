@@ -572,9 +572,6 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
       break;
     case HomeTheme::Widget::Heatmap:
       {
-
-
-
         const bool heatmapOneByTwo = theme.layout == HomeTheme::Layout::OneByTwo ||
                                      isHalfStack50Row(theme.layout, slot);
         const bool heatmapCompact = compactWidgetLayout || heatmapOneByTwo;

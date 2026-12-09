@@ -153,9 +153,6 @@ void Home::loop() {
     return;
   }
 
-
-
-
   if (thumbnailWarmupPending_ && !mappedInput.wasTouchActivity()) {
     INX_SERIAL.printf("[%lu] [HOME][THUMB-WARMUP] present pending=1 defer=%d update=%d\n", millis(),
                       deferThumbnailDecode_ ? 1 : 0, updateRequired ? 1 : 0);
