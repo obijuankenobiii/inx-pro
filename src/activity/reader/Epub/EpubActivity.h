@@ -82,6 +82,12 @@ class EpubActivity final : public ActivityWithSubactivity {
                         bool openingFeedbackDisplayed = false);
 
   void onEnter() override;
+  bool redrawAfterOverlay() override {
+    if (subActivity) return subActivity->redrawAfterOverlay();
+    updateRequired = true;
+    return true;
+  }
+  void onContentViewportChanged() override;
   void onExit() override;
   void loop() override;
   /** Match Crosspoint-style reader: pump display from loop (no separate FreeRTOS render task). */

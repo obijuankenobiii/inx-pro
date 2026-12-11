@@ -4137,3 +4137,14 @@ bool EpubActivity::handleFinishedBookInput() {
   }
   return false;
 }
+
+void EpubActivity::onContentViewportChanged() {
+  if (subActivity) { subActivity->onContentViewportChanged(); return; }
+  invalidatePreparedPage();
+  stopNextChapterPrefetch();
+  if (section) nextPageNumber = section->currentPage;
+  stopInitialSectionBuild();
+  section.reset();
+  suppressNextSectionLoadProgress_ = true;
+  updateRequired = true;
+}

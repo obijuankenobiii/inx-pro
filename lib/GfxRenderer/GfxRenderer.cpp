@@ -124,7 +124,7 @@ bool GfxRenderer::mapDisplayRegion(const DisplayRegion& region, uint16_t* x, uin
   const int left = std::max(0, region.x);
   const int top = std::max(0, region.y);
   const int right = std::min(getScreenWidth(), region.x + region.width);
-  const int bottom = std::min(getScreenHeight(), region.y + region.height);
+  const int bottom = std::min(getFullScreenHeight(), region.y + region.height);
   if (left >= right || top >= bottom) return false;
 
   const int logicalX[4] = {left, right - 1, left, right - 1};
@@ -165,7 +165,7 @@ __attribute__((optimize("O2"))) void GfxRenderer::drawPixel(const int x, const i
     return;
   }
 
-  if (x < 0 || x >= getScreenWidth() || y < 0 || y >= getScreenHeight()) {
+  if (x < 0 || x >= getScreenWidth() || y < 0 || y >= getFullScreenHeight()) {
     return;
   }
 
@@ -386,7 +386,7 @@ void GfxRenderer::invertRect(const DisplayRegion& region) const {
   const int left = std::max(0, region.x);
   const int top = std::max(0, region.y);
   const int right = std::min(getScreenWidth(), region.x + region.width);
-  const int bottom = std::min(getScreenHeight(), region.y + region.height);
+  const int bottom = std::min(getFullScreenHeight(), region.y + region.height);
   if (left >= right || top >= bottom) return;
 
   for (int logicalY = top; logicalY < bottom; ++logicalY) {
@@ -401,11 +401,20 @@ void GfxRenderer::invertRect(const DisplayRegion& region) const {
   }
 }
 
+void GfxRenderer::composeFrameOverlay() const {
+  if (!frameOverlay_ || composingOverlay_) return;
+  composingOverlay_ = true;
+  frameOverlay_(frameOverlayContext_);
+  composingOverlay_ = false;
+}
+
 void GfxRenderer::displayBuffer(const HalDisplay::RefreshMode refreshMode) const {
+  composeFrameOverlay();
   display.displayBuffer(refreshMode);
 }
 
 void GfxRenderer::displayWindow(const DisplayRegion& region, const HalDisplay::RefreshMode refreshMode) const {
+  composeFrameOverlay();
   uint16_t x = 0;
   uint16_t y = 0;
   uint16_t width = 0;
@@ -416,12 +425,16 @@ void GfxRenderer::displayWindow(const DisplayRegion& region, const HalDisplay::R
 }
 
 void GfxRenderer::displayBufferAsync(const HalDisplay::RefreshMode refreshMode) const {
+  composeFrameOverlay();
   display.displayBufferAsync(refreshMode);
 }
 
 bool GfxRenderer::isRefreshBusy() const { return display.refreshBusy(); }
 
-void GfxRenderer::syncWriteBufferFromActive() const { display.syncWriteBufferFromActive(); }
+void GfxRenderer::syncWriteBufferFromActive() const {
+  // The write framebuffer may hold a prefetched page rather than the visible page.
+  display.syncWriteBufferFromActive();
+}
 
 void GfxRenderer::clearRect(const DisplayRegion& region, const uint8_t color) const {
   uint8_t* frameBuffer = display.getFrameBuffer();
@@ -465,6 +478,10 @@ int GfxRenderer::getScreenWidth() const {
 }
 
 int GfxRenderer::getScreenHeight() const {
+  return std::max(1, getFullScreenHeight() - reservedBottomInset_.load());
+}
+
+int GfxRenderer::getFullScreenHeight() const {
   switch (orientation) {
     case Portrait:
     case PortraitInverted:
@@ -482,9 +499,9 @@ uint8_t* GfxRenderer::getFrameBuffer() const { return display.getFrameBuffer(); 
 
 size_t GfxRenderer::getBufferSize() const { return frameBufferSize; }
 
-void GfxRenderer::copyGrayscaleLsbBuffers() const { display.copyGrayscaleLsbBuffers(display.getFrameBuffer()); }
+void GfxRenderer::copyGrayscaleLsbBuffers() const { composeFrameOverlay(); display.copyGrayscaleLsbBuffers(display.getFrameBuffer()); }
 
-void GfxRenderer::copyGrayscaleMsbBuffers() const { display.copyGrayscaleMsbBuffers(display.getFrameBuffer()); }
+void GfxRenderer::copyGrayscaleMsbBuffers() const { composeFrameOverlay(); display.copyGrayscaleMsbBuffers(display.getFrameBuffer()); }
 
 void GfxRenderer::displayGrayBuffer(const bool quality, const bool trackForRevert) const {
 #ifdef SIMULATOR

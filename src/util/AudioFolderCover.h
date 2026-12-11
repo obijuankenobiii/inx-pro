@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDCardManager.h>
+#include <AudioMetadataFile.h>
 
 #include <string>
 
@@ -20,6 +21,12 @@ inline bool isAudioPath(const std::string& path) {
 /** Returns the folder-level artwork for an audio chapter, if present. */
 inline std::string find(const std::string& audioPath) {
   if (!isAudioPath(audioPath)) return {};
+  std::string extension = audioPath.substr(audioPath.find_last_of('.'));
+  for (char& c : extension) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+  if (extension == ".m4b" || extension == ".m4a") {
+    const auto embedded = AudioMetadataFile::cover(audioPath);
+    if (!embedded.empty()) return embedded;
+  }
   const size_t slash = audioPath.find_last_of('/');
   const std::string directory = slash == std::string::npos ? std::string() : audioPath.substr(0, slash);
   constexpr const char* names[] = {"cover.jpg", "cover.png", "cover.bmp"};

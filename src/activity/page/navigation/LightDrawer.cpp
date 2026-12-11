@@ -281,6 +281,15 @@ void LightDrawer::releaseDrawerFrame() const {
   drawerFrameStored = false;
 }
 
+void LightDrawer::dismiss() const {
+  open = false;
+  sliderDragging = false;
+  sliderDragChanged = false;
+  frameRestorePending = false;
+  sliderRepaintPending = false;
+  releaseDrawerFrame();
+}
+
 bool LightDrawer::restoreStoredFrameForRender() const {
   if (!drawerFrameStored || (!open && !frameRestorePending)) return false;
   if (!drawerRenderer.copyStoredBwToFramebuffer()) {

@@ -99,9 +99,17 @@ void startDeepSleep(HalGPIO& gpio) {
 }
 
 void refreshAfterPowerButton(HalDisplay& display, GfxRenderer& renderer) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The inactive buffer may already hold a prepared EPUB page. Native
+  // refresh uses the displayed 4-bpp frame and must not overwrite that page.
+  (void)renderer;
+#else
   renderer.syncWriteBufferFromActive();
+#endif
 #if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4
   display.displayBuffer(HalDisplay::FULL_REFRESH);
+#elif FREEINK_DEVICE_METALIO_EINK4_PLUS
+  display.displayBuffer(HalDisplay::MANUAL_REFRESH);
 #else
   display.displayBuffer(HalDisplay::HALF_REFRESH);
 #endif

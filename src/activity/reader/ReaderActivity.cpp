@@ -17,7 +17,7 @@
 #include "Mobi.h"
 #include "Pdf.h"
 #include "PdfReaderActivity.h"
-#include "Mp3ReaderActivity.h"
+#include "AudioPlayerActivity.h"
 #include "Txt.h"
 #include "TxtReaderActivity.h"
 #include "Xtc.h"
@@ -267,7 +267,7 @@ void ReaderActivity::onGoToMp3Reader(const std::string& requestedPath) {
   const std::string path = requestedPath.empty() ? currentBookPath : requestedPath;
   currentBookPath = path;
   exitActivity();
-  enterNewActivity(new Mp3ReaderActivity(
+  enterNewActivity(new AudioPlayerActivity(
       renderer, mappedInput, path, [this, path] { onGoBack(path); },
       [this](const std::string& nextPath) { onGoToMp3Reader(nextPath); }));
 }

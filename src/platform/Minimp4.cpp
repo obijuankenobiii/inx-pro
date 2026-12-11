@@ -28,3 +28,8 @@ static void minimp4PsramFree(void* pointer) { heap_caps_free(pointer); }
 #undef realloc
 #undef malloc
 #endif
+
+#ifdef SIMULATOR
+#define MINIMP4_IMPLEMENTATION
+#include <minimp4.h>
+#endif

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Mp3Stream.h>
+#include <Mp4Metadata.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +30,9 @@ class M4aStream final {
   bool open(const std::string& path);
   void close();
   bool seekSeconds(int32_t deltaSeconds);
+  bool seekToMs(uint32_t positionMs);
+  uint32_t positionMs() const;
+  const AudioMetadata& metadata() const { return metadata_; }
   uint32_t durationSeconds() const;
   bool isOpen() const { return open_; }
   const std::string& path() const { return path_; }
@@ -39,7 +43,7 @@ class M4aStream final {
   bool configureDecoder();
   bool ensureFrameBuffer(size_t bytes);
   bool locateMoovAtom(int64_t fileSize);
-  std::string extractEmbeddedCover();
+  std::string extractEmbeddedCover(const mp4_metadata::Cover* cover = nullptr);
   void* allocatePsram(size_t bytes);
   static int readCallback(int64_t offset, void* buffer, size_t size, void* token);
 
@@ -65,4 +69,6 @@ class M4aStream final {
   bool open_ = false;
   std::string path_;
   std::string coverPath_;
+  AudioMetadata metadata_;
+  mp4_metadata::Timing timing_;
 };

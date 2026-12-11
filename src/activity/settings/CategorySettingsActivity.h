@@ -214,7 +214,6 @@ class CategorySettingsActivity final : public ActivityWithSubactivity, public na
 
   static constexpr size_t kGroupCount = static_cast<size_t>(GroupType::THEME) + 1;
   static constexpr int kMainListTopOffset = 30;
-  static constexpr int kEmbeddedListTopExtra = 30 + SettingsListLayout::kPanelTabToListGap;
   static constexpr size_t groupIndex(const GroupType group) { return static_cast<size_t>(group); }
   bool isGroupExpanded(GroupType group) const { return groupExpanded_[groupIndex(group)]; }
 
@@ -293,7 +292,7 @@ class CategorySettingsActivity final : public ActivityWithSubactivity, public na
         embedded(embedded) {
     tabSelectorIndex = 2;
     const int contentTop =
-        navigation::Menu::height + 20 + UiPage::LIST_ITEM_HEIGHT + 10 + kEmbeddedListTopExtra;
+        SettingsListLayout::kPanelListTop;
     const int contentBottom = renderer.getScreenHeight() - navigation::Menu::bottomInset() - 10;
     itemsPerPage = (contentBottom - contentTop) / SettingsListLayout::kRowHeight;
     if (itemsPerPage < 1) itemsPerPage = 1;

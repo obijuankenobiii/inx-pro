@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 
 /**
  * @file GfxRenderer.h
@@ -60,6 +61,11 @@ class GfxRenderer {
   bool darkMode = false;
   bool imageRendering = false;
   bool deferImageDecode = false;
+  std::atomic<int> reservedBottomInset_{0};
+  void (*frameOverlay_)(void*) = nullptr;
+  void* frameOverlayContext_ = nullptr;
+  mutable bool composingOverlay_ = false;
+  void composeFrameOverlay() const;
   uint16_t panelWidth = HalDisplay::DISPLAY_WIDTH;
   uint16_t panelHeight = HalDisplay::DISPLAY_HEIGHT;
   uint16_t panelWidthBytes = HalDisplay::DISPLAY_WIDTH_BYTES;
@@ -118,6 +124,11 @@ class GfxRenderer {
 
   int getScreenWidth() const;
   int getScreenHeight() const;
+  /** Complete logical canvas, including space reserved for a sticky player. */
+  int getFullScreenHeight() const;
+  void setReservedBottomInset(int pixels) { reservedBottomInset_.store(pixels > 0 ? pixels : 0); }
+  int reservedBottomInset() const { return reservedBottomInset_.load(); }
+  void setFrameOverlay(void (*draw)(void*), void* context) { frameOverlay_ = draw; frameOverlayContext_ = context; }
   /** Native (unrotated) panel dimensions, as reported by the display at begin(). */
   uint16_t getPanelWidth() const { return panelWidth; }
   uint16_t getPanelHeight() const { return panelHeight; }

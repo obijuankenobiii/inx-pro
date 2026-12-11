@@ -11,7 +11,7 @@ void LineRender::render(const int x1, const int y1, const int x2, const int y2, 
   int sx2 = x2;
   int sy2 = y2;
   const int maxX = gfx.getScreenWidth() - 1;
-  const int maxY = gfx.getScreenHeight() - 1;
+  const int maxY = gfx.getFullScreenHeight() - 1;
   constexpr int dottedStep = 3;
 
   if (sx1 == sx2) {

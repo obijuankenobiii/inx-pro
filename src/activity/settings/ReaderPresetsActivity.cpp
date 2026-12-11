@@ -33,18 +33,12 @@
 namespace {
 constexpr int kRowValueRightInset = 30;
 constexpr int kNavigationRightInset = 24;
-constexpr int kEmbeddedListTopExtra = 30 + SettingsListLayout::kPanelTabToListGap;
-constexpr int kPresetsOnlyListTopExtra = kEmbeddedListTopExtra - 5;
 constexpr int kPresetVisibleCount = 7;
 constexpr int kPresetListGap = 20;
 constexpr const char* kAddPresetButtonLabel = "New preset +";
 constexpr int kAddPresetRowHeight = UiLayout::LIST_ITEM_HEIGHT + 34 + SettingsListLayout::kMetalioRowExtra;
 constexpr int kAddPresetRowGap = 12;
 constexpr int kAddPresetCaretSize = 30;
-
-int listTopExtra(const bool presetsOnly) {
-  return presetsOnly ? kPresetsOnlyListTopExtra : kEmbeddedListTopExtra;
-}
 
 void drawScrollBar(const GfxRenderer& renderer, const int x, const int y, const int height, const int total,
                    const int visible, const int offset) {
@@ -159,8 +153,7 @@ ReaderPresetsActivity::ReaderPresetsActivity(GfxRenderer& renderer, MappedInputM
 void ReaderPresetsActivity::onEnter() {
   READER_PRESETS.load();
   const int screenH = renderer.getScreenHeight();
-  const int listTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                      listTopExtra(presetsOnly_);
+  const int listTop = SettingsListLayout::kPanelListTop;
   const int contentBottom = screenH - navigation::Menu::bottomInset() - 10;
 
 
@@ -243,8 +236,7 @@ void ReaderPresetsActivity::render() {
   const int screenW = renderer.getScreenWidth();
   renderer.clearScreen(0xFF);
 
-  const int listTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                      listTopExtra(presetsOnly_);
+  const int listTop = SettingsListLayout::kPanelListTop;
   const int presetListTop = presetsOnly_ ? listTop + kAddPresetRowHeight + kAddPresetRowGap : listTop;
   std::vector<int> navigationDividerYs;
 
@@ -462,8 +454,7 @@ void ReaderPresetsActivity::openGenericSelector(std::string title, std::vector<s
   actionSelectorOpen_ = true;
   actionSelectorSel_ =
       selectorOptions_.empty() ? 0 : std::max(0, std::min(currentIndex, static_cast<int>(selectorOptions_.size()) - 1));
-  const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                         listTopExtra(presetsOnly_);
+  const int contentTop = SettingsListLayout::kPanelListTop;
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(selectorOptions_.size()), contentTop);
   const int maxScroll = std::max(0, static_cast<int>(selectorOptions_.size()) - box.rows);
   // PopUp::list clamps its scroll internally. Keep the hit-test's scroll in
@@ -521,8 +512,7 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
   }
 
   if (mappedInput.hasTouch() && (mappedInput.wasTouchSwipeUp() || mappedInput.wasTouchSwipeDown())) {
-    const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                           listTopExtra(presetsOnly_);
+    const int contentTop = SettingsListLayout::kPanelListTop;
     const PopUpBounds box = PopUp::bounds(renderer, optionCount, contentTop);
     const int maxScroll = std::max(0, optionCount - box.rows);
     if (mappedInput.wasTouchSwipeUp()) {
@@ -559,8 +549,7 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int screenW = renderer.getScreenWidth();
       const int screenH = renderer.getScreenHeight();
-      const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                             listTopExtra(presetsOnly_);
+      const int contentTop = SettingsListLayout::kPanelListTop;
       const PopUpBounds box = PopUp::bounds(renderer, optionCount, contentTop);
       const int tapX = static_cast<int>(tapNx * screenW);
       const int tapY = static_cast<int>(tapNy * screenH);
@@ -592,8 +581,7 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
   }
 
   if (mappedInput.wasPressed(readerSettingsItemPrevButton())) {
-      const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                             listTopExtra(presetsOnly_);
+      const int contentTop = SettingsListLayout::kPanelListTop;
     const int visibleRows = PopUp::bounds(renderer, optionCount, contentTop).rows;
     actionSelectorSel_ = (actionSelectorSel_ - 1 + optionCount) % optionCount;
     if (actionSelectorSel_ < actionSelectorScroll_) actionSelectorScroll_ = actionSelectorSel_;
@@ -604,8 +592,7 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
     return;
   }
   if (mappedInput.wasPressed(readerSettingsItemNextButton())) {
-      const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                             listTopExtra(presetsOnly_);
+      const int contentTop = SettingsListLayout::kPanelListTop;
     const int visibleRows = PopUp::bounds(renderer, optionCount, contentTop).rows;
     actionSelectorSel_ = (actionSelectorSel_ + 1) % optionCount;
     if (actionSelectorSel_ < actionSelectorScroll_) actionSelectorScroll_ = actionSelectorSel_;
@@ -620,8 +607,7 @@ void ReaderPresetsActivity::handleActionSelectorInput() {
 void ReaderPresetsActivity::renderActionSelectorOverlay() {
   if (embedded_) updateRequired_ = true;
   const int optionCount = static_cast<int>(selectorOptions_.size());
-  const int contentTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                          listTopExtra(presetsOnly_);
+  const int contentTop = SettingsListLayout::kPanelListTop;
   if (optionCount <= 0) return;
   const PopUpBounds box = PopUp::bounds(renderer, optionCount, contentTop);
   PopUp::background(renderer, box);
@@ -787,8 +773,7 @@ void ReaderPresetsActivity::handleListInput() {
       const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
 
-      const int listTop = SettingsListLayout::kHeaderContentTop + UiPage::LIST_ITEM_HEIGHT + 10 +
-                          listTopExtra(presetsOnly_);
+      const int listTop = SettingsListLayout::kPanelListTop;
       const int presetListTop = presetsOnly_ ? listTop + kAddPresetRowHeight + kAddPresetRowGap : listTop;
       if (presetsOnly_) {
         if (tapY >= listTop && tapY < listTop + kAddPresetRowHeight) {

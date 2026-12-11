@@ -9,3 +9,83 @@ in the development cycle.
 
 More information about PlatformIO Unit Testing:
 - https://docs.platformio.org/en/latest/advanced/unit-testing/index.html
+
+Sleep refresh regression (host, no device needed):
+  python3 test/sleep_refresh/run.py
+  python3 freeink-sdk/libs/display/FreeInkDisplay/test/host/run_epdiy_handoff.py
+
+Checks Metalio HQ sleep with one preliminary cleanup, a staged bitmap base,
+and no repeated full-screen HQ waveform at power-down.
+
+Metalio manual refresh with text AA (host):
+  python3 test/metalio_manual_refresh/run.py
+  python3 freeink-sdk/libs/display/FreeInkDisplay/test/host/run_pro.py
+
+Checks retained native AA refresh, its unknown-state fallback, and dual-buffer
+ownership across AA, manual refresh, same-page AA redraw, and the next page.
+The EPDiy handoff suite verifies that the retained 4-bit levels survive the
+manual cleanup before normal fast GL page updates resume.
+The global button path must leave the inactive prepared page untouched;
+copying the active page into that buffer makes the next turn repeat old text.
+
+EEGO A4 image watchdog regression (host):
+  python3 test/eego_image_watchdog/run.py
+
+Runs the production JPEG draw callback and combined-cache capture against a
+simulated idle task at 100 Hz and 1000 Hz ticks. It verifies bounded idle
+service during sustained work, unchanged pixel buffers, timer rollover, and
+no scheduling calls on the Metalio configuration.
+
+Metalio Bluetooth audio (vendor UART protocol and real SDK audio ownership):
+
+    python3 test/metalio_bluetooth_audio/run.py
+
+Checks vendor local-mode-first startup, native UART configuration, the captured
+V1.00 retry transcript, delayed acknowledgement, fragmented/overlong UART lines, bounded and
+deduplicated discovery, confirmed connection before saving, timeouts, stored
+device validation and reconnection, local-speaker isolation, and repeated I2S
+start/stop without resetting Bluetooth mode or closing its UART. Runs with ASan
+and UBSan. Metalio V1.00 hardware confirmed mode-1/mode-2 startup, discovery,
+and an AirPods connection (CONNECT SUCCESS). Audible playback remains unverified.
+
+Audiobook automatic output tests are included in the Bluetooth audio suite.
+They cover a confirmed peer with no mode reset, Bluetooth disabled, Bluetooth
+enabled without a peer, local-mode acknowledgement before amplifier enable,
+simulated music-link loss while I2S remains owned, decoder readiness gating,
+and returning to discovery after speaker fallback. MP3/M4A/M4B share this route
+through Mp3ReaderActivity and AudioManager. Hardware link-loss reports and
+audible output still require validation on the connected module.
+
+M4B embedded metadata and chapter navigation:
+
+    python3 test/m4b_metadata/run.py
+    python3 test/m4b_metadata/test_reader.py
+
+Optionally set M4B_SAMPLE to the Project Hail Mary sample path to compare all 30
+chapter titles/timestamps against ffprobe and verify title, author, narrator,
+publisher, and the 59,965-byte JPEG. The file stays outside the repository.
+Tests compile the production MP4 parser, chapter selection, and timestamp seek
+methods with ASan/UBSan, including malformed atom bounds and MP3 transitions.
+
+Actual SDL M4B smoke test (requires SDL2, Pillow and a desktop session):
+
+    pio run -e simulator
+    python3 test/m4b_metadata/simulator_smoke.py /path/to/Project\ Hail\ Mary.m4b
+
+Uses the original container and AAC decoder with MP4D_TIMESTAMPS_SUPPORTED=0,
+matching Metalio's memory configuration. Captures library/player covers, chapter
+selection, metadata, and chapters 026-030. Checks a real seek to 2224936 ms, no
+folder toc.bin, valid 500x500 embedded JPEG, and Back returning to playback.
+Screenshots and live logs are saved to /tmp/inx-m4b-sim-artifacts by default.
+
+Audiobook chapter controls and playback speed:
+
+    python3 test/audiobook_controls/run.py
+    python3 test/m4b_metadata/test_reader.py
+    pio run -e simulator
+    python3 test/audiobook_controls/simulator_smoke.py /path/to/Project\ Hail\ Mary.m4b
+
+The PCM suite runs AudioManager's real resampler/I2S write path at 0.5-3.0x,
+checks exact output-frame counts and changing speed during a stream. The SDL
+suite taps the real chapter and speed controls and captures the author/chapter
+row and speed indicator. Speed changes the sample playback rate, including pitch.

@@ -11,6 +11,7 @@
  */
 
 #pragma once
+#include <atomic>
 
 #include <Xtc.h>
 #include <freertos/FreeRTOS.h>
@@ -23,6 +24,7 @@
 class XtcReaderActivity final : public ActivityWithSubactivity {
   std::shared_ptr<Xtc> xtc;
   TaskHandle_t displayTaskHandle = nullptr;
+  std::atomic<bool> overlaySuspended_{false};
   SemaphoreHandle_t renderingMutex = nullptr;
   uint32_t currentPage = 0;
   int pagesUntilFullRefresh = 0;
@@ -65,6 +67,13 @@ class XtcReaderActivity final : public ActivityWithSubactivity {
         onGoBack(onGoBack),
         onGoToHome(onGoToHome) {}
   void onEnter() override;
+  bool redrawAfterOverlay() override {
+    if (subActivity) return subActivity->redrawAfterOverlay();
+    updateRequired = true;
+    return true;
+  }
+  void suspendForOverlay(bool paused) override;
+  bool withStableFrame(const std::function<void()>& draw) override;
   void onExit() override;
   void loop() override;
 };

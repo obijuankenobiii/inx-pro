@@ -270,7 +270,8 @@ bool MappedInputManager::wasTouchTapInScreen(const GfxRenderer& renderer, float&
     constexpr float kBottomBandNy = 0.97f;
     constexpr unsigned long kMinPhantomHoldMs = 600;
     const unsigned long heldMs = gpio.lastTouchHeldMs();
-    if (ny >= kBottomBandNy && heldMs >= kMinPhantomHoldMs) {
+    const float fullNy = ny * renderer.getScreenHeight() / renderer.getFullScreenHeight();
+    if (fullNy >= kBottomBandNy && heldMs >= kMinPhantomHoldMs) {
       INX_SERIAL.printf("[TOUCH] tap ignored: bottom-edge swipe tail ny=%.3f held=%lums\n", ny, heldMs);
       return false;
     }
@@ -343,11 +344,15 @@ void MappedInputManager::mapNativeTouchToScreen(const GfxRenderer& renderer, con
   inx::touch::nativeToScreen(renderer.getOrientation(), nativeNx, nativeNy, nx, ny);
   nx = std::max(0.0f, std::min(1.0f, nx));
   ny = std::max(0.0f, std::min(1.0f, ny));
+  // Touch is normalized against the physical screen; page layouts exclude
+  // the sticky audio strip. Keep taps above it at their actual pixel position.
+  ny *= static_cast<float>(renderer.getFullScreenHeight()) / renderer.getScreenHeight();
 }
 
 void MappedInputManager::mapScreenTouchToNative(const GfxRenderer& renderer, const float screenNx,
                                                 const float screenNy, float& nx, float& ny) const {
-  inx::touch::screenToNative(renderer.getOrientation(), screenNx, screenNy, nx, ny);
+  const float fullNy = screenNy * renderer.getScreenHeight() / renderer.getFullScreenHeight();
+  inx::touch::screenToNative(renderer.getOrientation(), screenNx, fullNy, nx, ny);
   nx = std::max(0.0f, std::min(1.0f, nx));
   ny = std::max(0.0f, std::min(1.0f, ny));
 }

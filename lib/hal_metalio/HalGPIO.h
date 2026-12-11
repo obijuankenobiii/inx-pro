@@ -39,6 +39,10 @@ class HalGPIO {
   unsigned long lastTouchHeldMs() const;
   /** One-shot release edge for Metalio's bezel HOME/AI key. */
   bool wasHomeKeyTapped() const;
+  /** Rightmost capacitive bezel key only; excludes the side volume-down key. */
+  bool isFrontRightPressed() const;
+  bool isVolumeUpPressed() const;
+  bool isVolumeDownPressed() const;
 
   enum class TouchSwipe : uint8_t { None, Up, Down, Left, Right };
   TouchSwipe touchSwipe() const { return touchSwipeDirection; }

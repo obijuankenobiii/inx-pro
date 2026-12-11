@@ -435,6 +435,8 @@ For dashboard-only testing:
 CROSSPOINT_SIM_SD=./fs_ pio run -e simulator_web -t run_simulator
 ```
 
+For repeatable reader checks, `CROSSPOINT_SIM_OPEN_BOOK=/books/example.m4b` opens a file after boot. The simulator uses the real MP4 parser and AAC decoder; audio advances without a hardware speaker. `CROSSPOINT_SIM_OPEN_LIBRARY=/books` builds a missing library index and opens the thumbnail view. These options apply only to native simulator builds.
+
 The simulator stores its SD-card data in the folder passed through `CROSSPOINT_SIM_SD`. The firmware web server is exposed at `http://127.0.0.1:8080/` when the simulated device starts a hotspot or local network server.
 
 On macOS, SDL2 is required:

@@ -39,7 +39,8 @@ constexpr int kTabStripTop = navigation::Menu::topPadding + navigation::Menu::ic
 constexpr int kPanelTabHeight = Button::height + 25;
 constexpr int kHeaderContentTop = kTabStripTop + (kPanelTabHeight - kRowHeight) / 2;
 constexpr int kPageContentTop = kTabStripTop;
-constexpr int kPanelTabToListGap = 10;
+// Rows begin at the tab divider; their own line height supplies text spacing.
+constexpr int kPanelListTop = kTabStripTop + kPanelTabHeight + 5;
 
 inline int tabTextTop(const GfxRenderer& renderer) {
   const int font = systemFontId();

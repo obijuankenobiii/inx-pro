@@ -12,6 +12,9 @@ class M4bClass final : public AudioClass {
   bool open(const std::string& path) override;
   void close() override;
   bool seekSeconds(int32_t deltaSeconds) override;
+  bool seekToMs(uint32_t positionMs) override { return stream_.seekToMs(positionMs); }
+  uint32_t positionMs() const override { return stream_.positionMs(); }
+  const AudioMetadata* metadata() const override { return &stream_.metadata(); }
   uint32_t durationSeconds() const override;
   bool isOpen() const override;
   const std::string& path() const override;

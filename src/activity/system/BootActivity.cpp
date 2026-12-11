@@ -1,3 +1,7 @@
+#include <cstdlib>
+#ifdef SIMULATOR
+#include "util/LibraryIndex.h"
+#endif
 /**
  * @file BootActivity.cpp
  * @brief Definitions for BootActivity.
@@ -29,6 +33,9 @@
 #endif
 
 extern void onGoToHome();
+#ifdef SIMULATOR
+extern void onGoToLibrary(const std::string& path);
+#endif
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller);
 extern bool sdCardAvailable;
 extern HalDisplay display;
@@ -87,6 +94,33 @@ void BootActivity::onEnter() {
  */
 void BootActivity::loop() {
   if (bootComplete) {
+#ifdef SIMULATOR
+    if (const char* directory = std::getenv("CROSSPOINT_SIM_OPEN_LIBRARY"); directory && *directory) {
+      if (!LibraryIndex::hasIndex()) LibraryIndex::indexAll([](int, int, const char*) {});
+      SETTINGS.useLibraryIndex = 1;
+      SETTINGS.libraryMode = SystemSetting::LIBRARY_THUMBNAIL;
+      onGoToLibrary(directory);
+      return;
+    }
+    if (const char* path = std::getenv("CROSSPOINT_SIM_OPEN_BOOK"); path && *path) {
+      // Deterministic audiobook power/light settings for native UI regression runs.
+      if (const char* dark = std::getenv("CROSSPOINT_SIM_AUDIO_DARK")) {
+        SETTINGS.darkMode = std::atoi(dark) != 0;
+        renderer.setDarkMode(SETTINGS.darkMode != 0);
+      }
+      if (const char* action = std::getenv("CROSSPOINT_SIM_AUDIO_POWER_ACTION"))
+        READER_SETTINGS.btnPowerShortAction = std::atoi(action);
+      if (const char* action = std::getenv("CROSSPOINT_SIM_AUDIO_GLOBAL_POWER_ACTION"))
+        SETTINGS.shortPwrBtn = std::atoi(action);
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
+      if (const char* brightness = std::getenv("CROSSPOINT_SIM_AUDIO_LIGHT"))
+        frontlight.setBrightness(std::atoi(brightness));
+#endif
+      openReaderFromCallback(path, [] { onGoToHome(); });
+      return;
+    }
+#endif
     // Never auto-resume MP3 playback at boot: it temporarily claims the
     // shared ESP32-S3 USB PHY and would hide the flashing port.
     if (SETTINGS.bootSetting == SystemSetting::RECENT_PAGE && !APP_STATE.lastRead.empty() &&

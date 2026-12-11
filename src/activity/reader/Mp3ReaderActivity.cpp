@@ -5,18 +5,29 @@
 #include <HalDisplay.h>
 #include <GfxRenderer.h>
 #include <ImageRender.h>
+#include <PlaybackSpeed.h>
 #include <SDCardManager.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cctype>
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <sstream>
+#include <cstdlib>
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+#include <esp_heap_caps.h>
+#endif
 
+#include "activity/page/SubPage.h"
 #include "system/Fonts.h"
+#include "system/MetalioBluetoothAudio.h"
 #include "system/MappedInputManager.h"
 #include "system/ScreenComponents.h"
 #include "system/CrashLog.h"
+#include "system/Frontlight.h"
+#include "state/ReaderSetting.h"
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include "activity/page/navigation/LightDrawer.h"
 #endif
@@ -93,6 +104,13 @@ std::string audioBaseName(const std::string& path) {
   return separator == std::string::npos ? path : path.substr(separator + 1);
 }
 
+bool isMp3Path(const std::string& path) {
+  if (path.size() < 4) return false;
+  std::string extension = path.substr(path.size() - 4);
+  for (char& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return extension == ".mp3";
+}
+
 std::string audioTocPath(const std::string& path) {
   const std::string directory = audioDirectory(path);
   return directory == "/" ? "/toc.bin" : directory + "/toc.bin";
@@ -149,9 +167,7 @@ void formatPlaybackTime(char* buffer, const size_t bufferSize, const uint32_t ti
 }
 
 BitmapRender::RoundedOutside audioCoverRoundedOutside() {
-  if (SETTINGS.bitmapRoundedCorners == 2) return BitmapRender::RoundedOutside::SubtlePaperOutside;
-  if (SETTINGS.bitmapRoundedCorners != 0) return BitmapRender::RoundedOutside::PaperOutside;
-  return BitmapRender::RoundedOutside::None;
+  return BitmapRender::RoundedOutside::SubtlePaperOutside;
 }
 
 void drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs, const uint32_t durationMs,
@@ -162,11 +178,27 @@ void drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs
   const float sy = static_cast<float>(height) / 398.0f;
   const auto x = [&](const int value) { return static_cast<int>(value * sx + 0.5f); };
   const auto y = [&](const int value) { return static_cast<int>(value * sy + 0.5f); };
-  const int progressLeft = x(17);
-  const int progressRight = x(223);
-  const int progressY = y(289);
+  const int progressLeft = x(12);
+  const int progressRight = x(228);
+  constexpr int progressOffset = 40;
+  const int progressY = y(289) + progressOffset;
+  const int markerRadius = x(6);
+  const int timerTop = y(295) + progressOffset;
+  const int smallFont = systemFontIdForPointSize(static_cast<int>(3.5f * sx));
   if (clearRow) {
-    renderer.rectangle.fill(x(12), y(279), x(216), y(34), static_cast<int>(GfxRenderer::FillTone::Paper));
+    // Clear every possible timer glyph, excluding blank font descent space
+    // so the lowered timer's erase rectangle stays above the play button.
+    const int lineHeight = renderer.text.getLineHeight(smallFont);
+    int timerHeight = 0;
+    for (const char digit : std::string("0123456789:-")) {
+      timerHeight = std::max(timerHeight, lineHeight - renderer.text.getGlyphBottomInset(smallFont, digit));
+    }
+    const int clearTop = progressY - markerRadius - y(1);
+    const int clearBottom = timerTop + timerHeight + y(1);
+    const int clearLeft = progressLeft - markerRadius - x(1);
+    const int clearRight = progressRight + markerRadius + x(1);
+    renderer.rectangle.fill(clearLeft, clearTop, clearRight - clearLeft, clearBottom - clearTop,
+                            static_cast<int>(GfxRenderer::FillTone::Paper));
   }
 
   const uint32_t boundedPosition = durationMs == 0 ? 0 : std::min(positionMs, durationMs);
@@ -176,31 +208,32 @@ void drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs
                                                             (static_cast<uint64_t>(boundedPosition) * 1000ULL /
                                                              durationMs) /
                                                             1000ULL);
-  constexpr int activeTrackHeight = 8;
-  constexpr int inactiveTrackHeight = 4;
+  const int activeTrackHeight = std::max(1, y(6));
+  const int inactiveTrackHeight = std::max(1, y(3));
   if (markerX > progressLeft) {
-    renderer.rectangle.fill(progressLeft, progressY - y(activeTrackHeight) / 2, markerX - progressLeft,
-                            y(activeTrackHeight), static_cast<int>(GfxRenderer::FillTone::Ink), true);
+    renderer.rectangle.fill(progressLeft, progressY - activeTrackHeight / 2, markerX - progressLeft,
+                            activeTrackHeight, static_cast<int>(GfxRenderer::FillTone::Ink), true);
   }
   if (markerX < progressRight) {
-    renderer.rectangle.fill(markerX, progressY - y(inactiveTrackHeight) / 2, progressRight - markerX,
-                            y(inactiveTrackHeight), static_cast<int>(GfxRenderer::FillTone::Gray), true);
+    renderer.rectangle.fill(markerX, progressY - inactiveTrackHeight / 2, progressRight - markerX,
+                            inactiveTrackHeight, static_cast<int>(GfxRenderer::FillTone::Gray), true);
   }
-  renderer.circle.render(markerX, progressY, x(6), true);
-  renderer.circle.render(markerX, progressY, x(4), false);
+  const int markerBorder = std::max(1, x(1) / 2);
+  renderer.circle.render(markerX, progressY, markerRadius, true);
+  renderer.circle.render(markerX, progressY, markerRadius - markerBorder, false);
 
   char currentText[16] = "0:00";
   formatPlaybackTime(currentText, sizeof(currentText), boundedPosition, false);
   char totalText[16] = "--:--";
   if (durationMs > 0) formatPlaybackTime(totalText, sizeof(totalText), durationMs, true);
-  const int smallFont = systemFontIdForPointSize(static_cast<int>(7 * sx));
-  renderer.text.renderGray(smallFont, x(20), y(298), currentText);
-  renderer.text.renderGray(smallFont, width - x(20) - renderer.text.getWidth(smallFont, totalText), y(298), totalText);
+  renderer.text.renderGray(smallFont, progressLeft, timerTop, currentText);
+  renderer.text.renderGray(smallFont, progressRight - renderer.text.getWidth(smallFont, totalText), timerTop, totalText);
 }
 
 }  // namespace
 
 void Mp3ReaderActivity::renderMessage(const char* message, const bool loading) {
+  if (background_) return;
   renderer.clearScreen();
   const int centerX = renderer.getScreenWidth() / 2;
   const int centerY = renderer.getScreenHeight() / 2;
@@ -251,6 +284,7 @@ bool Mp3ReaderActivity::loadProgress(uint32_t& positionMs) const {
 
 void Mp3ReaderActivity::saveProgress() const {
   if (path_.empty() || durationMs_ == 0) return;
+  saveChapterProgress();
   const std::string directory = audioProgressDirectory(path_);
   const std::string progressPath = audioProgressPath(path_);
   const std::string temporaryPath = progressPath + ".part";
@@ -283,6 +317,88 @@ void Mp3ReaderActivity::saveProgress() const {
                     static_cast<unsigned long>(record.positionMs), static_cast<unsigned long>(record.durationMs),
                     progressPath.c_str());
 #endif
+}
+
+// Chapter offsets are independent of the book's last position. Only decoded
+// playback advances them: seeking across chapters never completes skipped rows.
+uint32_t Mp3ReaderActivity::chapterDuration(const int index) const {
+  if (index < 0 || index >= static_cast<int>(tocEntries_.size())) return 0;
+  const uint32_t end = index + 1 < static_cast<int>(tocEntries_.size()) ? tocEntries_[index + 1].startMs : durationMs_;
+  return end > tocEntries_[index].startMs ? end - tocEntries_[index].startMs : 0;
+}
+
+uint32_t Mp3ReaderActivity::chapterResumePosition(const int index) const {
+  std::lock_guard<std::mutex> lock(chapterProgressMutex_);
+  const uint32_t length = chapterDuration(index);
+  const uint32_t offset = index < static_cast<int>(chapterProgress_.size()) ? chapterProgress_[index].resumeMs : 0;
+  // Completed chapters restart when explicitly selected.
+  return tocEntries_[index].startMs + (offset < length ? offset : 0);
+}
+
+uint32_t Mp3ReaderActivity::chapterPercent(const int index) const {
+  std::lock_guard<std::mutex> lock(chapterProgressMutex_);
+  const uint32_t length = chapterDuration(index);
+  if (!length || index < 0 || index >= static_cast<int>(chapterProgress_.size())) return 0;
+  return std::min<uint32_t>(100, static_cast<uint64_t>(chapterProgress_[index].playedMs) * 100 / length);
+}
+
+void Mp3ReaderActivity::recordChapterPlayback(const uint32_t fromMs, const uint32_t toMs) {
+  if (!embeddedToc_ || toMs <= fromMs) return;
+  std::lock_guard<std::mutex> lock(chapterProgressMutex_);
+  for (size_t i = 0; i < chapterProgress_.size(); ++i) {
+    auto& progress = chapterProgress_[i];
+    const uint32_t end = progress.startMs + chapterDuration(i);
+    if (fromMs >= end || toMs <= progress.startMs) continue;
+    progress.resumeMs = std::min(toMs, end) - progress.startMs;
+    progress.playedMs = std::max(progress.playedMs, progress.resumeMs);
+  }
+}
+
+void Mp3ReaderActivity::loadChapterProgress() {
+  chapterProgress_.clear();
+  if (!embeddedToc_) return;
+  for (const auto& entry : tocEntries_) chapterProgress_.push_back({entry.startMs, 0, 0});
+  const std::string path = audioProgressDirectory(path_) + "/chapters.bin";
+  SdIoMutex::Lock lock;
+  FsFile file;
+  if (!SdMan.openFileForRead("AUDIOCHAPTER", path.c_str(), file)) return;
+  uint32_t header[4] = {};
+  bool valid = file.read(header, sizeof(header)) == sizeof(header) && header[0] == 0x43505541 &&
+               header[1] == 1 && header[2] == durationMs_ && header[3] == chapterProgress_.size();
+  auto saved = chapterProgress_;
+  for (size_t i = 0; valid && i < saved.size(); ++i) {
+    auto& progress = saved[i];
+    valid = file.read(&progress, sizeof(progress)) == sizeof(progress) &&
+            progress.startMs == tocEntries_[i].startMs && progress.resumeMs <= chapterDuration(i) &&
+            progress.playedMs <= chapterDuration(i) && progress.resumeMs <= progress.playedMs;
+  }
+  file.close();
+  if (valid) chapterProgress_ = std::move(saved);
+}
+
+void Mp3ReaderActivity::saveChapterProgress() const {
+  if (!embeddedToc_ || tocEntries_.empty()) return;
+  std::vector<ChapterProgress> snapshot;
+  {
+    std::lock_guard<std::mutex> lock(chapterProgressMutex_);
+    snapshot = chapterProgress_;
+  }
+  const std::string directory = audioProgressDirectory(path_);
+  const std::string path = directory + "/chapters.bin";
+  const std::string temporary = path + ".part";
+  const uint32_t header[] = {0x43505541, 1, durationMs_, static_cast<uint32_t>(snapshot.size())};
+  SdIoMutex::Lock lock;
+  if (!SdMan.exists("/.metadata/audio")) SdMan.mkdir("/.metadata/audio");
+  if (!SdMan.exists(directory.c_str())) SdMan.mkdir(directory.c_str());
+  SdMan.remove(temporary.c_str());
+  FsFile file;
+  if (!SdMan.openFileForWrite("AUDIOCHAPTER", temporary.c_str(), file)) return;
+  bool written = file.write(header, sizeof(header)) == sizeof(header);
+  for (const auto& progress : snapshot)
+    written = written && file.write(&progress, sizeof(progress)) == sizeof(progress);
+  file.close();
+  if (written) SdMan.remove(path.c_str());
+  if (!written || !SdMan.rename(temporary.c_str(), path.c_str())) SdMan.remove(temporary.c_str());
 }
 
 bool Mp3ReaderActivity::loadContinuousPlayback() const {
@@ -319,6 +435,14 @@ void Mp3ReaderActivity::saveContinuousPlayback() const {
 
 void Mp3ReaderActivity::loadOrBuildToc() {
   tocEntries_.clear();
+  embeddedToc_ = audio_ && audio_->metadata();
+  if (embeddedToc_) {
+    for (const auto& chapter : audio_->metadata()->chapters) {
+      if (durationMs_ && chapter.startMs >= durationMs_) continue;
+      tocEntries_.push_back({path_, chapter.title, 0, chapter.startMs});
+    }
+    return; // Container chapters never read or generate a folder toc.bin.
+  }
   const std::string directory = audioDirectory(path_);
   const std::string tocPath = audioTocPath(path_);
 
@@ -342,7 +466,7 @@ void Mp3ReaderActivity::loadOrBuildToc() {
       std::string name(nameLength, '\0');
       valid = tocFile.read(name.data(), nameLength) == nameLength;
       const std::string fullPath = audioPathInDirectory(directory, name);
-      valid = valid && name.rfind("._", 0) != 0 && AudioFolderCover::isAudioPath(fullPath) &&
+      valid = valid && name.rfind("._", 0) != 0 && isMp3Path(fullPath) &&
               SdMan.exists(fullPath.c_str());
       if (valid) tocEntries_.push_back({fullPath, name, sizeBytes});
     }
@@ -361,7 +485,7 @@ void Mp3ReaderActivity::loadOrBuildToc() {
         const std::string name = audioBaseName(rawName);
         if (name.rfind("._", 0) == 0) continue;
         const std::string fullPath = audioPathInDirectory(directory, name);
-        if (!AudioFolderCover::isAudioPath(fullPath)) continue;
+        if (!isMp3Path(fullPath)) continue;
         tocEntries_.push_back({fullPath, name, static_cast<uint32_t>(entry.size())});
       }
       directoryFile.close();
@@ -409,7 +533,226 @@ void Mp3ReaderActivity::failAndReturn(const char* message) {
   if (onGoBack_) onGoBack_();
 }
 
+void Mp3ReaderActivity::restoreSoftLockLight() {
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
+  frontlight.setBrightness(savedFrontlight_);
+  INX_SERIAL.printf("[AUDIO][LOCK] light=%u\n", frontlight.brightness());
+#endif
+}
+
+void Mp3ReaderActivity::applySoftLock(const bool locked) {
+  tocDrawerVisible_ = false;
+  metadataVisible_ = false;
+  volumePopupVisible_ = false;
+  volumePopupUntilMs_ = 0;
+  mappedInput.discardPendingTouchTap();
+  mappedInput.discardPendingSwipe();
+  mappedInput.discardPendingButtonEdges();
+  mappedInput.ignoreCurrentTouch();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  navigation::globalLightDrawer(renderer).dismiss();
+  frontRightHeld_ = gpio.isFrontRightPressed();
+  lockedVolumeUpHeld_ = gpio.isVolumeUpPressed();
+  lockedVolumeDownHeld_ = gpio.isVolumeDownPressed();
+#endif
+  if (locked) {
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
+    savedFrontlight_ = frontlight.brightness();
+    frontlight.off();
+    INX_SERIAL.printf("[AUDIO][LOCK] light=%u\n", frontlight.brightness());
+#endif
+    saveProgress();
+    INX_SERIAL.printf("[AUDIO][LOCK] entered position_ms=%lu saved_light=%u\n",
+                      static_cast<unsigned long>(playbackPositionMs_.load()), savedFrontlight_);
+    renderSoftLockScreen();
+  } else {
+    restoreSoftLockLight();
+    if (softLockCoverStored_) renderer.freeBwBufferChunks();
+    softLockCoverStored_ = false;
+    INX_SERIAL.printf("[AUDIO][LOCK] unlocked position_ms=%lu restored_light=%u\n",
+                      static_cast<unsigned long>(playbackPositionMs_.load()), savedFrontlight_);
+    renderPlaybackScreen();
+  }
+}
+
+bool Mp3ReaderActivity::handlePowerButton() {
+  const bool hasShortAction = READER_SETTINGS.btnPowerShortAction != SystemSetting::BTN_ACTION_NONE ||
+                             SETTINGS.shortPwrBtn == SystemSetting::PAGE_REFRESH;
+  const auto event = softLock_.update(mappedInput.isPressed(MappedInputManager::Button::Power),
+                                     mappedInput.wasPhysicalPressed(MappedInputManager::Button::Power),
+                                     mappedInput.wasReleased(MappedInputManager::Button::Power),
+                                     millis(), mappedInput.getHeldTime(), hasShortAction);
+  switch (event) {
+    case AudioSoftLock::Event::Lock: applySoftLock(true); return true;
+    case AudioSoftLock::Event::Unlock: applySoftLock(false); return true;
+    case AudioSoftLock::Event::ShortAction: dispatchPowerShortAction(); return true;
+    default: return false;
+  }
+}
+
+void Mp3ReaderActivity::dispatchPowerShortAction() {
+  const uint8_t action = READER_SETTINGS.btnPowerShortAction == SystemSetting::BTN_ACTION_NONE &&
+                         SETTINGS.shortPwrBtn == SystemSetting::PAGE_REFRESH
+                             ? SystemSetting::BTN_ACTION_PAGE_REFRESH : READER_SETTINGS.btnPowerShortAction;
+  INX_SERIAL.printf("[AUDIO][POWER] short_action=%u\n", action);
+  switch (action) {
+    case SystemSetting::BTN_ACTION_PAGE_NEXT:
+    case SystemSetting::BTN_ACTION_CHAPTER_SKIP_NEXT: skipChapter(1); break;
+    case SystemSetting::BTN_ACTION_PAGE_PREVIOUS:
+    case SystemSetting::BTN_ACTION_CHAPTER_SKIP_PREVIOUS: skipChapter(-1); break;
+    case SystemSetting::BTN_ACTION_TABLE_OF_CONTENTS:
+      tocDrawerVisible_ = true;
+      tocScroll_ = embeddedToc_ ? std::max(0, currentEmbeddedChapter()) : 0;
+      renderTocDrawer();
+      break;
+    case SystemSetting::BTN_ACTION_PAGE_REFRESH:
+      renderer.syncWriteBufferFromActive();
+      renderer.displayBuffer(HalDisplay::MANUAL_REFRESH);
+      break;
+    case SystemSetting::BTN_ACTION_TOGGLE_LIGHT:
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
+      frontlight_ui::toggle();
+      frontlight_ui::persist();
+#endif
+      break;
+    case SystemSetting::BTN_ACTION_EXIT: if (onGoBack_) onGoBack_(); break;
+    default: break;
+  }
+}
+
+void Mp3ReaderActivity::pollLockedVolume() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Bezel PREV/NEXT share logical Up/Down with the rocker. Only the TCA9555
+  // physical volume pins may change playback volume while locked.
+  const bool up = gpio.isVolumeUpPressed();
+  const bool down = gpio.isVolumeDownPressed();
+  if (up && !lockedVolumeUpHeld_) adjustVolume(5);
+  if (down && !lockedVolumeDownHeld_) adjustVolume(-5);
+  lockedVolumeUpHeld_ = up;
+  lockedVolumeDownHeld_ = down;
+#else
+  if (mappedInput.wasPhysicalPressed(MappedInputManager::Button::Up)) adjustVolume(5);
+  if (mappedInput.wasPhysicalPressed(MappedInputManager::Button::Down)) adjustVolume(-5);
+#endif
+}
+
+void Mp3ReaderActivity::renderSoftLockScreen() {
+  renderer.clearScreen();
+  if (!coverPath_.empty()) {
+    ImageRender::Options options;
+    options.cropToFill = true;
+    options.roundedOutside = BitmapRender::RoundedOutside::None;
+    options.useDisplayCache = true;
+    options.asyncDisplayCache = false;
+    ImageRender::create(renderer, coverPath_).render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options);
+  }
+  renderer.freeBwBufferChunks();
+  softLockCoverStored_ = renderer.storeBwBuffer();
+  renderSoftLockControls();
+}
+
+void Mp3ReaderActivity::renderSoftLockControls() {
+  if (softLockCoverStored_) renderer.copyStoredBwToFramebuffer();
+  const bool wasImageRendering = renderer.isImageRendering();
+  renderer.setImageRendering(true);
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight();
+  const auto x = [width](int n) { return (n * width + 120) / 240; };
+  const auto y = [height](int n) { return (n * height + 199) / 398; };
+  const int panelX = x(17), panelY = y(267), panelW = x(211), panelH = y(74);
+  const int radius = x(12);
+  // White dither leaves the cover visible through the rounded card, like the
+  // TOC overlay. Clip every corner instead of whitening the surrounding art.
+  constexpr bool paper = false;
+  for (int py = panelY; py < panelY + panelH; ++py) {
+    for (int px = panelX; px < panelX + panelW; ++px) {
+      const int dx = px < panelX + radius ? panelX + radius - px :
+                     px >= panelX + panelW - radius ? px - (panelX + panelW - radius - 1) : 0;
+      const int dy = py < panelY + radius ? panelY + radius - py :
+                     py >= panelY + panelH - radius ? py - (panelY + panelH - radius - 1) : 0;
+      if (dx && dy && dx * dx + dy * dy > radius * radius) continue;
+      if ((px & 1) != 0 || (py & 1) != 0) renderer.drawPixel(px, py, paper);
+    }
+  }
+  renderer.rectangle.render(panelX, panelY, panelW, panelH, false, true);
+  const float scale = width / 240.0f;
+  const auto font = [scale](const float size) {
+    int points = static_cast<int>(size * scale);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // Keep this compact card proportional to the reference rather than
+    // applying the larger general-purpose Metalio menu text sizes.
+    if (points < 20) points = std::max(1, points - 4);
+#endif
+    return systemFontIdForPointSize(points);
+  };
+  const int titleFont = font(4);
+  const int authorFont = font(3.5f);
+  const int detailFont = font(3.5f);
+  const int centerX = panelX + panelW / 2;
+  const auto centered = [&](const int fontId, const int top, const std::string& text, const bool gray) {
+    const std::string label = renderer.text.truncateUntranslated(fontId, text.c_str(), panelW - x(16));
+    const int left = centerX - renderer.text.getWidth(fontId, label.c_str()) / 2;
+    if (gray) renderer.text.renderGrayUntranslated(fontId, left, top, label.c_str());
+    else renderer.text.renderUntranslated(fontId, left, top, label.c_str());
+  };
+  const auto* metadata = audio_ ? audio_->metadata() : nullptr;
+  centered(titleFont, y(272), metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(path_), false);
+  centered(authorFont, y(282), metadata ? metadata->artist : std::string(), true);
+
+  const uint32_t position = std::min(playbackPositionMs_.load(), durationMs_);
+  const int trackLeft = x(36), trackRight = x(208), trackY = y(296);
+  const int marker = durationMs_ ? trackLeft + uint64_t(trackRight - trackLeft) * position / durationMs_ : trackLeft;
+  renderer.rectangle.fill(trackLeft, trackY - y(1), trackRight - trackLeft, std::max(1, y(2)),
+                          static_cast<int>(GfxRenderer::FillTone::Gray), true);
+  if (marker > trackLeft) renderer.rectangle.fill(trackLeft, trackY - y(1), marker - trackLeft, std::max(1, y(2)),
+                                                 static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  char elapsed[24], remaining[24];
+  formatPlaybackTime(elapsed, sizeof(elapsed), position, false);
+  formatPlaybackTime(remaining, sizeof(remaining), durationMs_ - position, true);
+  renderer.text.renderGrayUntranslated(detailFont, x(27), y(299), elapsed);
+  renderer.text.renderGrayUntranslated(detailFont, x(218) - renderer.text.getWidth(detailFont, remaining), y(299), remaining);
+
+  const int controlsY = y(313);
+  // The reference uses three plain transport symbols, without circular
+  // backplates or the additional ten-second controls from the main player.
+  const auto triangle = [&](const int cx, const bool forward) {
+    const int direction = forward ? 1 : -1;
+    const int px[] = {cx - direction * x(4), cx - direction * x(4), cx + direction * x(4)};
+    const int py[] = {controlsY - y(5), controlsY + y(5), controlsY};
+    renderer.polygon.render(px, py, 3, true, true);
+  };
+  triangle(x(82) - x(3), false);
+  triangle(x(82) + x(3), false);
+  if (paused_.load()) {
+    triangle(centerX, true);
+  } else {
+    renderer.rectangle.fill(centerX - x(4), controlsY - y(5), x(3), y(10), true);
+    renderer.rectangle.fill(centerX + x(1), controlsY - y(5), x(3), y(10), true);
+  }
+  triangle(x(162) - x(3), true);
+  triangle(x(162) + x(3), true);
+
+  const int volumeY = y(328), volumeLeft = x(37), volumeRight = x(208);
+  const int speakerX[] = {x(28), x(32), x(32), x(28)};
+  const int speakerY[] = {volumeY - y(2), volumeY - y(4), volumeY + y(4), volumeY + y(2)};
+  renderer.rectangle.fill(x(26), volumeY - y(2), x(2), y(4), true);
+  renderer.polygon.render(speakerX, speakerY, 4, true, true);
+  renderer.bitmap.iconScaled(VolumeIcon, x(213), volumeY - y(4), 110, 114, x(8), y(8));
+  renderer.rectangle.fill(volumeLeft, volumeY - y(1), volumeRight - volumeLeft, std::max(1, y(2)),
+                          static_cast<int>(GfxRenderer::FillTone::Gray), true);
+  if (volumePercent_ > 0) renderer.rectangle.fill(volumeLeft, volumeY - y(1),
+      (volumeRight - volumeLeft) * volumePercent_ / 100, std::max(1, y(2)),
+      static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  renderer.setImageRendering(wasImageRendering);
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  lastLockRenderMs_ = millis();
+}
+
 void Mp3ReaderActivity::renderPlaybackScreen() {
+  if (background_) return;
   renderer.clearScreen();
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
@@ -422,13 +765,13 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
     renderer.text.render(font, cx - renderer.text.getWidth(font, text, style) / 2, top, text, black, style);
   };
 
-  // Reference layout is 240x398. Keep its proportions and spacing exactly,
-  // scaling only for the panel's actual portrait resolution.
+  // Reference layout is 240x398; the player shares the progress track's
+  // left/right margins at 12 and 228 across panel sizes.
   renderer.rectangle.fill(0, 0, width, height, static_cast<int>(GfxRenderer::FillTone::Paper));
   const BitmapRender::RoundedOutside coverRoundedOutside = audioCoverRoundedOutside();
   const bool coverRounded = coverRoundedOutside != BitmapRender::RoundedOutside::None;
   const bool coverSubtle = coverRoundedOutside == BitmapRender::RoundedOutside::SubtlePaperOutside;
-  renderer.rectangle.fill(x(21), y(18), x(197), y(196), false, coverRounded, coverSubtle);
+  renderer.rectangle.fill(x(27), y(24), x(190), y(184), false, coverRounded, coverSubtle);
   bool coverRendered = false;
   if (!coverPath_.empty()) {
     ImageRender::Options coverOptions;
@@ -436,29 +779,36 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
     coverOptions.roundedOutside = coverRoundedOutside;
     coverOptions.useDisplayCache = true;
     coverOptions.asyncDisplayCache = true;
-    coverRendered = ImageRender::create(renderer, coverPath_).render(x(21), y(18), x(197), y(196), coverOptions);
+    coverRendered = ImageRender::create(renderer, coverPath_).render(x(27), y(24), x(190), y(184), coverOptions);
   }
   if (!coverRendered) {
-    renderer.rectangle.fill(x(21), y(18), x(197), y(196), false, coverRounded, coverSubtle);
-    renderer.rectangle.render(x(21), y(18), x(197), y(196), true, coverRounded, coverSubtle);
+    renderer.rectangle.fill(x(27), y(24), x(190), y(184), false, coverRounded, coverSubtle);
+    renderer.rectangle.render(x(27), y(24), x(190), y(184), true, coverRounded, coverSubtle);
     const int coverFont = systemFontIdForPointSize(static_cast<int>(15 * sx));
-    const std::string fallbackTitle = audioDisplayTitle(path_);
+    const auto* metadata = audio_ ? audio_->metadata() : nullptr;
+    const std::string fallbackTitle = metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(path_);
     const std::string displayTitle = renderer.text.truncate(coverFont, fallbackTitle.c_str(), x(160));
     renderCenteredAt(coverFont, x(120), y(103), displayTitle.c_str());
   } else {
-    renderer.rectangle.render(x(21), y(18), x(197), y(196), true, coverRounded, coverSubtle);
+    renderer.rectangle.render(x(27), y(24), x(190), y(184), true, coverRounded, coverSubtle);
   }
 
   const int titleFont = systemFontIdForPointSize(static_cast<int>(12 * sx));
-  const int smallFont = systemFontIdForPointSize(static_cast<int>(7 * sx));
-  std::string title = audioDisplayTitle(path_);
-  title = renderer.text.truncate(titleFont, title.c_str(), x(170));
-  renderer.text.render(titleFont, x(21), y(237), title.c_str(), true);
-  renderer.text.renderGray(smallFont, x(21), y(262), audio_ ? audio_->formatName() : "Audiobook");
+  const auto* metadata = audio_ ? audio_->metadata() : nullptr;
+  std::string title = metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(path_);
+  title = renderer.text.truncate(titleFont, title.c_str(), x(137));
+  renderer.text.render(titleFont, x(12), y(237), title.c_str(), true);
+  renderAuthorChapterLine();
+  const int speedFont = systemFontIdForPointSize(static_cast<int>(9 * sx));
+  const auto speed = speedFifths_.load();
+  char speedText[8];
+  std::snprintf(speedText, sizeof(speedText), "%u.%u", speed / 5, (speed % 5) * 2);
+  renderer.text.renderUntranslated(speedFont, x(193) - renderer.text.getWidth(speedFont, speedText),
+                                   y(239), speedText);
 
   // Continuous-play toggle. The selected state uses the same sparse dither
   // as the selected rows in the TOC drawer.
-  const int continuousX = x(198);
+  const int continuousX = x(203);
   const int continuousY = y(236);
   const int continuousWidth = x(25);
   const int continuousHeight = y(26);
@@ -479,26 +829,77 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
   constexpr int controlOffset = 10;
   const int controlY = y(339 + controlOffset);
   const int skip10Size = std::min(x(28), y(28));
-  renderer.bitmap.iconScaled(SkipBack10Icon, x(16), y(325 + controlOffset), 114, 114, skip10Size, skip10Size);
-
-  renderer.bitmap.iconScaled(SkipForwardIcon, x(60), y(327 + controlOffset), 90, 94, x(20), y(21),
+  const int controlsLeft = x(12);
+  const int controlsRight = x(228);
+  const int firstCenter = controlsLeft + skip10Size / 2;
+  const int lastCenter = controlsRight - skip10Size / 2;
+  const int centerX = (controlsLeft + controlsRight) / 2;
+  const int previousX = firstCenter + (lastCenter - firstCenter) / 4 - x(10);
+  const int nextX = firstCenter + (lastCenter - firstCenter) * 3 / 4 - x(10);
+  renderer.bitmap.iconScaled(SkipBack10Icon, controlsLeft + x(10), controlY - skip10Size / 2, 114, 114,
+                             skip10Size, skip10Size);
+  renderer.bitmap.iconScaled(SkipForwardIcon, previousX, controlY - y(21) / 2, 90, 94, x(20), y(21),
                              BitmapRender::Orientation::Rotate180);
 
-  renderer.circle.render(x(119), controlY, x(24), true);
+  renderer.circle.render(centerX, controlY, x(24), true);
   if (paused_.load()) {
-    const int playX[] = {x(114), x(114), x(128)};
-    const int playY[] = {y(331 + controlOffset), y(347 + controlOffset), y(339 + controlOffset)};
+    const int playX[] = {centerX - x(5), centerX - x(5), centerX + x(9)};
+    const int playY[] = {controlY - y(8), controlY + y(8), controlY};
     renderer.polygon.render(playX, playY, 3, true, false);
   } else {
-    renderer.rectangle.fill(x(113), y(331 + controlOffset), x(4), y(16), false);
-    renderer.rectangle.fill(x(121), y(331 + controlOffset), x(4), y(16), false);
+    renderer.rectangle.fill(centerX - x(6), controlY - y(8), x(4), y(16), false);
+    renderer.rectangle.fill(centerX + x(2), controlY - y(8), x(4), y(16), false);
   }
 
-  renderer.bitmap.iconScaled(SkipForwardIcon, x(160), y(327 + controlOffset), 90, 94, x(20), y(21));
-
-  renderer.bitmap.iconScaled(SkipForward10Icon, x(196), y(325 + controlOffset), 114, 114, skip10Size, skip10Size);
+  renderer.bitmap.iconScaled(SkipForwardIcon, nextX, controlY - y(21) / 2, 90, 94, x(20), y(21));
+  renderer.bitmap.iconScaled(SkipForward10Icon, controlsRight - skip10Size - x(10), controlY - skip10Size / 2,
+                             114, 114, skip10Size, skip10Size);
   renderTocHandle();
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+}
+
+int Mp3ReaderActivity::currentChapterIndex() const {
+  if (embeddedToc_) return currentEmbeddedChapter();
+  for (int index = 0; index < static_cast<int>(tocEntries_.size()); ++index)
+    if (tocEntries_[index].path == path_) return index;
+  return -1;
+}
+
+void Mp3ReaderActivity::renderAuthorChapterLine() {
+  const float sx = renderer.getScreenWidth() / 240.0f;
+  const float sy = renderer.getScreenHeight() / 398.0f;
+  const auto x = [sx](int n) { return static_cast<int>(n * sx + 0.5f); };
+  const int top = static_cast<int>(261 * sy + 0.5f);
+  const int font = systemFontIdForPointSize(static_cast<int>(4.5f * sx));
+  const auto* metadata = audio_ ? audio_->metadata() : nullptr;
+  const std::string author = metadata && !metadata->artist.empty() ? metadata->artist : audio_ ? audio_->formatName() : "Audiobook";
+  const int chapter = currentChapterIndex();
+  int authorRight = x(228);
+  if (chapter >= 0) {
+    char label[32];
+    std::snprintf(label, sizeof(label), "%u/%u", unsigned(chapter + 1), unsigned(tocEntries_.size()));
+    const int left = x(228) - renderer.text.getWidth(font, label);
+    renderer.text.renderGrayUntranslated(font, left, top, label);
+    authorRight = left - x(8);
+  }
+  renderer.text.renderGrayUntranslated(font, x(12), top,
+      renderer.text.truncate(font, author.c_str(), std::max(1, authorRight - x(12))).c_str());
+  renderedChapterIndex_ = chapter;
+}
+
+void Mp3ReaderActivity::skipChapter(const int direction) {
+  if (tocEntries_.empty()) return;
+  const int current = std::max(0, currentChapterIndex());
+  const int target = std::clamp(current + direction, 0, static_cast<int>(tocEntries_.size()) - 1);
+  if (direction > 0 && target == current) return;
+  selectTocEntry(target);
+}
+
+void Mp3ReaderActivity::cycleSpeed() {
+  const uint8_t speed = speedTap_.tap(millis(), speedFifths_.load());
+  speedFifths_.store(speed);
+  INX_SERIAL.printf("[AUDIO][SPEED] %u.%ux\n", speed / 5, (speed % 5) * 2);
+  renderPlaybackScreen();
 }
 
 void Mp3ReaderActivity::renderTocHandle() {
@@ -546,33 +947,77 @@ void Mp3ReaderActivity::renderTocDrawer() {
 
   const int titleFont = systemFontIdForPointSize(std::max(10, static_cast<int>(12 * scale + 0.5f)));
   const int smallFont = systemFontIdForPointSize(std::max(8, static_cast<int>(8 * scale + 0.5f)));
-  const std::string folderTitle = audioDisplayTitle(audioDirectory(path_));
+  const auto* metadata = audio_ ? audio_->metadata() : nullptr;
+  const std::string folderTitle = metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(audioDirectory(path_));
   const std::string title = renderer.text.truncate(titleFont, folderTitle.c_str(), width - x(86));
   renderer.text.render(titleFont, x(80), sheetTop + y(35), title.c_str(), true);
-  renderer.text.renderGray(smallFont, x(80), sheetTop + y(60), "Audiobooks", false);
+  const std::string subtitle = metadata && !metadata->artist.empty() ? metadata->artist : embeddedToc_ ? "Chapters" : "Audiobooks";
+  renderer.text.renderGray(smallFont, x(80), sheetTop + y(60), renderer.text.truncate(smallFont, subtitle.c_str(), width-x(86)).c_str(), true);
 
-  const int rowFont = systemFontIdForPointSize(std::max(9, static_cast<int>(10 * scale + 0.5f)));
+
+  const int rowFont = systemFontIdForPointSize(std::max(7, static_cast<int>((embeddedToc_ ? 6 : 10) * scale + 0.5f)));
+  const int progressFont = systemFontIdForPointSize(std::max(6, static_cast<int>(6 * scale + 0.5f)));
+  int timestampWidth = 0;
+  tocRenderedPercent_.assign(tocEntries_.size(), 0);
+  if (embeddedToc_) {
+    for (const auto& entry : tocEntries_) {
+      char timestamp[24];
+      formatPlaybackTime(timestamp, sizeof(timestamp), entry.startMs, false);
+      timestampWidth = std::max(timestampWidth, renderer.text.getWidth(progressFont, timestamp));
+    }
+  }
   for (int row = 0; row < visibleRows; ++row) {
     const int index = tocScroll_ + row;
     if (index >= static_cast<int>(tocEntries_.size())) break;
     const TocEntry& entry = tocEntries_[index];
     const int rowY = listTop + row * rowHeight;
-    const bool current = entry.path == path_ || entry.path == tocPendingPath_;
+    const bool current = embeddedToc_ ? index == currentEmbeddedChapter() : entry.path == path_ || entry.path == tocPendingPath_;
     if (current) drawDitheredSelection(renderer, 0, rowY, width, rowHeight - 1);
     char sizeText[24] = {};
-    if (entry.path == tocPendingPath_) {
+    if (embeddedToc_) {
+      formatPlaybackTime(sizeText, sizeof(sizeText), entry.startMs, false);
+    } else if (entry.path == tocPendingPath_) {
       std::snprintf(sizeText, sizeof(sizeText), "Playing...");
     } else {
       const uint32_t megabytes = (entry.sizeBytes + 524287UL) / 1048576UL;
       std::snprintf(sizeText, sizeof(sizeText), "%lu MB", static_cast<unsigned long>(megabytes));
     }
-    const std::string displayName = audioDisplayTitle(entry.name);
-    const int sizeWidth = renderer.text.getWidth(smallFont, sizeText);
-    const std::string truncated = renderer.text.truncate(rowFont, displayName.c_str(), width - x(23) - sizeWidth);
-    renderer.text.render(rowFont, x(18), rowY + (rowHeight - renderer.text.getLineHeight(rowFont)) / 2,
+    std::string displayName = embeddedToc_ ? entry.name : audioDisplayTitle(entry.name);
+    if (embeddedToc_) {
+      if (!displayName.empty() && displayName.find_first_not_of("0123456789") == std::string::npos)
+        displayName = "Chapter " + std::to_string(index + 1);
+      else if (displayName.find("Chapter") != 0 && displayName.find("chapter") != 0)
+        displayName = "Chapter " + std::to_string(index + 1) + ": " + displayName;
+    }
+    const int detailFont = embeddedToc_ ? progressFont : smallFont;
+    const int sizeWidth = renderer.text.getWidth(detailFont, sizeText);
+    const int timeLeft = width - x(18) - (embeddedToc_ ? timestampWidth : sizeWidth);
+    const int nameRight = embeddedToc_ ? x(98) : timeLeft - x(5);
+    const int labelTop = rowY + (rowHeight - renderer.text.getLineHeight(rowFont)) / 2;
+    const std::string truncated = renderer.text.truncate(rowFont, displayName.c_str(), nameRight - x(18));
+    renderer.text.render(rowFont, x(18), labelTop,
                          truncated.c_str(), true);
-    renderer.text.renderGray(smallFont, width - x(18) - sizeWidth,
-                             rowY + (rowHeight - renderer.text.getLineHeight(smallFont)) / 2, sizeText);
+    if (embeddedToc_) {
+      const uint32_t percent = chapterPercent(index);
+      tocRenderedPercent_[index] = percent;
+      char percentage[8];
+      std::snprintf(percentage, sizeof(percentage), "%lu%%", static_cast<unsigned long>(percent));
+      const int percentageWidth = renderer.text.getWidth(progressFont, "100%");
+      const int percentageLeft = timeLeft - x(7) - percentageWidth;
+      const int progressTop = rowY + (rowHeight - renderer.text.getLineHeight(progressFont)) / 2;
+      const int barLeft = nameRight + x(5);
+      const int barWidth = std::max(1, percentageLeft - x(4) - barLeft);
+      const int barHeight = std::max(3, y(5));
+      const int barTop = progressTop + (renderer.text.getLineHeight(progressFont) - barHeight) / 2;
+      renderer.rectangle.fill(barLeft, barTop, barWidth, barHeight, static_cast<int>(GfxRenderer::FillTone::Gray));
+      const int fillWidth = static_cast<int>(static_cast<uint64_t>(barWidth) * percent / 100);
+      if (fillWidth > 0) renderer.rectangle.fill(barLeft, barTop, fillWidth, barHeight,
+                                               static_cast<int>(GfxRenderer::FillTone::Ink));
+      renderer.text.render(progressFont, percentageLeft, progressTop,
+                           percentage, true);
+    }
+    renderer.text.renderGray(detailFont, timeLeft + (embeddedToc_ ? timestampWidth - sizeWidth : 0),
+                             embeddedToc_ ? labelTop : rowY + (rowHeight - renderer.text.getLineHeight(detailFont)) / 2, sizeText);
     if (index + 1 < static_cast<int>(tocEntries_.size())) {
       renderer.line.render(0, rowY + rowHeight - 1, width - 1, rowY + rowHeight - 1, true,
                            LineRender::Style::Dotted);
@@ -583,22 +1028,87 @@ void Mp3ReaderActivity::renderTocDrawer() {
 
 void Mp3ReaderActivity::selectTocEntry(const int index) {
   if (index < 0 || index >= static_cast<int>(tocEntries_.size())) return;
+  if (embeddedToc_) {
+    pendingChapterMs_.store(chapterResumePosition(index));
+    pendingSeekSeconds_.store(0);
+    playbackEnded_.store(false);
+    // The playback task owns decoder seeks; never reopen the container here.
+    if (tocDrawerVisible_) renderTocDrawer();
+    else renderPlaybackScreen();
+    return;
+  }
   const std::string nextPath = tocEntries_[index].path;
   if (nextPath == path_) return;
 
   // Keep the drawer on screen while the next chapter is opened. The selected
   // row is marked immediately; no second "Opening audiobook..." screen is
   // rendered for a TOC transition.
-  tocPendingPath_ = nextPath;
-  tocDrawerVisible_ = true;
-  renderTocDrawer();
+  const bool keepDrawer = tocDrawerVisible_;
+  tocPendingPath_ = keepDrawer ? nextPath : std::string();
+  if (keepDrawer) renderTocDrawer();
+  continuingSoftLocked_ = softLock_.locked();
   onExit();
   path_ = nextPath;
-  replacementOpen_ = true;
+  replacementOpen_ = keepDrawer;
   onEnter();
 }
 
+int Mp3ReaderActivity::currentEmbeddedChapter() const {
+  const uint32_t pending = pendingChapterMs_.load();
+  const uint32_t position = pending == UINT32_MAX ? playbackPositionMs_.load() : pending;
+  int current = -1;
+  for (int i = 0; i < static_cast<int>(tocEntries_.size()) && tocEntries_[i].startMs <= position; ++i) current = i;
+  return current;
+}
+
+void Mp3ReaderActivity::renderMetadata() {
+  const auto* m = audio_ ? audio_->metadata() : nullptr;
+  if (!m) return;
+  renderer.clearScreen();
+  const int top = SubPage::header(renderer, "Book details");
+  const int font = systemFontIdForPointSize(11);
+  const int lineHeight = renderer.text.getLineHeight(font) + 8;
+  const int inset = 24;
+  const int available = renderer.getScreenWidth() - 2 * inset;
+  std::vector<std::string> lines;
+  const auto append = [&](const char* label, const std::string& value) {
+    if (value.empty()) return;
+    std::istringstream words(std::string(label) + value);
+    std::string word, line;
+    while (words >> word) {
+      const std::string next = line.empty() ? word : line + " " + word;
+      if (!line.empty() && renderer.text.getUntranslatedWidth(font, next.c_str()) > available) {
+        lines.push_back(line);
+        line = word;
+      } else line = next;
+    }
+    if (!line.empty()) lines.push_back(line);
+    lines.emplace_back();
+  };
+  append("Title: ", m->title); append("Author: ", m->artist);
+  append("Narrator: ", m->composer); append("Album: ", m->album);
+  append("Year: ", m->year); append("Genre: ", m->genre); append("Publisher: ", m->publisher);
+  append("Description: ", m->description);
+  if (m->comment != m->description) append("Comment: ", m->comment);
+  const int rows = std::max(1, (renderer.getScreenHeight() - top - 70) / lineHeight);
+  metadataPageCount_ = std::max(1, (static_cast<int>(lines.size()) + rows - 1) / rows);
+  metadataPage_ = std::max(0, std::min(metadataPage_, metadataPageCount_ - 1));
+  for (int row = 0, i = metadataPage_ * rows; row < rows && i < static_cast<int>(lines.size()); ++row, ++i)
+    renderer.text.renderUntranslated(font, inset, top + row * lineHeight, lines[i].c_str());
+  char page[64];
+  std::snprintf(page, sizeof(page), "%d / %d", metadataPage_ + 1, metadataPageCount_);
+  renderer.text.centered(font, renderer.getScreenHeight() - 50, page);
+  renderer.displayBuffer();
+}
+
 void Mp3ReaderActivity::renderPlaybackProgress() {
+  if (background_) return;
+  if (renderedChapterIndex_ != currentChapterIndex()) {
+    // The compact author row sits close to the title. Redraw on chapter
+    // boundaries so clearing its old label cannot clip the title's glyphs.
+    renderPlaybackScreen();
+    return;
+  }
   renderer.syncWriteBufferFromActive();
   drawPlaybackProgress(renderer, playbackPositionMs_.load(), durationMs_, true);
   const uint32_t now = millis();
@@ -661,16 +1171,20 @@ void Mp3ReaderActivity::renderVolumePopup() {
 }
 
 void Mp3ReaderActivity::adjustVolume(const int delta) {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
   const int next = std::max(0, std::min(100, static_cast<int>(volumePercent_) + delta));
   volumePercent_ = static_cast<uint8_t>(next);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
   speaker_.setVolume(volumePercent_);
+#endif
+  INX_SERIAL.printf("[AUDIO][VOLUME] percent=%u locked=%u\n", volumePercent_, softLock_.locked() ? 1 : 0);
+  if (softLock_.locked()) {
+    if (softLockCoverStored_) renderSoftLockControls();
+    else renderSoftLockScreen();
+    return;
+  }
   volumePopupUntilMs_ = millis() + 2000;
   volumePopupVisible_ = true;
   renderPlaybackProgress();
-#else
-  (void)delta;
-#endif
 }
 
 void Mp3ReaderActivity::togglePlayback() {
@@ -696,6 +1210,9 @@ void Mp3ReaderActivity::toggleContinuousPlayback() {
 void Mp3ReaderActivity::onEnter() {
   Activity::onEnter();
   const bool preserveTocDrawer = replacementOpen_;
+  const bool preserveSoftLock = continuingSoftLocked_;
+  const uint8_t previousVolume = volumePercent_;
+  continuingSoftLocked_ = false;
   replacementOpen_ = false;
   CrashLog::stage("mp3:enter");
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -706,9 +1223,12 @@ void Mp3ReaderActivity::onEnter() {
   paused_.store(false);
   playbackEnded_.store(false);
   pendingSeekSeconds_.store(0);
+  pendingChapterMs_.store(UINT32_MAX);
+  metadataVisible_ = false;
+  suppressMetadataBackRelease_ = false;
   playbackPositionMs_.store(0);
   durationMs_ = 0;
-  volumePercent_ = 80;
+  volumePercent_ = preserveSoftLock ? previousVolume : 80;
   volumePopupUntilMs_ = 0;
   volumePopupVisible_ = false;
   coverPath_.clear();
@@ -719,7 +1239,7 @@ void Mp3ReaderActivity::onEnter() {
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
   mappedInput.setInvertDirectionalAxes180(false);
   const uint32_t loadingStartMs = millis();
-  if (!preserveTocDrawer) renderMessage("Opening audiobook...", true);
+  if (!preserveTocDrawer && !preserveSoftLock) renderMessage("Opening audiobook...", true);
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (!preserveTocDrawer) {
@@ -776,6 +1296,7 @@ void Mp3ReaderActivity::onEnter() {
   coverPath_ = audio_->coverPath();
   durationMs_ = audio_->durationSeconds() * 1000UL;
   loadOrBuildToc();
+  loadChapterProgress();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   INX_SERIAL.printf("[%lu] [AUDIO][OPEN] metadata ready duration_ms=%lu cover=%s total=%lu\n",
                     static_cast<unsigned long>(millis()), static_cast<unsigned long>(durationMs_),
@@ -785,7 +1306,7 @@ void Mp3ReaderActivity::onEnter() {
   uint32_t savedPositionMs = 0;
   if (loadProgress(savedPositionMs) && savedPositionMs >= 1000) {
     const uint32_t seekSeconds = savedPositionMs / 1000UL;
-    resumeFromProgress_ = audio_->seekSeconds(static_cast<int32_t>(seekSeconds));
+    resumeFromProgress_ = audio_->metadata() ? audio_->seekToMs(savedPositionMs) : audio_->seekSeconds(static_cast<int32_t>(seekSeconds));
     if (resumeFromProgress_) {
       playbackPositionMs_.store(savedPositionMs);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -800,14 +1321,22 @@ void Mp3ReaderActivity::onEnter() {
                   static_cast<unsigned long>(firstFrame_.sampleCount), static_cast<unsigned long>(durationMs_),
                   coverPath_.empty() ? "none" : coverPath_.c_str());
 
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
   audio_->close();
   audio_.reset();
   failAndReturn("Speaker unavailable");
   return;
-#else
+#elif FREEINK_DEVICE_METALIO_EINK4_PLUS
+  CrashLog::stage("mp3:route-output");
+  if (!bluetooth_audio::preparePlaybackOutput()) {
+    audio_->close();
+    audio_.reset();
+    failAndReturn("Audio output unavailable");
+    return;
+  }
   CrashLog::stage("mp3:speaker-begin");
   if (!speaker_.begin()) {
+    bluetooth_audio::finishPlayback();
     CrashLog::trace("mp3 speaker begin failed source=%luHz/%uch", static_cast<unsigned long>(firstFrame_.sampleRate),
                     firstFrame_.channels);
     audio_->close();
@@ -822,22 +1351,19 @@ void Mp3ReaderActivity::onEnter() {
 #endif
 #endif
 
-  playbackStopped_ = xSemaphoreCreateBinary();
-  if (!playbackStopped_ ||
-      xTaskCreatePinnedToCore(playbackTaskEntry, "Mp3Playback", 6144, this, 2, &playbackTask_, 0) != pdTRUE) {
-    if (playbackStopped_) {
-      vSemaphoreDelete(playbackStopped_);
-      playbackStopped_ = nullptr;
-    }
+  if (!startPlaybackTasks()) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     speaker_.powerDown();
+    bluetooth_audio::finishPlayback();
 #endif
     audio_->close();
     audio_.reset();
     failAndReturn("Could not start audiobook");
     return;
   }
-  if (preserveTocDrawer) {
+  if (preserveSoftLock) {
+    renderSoftLockScreen();
+  } else if (preserveTocDrawer) {
     tocDrawerVisible_ = true;
     tocPendingPath_.clear();
     renderTocDrawer();
@@ -854,25 +1380,18 @@ void Mp3ReaderActivity::onEnter() {
 
 void Mp3ReaderActivity::onExit() {
   Activity::onExit();
-  stopRequested_ = true;
-  paused_.store(false);
-  if (playbackTask_) {
-    if (!playbackStopped_ || xSemaphoreTake(playbackStopped_, pdMS_TO_TICKS(2500)) != pdTRUE) {
-      vTaskDelete(playbackTask_);
-    }
-    playbackTask_ = nullptr;
-  }
+  if (softLock_.locked() && !continuingSoftLocked_) restoreSoftLockLight();
+  if (softLockCoverStored_) renderer.freeBwBufferChunks();
+  softLockCoverStored_ = false;
+  stopPlaybackTasks();
   saveProgress();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   speaker_.powerDown();
+  bluetooth_audio::finishPlayback();
 #endif
   if (audio_) audio_->close();
   audio_.reset();
   coverPath_.clear();
-  if (playbackStopped_) {
-    vSemaphoreDelete(playbackStopped_);
-    playbackStopped_ = nullptr;
-  }
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
   mappedInput.setInvertDirectionalAxes180(false);
 }
@@ -881,144 +1400,229 @@ void Mp3ReaderActivity::playbackTaskEntry(void* context) {
   static_cast<Mp3ReaderActivity*>(context)->playbackLoop();
 }
 
+bool Mp3ReaderActivity::startPlaybackTasks() {
+  stopRequested_.store(false);
+  pcmGeneration_.store(0); pcmEof_.store(false); pcmReady_.store(false);
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+  pcmStorage_ = heap_caps_malloc(PcmPlaybackBuffer::storageBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+  pcmStorage_ = std::malloc(PcmPlaybackBuffer::storageBytes());
+#endif
+  if (!pcmStorage_) return false;
+  pcmBuffer_.bind(pcmStorage_);
+  playbackStopped_ = xSemaphoreCreateBinary();
+  outputStopped_ = xSemaphoreCreateBinary();
+  if (!playbackStopped_ || !outputStopped_ ||
+      xTaskCreatePinnedToCore(outputTaskEntry, "AudioOutput", 6144, this, 4, &outputTask_, 1) != pdTRUE ||
+      xTaskCreatePinnedToCore(playbackTaskEntry, "AudioDecode", 6144, this, 3, &playbackTask_, 0) != pdTRUE) {
+    stopPlaybackTasks();
+    return false;
+  }
+  return true;
+}
+
+void Mp3ReaderActivity::stopPlaybackTasks() {
+  stopRequested_.store(true);
+  paused_.store(false);
+  const auto join = [](TaskHandle_t& task, SemaphoreHandle_t& stopped) {
+#ifdef SIMULATOR
+    // The simulator models binary semaphores as unlocked mutexes, so taking
+    // one cannot wait for playback to finish. Join its real OS thread.
+    if (task) {
+      if (task->thread.joinable()) task->thread.join();
+      delete task;
+    }
+#else
+    if (task && (!stopped || xSemaphoreTake(stopped, pdMS_TO_TICKS(2500)) != pdTRUE)) vTaskDelete(task);
+#endif
+    task = nullptr;
+    if (stopped) { vSemaphoreDelete(stopped); stopped = nullptr; }
+  };
+  join(playbackTask_, playbackStopped_);
+  join(outputTask_, outputStopped_);
+  pcmBuffer_.bind(nullptr);
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+  if (pcmStorage_) heap_caps_free(pcmStorage_);
+#else
+  std::free(pcmStorage_);
+#endif
+  pcmStorage_ = nullptr;
+}
+
 void Mp3ReaderActivity::playbackLoop() {
   bool pendingFirstFrame = !resumeFromProgress_;
-  uint32_t localPositionMs = playbackPositionMs_.load();
-  uint32_t frameCount = 0;
-  uint32_t speakerMissCount = 0;
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] task-start resume=%d position=%lums paused=%d\n",
-                    static_cast<unsigned long>(millis()), resumeFromProgress_ ? 1 : 0,
-                    static_cast<unsigned long>(localPositionMs), paused_.load() ? 1 : 0);
-#endif
-  while (!stopRequested_) {
+  uint32_t decodePositionMs = playbackPositionMs_.load();
+  unsigned bufferedFrames = 0;
+  while (!stopRequested_.load()) {
+    const uint32_t chapterMs = pendingChapterMs_.exchange(UINT32_MAX);
     const int32_t seekSeconds = pendingSeekSeconds_.exchange(0);
-    if (seekSeconds != 0) {
-      const bool seeked = audio_ && audio_->seekSeconds(seekSeconds);
+    if (chapterMs != UINT32_MAX || seekSeconds != 0) {
+      const uint32_t requested = chapterMs != UINT32_MAX ? chapterMs : static_cast<uint32_t>(
+          std::clamp<int64_t>(int64_t(playbackPositionMs_.load()) + int64_t(seekSeconds) * 1000, 0, durationMs_));
+      // The decoder is ahead of what is audible. Relative seeks must start at
+      // the output position, and queued samples from the old position expire.
+      const bool seeked = audio_ && (audio_->metadata() ? audio_->seekToMs(requested) :
+          audio_->seekSeconds(static_cast<int32_t>((int64_t(requested) - decodePositionMs) / 1000)));
       if (seeked) {
-        const int64_t requested = static_cast<int64_t>(localPositionMs) +
-                                  static_cast<int64_t>(seekSeconds) * 1000LL;
-        localPositionMs = static_cast<uint32_t>(std::max<int64_t>(0, std::min<int64_t>(durationMs_, requested)));
-        playbackPositionMs_.store(localPositionMs);
+        decodePositionMs = requested;
+        bufferedFrames = 0;
+        pcmEof_.store(false); pcmReady_.store(false);
+        {
+          std::lock_guard<std::mutex> lock(playbackPositionMutex_);
+          pcmGeneration_.fetch_add(1);
+          playbackPositionMs_.store(requested);
+        }
+        pendingFirstFrame = false;
+        if (chapterMs != UINT32_MAX) {
+          paused_.store(false);
+          INX_SERIAL.printf("[AUDIO][CHAPTER] seek_ms=%lu\n", static_cast<unsigned long>(requested));
+        }
       }
-      pendingFirstFrame = false;
     }
-    if (paused_.load()) {
-      vTaskDelay(pdMS_TO_TICKS(20));
+    auto* block = pcmBuffer_.producerSlot();
+    if (!block || pcmEof_.load()) { delay(2); continue; }
+    AudioClass::Frame frame{};
+    CrashLog::stage("mp3:decode");
+    if (pendingFirstFrame) { frame = firstFrame_; pendingFirstFrame = false; }
+    else if (!audio_ || !audio_->decode(frame)) {
+      pcmEof_.store(true); pcmReady_.store(true);
       continue;
     }
-    const uint32_t frameStartMs = millis();
-    CrashLog::stage("mp3:decode");
-    AudioClass::Frame frame{};
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    if (frameCount < 5) {
-      INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] decode-start frame=%lu pending-first=%d\n",
-                        static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount + 1),
-                        pendingFirstFrame ? 1 : 0);
+    if (!frame.samples || frame.sampleCount > PcmPlaybackBuffer::kSamples ||
+        !frame.sampleCount || !frame.channels || !frame.sampleRate) {
+      pcmEof_.store(true); pcmReady_.store(true);
+      continue;
     }
+    std::memcpy(block->samples, frame.samples, frame.sampleCount * sizeof(int16_t));
+    block->count = frame.sampleCount; block->channels = frame.channels; block->rate = frame.sampleRate;
+    block->generation = pcmGeneration_.load(); block->fromMs = decodePositionMs;
+    const uint32_t frameMs = uint64_t(frame.sampleCount) * 1000 / (uint64_t(frame.channels) * frame.sampleRate);
+    const uint32_t containerPosition = audio_->positionMs();
+    decodePositionMs = containerPosition == UINT32_MAX ? decodePositionMs + frameMs : containerPosition;
+    if (durationMs_) decodePositionMs = std::min(durationMs_, decodePositionMs);
+    block->toMs = decodePositionMs;
+    pcmBuffer_.publish();
+    // Start with a short cushion; continue filling the remaining PSRAM ring
+    // while output is paced by I2S, including while the UI reads from SD.
+    if (++bufferedFrames >= 12) pcmReady_.store(true);
+  }
+#ifndef SIMULATOR
+  if (playbackStopped_) xSemaphoreGive(playbackStopped_);
 #endif
-    if (pendingFirstFrame) {
-      frame = firstFrame_;
-      pendingFirstFrame = false;
-    } else if (!audio_ || !audio_->decode(frame)) {
-      CrashLog::trace("mp3 decode ended frames=%lu position=%lums", static_cast<unsigned long>(frameCount),
-                      static_cast<unsigned long>(localPositionMs));
-      playbackEnded_.store(true);
-      break;
+  vTaskDelete(nullptr);
+}
+
+void Mp3ReaderActivity::outputTaskEntry(void* context) {
+  static_cast<Mp3ReaderActivity*>(context)->outputLoop();
+}
+
+void Mp3ReaderActivity::outputLoop() {
+  uint32_t generation = pcmGeneration_.load(), denominator = 0;
+  uint64_t remainder = 0;
+  bool eofReported = false;
+  while (!stopRequested_.load()) {
+    const uint32_t currentGeneration = pcmGeneration_.load();
+    if (generation != currentGeneration) {
+      generation = currentGeneration; eofReported = false; denominator = 0; remainder = 0;
     }
+    const auto* block = pcmBuffer_.consumerSlot();
+    if (block && block->generation != generation) { pcmBuffer_.release(); continue; }
+    if (!block) {
+      if (pcmEof_.load() && !eofReported) {
+        eofReported = true;
+        paused_.store(true);
+        playbackEnded_.store(true);
+      }
+      delay(2); continue;
+    }
+    if (paused_.load() || !pcmReady_.load()) { delay(2); continue; }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    if (frameCount < 5) {
-      INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] decode-done frame=%lu rate=%luHz ch=%u samples=%lu\n",
-                        static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount + 1),
-                        static_cast<unsigned long>(frame.sampleRate), frame.channels,
-                        static_cast<unsigned long>(frame.sampleCount));
-    }
+    if (!bluetooth_audio::playbackOutputReady()) { delay(2); continue; }
 #endif
-    if (stopRequested_) break;
-    const uint32_t frameDurationMs = frame.channels > 0 && frame.sampleRate > 0
-                                         ? static_cast<uint32_t>((static_cast<uint64_t>(frame.sampleCount) * 1000ULL) /
-                                                                  (static_cast<uint64_t>(frame.channels) * frame.sampleRate))
-                                         : 26;
-    bool sentToSpeaker = false;
+    const uint32_t started = millis();
+    const uint32_t rate = PlaybackSpeed::sourceRate(block->rate, speedFifths_.load());
+    const uint32_t nextDenominator = rate * block->channels;
+    if (denominator != nextDenominator) { denominator = nextDenominator; remainder = 0; }
+    const uint64_t paced = uint64_t(block->count) * 1000 + remainder;
+    const uint32_t frameMs = paced / denominator;
+    remainder = paced % denominator;
+    bool pacedBySpeaker = false;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     if (speaker_.present()) {
       CrashLog::stage("mp3:write");
-      if (frameCount < 5) {
-        INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] write-start frame=%lu pos=%lums rate=%luHz ch=%u samples=%lu\n",
-                          static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount + 1),
-                          static_cast<unsigned long>(localPositionMs), static_cast<unsigned long>(frame.sampleRate),
-                          frame.channels, static_cast<unsigned long>(frame.sampleCount));
+      pacedBySpeaker = speaker_.writePcm(block->samples, block->count, block->channels, rate, 1000);
+    }
+#endif
+    if (!pacedBySpeaker && millis() - started < frameMs) delay(frameMs - (millis() - started));
+    // A seek can arrive during a blocking I2S write. Never restore the previous
+    // chapter's position/progress after it has been selected.
+    {
+      std::lock_guard<std::mutex> lock(playbackPositionMutex_);
+      if (generation == pcmGeneration_.load()) {
+        recordChapterPlayback(block->fromMs, block->toMs);
+        playbackPositionMs_.store(block->toMs);
       }
-      sentToSpeaker = speaker_.writePcm(frame.samples, frame.sampleCount, frame.channels, frame.sampleRate, 1000);
-      CrashLog::stage("mp3:write-done");
-      if (frameCount < 5) {
-        INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] write-done frame=%lu sent=%d\n",
-                          static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount + 1),
-                          sentToSpeaker);
-      }
-    } else {
-      CrashLog::stage("mp3:speaker-not-ready");
-      ++speakerMissCount;
     }
-#endif
-    ++frameCount;
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    if (!sentToSpeaker && speaker_.present()) ++speakerMissCount;
-    if (frameCount <= 5 || frameCount % 100 == 0) {
-      const uint32_t elapsedMs = millis() - frameStartMs;
-      INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] frame=%lu pos=%lums frame_ms=%lu elapsed=%lu speaker=%d sent=%d misses=%lu\n",
-                        static_cast<unsigned long>(millis()), static_cast<unsigned long>(frameCount),
-                        static_cast<unsigned long>(localPositionMs), static_cast<unsigned long>(frameDurationMs),
-                        static_cast<unsigned long>(elapsedMs), speaker_.present(), sentToSpeaker,
-                        static_cast<unsigned long>(speakerMissCount));
-      CrashLog::trace("mp3 frame=%lu pos=%lums frame_ms=%lu elapsed=%lu speaker=%d sent=%d misses=%lu rate=%luHz ch=%u samples=%lu",
-                      static_cast<unsigned long>(frameCount), static_cast<unsigned long>(localPositionMs),
-                      static_cast<unsigned long>(frameDurationMs), static_cast<unsigned long>(elapsedMs),
-                      speaker_.present(), sentToSpeaker, static_cast<unsigned long>(speakerMissCount),
-                      static_cast<unsigned long>(frame.sampleRate), frame.channels,
-                      static_cast<unsigned long>(frame.sampleCount));
-    }
-#endif
-    if (frame.channels > 0 && frame.sampleRate > 0) {
-      localPositionMs += frameDurationMs;
-      if (durationMs_ > 0) localPositionMs = std::min(localPositionMs, durationMs_);
-      playbackPositionMs_.store(localPositionMs);
-    }
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    // The Metalio I2S channel already blocks when its DMA queue is full. An
-    // additional frame-duration sleep here can let the external clock drain
-    // the queue between decoder frames, producing audible stutter. Keep the
-    // timing delay only when there is no speaker path to provide backpressure.
-    if (!speaker_.present()) {
-      const uint32_t elapsedMs = millis() - frameStartMs;
-      const uint32_t targetFrameMs = std::max<uint32_t>(1, frameDurationMs);
-      if (elapsedMs < targetFrameMs) vTaskDelay(pdMS_TO_TICKS(targetFrameMs - elapsedMs));
-    }
-#else
-    const uint32_t elapsedMs = millis() - frameStartMs;
-    const uint32_t targetFrameMs = std::max<uint32_t>(1, frameDurationMs);
-    if (elapsedMs < targetFrameMs) vTaskDelay(pdMS_TO_TICKS(targetFrameMs - elapsedMs));
-#endif
+    pcmBuffer_.release();
   }
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  CrashLog::trace("mp3 playback task exit stop=%d frames=%lu position=%lums speaker_misses=%lu", stopRequested_,
-                  static_cast<unsigned long>(frameCount), static_cast<unsigned long>(localPositionMs),
-                  static_cast<unsigned long>(speakerMissCount));
-#else
-  CrashLog::trace("mp3 playback task exit stop=%d frames=%lu position=%lums", stopRequested_,
-                  static_cast<unsigned long>(frameCount), static_cast<unsigned long>(localPositionMs));
+#ifndef SIMULATOR
+  if (outputStopped_) xSemaphoreGive(outputStopped_);
 #endif
-  if (playbackStopped_) xSemaphoreGive(playbackStopped_);
-  playbackTask_ = nullptr;
   vTaskDelete(nullptr);
 }
 
 void Mp3ReaderActivity::loop() {
+  if (handlePowerButton()) return;
+  if (softLock_.locked()) {
+    if (playbackEnded_.exchange(false) && continuousPlayback_ && !embeddedToc_) {
+      const int current = currentChapterIndex();
+      if (current >= 0 && current + 1 < static_cast<int>(tocEntries_.size())) {
+        selectTocEntry(current + 1);
+        return;
+      }
+    }
+    pollLockedVolume();
+    mappedInput.discardPendingTouchTap();
+    mappedInput.discardPendingSwipe();
+    mappedInput.discardPendingButtonEdges();
+    if (millis() - lastProgressSaveMs_ >= 5000) { lastProgressSaveMs_ = millis(); saveProgress(); }
+    if (millis() - lastLockRenderMs_ >= 5000) {
+      if (softLockCoverStored_) renderSoftLockControls();
+      else renderSoftLockScreen();
+    }
+    return;
+  }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // NEXT is the rightmost capacitive bezel key. Its BTN_DOWN mapping is
+  // shared with the side volume key, so read the capacitive source separately.
+  const bool frontRightHeld = gpio.isFrontRightPressed();
+  const bool frontRightPressed = frontRightHeld && !frontRightHeld_;
+  frontRightHeld_ = frontRightHeld;
+  if (frontRightPressed) {
+    metadataVisible_ = false;
+    volumePopupVisible_ = false;
+    tocDrawerVisible_ = true;
+    tocScroll_ = embeddedToc_ ? std::max(0, currentEmbeddedChapter()) : 0;
+    renderTocDrawer();
+    return;
+  }
+#endif
   float swipeStartX = 0.0f;
   float swipeStartY = 0.0f;
   const bool touchSwipeUp = mappedInput.hasTouch() && mappedInput.wasTouchSwipeUpInScreen(renderer, swipeStartX, swipeStartY);
   const bool touchSwipeDown = !touchSwipeUp && mappedInput.hasTouch() &&
                               mappedInput.wasTouchSwipeDownInScreen(renderer, swipeStartX, swipeStartY);
+
+  if (metadataVisible_) {
+    if (SubPage::closeInput(renderer, mappedInput, [this] { suppressMetadataBackRelease_ = mappedInput.isPressed(MappedInputManager::Button::Back); metadataVisible_ = false; renderPlaybackScreen(); }, false)) return;
+    if (touchSwipeUp || mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+      metadataPage_ = std::min(metadataPage_ + 1, metadataPageCount_ - 1); renderMetadata();
+    } else if (touchSwipeDown || mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+      metadataPage_ = std::max(0, metadataPage_ - 1); renderMetadata();
+    }
+    if (millis() - lastProgressSaveMs_ >= 5000) { lastProgressSaveMs_ = millis(); saveProgress(); }
+    return;
+  }
 
   // Touch swipes never control volume. Clear any stale overlay before other
   // gesture handlers can redraw the player.
@@ -1047,7 +1651,7 @@ void Mp3ReaderActivity::loop() {
 #endif
 
   if (playbackEnded_.exchange(false)) {
-    if (continuousPlayback_) {
+    if (continuousPlayback_ && !embeddedToc_) {
       int currentIndex = -1;
       for (int index = 0; index < static_cast<int>(tocEntries_.size()); ++index) {
         if (tocEntries_[index].path == path_) {
@@ -1067,6 +1671,7 @@ void Mp3ReaderActivity::loop() {
   }
 
   if (tocDrawerVisible_) {
+    if (millis() - lastProgressSaveMs_ >= 5000) { lastProgressSaveMs_ = millis(); saveProgress(); }
     const AudioTocLayout layout = calculateAudioTocLayout(renderer, tocEntries_.size());
     const int sheetTop = layout.sheetTop;
     const int listTop = layout.listTop;
@@ -1075,11 +1680,22 @@ void Mp3ReaderActivity::loop() {
     const int maxScroll = std::max(0, static_cast<int>(tocEntries_.size()) - visibleRows);
     const int pageStep = visibleRows;
     const bool swipeStartedInList = static_cast<int>(swipeStartY * renderer.getScreenHeight() + 0.5f) >= listTop;
+    if (embeddedToc_ && millis() - lastProgressRenderMs_ >= 500) {
+      lastProgressRenderMs_ = millis();
+      for (int i = tocScroll_; i < std::min(tocScroll_ + visibleRows, static_cast<int>(tocEntries_.size())); ++i) {
+        if (i >= static_cast<int>(tocRenderedPercent_.size()) || tocRenderedPercent_[i] != chapterPercent(i)) {
+          renderTocDrawer();
+          break;
+        }
+      }
+    }
+
 
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
         (touchSwipeDown && !swipeStartedInList)) {
       tocDrawerVisible_ = false;
-      renderPlaybackScreen();
+      if (dismissToc_) { auto dismiss = dismissToc_; dismiss(); }
+      else renderPlaybackScreen();
       return;
     }
     if (touchSwipeUp && swipeStartedInList) {
@@ -1108,7 +1724,8 @@ void Mp3ReaderActivity::loop() {
       const int tapPixelY = static_cast<int>(tapY * renderer.getScreenHeight() + 0.5f);
       if (tapPixelY < sheetTop) {
         tocDrawerVisible_ = false;
-        renderPlaybackScreen();
+        if (dismissToc_) { auto dismiss = dismissToc_; dismiss(); }
+        else renderPlaybackScreen();
       } else if (tapPixelY >= listTop) {
         selectTocEntry(tocScroll_ + (tapPixelY - listTop) / rowHeight);
       }
@@ -1133,27 +1750,30 @@ void Mp3ReaderActivity::loop() {
   }
   float tapX = 0.0f;
   float tapY = 0.0f;
-  if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapX >= 0.76f && tapX <= 0.98f &&
-      tapY >= 0.55f && tapY < 0.72f) {
-    toggleContinuousPlayback();
-  } else if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 0.72f) {
-    if (tapX < 0.45f) {
-      pendingSeekSeconds_.fetch_add(-10);
-    } else if (tapX > 0.55f) {
-      pendingSeekSeconds_.fetch_add(10);
-    } else {
-      togglePlayback();
-    }
+  if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 0.93f && tapX >= 0.22f && tapX <= 0.78f) {
+    tocDrawerVisible_ = true;
+    tocScroll_ = embeddedToc_ ? std::max(0, currentEmbeddedChapter()) : 0;
+    renderTocDrawer();
+
+  } else if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 230.0f/398 && tapY < 260.0f/398) {
+    if (tapX >= 157.0f/240 && tapX < 199.0f/240) cycleSpeed();
+    else if (tapX >= 199.0f/240 && tapX <= 237.0f/240) toggleContinuousPlayback();
+  } else if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 320.0f/398 && tapY < 377.0f/398) {
+    if (tapX < 55.0f/240) pendingSeekSeconds_.fetch_add(-10);
+    else if (tapX < 97.0f/240) skipChapter(-1);
+    else if (tapX < 144.0f/240) togglePlayback();
+    else if (tapX < 186.0f/240) skipChapter(1);
+    else pendingSeekSeconds_.fetch_add(10);
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) togglePlayback();
-  if (mappedInput.wasReleased(MappedInputManager::Button::Left) ||
-      (mappedInput.hasTouch() && mappedInput.wasTouchSwipeLeftForRenderer(renderer))) {
-    pendingSeekSeconds_.fetch_add(-10);
-  } else if (mappedInput.wasReleased(MappedInputManager::Button::Right) ||
-             (mappedInput.hasTouch() && mappedInput.wasTouchSwipeRightForRenderer(renderer))) {
-    pendingSeekSeconds_.fetch_add(10);
+  if (mappedInput.wasPhysicalPressed(MappedInputManager::Button::Left)) skipChapter(-1);
+  else if (mappedInput.wasPhysicalPressed(MappedInputManager::Button::Right)) skipChapter(1);
+  if (!touchSwipeUp && !touchSwipeDown && mappedInput.hasTouch()) {
+    if (mappedInput.wasTouchSwipeLeftForRenderer(renderer)) pendingSeekSeconds_.fetch_add(-10);
+    else if (mappedInput.wasTouchSwipeRightForRenderer(renderer)) pendingSeekSeconds_.fetch_add(10);
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    if (suppressMetadataBackRelease_) { suppressMetadataBackRelease_ = false; return; }
     if (onGoBack_) onGoBack_();
     return;
   }
@@ -1163,7 +1783,7 @@ void Mp3ReaderActivity::loop() {
     const bool startedInTocBand = swipeStartX >= kTocSwipeMiddleMinNx && swipeStartX <= kTocSwipeMiddleMaxNx;
     if (swipeStartY >= 0.80f && startedInTocBand) {
       tocDrawerVisible_ = true;
-      tocScroll_ = 0;
+      tocScroll_ = embeddedToc_ ? std::max(0, currentEmbeddedChapter()) : 0;
       renderTocDrawer();
     } else if (onGoBack_) {
       onGoBack_();

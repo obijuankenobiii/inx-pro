@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 
 /**
  * @file TxtReaderActivity.h
@@ -18,6 +19,7 @@
 class TxtReaderActivity final : public ActivityWithSubactivity {
   std::unique_ptr<Txt> txt;
   TaskHandle_t displayTaskHandle = nullptr;
+  std::atomic<bool> overlaySuspended_{false};
   SemaphoreHandle_t renderingMutex = nullptr;
   int currentPage = 0;
   int totalPages = 1;
@@ -61,6 +63,14 @@ class TxtReaderActivity final : public ActivityWithSubactivity {
         onGoBack(onGoBack),
         onGoToHome(onGoToHome) {}
   void onEnter() override;
+  bool redrawAfterOverlay() override {
+    if (subActivity) return subActivity->redrawAfterOverlay();
+    updateRequired = true;
+    return true;
+  }
+  void onContentViewportChanged() override { initialized = false; updateRequired = true; }
+  void suspendForOverlay(bool paused) override;
+  bool withStableFrame(const std::function<void()>& draw) override;
   void onExit() override;
   void loop() override;
 };

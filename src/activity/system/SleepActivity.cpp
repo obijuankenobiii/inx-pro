@@ -114,6 +114,20 @@ void prepareSleepImageBuffer(GfxRenderer& renderer) {
   renderer.clearScreen(0xFF);
 }
 
+void submitSleepBitmapBase(GfxRenderer& renderer, const bool hasTwoBit) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (hasTwoBit && sleepImageQualityEnabled()) {
+    // Stage the B/W base in RAM; the final HQ pass draws it with the gray
+    // planes. Scanning the base here would add another visible refresh.
+    renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
+    return;
+  }
+#else
+  (void)hasTwoBit;
+#endif
+  renderer.displayBuffer();
+}
+
 void runSleepImageTwoBitPasses(GfxRenderer& renderer, const std::string& imagePath,
                                const ImageRender::Options& baseOptions, const bool allowQuality = true) {
 
@@ -412,7 +426,9 @@ void SleepActivity::onEnter() {
     SETTINGS.sleepImageQuality = HomeTheme::sleep().sleepImageQuality;
   }
 
-  const bool renderSleepImage =
+  // Keep one cleanup before the sleep image. The bitmap base is staged and
+  // the driver skips a shutdown redraw after a complete HQ image.
+  const bool preclearSleepImage =
       (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 ||
 #if defined(SIMULATOR)
        false) &&
@@ -421,7 +437,7 @@ void SleepActivity::onEnter() {
 #endif
       (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
        SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
-  if (renderSleepImage) {
+  if (preclearSleepImage) {
     prepareSleepImageBuffer(renderer);
     renderer.displayBuffer();
   }
@@ -654,7 +670,7 @@ void SleepActivity::renderFill(const Bitmap& bitmap) const {
   renderer.bitmap.sleepScreen(bitmap, x, y, pageWidth, pageHeight, cropX, cropY, kCoverFill, sleepImageRenderMode());
 
 
-  renderer.displayBuffer();
+  submitSleepBitmapBase(renderer, hasTwoBit);
 
   if (hasTwoBit) {
     const bool quality = sleepImageQualityEnabled();
@@ -727,7 +743,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
   renderer.bitmap.sleepScreen(bitmap, x, y, pageWidth, pageHeight, cropX, cropY, coverFill, sleepImageRenderMode());
 
 
-  renderer.displayBuffer();
+  submitSleepBitmapBase(renderer, hasTwoBit);
 
   if (hasTwoBit) {
     const bool quality = sleepImageQualityEnabled();

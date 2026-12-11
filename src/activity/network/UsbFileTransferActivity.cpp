@@ -17,6 +17,7 @@
 #include "state/HomeTheme.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/BackgroundAudio.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/UiLayout.h"
@@ -63,6 +64,7 @@ ButtonBounds usbActionButtonBounds(const GfxRenderer& renderer, const char* labe
 #endif
 
 void UsbFileTransferActivity::onEnter() {
+  BackgroundAudio::instance().stop();
   Activity::onEnter();
 
   state = State::Preparing;

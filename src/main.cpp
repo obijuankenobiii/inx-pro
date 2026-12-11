@@ -51,6 +51,7 @@
 #include "system/FontManager.h"
 #include "system/Fonts.h"
 #include "system/Frontlight.h"
+#include "system/BackgroundAudio.h"
 #include "system/ScreenComponents.h"
 #include "system/GlobalGestureHandler.h"
 #include "system/CrashLog.h"
@@ -58,6 +59,7 @@
 #if FREEINK_CAP_BLE_HID_HOST
 #include "system/BleMapping.h"
 #include "system/Bluetooth.h"
+#include "system/MetalioBluetoothAudio.h"
 #endif
 #include "system/PluginManager.h"
 #include "util/LibraryIndexRefresh.h"
@@ -316,6 +318,9 @@ void startBluetoothAfterFirstFrame(Activity* activityBeforeLoop) {
 
 
   startupAttempted = true;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bluetooth_audio::begin();
+#endif
   startBluetooth();
 }
 #endif
@@ -363,6 +368,7 @@ void switchTo(Args&&... args) {
     return;
   }
 
+  BackgroundAudio::instance().beforeNavigation();
   ScreenComponents::resetPageHeaderBackButton();
   DeviceRuntime::beforeActivitySwitch(display, renderer, input);
   if (currentActivity) {
@@ -392,6 +398,7 @@ void switchTo(Args&&... args) {
 #ifdef SIMULATOR
   INX_SERIAL.printf("[%lu] [SIM] Activity: %s\n", millis(), currentActivity->getName());
 #endif
+  BackgroundAudio::instance().setReadingContext(isBookReaderActivity(currentActivity));
   currentActivity->onEnter();
 }
 
@@ -570,6 +577,8 @@ void waitForPowerRelease() {
 }
 
 void enterDeepSleep() {
+  if (BackgroundAudio::instance().interceptSleep()) return;
+  BackgroundAudio::instance().stop();
 #if FREEINK_CAP_BLE_HID_HOST
   stopBluetooth();
 #endif
@@ -717,20 +726,48 @@ void setup() {
 void loop() {
   syncStickyPowerButtonMode();
   gpio.update();
+  auto& backgroundAudio = BackgroundAudio::instance();
+  backgroundAudio.bind(renderer, input);
+  static bool audioUiCallbacksSet = false;
+  if (!audioUiCallbacksSet) {
+    backgroundAudio.setUiCallbacks(
+        [] { return currentActivity && currentActivity->redrawAfterOverlay(); },
+        [](const bool paused) { if (currentActivity) currentActivity->suspendForOverlay(paused); },
+        [](const std::function<void()>& draw) {
+          return currentActivity ? currentActivity->withStableFrame(draw) : (draw(), true);
+        },
+        [] { if (currentActivity) currentActivity->onContentViewportChanged(); });
+    audioUiCallbacksSet = true;
+  }
+  static unsigned long lastActivityTime = millis();
+  backgroundAudio.tick();
+  if (backgroundAudio.handleInput()) {
+    // This path also handles the unlock release and returns before the normal
+    // idle tracking below. Keep the timeout fresh while the audio overlay owns
+    // input, especially when playback is paused, so unlocking cannot re-lock.
+    lastActivityTime = millis();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    bluetooth_audio::poll();
+    display.serviceIdle();
+#endif
+    delay(10);
+    return;
+  }
+  const bool inputSoftLocked = backgroundAudio.isSoftLocked() || (currentActivity && currentActivity->isSoftLocked());
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // Dispatch configured bezel actions before diagnostics consume the one-shot
   // release edges. This keeps the action available to nested activities such
   // as the Preset Editor, not only the top-level reader.
-  if (handleMetalioAiButton()) {
+  if (!inputSoftLocked && handleMetalioAiButton()) {
     delay(10);
     return;
   }
-  if (handleMetalioSideButton()) {
+  if (!inputSoftLocked && handleMetalioSideButton()) {
     delay(10);
     return;
   }
 #endif
-  logButtonEdges();
+  if (!inputSoftLocked) logButtonEdges();
 #if FREEINK_CAP_BLE_HID_HOST
   const bool bleActivity = pollBluetoothInput();
 #else
@@ -738,7 +775,7 @@ void loop() {
 #endif
 #if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_EEGO_A4
 #ifndef SIMULATOR
-  if (gpio.wasHomeKeyDoubleTapped()) {
+  if (!inputSoftLocked && gpio.wasHomeKeyDoubleTapped()) {
     switch (SETTINGS.x4proHomeDoubleTap) {
       case SystemSetting::X4PRO_HOME_DOUBLE_TAP_PAGE_REFRESH:
         INX_SERIAL.printf("[%lu] [INPUT][HOME] double tap -> Page Refresh\n", millis());
@@ -757,7 +794,7 @@ void loop() {
     return;
   }
 #endif
-  if (SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_HOME &&
+  if (!inputSoftLocked && SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_HOME &&
       gpio.touchSwipe() == HalGPIO::TouchSwipe::None && gpio.wasHomeKeyTapped()) {
     INX_SERIAL.printf("[%lu] [INPUT][HOME] Home button -> Home\n", millis());
     onGoToHome();
@@ -770,7 +807,7 @@ void loop() {
   static bool powerDownComboTracking = false;
   static unsigned long powerDownComboStartedAt = 0;
 
-  const bool powerDownComboHeld = powerHeld && downHeld;
+  const bool powerDownComboHeld = !inputSoftLocked && powerHeld && downHeld;
   if (powerDownComboHeld) {
     if (!powerDownComboTracking) {
       powerDownComboTracking = true;
@@ -793,10 +830,9 @@ void loop() {
 
   LibraryIndexRefresh::render(renderer);
   LibraryIndexRefresh::finish(renderer, currentActivity);
-  static unsigned long lastActivityTime = millis();
 
   const bool inputActivity = bleActivity || gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity();
-  if (inputActivity || (currentActivity && currentActivity->preventAutoSleep())) {
+  if (inputActivity || backgroundAudio.keepsAwake() || (currentActivity && currentActivity->preventAutoSleep())) {
     lastActivityTime = millis();
   }
 
@@ -823,7 +859,8 @@ void loop() {
 #else
   const bool powerSleepClick = false;
 #endif
-  if (powerSleepClick || (powerHeld && gpio.getHeldTime() > powerSleepThreshold)) {
+  const bool activityOwnsPower = backgroundAudio.hasModal() || (currentActivity && currentActivity->ownsPowerButton());
+  if (!activityOwnsPower && (powerSleepClick || (powerHeld && gpio.getHeldTime() > powerSleepThreshold))) {
     INX_SERIAL.printf("[%lu] [INPUT][POWER] %s -> sleep\n", millis(), powerSleepClick ? "short-click" : "hold");
     enterDeepSleep();
     return;
@@ -845,7 +882,7 @@ void loop() {
                                       !isSettingsActivity(currentActivity);
 
 
-  if (globalGestureHandler.handleInput(input, allowGlobalExitGesture, !isBookReaderActivity(currentActivity),
+  if (!inputSoftLocked && globalGestureHandler.handleInput(input, allowGlobalExitGesture, !isBookReaderActivity(currentActivity),
                                        [] { input.injectButtonEdge(MappedInputManager::Button::Back); },
                                        [] { onGoToHome(); })) {
     delay(10);
@@ -867,6 +904,9 @@ void loop() {
 
 
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bluetooth_audio::poll();
+#endif
   DeviceRuntime::poll(gpio, display, renderer, enterDeepSleep);
 
 #if FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS

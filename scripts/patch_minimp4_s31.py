@@ -5,7 +5,7 @@ from pathlib import Path
 Import("env")
 
 
-if env.subst("$PIOENV") != "metalio":
+if env.subst("$PIOENV") not in ("metalio", "simulator"):
     Return()
 
 
@@ -15,7 +15,8 @@ if not header.exists():
 else:
     text = header.read_text()
     original = text
-    text = text.replace(
+    if "#ifndef MP4D_TIMESTAMPS_SUPPORTED" not in text:
+      text = text.replace(
         "#define MP4D_TIMESTAMPS_SUPPORTED 1",
         "#ifndef MP4D_TIMESTAMPS_SUPPORTED\n#define MP4D_TIMESTAMPS_SUPPORTED 1\n#endif",
         1,

@@ -26,6 +26,14 @@ class ActivityWithSubactivity : public Activity {
   void loop() override;
   /** Keeps the parent awake whenever its active subactivity is doing work. */
   bool preventAutoSleep() override { return subActivity && subActivity->preventAutoSleep(); }
+  bool ownsPowerButton() const override { return subActivity && subActivity->ownsPowerButton(); }
+  bool isSoftLocked() const override { return subActivity && subActivity->isSoftLocked(); }
+  bool redrawAfterOverlay() override { return subActivity && subActivity->redrawAfterOverlay(); }
+  void onContentViewportChanged() override { if (subActivity) subActivity->onContentViewportChanged(); }
+  void suspendForOverlay(bool paused) override { if (subActivity) subActivity->suspendForOverlay(paused); }
+  bool withStableFrame(const std::function<void()>& draw) override {
+    return subActivity ? subActivity->withStableFrame(draw) : Activity::withStableFrame(draw);
+  }
   /** Cleans up the current subactivity on exit. */
   void onExit() override;
 };

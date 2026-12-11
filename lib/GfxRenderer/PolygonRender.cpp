@@ -21,7 +21,7 @@ void PolygonRender::render(const int* xPoints, const int* yPoints, const int num
     }
 
     if (minY < 0) minY = 0;
-    if (maxY >= gfx.getScreenHeight()) maxY = gfx.getScreenHeight() - 1;
+    if (maxY >= gfx.getFullScreenHeight()) maxY = gfx.getFullScreenHeight() - 1;
 
     auto* nodeX = static_cast<int*>(malloc(numPoints * sizeof(int)));
     if (!nodeX) {

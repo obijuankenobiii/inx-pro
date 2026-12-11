@@ -14,8 +14,10 @@
 #include "util/AudioFolderCover.h"
 #include "util/SdIoMutex.h"
 
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
 #include <esp_heap_caps.h>
+#endif
+#if (FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(ARDUINO_ARCH_ESP32)) || defined(SIMULATOR)
 #include <libhelix-aac/aacdec.h>
 #include <minimp4.h>
 #endif
@@ -30,7 +32,7 @@ constexpr size_t kMaxEmbeddedCoverBytes = 8 * 1024 * 1024;
 constexpr uint64_t kMoovHeadScanBytes = 4 * 1024 * 1024;
 constexpr uint64_t kMoovTailScanBytes = 64 * 1024 * 1024;
 
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)) || defined(SIMULATOR)
 void audioLog(const char* format, ...) {
   char message[256];
   va_list args;
@@ -58,7 +60,7 @@ bool hasM4aContainerExtension(const std::string& path) {
 M4aStream::~M4aStream() { close(); }
 
 void* M4aStream::allocatePsram(const size_t bytes) {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
   return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
   return std::malloc(bytes);
@@ -67,7 +69,7 @@ void* M4aStream::allocatePsram(const size_t bytes) {
 
 bool M4aStream::open(const std::string& path) {
   close();
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
+#if !defined(SIMULATOR) && (!FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32))
   (void)path;
   return false;
 #else
@@ -162,10 +164,17 @@ bool M4aStream::open(const std::string& path) {
   }
 
   path_ = path;
-  // Prefer shared folder artwork for chapter-based audiobooks. Embedded art
-  // remains the fallback for files without cover.jpg/png/bmp beside them.
-  coverPath_ = AudioFolderCover::find(path_);
-  if (coverPath_.empty()) coverPath_ = extractEmbeddedCover();
+  mp4_metadata::Result embedded;
+  // This callback now addresses the physical file again, not the demux window.
+  readAheadBytes_ = 0;
+  if (mp4_metadata::read(&M4aStream::readCallback, this, fileSize, embedded)) {
+    metadata_ = std::move(embedded.metadata);
+    timing_ = std::move(embedded.timing);
+    audioLog("[AUDIO][MP4] embedded metadata title=%s chapters=%u artwork=%u", metadata_.title.c_str(),
+             static_cast<unsigned>(metadata_.chapters.size()), embedded.cover.bytes);
+  }
+  coverPath_ = extractEmbeddedCover(&embedded.cover);
+  if (coverPath_.empty()) coverPath_ = AudioFolderCover::find(path_);
   durationSeconds_ = track.timescale == 0 ? 0 : static_cast<uint32_t>(
       (static_cast<uint64_t>(track.duration_hi) << 32 | track.duration_lo) / track.timescale);
   sampleIndex_ = 0;
@@ -176,7 +185,7 @@ bool M4aStream::open(const std::string& path) {
 }
 
 void M4aStream::close() {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)) || defined(SIMULATOR)
   if (decoder_) AACFreeDecoder(static_cast<HAACDecoder>(decoder_));
   decoder_ = nullptr;
   if (demux_) MP4D_close(static_cast<MP4D_demux_t*>(demux_));
@@ -211,10 +220,12 @@ void M4aStream::close() {
   open_ = false;
   path_.clear();
   coverPath_.clear();
+  metadata_ = {};
+  timing_ = {};
 }
 
 bool M4aStream::configureDecoder() {
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
+#if !defined(SIMULATOR) && (!FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32))
   return false;
 #else
   auto* demux = static_cast<MP4D_demux_t*>(demux_);
@@ -284,7 +295,7 @@ bool M4aStream::ensureFrameBuffer(const size_t bytes) {
 }
 
 bool M4aStream::locateMoovAtom(const int64_t fileSize) {
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
+#if !defined(SIMULATOR) && (!FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32))
   (void)fileSize;
   return false;
 #else
@@ -377,14 +388,45 @@ bool M4aStream::locateMoovAtom(const int64_t fileSize) {
 #endif
 }
 
-std::string M4aStream::extractEmbeddedCover() {
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
+std::string M4aStream::extractEmbeddedCover(const mp4_metadata::Cover* cover) {
+#if !defined(SIMULATOR) && (!FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32))
+  (void)cover;
   return {};
 #else
   auto* demux = static_cast<MP4D_demux_t*>(demux_);
   if (!demux || !file_.isOpen()) return {};
 
   const std::string directory = "/.metadata/audio/" + std::to_string(std::hash<std::string>{}(path_));
+  if (cover && cover->bytes) {
+    const std::string imagePath = directory + (cover->png ? "/embedded-cover.png" : "/embedded-cover.jpg");
+    const std::string temporaryPath = imagePath + ".part";
+    SdIoMutex::Lock lock;
+    FsFile cached = SdMan.open(imagePath.c_str());
+    const bool cacheValid = cached && cached.size() == cover->bytes;
+    if (cached) cached.close();
+    if (cacheValid) return imagePath;
+    SdMan.mkdir("/.metadata");
+    SdMan.mkdir("/.metadata/audio");
+    SdMan.mkdir(directory.c_str());
+    SdMan.remove(temporaryPath.c_str());
+    FsFile output;
+    if (!SdMan.openFileForWrite("M4BCOVER", temporaryPath.c_str(), output)) return {};
+    // Stream covr payload instead of allocating the entire image in RAM.
+    uint8_t buffer[2048];
+    bool ok = file_.seek(cover->offset);
+    uint32_t remaining = cover->bytes;
+    while (ok && remaining) {
+      const size_t count = std::min<size_t>(remaining, sizeof(buffer));
+      ok = file_.read(buffer, count) == count && output.write(buffer, count) == count;
+      remaining -= count;
+      delay(1);
+    }
+    output.close();
+    if (ok) { SdMan.remove(imagePath.c_str()); ok = SdMan.rename(temporaryPath.c_str(), imagePath.c_str()); }
+    if (!ok) { SdMan.remove(temporaryPath.c_str()); return {}; }
+    audioLog("[AUDIO][MP4] covr extracted bytes=%u path=%s", cover->bytes, imagePath.c_str());
+    return imagePath;
+  }
   const std::string jpegPath = directory + "/cover.jpg";
   const std::string pngPath = directory + "/cover.png";
   if (SdMan.exists(jpegPath.c_str())) return jpegPath;
@@ -493,7 +535,7 @@ int M4aStream::readCallback(const int64_t offset, void* buffer, const size_t siz
 }
 
 bool M4aStream::seekSeconds(const int32_t deltaSeconds) {
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
+#if !defined(SIMULATOR) && (!FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32))
   (void)deltaSeconds;
   return false;
 #else
@@ -510,11 +552,29 @@ bool M4aStream::seekSeconds(const int32_t deltaSeconds) {
 #endif
 }
 
+bool M4aStream::seekToMs(const uint32_t positionMs) {
+#if !defined(SIMULATOR) && (!FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32))
+  (void)positionMs;
+  return false;
+#else
+  if (!open_ || !demux_ || !decoder_) return false;
+  const auto& track = static_cast<const MP4D_demux_t*>(demux_)->track[trackIndex_];
+  if (!timing_.valid() || !track.sample_count) return false;
+  sampleIndex_ = std::min<uint32_t>(track.sample_count - 1, timing_.sampleAt(positionMs));
+  AACFlushCodec(static_cast<HAACDecoder>(decoder_));
+  return true;
+#endif
+}
+
+uint32_t M4aStream::positionMs() const {
+  return open_ && timing_.valid() ? timing_.millisecondsAt(sampleIndex_) : UINT32_MAX;
+}
+
 uint32_t M4aStream::durationSeconds() const { return durationSeconds_; }
 
 bool M4aStream::decode(M4aStream::Frame& frame) {
   frame = {};
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
+#if !defined(SIMULATOR) && (!FREEINK_DEVICE_METALIO_EINK4_PLUS || !defined(ARDUINO_ARCH_ESP32))
   return false;
 #else
   if (!open_ || !demux_ || !decoder_) return false;
@@ -529,10 +589,9 @@ bool M4aStream::decode(M4aStream::Frame& frame) {
   const MP4D_file_offset_t offset = MP4D_frame_offset(demux, trackIndex_, sampleIndex_, &frameBytes, &dts, nullptr,
                                                        &duration, &isSync);
   if (frameBytes == 0 || !ensureFrameBuffer(frameBytes)) return false;
-  {
-    SdIoMutex::Lock lock;
-    if (!file_.seek(static_cast<uint64_t>(offset)) || file_.read(sample_, frameBytes) != frameBytes) return false;
-  }
+  // Reuse the PSRAM compressed-data window during playback too. Reading one
+  // tiny AAC packet from SD for every frame stalls behind book/image I/O.
+  if (readCallback(static_cast<int64_t>(offset), sample_, frameBytes, this) != 0) return false;
 
   unsigned char* data = sample_;
   int bytesLeft = static_cast<int>(frameBytes);

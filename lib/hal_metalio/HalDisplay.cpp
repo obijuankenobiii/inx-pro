@@ -42,6 +42,13 @@ void HalDisplay::drawImage(const uint8_t* imageData, const uint16_t x, const uin
 }
 
 void HalDisplay::displayBuffer(const RefreshMode mode) {
+  if (mode == MANUAL_REFRESH) {
+    // Preserve the displayed native AA levels and both host buffer roles.
+    if (display.refreshRetainedFrame()) return;
+    // Unknown/incomplete native state needs the ordinary cleanup fallback.
+    display.syncWriteBufferFromActive();
+    display.requestResync();
+  }
   display.displayBuffer(convertMode(mode));
 }
 void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,

@@ -224,6 +224,15 @@ bool HalGPIO::wasTouchTap(float& x, float& y) const {
 }
 unsigned long HalGPIO::lastTouchHeldMs() const { return inputMgr.lastTouchHeldMs(); }
 bool HalGPIO::wasHomeKeyTapped() const { return inputMgr.wasHomeKeyTapped(); }
+bool HalGPIO::isFrontRightPressed() const {
+  return (inputMgr.capacitivePageButtonMask() & (1u << BTN_DOWN)) != 0;
+}
+bool HalGPIO::isVolumeUpPressed() const {
+  return (freeink::metalioplus::readPressedKeys() & (1u << freeink::metalioplus::PIN_VOLUME_UP)) != 0;
+}
+bool HalGPIO::isVolumeDownPressed() const {
+  return (freeink::metalioplus::readPressedKeys() & (1u << freeink::metalioplus::PIN_VOLUME_DOWN)) != 0;
+}
 bool HalGPIO::touchSwipeStart(float& x, float& y) const {
   if (touchSwipeDirection == TouchSwipe::None) return false;
   x = touchSwipeStartNx; y = touchSwipeStartNy; return true;

@@ -5,6 +5,7 @@
 #include <BleKeyboardHost.h>
 #include <GfxRenderer.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -20,6 +21,7 @@
 #include "system/MappedInputManager.h"
 #include "system/BleMapping.h"
 #include "system/Bluetooth.h"
+#include "system/MetalioBluetoothAudio.h"
 
 namespace {
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
@@ -120,11 +122,19 @@ void BluetoothActivity::onEnter() {
   learningAction_ = -1;
   detailAddr_[0] = '\0';
   detailName_[0] = '\0';
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bluetooth_audio::begin();
+  audioOffset_ = 0;
+  pendingRemoteScan_ = false;
+#endif
   renderedSignature_ = 0;
   render();
 }
 
 void BluetoothActivity::onExit() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  pendingRemoteScan_ = false;
+#endif
   ble_mapping::setLearningActive(false);
   if (BleHid.isScanning()) BleHid.stopScan();
   Activity::onExit();
@@ -138,6 +148,10 @@ uint32_t BluetoothActivity::signature() const {
   if (view_ == View::Device) view = 2;
   if (view_ == View::Scan) view = 3;
   if (view_ == View::Mapping) view = 4;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (view_ == View::Audio || view_ == View::AudioScan || view_ == View::AudioDevice)
+    return bluetooth_audio::revision() * 31u + static_cast<unsigned>(view_) + audioOffset_ * 65536u;
+#endif
   return state | static_cast<uint32_t>(BleHid.deviceCount()) << 8 |
          static_cast<uint32_t>(BleHid.pairedCount()) << 16 | view << 24 |
          static_cast<uint32_t>(learningAction_ + 1) << 28;
@@ -161,20 +175,47 @@ void BluetoothActivity::render() {
   if (view_ == View::Device) title = detailTitle();
   if (view_ == View::Scan) title = "Scan for remote";
   if (view_ == View::Mapping) title = "Map buttons";
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (view_ == View::DeviceType) title = choosingDevices_ ? "Devices" : "Scan";
+  if (view_ == View::Audio) title = "Audio";
+  if (view_ == View::AudioScan) title = "Scan for audio";
+  if (view_ == View::AudioDevice) title = audioName_[0] ? audioName_ : audioAddr_;
+#endif
   const int bodyTop = SubPage::header(renderer, title);
+  bodyTop_ = bodyTop;
   const int font = systemFontId();
   int y = bodyTop;
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (view_ == View::DeviceType) {
+    drawRow(renderer, y, "Remote", "", true);
+    drawRow(renderer, y + kRowHeight, "Audio", "", true);
+  } else if (view_ == View::Audio || view_ == View::AudioScan || view_ == View::AudioDevice) {
+    renderAudio(y);
+  } else
+#endif
   if (view_ == View::Menu) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    drawToggleRow(renderer, y, "Remote", bluetoothEnabled());
+#else
     drawToggleRow(renderer, y, bluetoothEnabled() ? "Disable" : "Enable", bluetoothEnabled());
+#endif
     y += kRowHeight;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    drawRow(renderer, y, "Scan", "", true);
+#else
     drawRow(renderer, y, "Scan", "", true, !bluetoothEnabled());
+#endif
     y += kRowHeight;
     char count[12] = {};
-    if (BleHid.pairedCount() == 0) {
+    unsigned totalDevices = BleHid.pairedCount();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    totalDevices += bluetooth_audio::savedCount();
+#endif
+    if (totalDevices == 0) {
       std::snprintf(count, sizeof(count), "None");
     } else {
-      std::snprintf(count, sizeof(count), "%u", static_cast<unsigned>(BleHid.pairedCount()));
+      std::snprintf(count, sizeof(count), "%u", totalDevices);
     }
     drawRow(renderer, y, "Devices", count, true, false, false);
   } else if (view_ == View::Devices) {
@@ -214,7 +255,11 @@ void BluetoothActivity::render() {
     y += kRowHeight;
     const uint8_t found = BleHid.deviceCount();
     if (found == 0) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      drawRow(renderer, y, pendingRemoteScan_ ? "Starting Bluetooth..." : BleHid.isScanning() ? "Looking for HID remotes..." : "No remotes found", "", false);
+#else
       drawRow(renderer, y, BleHid.isScanning() ? "Looking for HID remotes..." : "No remotes found", "", false);
+#endif
     } else {
       for (uint8_t i = 0; i < found; ++i) {
         const auto& device = BleHid.device(i);
@@ -235,6 +280,11 @@ void BluetoothActivity::startScan() {
   if (!bluetoothEnabled()) return;
   if (!BleHid.isRunning()) {
     startBluetooth();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    pendingRemoteScan_ = true;
+    view_ = View::Scan;
+    render();
+#endif
     return;
   }
   BleHid.startScan(kScanDurationMs);
@@ -322,6 +372,24 @@ void BluetoothActivity::handleMappingInput() {
 
 bool BluetoothActivity::handleTouchInput() {
   const auto close = [this] {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (view_ == View::AudioScan || view_ == View::AudioDevice) {
+      view_ = View::Audio;
+      audioOffset_ = 0;
+      render();
+      return;
+    }
+    if (view_ == View::Audio) {
+      view_ = View::DeviceType;
+      render();
+      return;
+    }
+    if (view_ == View::DeviceType) {
+      view_ = View::Menu;
+      render();
+      return;
+    }
+#endif
     if (view_ == View::Mapping) {
       view_ = View::Device;
       learningAction_ = -1;
@@ -329,7 +397,12 @@ bool BluetoothActivity::handleTouchInput() {
       render();
     } else if (view_ == View::Devices || view_ == View::Device || view_ == View::Scan) {
       if (view_ == View::Scan && BleHid.isScanning()) BleHid.stopScan();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      pendingRemoteScan_ = false;
+      view_ = view_ == View::Device ? View::Devices : View::DeviceType;
+#else
       view_ = view_ == View::Device ? View::Devices : View::Menu;
+#endif
       render();
     } else {
       onBack_();
@@ -347,10 +420,24 @@ bool BluetoothActivity::handleTouchInput() {
   if (!mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) return false;
 
   const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-  const int bodyTop = SettingsListLayout::kHeaderContentTop;
+  const int bodyTop = bodyTop_;
   const int row = (tapY - bodyTop) / kRowHeight;
   if (tapY < bodyTop || row < 0) return true;
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (view_ == View::DeviceType) {
+    audioOffset_ = 0;
+    if (row == 0) {
+      if (choosingDevices_) openDevices();
+      else {
+        if (!bluetoothEnabled()) { setBluetoothEnabled(true); startBluetooth(); }
+        startScan();
+      }
+    } else if (row == 1) { view_ = View::Audio; render(); }
+    return true;
+  }
+  if (view_ == View::Audio || view_ == View::AudioScan || view_ == View::AudioDevice) return handleAudioInput(row);
+#endif
   if (view_ == View::Menu) {
     if (row == 0) {
       const bool enabled = !bluetoothEnabled();
@@ -359,9 +446,21 @@ bool BluetoothActivity::handleTouchInput() {
       else stopBluetooth();
       render();
     } else if (row == 1) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      choosingDevices_ = false;
+      view_ = View::DeviceType;
+      render();
+#else
       startScan();
+#endif
     } else if (row == 2) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      choosingDevices_ = true;
+      view_ = View::DeviceType;
+      render();
+#else
       openDevices();
+#endif
     }
     return true;
   }
@@ -407,7 +506,91 @@ bool BluetoothActivity::handleTouchInput() {
   return true;
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+int BluetoothActivity::audioRows() const {
+  const int available = renderer.getScreenHeight() - navigation::Menu::bottomInset() - bodyTop_;
+  return std::max(1, available / kRowHeight - (view_ == View::Audio ? 4 : 3));
+}
+
+void BluetoothActivity::renderAudio(int y) {
+  namespace audio = bluetooth_audio;
+  drawRow(renderer, y, "Status", audio::status(), false);
+  y += kRowHeight;
+  if (view_ == View::AudioDevice) {
+    const bool connected = std::strcmp(audioAddr_, audio::connectedAddress()) == 0;
+    drawRow(renderer, y, connected ? "Connected" : "Connect", "", !connected,
+            !audio::enabled() || audio::busy() || connected);
+    drawRow(renderer, y + kRowHeight, "Remove saved device", "", true, connected || audio::busy());
+    return;
+  }
+  const bool scan = view_ == View::AudioScan;
+  if (!scan) {
+    drawToggleRow(renderer, y, "Audio", audio::enabled());
+    y += kRowHeight;
+  }
+  drawRow(renderer, y, scan ? "Scan again" : "Scan", "", true, !audio::enabled() || audio::busy());
+  y += kRowHeight;
+  const int count = scan ? audio::foundCount() : audio::savedCount();
+  const int rows = audioRows();
+  if (audioOffset_ >= count) audioOffset_ = 0;
+  if (count == 0) drawRow(renderer, y, scan ? "No audio devices found" : "No saved audio devices", "", false);
+  for (int i = audioOffset_; i < count && i < audioOffset_ + rows; ++i) {
+    const auto& device = scan ? audio::found(i) : audio::saved(i);
+    const bool connected = std::strcmp(device.address, audio::connectedAddress()) == 0;
+    drawRow(renderer, y, device.name[0] ? device.name : device.address, connected ? "Connected" : "", true,
+            audio::busy());
+    y += kRowHeight;
+  }
+  if (count > rows) drawRow(renderer, y, "Next page", "", true);
+}
+
+bool BluetoothActivity::handleAudioInput(int row) {
+  namespace audio = bluetooth_audio;
+  if (view_ == View::AudioDevice) {
+    audio::Device device{};
+    std::snprintf(device.address, sizeof(device.address), "%s", audioAddr_);
+    std::snprintf(device.name, sizeof(device.name), "%s", audioName_);
+    if (row == 1 && std::strcmp(audioAddr_, audio::connectedAddress()) != 0) audio::connect(device);
+    if (row == 2 && !audio::busy() && audio::forget(audioAddr_)) { view_ = View::Audio; audioOffset_ = 0; }
+    render();
+    return true;
+  }
+  const bool scan = view_ == View::AudioScan;
+  if (!scan && row == 1) { audio::setEnabled(!audio::enabled()); render(); return true; }
+  const int scanRow = scan ? 1 : 2;
+  if (row == scanRow) {
+    if (audio::scan()) { view_ = View::AudioScan; audioOffset_ = 0; }
+    render();
+    return true;
+  }
+  const int firstDeviceRow = scanRow + 1;
+  const int count = scan ? audio::foundCount() : audio::savedCount();
+  const int visible = std::min(audioRows(), count - audioOffset_);
+  if (count > audioRows() && row == firstDeviceRow + visible) {
+    audioOffset_ = audioOffset_ + audioRows() < count ? audioOffset_ + audioRows() : 0;
+    render();
+  } else if (!audio::busy() && row >= firstDeviceRow && row < firstDeviceRow + visible) {
+    const auto device = scan ? audio::found(audioOffset_ + row - firstDeviceRow)
+                             : audio::saved(audioOffset_ + row - firstDeviceRow);
+    std::snprintf(audioAddr_, sizeof(audioAddr_), "%s", device.address);
+    std::snprintf(audioName_, sizeof(audioName_), "%s", device.name);
+    if (std::strcmp(device.address, audio::connectedAddress()) != 0) audio::connect(device);
+    view_ = View::AudioDevice;
+    render();
+  }
+  return true;
+}
+#endif
+
 void BluetoothActivity::loop() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bluetooth_audio::poll();
+  if (pendingRemoteScan_ && BleHid.isRunning()) {
+    pendingRemoteScan_ = false;
+    BleHid.startScan(kScanDurationMs);
+    render();
+  }
+#endif
   if (handleTouchInput()) return;
   handleMappingInput();
 
