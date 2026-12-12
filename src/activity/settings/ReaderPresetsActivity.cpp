@@ -243,7 +243,7 @@ void ReaderPresetsActivity::render() {
   if (presetsOnly_) {
     const int font = systemFontId();
     const int smallFont = systemFontIdForPointSize(8);
-    const int titleY = listTop + 20;
+    const int titleY = SettingsListLayout::rowTextTop(renderer, listTop, font);
     const int titleHeight = renderer.text.getLineHeight(font);
     const int textWidth = std::max(8, screenW - SettingsListLayout::kDividerInset - kAddPresetCaretSize - 28);
     const char* title = LanguageManager::translateText(kAddPresetButtonLabel);
@@ -276,7 +276,7 @@ void ReaderPresetsActivity::render() {
 
     constexpr bool isSelected = false;
     const bool hasNextItem = i + 1 < itemsPerPage_ && rowIndex + 1 < rows;
-    const int textY = itemY + (listItemHeight_ - renderer.text.getLineHeight(systemFontId())) / 2;
+    const int textY = SettingsListLayout::rowTextTop(renderer, itemY, systemFontId());
 
     if (isSystemSettingRow(rowIndex)) {
       renderer.rectangle.fill(

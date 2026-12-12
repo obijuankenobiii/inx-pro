@@ -57,7 +57,7 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Presets", "nav.presets"},
     {"Updating", "status.updating"},
     {"Updating...", "status.updating_ellipsis"},
-    {"Updating layout", "status.updating_layout"},
+    {"Updating", "status.updating_layout"},
     {"Not enough memory for sync - please retry", "status.not_enough_memory_for_sync_-_please_retry"},
     {"Font", "menu.font_manager"},
     {"Language", "menu.language_manager"},

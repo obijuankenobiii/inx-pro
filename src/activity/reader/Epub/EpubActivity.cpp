@@ -73,7 +73,7 @@ constexpr unsigned long bookmarkHoldMs = 1000;
 constexpr unsigned long wordSelectionHoldMs = 300;
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
-constexpr int kInitialProgressivePages = 20;
+constexpr int kInitialProgressivePages = 400;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
 constexpr int kWordSelectionActionBarPadding = 20;
@@ -3966,7 +3966,7 @@ void EpubActivity::applyBookSettings() {
   }
 
   bool layoutBuildOk = true;
-  auto layout = loadingProgressShow(LanguageManager::translateText("Updating layout"), 20);
+  auto layout = loadingProgressShow(LanguageManager::translateText("Updating"), 20);
   vTaskDelay(pdMS_TO_TICKS(50));
   if (!buildSection(currentSpine, info, false, true)) {
     layoutBuildOk = false;

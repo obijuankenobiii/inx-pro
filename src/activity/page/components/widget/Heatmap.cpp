@@ -68,18 +68,18 @@ void Heatmap::render(const int x, const int y, const int width, const int height
                      const HomeTheme::HeatmapView view, const bool showLabel,
                      const HomeTheme::CarouselLabelColor labelColor, const bool compact,
                      const bool moveStatsBarDown, const bool compact20, const bool oneByThreeBottomBar,
-                     const bool sideBySideStats, const bool oneByThreeLayout) const {
+                     const bool sideBySideStats, const bool oneByThreeLayout, const int verticalInset) const {
   renderContent(x, y, width, height, view, false, showLabel, labelColor, compact, moveStatsBarDown, compact20,
-                oneByThreeBottomBar, sideBySideStats, oneByThreeLayout);
+                oneByThreeBottomBar, sideBySideStats, oneByThreeLayout, verticalInset);
 }
 
 void Heatmap::preview(const int x, const int y, const int width, const int height,
                       const HomeTheme::HeatmapView view, const bool showLabel,
                       const HomeTheme::CarouselLabelColor labelColor, const bool compact,
                       const bool moveStatsBarDown, const bool compact20, const bool oneByThreeBottomBar,
-                      const bool sideBySideStats, const bool oneByThreeLayout) const {
+                      const bool sideBySideStats, const bool oneByThreeLayout, const int verticalInset) const {
   renderContent(x, y, width, height, view, true, showLabel, labelColor, compact, moveStatsBarDown, compact20,
-                oneByThreeBottomBar, sideBySideStats, oneByThreeLayout);
+                oneByThreeBottomBar, sideBySideStats, oneByThreeLayout, verticalInset);
 }
 
 uint32_t Heatmap::hitTestDateKey(const int px, const int py, const int x, const int y, const int width,
@@ -175,7 +175,7 @@ void Heatmap::renderContent(const int x, const int y, const int width, const int
                             const HomeTheme::CarouselLabelColor labelColor, const bool compact,
                             const bool moveStatsBarDown, const bool compact20,
                             const bool oneByThreeBottomBar, const bool sideBySideStats,
-                            const bool oneByThreeLayout) const {
+                            const bool oneByThreeLayout, const int verticalInset) const {
   if (width <= 0 || height <= 0) return;
   renderer_.rectangle.fill(x, y, width, height, false);
 
@@ -195,7 +195,7 @@ void Heatmap::renderContent(const int x, const int y, const int width, const int
   const int titleLine = renderer_.text.getLineHeight(titleFont);
   const int smallLine = renderer_.text.getLineHeight(smallFont);
   const int paddingX = UiLayout::PAGE_INSET;
-  const int paddingY = oneByThreeLayout ? 10 : UiLayout::PAGE_INSET;
+  const int paddingY = verticalInset >= 0 ? verticalInset : (oneByThreeLayout ? 10 : UiLayout::PAGE_INSET);
   const int titleY = y + paddingY;
   if (showLabel) {
     if (labelColor == HomeTheme::CarouselLabelColor::Gray) {

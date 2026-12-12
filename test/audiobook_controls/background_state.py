@@ -68,7 +68,7 @@ struct Mp3ReaderActivity {
  void saveProgress(){}void loop(){}
 };
 struct BackgroundAudio {
- enum class View {None,Player,Background};View view_=View::None;
+ enum class View {None,Player,Background,VolumeOverlay};View view_=View::None;
  GfxRenderer* renderer_=nullptr;MappedInputManager* input_=nullptr;
  std::unique_ptr<Mp3ReaderActivity> player_;
  uint32_t lastMiniRenderMs_=0;std::vector<int> pendingActions_;bool miniTouch_=false;bool reading_=false;

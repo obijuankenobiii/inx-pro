@@ -56,6 +56,8 @@ class ReaderPresetEditorActivity final : public ActivityWithSubactivity {
 
   std::unique_ptr<SettingsDrawer> drawer_;
   int previewHeight_ = 0;
+  bool previewDirty_ = true;
+  int previewFontId_ = -1;
 
   bool finishRequested_ = false;
   bool savePromptOpen_ = false;

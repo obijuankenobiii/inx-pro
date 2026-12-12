@@ -113,17 +113,18 @@ void ClockStylePickerActivity::render() {
     const bool selected = index == selectedIndex;
     const char* name = ClockRender::styleName(static_cast<uint8_t>(index));
     const int labelFont = systemFontId();
-    const int labelY = rowY + 2;
     const int labelLineHeight = renderer.text.getLineHeight(labelFont);
-    const int previewY = labelY + renderer.text.getLineHeight(labelFont) + 2;
-    const int previewHeight = std::max(1, rowHeight - (previewY - rowY) - 2);
+    const int labelY = rowY + rowHeight - labelLineHeight - 2;
+    const int previewY = rowY + 2;
+    const int previewHeight = std::max(1, labelY - previewY - 2);
 
     if (row + 1 < pageItems) {
       const int dividerY = rowY + rowHeight + kPickerRowGap / 2;
       renderer.line.render(kPickerSideInset, dividerY, pageWidth - kPickerSideInset - 1, dividerY, true,
                            LineRender::Style::Dotted);
     }
-    renderer.text.render(labelFont, kPickerSideInset, labelY, name, true, EpdFontFamily::REGULAR);
+    const int labelWidth = renderer.text.getWidth(labelFont, name);
+    renderer.text.render(labelFont, (pageWidth - labelWidth) / 2, labelY, name, true, EpdFontFamily::REGULAR);
     if (selected) {
       constexpr int tagHorizontalPadding = 8;
       const char* activeText = "Active";

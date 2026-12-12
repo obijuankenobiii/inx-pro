@@ -42,6 +42,16 @@ constexpr int kPageContentTop = kTabStripTop;
 // Rows begin at the tab divider; their own line height supplies text spacing.
 constexpr int kPanelListTop = kTabStripTop + kPanelTabHeight + 5;
 
+// A description adds its own line beneath the title; it must not consume
+// the regular row's padding above and below the text.
+inline int describedRowHeight(const GfxRenderer& renderer, const int descriptionFont) {
+  return kRowHeight + 4 + renderer.text.getLineHeight(descriptionFont);
+}
+
+inline int rowTextTop(const GfxRenderer& renderer, const int rowY, const int font) {
+  return rowY + (kRowHeight - renderer.text.getLineHeight(font)) / 2;
+}
+
 inline int tabTextTop(const GfxRenderer& renderer) {
   const int font = systemFontId();
   return kTabStripTop + (kPanelTabHeight - renderer.text.getLineHeight(font)) / 2;

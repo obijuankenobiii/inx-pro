@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='inx-unlock-idle-') as tmp:
  raw[5]=0;settings.write_bytes(raw)
  env.update(CROSSPOINT_SIM_OPEN_BOOK='/books/book.m4b',CROSSPOINT_SIM_AUDIO_LIGHT='16',
   CROSSPOINT_SIM_AUDIO_POWER_ACTION='0',CROSSPOINT_SIM_AUDIO_GLOBAL_POWER_ACTION='2',
-  CROSSPOINT_SIM_INPUT_SCRIPT='1500:TAP:0.5,0.875;2000:BACK;3000:POWER:800;72000:POWER:80;76000:TAP:0.245,0.955;79000:QUIT',
+  CROSSPOINT_SIM_INPUT_SCRIPT='1500:TAP:0.5,0.875;2000:BACK;3000:POWER:800;72000:POWER:80;74500:SWIPE:0.01,0.5,0.65,0.5,250;76000:TAP:0.2,0.281;79000:QUIT',
   CROSSPOINT_SIM_SCREENSHOTS=f'2500:{out}/home.bmp;73500:{out}/unlocked.bmp;77500:{out}/library.bmp')
  with (out/'unlock.log').open('w') as log:
   subprocess.run([str(program)],cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=100)

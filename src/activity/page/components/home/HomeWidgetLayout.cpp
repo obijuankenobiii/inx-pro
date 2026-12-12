@@ -150,6 +150,17 @@ bool isMostCompactRow(const HomeTheme::Layout layout, const int slot) {
          (isFourStackLayout(layout) ? fourStackRowPercent(layout, slot) : halfStackRowPercent(layout, slot)) <= 25;
 }
 
+// EEGO 25% and 30% widgets use 20pt vertical padding, keeping the global horizontal inset.
+int compactWidgetVerticalInset(const HomeTheme::Layout layout, const int slot) {
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (isHalfStackLayout(layout) || isFourStackLayout(layout)) {
+    const int percent = isFourStackLayout(layout) ? fourStackRowPercent(layout, slot) : halfStackRowPercent(layout, slot);
+    if (percent == 25 || percent == 30) return 20;
+  }
+#endif
+  return -1;
+}
+
 bool isHalfStack50Row(const HomeTheme::Layout layout, const int slot) {
   return isHalfStackLayout(layout) && halfStackRowPercent(layout, slot) == 50;
 }
@@ -531,7 +542,8 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                             todaysReadingUsesCompactLayout(theme.layout, slot), mostCompactRow,
                             theme.layout == HomeTheme::Layout::OneByThree ||
                                 (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
-                                (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30));
+                                (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30),
+                            compactWidgetVerticalInset(theme.layout, slot));
       break;
     case HomeTheme::Widget::TodaysStat:
       todaysStat_.render(bounds.x, bounds.y, bounds.width, bounds.height,
@@ -582,7 +594,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                       theme.layout == HomeTheme::Layout::OneByThree ||
                           (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) < 40) ||
                           (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) < 40),
-                      mostCompactRow);
+                      mostCompactRow, compactWidgetVerticalInset(theme.layout, slot));
       }
       break;
     case HomeTheme::Widget::Library:
@@ -926,7 +938,8 @@ int HomeWidgetLayout::todaysReadingAt(const HomeTheme::Theme& theme, const int x
                             y < bounds.y + bounds.height)
                          : todaysReading_.buttonHitTest(x, y, bounds.x, bounds.y, bounds.width, bounds.height,
                                                         useOneByTwoWidgetLayout(theme.layout, slot),
-                                                        isMostCompactRow(theme.layout, slot));
+                                                        isMostCompactRow(theme.layout, slot),
+                                                        compactWidgetVerticalInset(theme.layout, slot));
     if (hit)
       return slot;
   }

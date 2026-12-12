@@ -23,6 +23,7 @@
 #include "images/LibraryFilterRight.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 #include "ReaderFontSettingsDraw.h"
 #include "util/StringUtils.h"
 
@@ -30,7 +31,7 @@ namespace {
 constexpr int GRID_COLS = 2;
 constexpr int GRID_ROWS = 3;
 constexpr int GRID_ITEMS = GRID_COLS * GRID_ROWS;
-constexpr int GRID_MARGIN_X = 18;
+constexpr int GRID_MARGIN_X = UiLayout::PAGE_INSET;
 constexpr int GRID_GAP_X = 12;
 constexpr int GRID_GAP_Y = 12;
 constexpr int GRID_TOP = SettingsListLayout::kHeaderContentTop;
@@ -38,7 +39,7 @@ constexpr int THUMB_INSET_X = 18;
 constexpr int THUMB_INSET_Y = 12;
 constexpr int RANDOM_BUTTON_W = 178;
 constexpr int RANDOM_BUTTON_H = 28;
-constexpr int FOOTER_SIDE_PAD = 20;
+constexpr int FOOTER_SIDE_PAD = UiLayout::PAGE_INSET;
 constexpr int BOTTOM_BAR_HEIGHT = 70;
 constexpr int BOTTOM_BAR_CELL_WIDTH = 60;
 

@@ -42,7 +42,10 @@ TocSidebar::TocSidebar(GfxRenderer& renderer, Select onSelect, Dismiss onDismiss
 
 int TocSidebar::width() const {
   const int screenWidth = renderer.getScreenWidth();
-  return std::min(screenWidth - 40, std::max(240, screenWidth * 2 / 3));
+  const bool landscape = renderer.getOrientation() == GfxRenderer::LandscapeClockwise ||
+                         renderer.getOrientation() == GfxRenderer::LandscapeCounterClockwise;
+  const int maximum = landscape ? screenWidth * 55 / 100 : screenWidth * 2 / 3;
+  return std::min(screenWidth - 40, std::max(240, maximum));
 }
 
 int TocSidebar::headerHeight() const { return rowHeight() + 8; }

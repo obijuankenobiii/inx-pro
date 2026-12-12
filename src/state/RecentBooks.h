@@ -61,12 +61,16 @@ class RecentBooks {
                const std::string& author, float progress = -1.0f, bool saveNow = true,
                bool refreshMetadata = true);
 
+  /** Add an audiobook without treating it as the device's last-read book. */
+  void addAudio(const std::string& path, const std::string& thumbnailPath, const std::string& title,
+                const std::string& author, float progress = -1.0f, bool saveNow = true);
+
   /**
    * @brief Update reading progress for an existing book
    * @param path Full path to the EPUB file
    * @param progress Reading progress (0.0-1.0)
    */
-  void updateProgress(const std::string& path, float progress);
+  void updateProgress(const std::string& path, float progress, bool saveNow = true);
 
   /**
    * @brief Remove a book from the recent list

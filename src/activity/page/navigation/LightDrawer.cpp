@@ -392,6 +392,15 @@ void LightDrawer::render() const {
 constexpr float kOpenFromTopMaxNy = 0.15f;
 
 LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bool allowOpen) const {
+  if (open && input.wasReleased(MappedInputManager::Button::Back)) {
+    if (sliderDragChanged) saveLightPreferences();
+    sliderDragging = false;
+    sliderDragChanged = false;
+    sliderRepaintPending = false;
+    open = false;
+    frameRestorePending = true;
+    return Action::Closed;
+  }
   if (open && sliderDragging) {
     if (input.isTouchPressed()) {
       float nx = 0.0f;

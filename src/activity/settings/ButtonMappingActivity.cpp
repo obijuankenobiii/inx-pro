@@ -67,13 +67,8 @@ std::vector<uint8_t> doubleTapActions() {
   return actions;
 }
 
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr int kTapGridInset = 30;
-constexpr int kTapGridBottomPadding = 30;
-#else
-constexpr int kTapGridInset = 20;
-constexpr int kTapGridBottomPadding = 20;
-#endif
+constexpr int kTapGridInset = UiLayout::PAGE_INSET;
+constexpr int kTapGridBottomPadding = UiLayout::PAGE_INSET;
 constexpr int kTapGridTopPadding = 10;
 constexpr int kTapGridGap = 0;
 constexpr int kTapGridDotSpacing = 4;
@@ -922,7 +917,7 @@ void ButtonMappingActivity::renderMain() {
   constexpr int rowCount = kMainRowCount;
   constexpr int caretWidth = 32;
   constexpr int caretHeight = 30;
-  constexpr int rightInset = 30;
+  constexpr int rightInset = SettingsListLayout::kDividerInset;
 
   for (int row = 0; row < rowCount; ++row) {
     const int y = bodyTop + row * kRowHeight;
@@ -962,7 +957,7 @@ void ButtonMappingActivity::renderSection() {
   const int bodyTop = SubPage::header(renderer, title);
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
-  const int valueRight = screenW - 30;
+  const int valueRight = screenW - SettingsListLayout::kDividerInset;
   const int valueLeft = screenW / 2;
   const int valueMaxW = valueRight - valueLeft;
 

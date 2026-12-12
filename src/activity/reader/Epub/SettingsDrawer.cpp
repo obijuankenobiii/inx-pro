@@ -26,6 +26,7 @@
 #include "images/AlignLeft.h"
 #include "images/AlignRight.h"
 #include "images/Check.h"
+#include "images/Delete.h"
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
     FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
 #include <BoardConfig.h>
@@ -65,16 +66,6 @@ const char* statusBarItemName(const StatusBarItem item) {
 }
 
 constexpr int tabSize = 40;
-constexpr int inBookTabVerticalPadding = 20;
-constexpr int embeddedTabVerticalPadding = 14;
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-// The Metalio panel has more vertical room; give both drawer variants a taller tab strip.
-constexpr int metalioTabVerticalPaddingExtra = 10;
-constexpr int metalioFrontlightRowHeightExtra = 20;
-#else
-constexpr int metalioTabVerticalPaddingExtra = 0;
-constexpr int metalioFrontlightRowHeightExtra = 0;
-#endif
 constexpr int selectorRows = 5;
 constexpr int selectorRowHeight = LIST_ITEM_HEIGHT;
 constexpr int standaloneRows = 5;
@@ -84,7 +75,9 @@ constexpr int standaloneRows = 5;
 #else
 #define FRONTLIGHT_ROWS 2
 #endif
-constexpr int kFrontlightRowHeight = 70 + metalioFrontlightRowHeightExtra;
+// Light sections use the same row height as the settings list in portrait.
+// This keeps the bottom light drawer aligned with the settings row geometry.
+constexpr int kFrontlightRowHeight = SettingsListLayout::kRowHeight;
 constexpr int kBottomControlHeight = kFrontlightRowHeight * FRONTLIGHT_ROWS;
 constexpr int kFrontlightCaretSize = 30;
 constexpr int kFrontlightCaretGap = 8;
@@ -97,6 +90,32 @@ constexpr int kFrontlightControlPadding = 20;
 bool landscapeDrawer(const GfxRenderer& renderer) {
   const auto orientation = renderer.getOrientation();
   return orientation == GfxRenderer::LandscapeClockwise || orientation == GfxRenderer::LandscapeCounterClockwise;
+}
+
+struct FrontlightBarBounds {
+  int x, y, width, height, rowHeight, contentTop;
+  bool landscape;
+};
+
+FrontlightBarBounds frontlightBarBounds(const GfxRenderer& renderer, const int drawerX, const int drawerY,
+                                        const int drawerWidth, const int drawerHeight) {
+  if (landscapeDrawer(renderer)) {
+    const int height = std::max(1, drawerHeight);
+    const int headerHeight = SettingsListLayout::kRowHeight;
+    const int contentHeight = std::max(FRONTLIGHT_ROWS, height - headerHeight);
+    return {0, drawerY, drawerX, height, contentHeight / FRONTLIGHT_ROWS, headerHeight, true};
+  }
+  return {drawerX, renderer.getScreenHeight() - kBottomControlHeight, drawerWidth,
+          kBottomControlHeight, kFrontlightRowHeight, 0, false};
+}
+
+int frontlightTrackLeft(const FrontlightBarBounds& bar) {
+  const int iconWidth = bar.landscape ? 0 : kFrontlightIconSize + kFrontlightCaretGap;
+  return bar.x + kFrontlightControlPadding + iconWidth + kFrontlightCaretSize + kFrontlightCaretGap;
+}
+
+int frontlightTrackRight(const FrontlightBarBounds& bar) {
+  return bar.x + bar.width - kFrontlightControlPadding - kFrontlightCaretSize - kFrontlightCaretGap;
 }
 
 uint8_t* allocateSelectorFrame(const size_t size) {
@@ -119,11 +138,7 @@ void freeSelectorFrame(uint8_t* frame) {
 #endif
 }
 
-int tabVerticalPadding(const bool embedded) {
-  return (embedded ? embeddedTabVerticalPadding : inBookTabVerticalPadding) + metalioTabVerticalPaddingExtra;
-}
-
-int drawerTabHeight(const bool embedded) { return tabSize + tabVerticalPadding(embedded) * 2; }
+int drawerTabHeight(const bool /*embedded*/) { return SettingsListLayout::kRowHeight; }
 
 int drawerListTop(const bool embedded) {
   return drawerTabHeight(embedded) + ((FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO) ? 5 : 1);
@@ -401,8 +416,10 @@ void SettingsDrawer::syncLayoutFromRenderer() {
   }
   const int sw = renderer.getScreenWidth();
   const int sh = renderer.getScreenHeight();
-  drawerX = 0;
-  drawerWidth = sw;
+  // In landscape, keep the settings pane at 65% and reserve the remaining
+  // 35% for the light controls. Portrait remains full width.
+  drawerWidth = landscapeDrawer(renderer) ? sw * 65 / 100 : sw;
+  drawerX = sw - drawerWidth;
   drawerY = 0;
 
   int bottomReserve = 24;
@@ -832,6 +849,10 @@ void SettingsDrawer::render() {
  * @param mode Display refresh mode to use
  */
 void SettingsDrawer::renderWithRefresh(HalDisplay::RefreshMode mode) {
+#ifdef SIMULATOR
+  const bool profile = embedded_ && std::getenv("CROSSPOINT_SIM_PROFILE_PRESET");
+  const uint32_t profileStart = micros();
+#endif
   if (!visible) {
     return;
   }
@@ -847,7 +868,7 @@ void SettingsDrawer::renderWithRefresh(HalDisplay::RefreshMode mode) {
   }
   drawBackground();
   drawMenuItems();
-  if (!marginEditorOpen_) {
+  if (!marginEditorOpen_ && numberEditorTarget_ < 0) {
     drawScrollIndicator();
   }
   if (selectorOpen_) {
@@ -856,10 +877,20 @@ void SettingsDrawer::renderWithRefresh(HalDisplay::RefreshMode mode) {
   drawFrontlightBar();
   renderer.line.render(drawerX, drawerY + drawerHeight - 1, drawerX + drawerWidth, drawerY + drawerHeight - 1, true);
   if (embedded_) {
-    if (onEmbeddedInvalidate_) onEmbeddedInvalidate_();
-
-
-    renderer.displayBuffer(mode);
+#ifdef SIMULATOR
+    const uint32_t previewStart = micros();
+#endif
+    const bool previewChanged = onEmbeddedInvalidate_ && onEmbeddedInvalidate_();
+#ifdef SIMULATOR
+    const uint32_t displayStart = micros();
+#endif
+    if (previewChanged) renderer.displayBuffer(mode);
+    else renderer.displayWindow({drawerX, drawerY, drawerWidth, drawerHeight}, mode);
+#ifdef SIMULATOR
+    if (profile) INX_SERIAL.printf("[PRESET][PROFILE] t=%u target=%d draw_us=%u preview_us=%u display_us=%u\n",
+        static_cast<unsigned>(millis()), numberEditorTarget_, static_cast<unsigned>(previewStart - profileStart),
+        static_cast<unsigned>(displayStart - previewStart), static_cast<unsigned>(micros() - displayStart));
+#endif
     renderer.syncWriteBufferFromActive();
     selectorFrameRestored_ = false;
     return;
@@ -908,8 +939,8 @@ void SettingsDrawer::drawTabs() {
   const int y = drawerY + 1;
   const int width = std::max(1, drawerWidth / count);
   const int iconOffset = embedded_ ? 0 : ((FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO) ? 4 : 0);
-  const int tabPadding = tabVerticalPadding(embedded_);
   const int tabHeight = drawerTabHeight(embedded_);
+  const int tabPadding = (tabHeight - tabSize) / 2;
   for (int i = 0; i < count; ++i) {
     const int x = drawerX + i * width;
     const int w = i == count - 1 ? drawerX + drawerWidth - x : width;
@@ -939,6 +970,10 @@ void SettingsDrawer::drawTabs() {
  * @brief Draws all menu items in the current scroll view
  */
 void SettingsDrawer::drawMenuItems() {
+  if (numberEditorTarget_ >= 0) {
+    drawNumberEditor();
+    return;
+  }
   if (marginEditorOpen_) {
     drawMarginEditor();
     return;
@@ -972,7 +1007,9 @@ void SettingsDrawer::drawMarginEditor() {
     const std::string shownLabel = renderer.text.truncate(systemFontId(), translatedLabel ? translatedLabel : "",
                                                          labelMaxWidth, EpdFontFamily::REGULAR);
     renderer.text.render(systemFontId(), controlsLeft, textY, shownLabel.c_str(), true);
-    drawValueStepper(renderer, value, valueAreaLeft, drawerX + drawerWidth - 24, itemY, rowHeight);
+    const int right = drawerX + drawerWidth - UiLayout::PAGE_INSET;
+    renderer.text.render(systemFontId(), right - 42 - renderer.text.getWidth(systemFontId(), value), textY, value, true);
+    renderer.bitmap.icon(LibraryFilterRight, right - 30, itemY + (rowHeight - 30) / 2, 30, 30);
     renderer.line.render(controlsLeft, itemY + rowHeight - 1, drawerX + drawerWidth, itemY + rowHeight - 1, true,
                          LineRender::Style::Dotted);
   }
@@ -982,7 +1019,7 @@ void SettingsDrawer::drawMarginEditor() {
   renderer.line.render(controlsLeft, backY, drawerX + drawerWidth, backY, true, LineRender::Style::Dotted);
   constexpr int iconSize = 30;
   constexpr int gap = 8;
-  const int valueColumnRight = drawerX + drawerWidth - 24;
+  const int valueColumnRight = drawerX + drawerWidth - UiLayout::PAGE_INSET;
   const int textWidth = renderer.text.getWidth(systemFontId(), "Back", EpdFontFamily::REGULAR);
   const int iconX = valueColumnRight - iconSize - gap - textWidth;
   const int textY = backY + (actualBackHeight - renderer.text.getLineHeight(systemFontId())) / 2;
@@ -992,6 +1029,157 @@ void SettingsDrawer::drawMarginEditor() {
   if (!embedded_) {
     drawMarginPreview(drawerX, startY, std::max(1, controlsLeft - drawerX - 8), contentHeight);
   }
+}
+
+uint8_t& SettingsDrawer::numberEditorValue() {
+  switch (numberEditorTarget_) {
+    case 0: return settings.marginTop;
+    case 1: return settings.marginLeft;
+    case 2: return settings.marginRight;
+    case 3: return settings.marginBottom;
+    case 4: return settings.lineHeight;
+    default: return settings.textSpace;
+  }
+}
+
+void SettingsDrawer::openNumberEditor(int target) {
+  numberEditorTarget_ = target;
+  numberEditorText_ = std::to_string(numberEditorValue());
+  numberEditorReplace_ = true;
+  INX_SERIAL.printf("[PRESET][NUMBER] open target=%d value=%s\n", target, numberEditorText_.c_str());
+}
+
+void SettingsDrawer::applyNumberEditorValue(int value) {
+  const int minimum = numberEditorTarget_ < 4 ? 0 : 10;
+  const int maximum = numberEditorTarget_ < 4 ? 80 : 200;
+  if (value < minimum || value > maximum) return;
+  if (numberEditorValue() == value) return;
+  numberEditorValue() = static_cast<uint8_t>(value);
+  settings.markCustomSettings();
+  settingsUpdated = true;
+  if (onSettingsChanged) onSettingsChanged();
+  INX_SERIAL.printf("[PRESET][NUMBER] target=%d value=%d\n", numberEditorTarget_, value);
+}
+
+void SettingsDrawer::drawNumberEditor() {
+  const int top = drawerY + drawerListTop(embedded_);
+  const int bottom = drawerY + drawerHeight;
+  const int row = std::max(1, (bottom - top) / 6);
+  const int font = systemFontId();
+  const auto label = [&](const char* text, int cx, int cy, bool gray = false) {
+    const int xx = cx - renderer.text.getWidth(font, text) / 2;
+    const int yy = cy - renderer.text.getLineHeight(font) / 2;
+    if (gray) renderer.text.renderGrayUntranslated(font, xx, yy, text);
+    else renderer.text.renderUntranslated(font, xx, yy, text);
+  };
+  static const char* titles[] = {"Top margin", "Left margin", "Right margin", "Bottom margin", "Line height", "Word spacing"};
+  renderer.rectangle.fill(drawerX, top, drawerWidth, bottom - top, false);
+  constexpr int backIconSize = 30, backGap = 8;
+  const char* backLabel = LanguageManager::translateText("Back");
+  const int backRight = drawerX + drawerWidth - UiLayout::PAGE_INSET;
+  const int backTextX = backRight - renderer.text.getWidth(font, backLabel);
+  const int backIconX = backTextX - backGap - backIconSize;
+  const int textY = top + (row - renderer.text.getLineHeight(font)) / 2;
+  const auto title = renderer.text.truncate(font, titles[numberEditorTarget_], std::max(1, backIconX - drawerX - 32));
+  renderer.text.render(font, drawerX + 20, textY, title.c_str(), true);
+  renderer.bitmap.icon(LibraryFilterLeft, backIconX, top + (row - backIconSize) / 2, backIconSize, backIconSize);
+  renderer.text.renderUntranslated(font, backTextX, textY, backLabel);
+  const int third = drawerWidth / 3;
+  const int side = std::max(1, std::min(third - 40, row - 16));
+  for (int col : {0, 2}) {
+    const int bx = drawerX + (2 * col + 1) * drawerWidth / 6 - side / 2;
+    const int by = top + row * 3 / 2 - side / 2;
+    // The popup selection uses one ink pixel in each 3x3 paper cell.
+    for (int yy = by; yy < by + side; yy += 3)
+      for (int xx = bx; xx < bx + side; xx += 3) renderer.drawPixel(xx, yy, true);
+    renderer.rectangle.render(bx, by, side, side, true);
+    // Center the visible strokes, independently of the font's glyph metrics.
+    const int stroke = std::max(2, side / 24);
+    const int length = std::max(stroke, side / 3);
+    renderer.rectangle.fill(bx + (side - length) / 2, by + (side - stroke) / 2, length, stroke, true);
+    if (col == 2)
+      renderer.rectangle.fill(bx + (side - stroke) / 2, by + (side - length) / 2, stroke, length, true);
+  }
+  const auto shown = numberEditorText_ + (numberEditorTarget_ < 4 ? " px" : "%");
+  label(shown.c_str(), drawerX + drawerWidth / 2, top + row * 3 / 2);
+  static constexpr const char* keys[] = {"7", "8", "9", "4", "5", "6", "1", "2", "3", "", "0", ""};
+  const int keypadTop = top + row * 2;
+  for (int r = 0; r < 4; ++r) {
+    const int keyTop = keypadTop + (bottom - keypadTop) * r / 4;
+    const int keyBottom = keypadTop + (bottom - keypadTop) * (r + 1) / 4;
+    renderer.line.render(drawerX, keyTop, drawerX + drawerWidth, keyTop, true, LineRender::Style::Dotted);
+    for (int c = 0; c < 3; ++c) {
+      const int cx = drawerX + (2 * c + 1) * drawerWidth / 6;
+      if (r == 3 && c == 2) {
+        renderer.bitmap.iconScaled(Delete, cx - 15, (keyTop + keyBottom) / 2 - 15, 30, 30, 30, 30);
+      } else label(keys[r * 3 + c], cx, (keyTop + keyBottom) / 2);
+    }
+  }
+  for (int c = 1; c < 3; ++c)
+    renderer.line.render(drawerX + drawerWidth * c / 3, keypadTop, drawerX + drawerWidth * c / 3, bottom,
+                         true, LineRender::Style::Dotted);
+}
+
+void SettingsDrawer::handleNumberEditorInput(MappedInputManager& input) {
+  const auto back = [&]() {
+    numberEditorTarget_ = -1;
+    input.discardPendingButtonEdges();
+    renderWithRefresh(HalDisplay::FAST_REFRESH);
+  };
+  if (input.wasReleased(MappedInputManager::Button::Back) || input.wasPressed(MappedInputManager::Button::Confirm)) {
+    back(); return;
+  }
+  const std::string previousText = numberEditorText_;
+  int delta = 0;
+  if (input.wasPressed(MappedInputManager::Button::Left)) delta = -1;
+  if (input.wasPressed(MappedInputManager::Button::Right)) delta = 1;
+  float nx = 0, ny = 0;
+  if (input.wasTouchTapInScreen(renderer, nx, ny)) {
+    const int xx = nx * renderer.getScreenWidth(), yy = ny * renderer.getScreenHeight();
+    const int top = drawerY + drawerListTop(embedded_), bottom = drawerY + drawerHeight;
+    const int row = std::max(1, (bottom - top) / 6);
+    if (xx < drawerX || xx >= drawerX + drawerWidth || yy < top || yy >= bottom) return;
+    const int col = std::min(2, (xx - drawerX) * 3 / drawerWidth);
+    if (yy < top + row) {
+      const char* backLabel = LanguageManager::translateText("Back");
+      const int backRight = drawerX + drawerWidth - UiLayout::PAGE_INSET;
+      const int backLeft = backRight - renderer.text.getWidth(systemFontId(), backLabel) - 8 - 30;
+      if (xx >= backLeft - 8 && xx <= backRight + 8) back();
+      return;
+    }
+    if (yy < top + row * 2) {
+      const int side = std::max(1, std::min(drawerWidth / 3 - 40, row - 16));
+      const int cx = drawerX + (2 * col + 1) * drawerWidth / 6;
+      const int cy = top + row * 3 / 2;
+      if (std::abs(xx - cx) <= side / 2 && std::abs(yy - cy) <= side / 2)
+        delta = col == 0 ? -1 : col == 2 ? 1 : 0;
+    } else {
+      const int keyRow = std::min(3, (yy - top - row * 2) * 4 / (bottom - top - row * 2));
+      if (keyRow == 3 && col == 2) {
+        if (!numberEditorText_.empty()) numberEditorText_.pop_back();
+        numberEditorReplace_ = false;
+      } else if (keyRow != 3 || col == 1) {
+        const int digit = keyRow == 3 ? 0 : 7 - keyRow * 3 + col;
+        std::string next = numberEditorReplace_ ? "" : numberEditorText_;
+        if (next == "0") next.clear();
+        next += char('0' + digit);
+        const int maximum = numberEditorTarget_ < 4 ? 80 : 200;
+        if (next.size() <= 3 && std::atoi(next.c_str()) <= maximum) {
+          numberEditorText_ = next;
+          numberEditorReplace_ = false;
+        }
+      }
+      if (!numberEditorText_.empty()) applyNumberEditorValue(std::atoi(numberEditorText_.c_str()));
+    }
+  }
+  if (delta) {
+    const int value = std::clamp((numberEditorText_.empty() ? int(numberEditorValue()) : std::atoi(numberEditorText_.c_str())) + delta,
+                               numberEditorTarget_ < 4 ? 0 : 10, numberEditorTarget_ < 4 ? 80 : 200);
+    numberEditorText_ = std::to_string(value);
+    numberEditorReplace_ = true;
+    applyNumberEditorValue(value);
+  }
+  if (numberEditorText_ != previousText) renderWithRefresh(HalDisplay::FAST_REFRESH);
 }
 
 void SettingsDrawer::drawMarginPreview(const int x, const int y, const int width, const int height) {
@@ -1043,6 +1231,7 @@ void SettingsDrawer::openMarginEditor() {
 }
 
 void SettingsDrawer::closeMarginEditor() {
+  numberEditorTarget_ = -1;
   marginEditorOpen_ = false;
   marginEditorSelected_ = 0;
 }
@@ -1075,6 +1264,11 @@ void SettingsDrawer::applyMarginChange(const int delta) {
 
 bool SettingsDrawer::handleMarginEditorInput(MappedInputManager& input) {
   if (!marginEditorOpen_) return false;
+  if (input.wasReleased(MappedInputManager::Button::Back)) {
+    closeMarginEditor();
+    renderWithRefresh(HalDisplay::FAST_REFRESH);
+    return true;
+  }
 
   const uint32_t currentTime = xTaskGetTickCount();
   const int startY = drawerY + drawerListTop(embedded_);
@@ -1116,28 +1310,11 @@ bool SettingsDrawer::handleMarginEditorInput(MappedInputManager& input) {
       const int row = (tapY - startY) / rowHeight;
       if (row >= 0 && row < 4) {
         marginEditorSelected_ = row;
-        if (tapX < controlsLeft) {
-          return true;
-        }
-        const int valueColumnRight = drawerX + drawerWidth - 24;
-        char value[12];
-        const uint8_t current[] = {settings.marginTop, settings.marginLeft, settings.marginRight,
-                                   settings.marginBottom};
-        snprintf(value, sizeof(value), "%u px", current[row]);
-        const int valueAreaLeft = marginEditorValueAreaLeft(renderer, controlsLeft, drawerX, drawerWidth, value);
-        const ValueStepperGeometry geometry = valueStepperGeometry(renderer, value, valueAreaLeft, valueColumnRight);
-        if (valueStepperLeftHit(tapX, geometry)) {
-          applyMarginChange(-1);
-        } else if (valueStepperRightHit(tapX, geometry)) {
-          applyMarginChange(1);
-        } else {
-          // Selecting a margin row is separate from changing its value. Only the
-          // explicit caret hitboxes adjust the selected margin.
+        if (tapX >= controlsLeft) {
+          openNumberEditor(row);
           lastInputTime = currentTime;
-          return true;
+          renderWithRefresh(HalDisplay::FAST_REFRESH);
         }
-        lastInputTime = currentTime;
-        renderWithRefresh(HalDisplay::FAST_REFRESH);
         return true;
       }
     }
@@ -1169,6 +1346,11 @@ bool SettingsDrawer::handleMarginEditorInput(MappedInputManager& input) {
     renderWithRefresh(HalDisplay::FAST_REFRESH);
     return true;
   }
+  if (input.wasPressed(MappedInputManager::Button::Confirm)) {
+    openNumberEditor(marginEditorSelected_);
+    renderWithRefresh(HalDisplay::FAST_REFRESH);
+    return true;
+  }
   if (input.wasPressed(MappedInputManager::Button::Left)) {
     applyMarginChange(-1);
     renderWithRefresh(HalDisplay::FAST_REFRESH);
@@ -1197,36 +1379,60 @@ int frontlightPercentFromTrack(const int x, const int left, const int width, con
 void SettingsDrawer::drawFrontlightBar() {
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
     FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
-  if (embedded_ || !frontlight.present() || landscapeDrawer(renderer)) return;
+  if (embedded_ || !frontlight.present()) return;
 
-  const int barY = renderer.getScreenHeight() - kBottomControlHeight;
-  renderer.rectangle.fill(drawerX, barY, drawerWidth, kBottomControlHeight, false);
-  renderer.line.render(drawerX, barY, drawerX + drawerWidth, barY, true);
+  const auto bar = frontlightBarBounds(renderer, drawerX, drawerY, drawerWidth, drawerHeight);
+  const int barY = bar.y;
+  renderer.rectangle.fill(bar.x, barY, bar.width, bar.height, false);
+  renderer.line.render(bar.x, barY, bar.x + bar.width, barY, true);
+  if (bar.landscape) renderer.line.render(bar.x + bar.width - 1, barY, bar.x + bar.width - 1, barY + bar.height - 1, true);
+  if (bar.landscape) {
+    renderer.line.render(bar.x, barY + bar.height - 1, bar.x + bar.width, barY + bar.height - 1, true);
+  }
+  if (bar.landscape) {
+    const int titleFont = systemFontId();
+    renderer.text.render(titleFont, bar.x + kFrontlightControlPadding,
+                         bar.y + (bar.contentTop - renderer.text.getLineHeight(titleFont)) / 2,
+                         "Light", true, EpdFontFamily::BOLD);
+    renderer.line.render(bar.x, bar.y + bar.contentTop - 1, bar.x + bar.width,
+                         bar.y + bar.contentTop - 1, true);
+  }
 #if FRONTLIGHT_ROWS > 1
-  renderer.line.render(drawerX, barY + kFrontlightRowHeight, drawerX + drawerWidth,
-                       barY + kFrontlightRowHeight, true, LineRender::Style::Dotted);
+  renderer.line.render(bar.x, barY + bar.contentTop + bar.rowHeight, bar.x + bar.width,
+                       barY + bar.contentTop + bar.rowHeight, true, LineRender::Style::Dotted);
 #endif
 
   for (int control = 0; control < FRONTLIGHT_ROWS; ++control) {
-    const int controlX = drawerX;
-    const int controlRight = drawerX + drawerWidth;
-    const int centerY = barY + control * kFrontlightRowHeight + kFrontlightRowHeight / 2;
-    const int iconX = controlX + kFrontlightControlPadding;
+    const int rowTop = barY + bar.contentTop + control * bar.rowHeight;
+    const int labelFont = bar.landscape ? systemFontId() : systemFontIdForPointSize(8);
+    const int labelLine = renderer.text.getLineHeight(labelFont);
+    const int sliderHeight = kFrontlightCaretSize;
+    const int groupHeight = labelLine + 8 + sliderHeight;
+    const int groupTop = rowTop + std::max(0, (bar.rowHeight - groupHeight) / 2);
+    const int centerY = bar.landscape ? groupTop + labelLine + 8 + sliderHeight / 2
+                                      : rowTop + bar.rowHeight / 2;
+    const int iconX = bar.landscape ? bar.x + kFrontlightControlPadding
+                                    : bar.x + kFrontlightControlPadding;
     const int iconY = centerY - kFrontlightIconSize / 2;
-    const int trackLeft = iconX + kFrontlightIconSize + kFrontlightCaretGap + kFrontlightCaretSize +
-                          kFrontlightCaretGap;
-    const int trackRight = controlRight - kFrontlightControlPadding - kFrontlightCaretSize - kFrontlightCaretGap;
+    const int trackLeft = frontlightTrackLeft(bar);
+    const int trackRight = frontlightTrackRight(bar);
     const int trackWidth = std::max(1, trackRight - trackLeft);
     const int value = control == 0 ? frontlight.brightness() : frontlight.colorTemperature();
     const float fraction = control == 0 ? frontlight_ui::fractionFromPercent(value)
                                        : static_cast<float>(value) / 100.0f;
     const int markerX = trackLeft + static_cast<int>(trackWidth * fraction + 0.5f);
 
-    if (control == 0) {
+    if (!bar.landscape && control == 0) {
       renderer.bitmap.icon(frontlight.brightness() > 0 ? LightOn : LightOff, iconX, iconY,
                            kFrontlightIconSize, kFrontlightIconSize);
-    } else {
+    } else if (!bar.landscape) {
       renderer.bitmap.icon(Temp, iconX, iconY, kFrontlightIconSize, kFrontlightIconSize);
+    }
+    if (bar.landscape) {
+      const char* label = control == 0 ? "Brightness" : "Warmth";
+      renderer.text.render(labelFont, trackLeft,
+                           groupTop, label, true,
+                           EpdFontFamily::REGULAR);
     }
     renderer.bitmap.icon(LibraryFilterLeft, trackLeft - kFrontlightCaretGap - kFrontlightCaretSize,
                          centerY - kFrontlightCaretSize / 2, kFrontlightCaretSize, kFrontlightCaretSize);
@@ -1251,17 +1457,14 @@ void SettingsDrawer::drawFrontlightBar() {
 bool SettingsDrawer::handleFrontlightInput(MappedInputManager& input, const uint32_t currentTime) {
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
     FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
-  if (embedded_ || !frontlight.present() || landscapeDrawer(renderer)) return false;
+  if (embedded_ || !frontlight.present()) return false;
 
-  const int barY = renderer.getScreenHeight() - kBottomControlHeight;
-  const int barBottom = renderer.getScreenHeight();
+  const auto bar = frontlightBarBounds(renderer, drawerX, drawerY, drawerWidth, drawerHeight);
+  const int barY = bar.y;
+  const int barBottom = bar.y + bar.height;
   const auto applyPosition = [&](const int x) {
-    const int controlX = drawerX;
-    const int controlRight = drawerX + drawerWidth;
-    const int iconX = controlX + kFrontlightControlPadding;
-    const int trackLeft = iconX + kFrontlightIconSize + kFrontlightCaretGap + kFrontlightCaretSize +
-                          kFrontlightCaretGap;
-    const int trackRight = controlRight - kFrontlightControlPadding - kFrontlightCaretSize - kFrontlightCaretGap;
+    const int trackLeft = frontlightTrackLeft(bar);
+    const int trackRight = frontlightTrackRight(bar);
     const int value = frontlightPercentFromTrack(x, trackLeft, std::max(1, trackRight - trackLeft),
                                                  frontlightDragControl_ == 0);
     if (frontlightDragControl_ == 0) {
@@ -1312,24 +1515,35 @@ bool SettingsDrawer::handleFrontlightInput(MappedInputManager& input, const uint
   if (input.wasTouchPressedInScreen(renderer, nx, ny)) {
     const int x = static_cast<int>(nx * renderer.getScreenWidth());
     const int y = static_cast<int>(ny * renderer.getScreenHeight());
-    if (x >= drawerX && x < drawerX + drawerWidth && y >= barY && y < barBottom) {
+    if (x >= bar.x && x < bar.x + bar.width && y >= barY && y < barBottom) {
 #if FRONTLIGHT_ROWS > 1
-      frontlightDragControl_ = y < barY + kFrontlightRowHeight ? 0 : 1;
+      frontlightDragControl_ = y < barY + bar.contentTop + bar.rowHeight ? 0 : 1;
 #else
       frontlightDragControl_ = 0;
 #endif
-      const int iconX = drawerX + kFrontlightControlPadding;
-      const int trackLeft = iconX + kFrontlightIconSize + kFrontlightCaretGap + kFrontlightCaretSize +
-                            kFrontlightCaretGap;
-      const int trackRight = drawerX + drawerWidth - kFrontlightControlPadding - kFrontlightCaretSize -
-                             kFrontlightCaretGap;
+      const int labelFont = bar.landscape ? systemFontId() : systemFontIdForPointSize(8);
+      const int rowTop = barY + bar.contentTop + frontlightDragControl_ * bar.rowHeight;
+      const int groupTop = rowTop + std::max(0, (bar.rowHeight -
+                                                  (renderer.text.getLineHeight(labelFont) + 8 +
+                                                   kFrontlightCaretSize)) / 2);
+      const int centerY = bar.landscape ? groupTop + renderer.text.getLineHeight(labelFont) + 8 +
+                                             kFrontlightCaretSize / 2
+                                        : rowTop + bar.rowHeight / 2;
+      const int iconX = bar.x + kFrontlightControlPadding;
+      const int iconY = centerY - kFrontlightIconSize / 2;
+      const int trackLeft = frontlightTrackLeft(bar);
+      const int trackRight = frontlightTrackRight(bar);
+      const bool onIcon = !bar.landscape && x >= iconX && x < iconX + kFrontlightIconSize &&
+                          y >= iconY && y < iconY + kFrontlightIconSize;
 
 
 
 
-      const bool leftArrow = x >= iconX + kFrontlightIconSize && x < trackLeft - kFrontlightCaretGap / 2;
+      const bool leftArrow = x >= (bar.landscape ? bar.x + kFrontlightControlPadding
+                                                 : iconX + kFrontlightIconSize) &&
+                             x < trackLeft - kFrontlightCaretGap / 2;
       const bool rightArrow = x > trackRight + kFrontlightCaretGap / 2;
-      if (frontlightDragControl_ == 0 && x >= iconX && x < iconX + kFrontlightIconSize) {
+      if (frontlightDragControl_ == 0 && onIcon) {
         if (frontlight.brightness() > 0) {
           frontlight.off();
         } else {
@@ -1441,6 +1655,10 @@ void SettingsDrawer::drawMenuItemRow(int visibleRow, int menuIndex) {
                          kIconSize);
   } else if (isDropdownItem(entry.item)) {
     drawSettingsDropdown(renderer, valueAreaLeft, valueColumnRight, itemY, itemHeight, translatedValue);
+  } else if ((entry.item == MenuItem::LineHeight || entry.item == MenuItem::TextSpace)) {
+    renderer.text.render(systemFontId(), valueColumnRight - 42 - renderer.text.getWidth(systemFontId(), translatedValue),
+                         textY, translatedValue, true);
+    renderer.bitmap.icon(LibraryFilterRight, valueColumnRight - 30, itemY + (itemHeight - 30) / 2, 30, 30);
   } else if (valueStepper) {
     drawValueStepper(renderer, translatedValue, valueAreaLeft, valueColumnRight, itemY, itemHeight);
   } else if (entry.item == MenuItem::Alignment) {
@@ -1742,7 +1960,7 @@ void SettingsDrawer::drawSelectorPopup() {
   constexpr int iconSize = 30;
   constexpr int gap = 8;
   const int textWidth = renderer.text.getWidth(systemFontId(), "Back", EpdFontFamily::REGULAR);
-  const int iconX = drawerX + drawerWidth - 24 - iconSize - gap - textWidth;
+  const int iconX = drawerX + drawerWidth - UiLayout::PAGE_INSET - iconSize - gap - textWidth;
   const int textY = backY + (itemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
   renderer.bitmap.icon(LibraryFilterLeft, iconX, backY + (itemHeight - iconSize) / 2, iconSize, iconSize);
   renderer.text.render(systemFontId(), iconX + iconSize + gap, textY, "Back", true);
@@ -1917,13 +2135,19 @@ void SettingsDrawer::handleInput(MappedInputManager& input) {
   if (!visible) return;
 
   uint32_t currentTime = xTaskGetTickCount();
+  if (landscapeDrawer(renderer) && handleFrontlightInput(input, currentTime)) return;
+  if (numberEditorTarget_ >= 0) {
+    handleNumberEditorInput(input);
+    lastInputTime = currentTime;
+    return;
+  }
   if (selectorOpen_) {
     handleSelectorInput(input);
     lastInputTime = currentTime;
     return;
   }
 
-  if (handleFrontlightInput(input, currentTime)) {
+  if (!landscapeDrawer(renderer) && handleFrontlightInput(input, currentTime)) {
     return;
   }
 
@@ -2065,6 +2289,10 @@ void SettingsDrawer::handleInput(MappedInputManager& input) {
           openSelector(selectedIndex);
           lastInputTime = currentTime;
           renderWithRefresh(HalDisplay::FAST_REFRESH);
+        } else if ((selectedItem == MenuItem::LineHeight || selectedItem == MenuItem::TextSpace)) {
+          openNumberEditor(selectedItem == MenuItem::LineHeight ? 4 : 5);
+          lastInputTime = currentTime;
+          renderWithRefresh(HalDisplay::FAST_REFRESH);
         } else if (selectedItem == MenuItem::Margins) {
           openMarginEditor();
           lastInputTime = currentTime;
@@ -2181,6 +2409,9 @@ void SettingsDrawer::handleInput(MappedInputManager& input) {
       } else if (isDropdownItem(selected.item)) {
         openSelector(selectedIndex);
         needRedraw = true;
+      } else if ((selected.item == MenuItem::LineHeight || selected.item == MenuItem::TextSpace)) {
+        openNumberEditor(selected.item == MenuItem::LineHeight ? 4 : 5);
+        needRedraw = true;
       } else if (selected.item == MenuItem::Margins) {
         openMarginEditor();
         needRedraw = true;
@@ -2206,6 +2437,10 @@ void SettingsDrawer::handleInput(MappedInputManager& input) {
 void SettingsDrawer::applyChange(int delta) {
   if (selectedIndex < 0 || selectedIndex >= static_cast<int>(menuItems.size())) return;
   const MenuItem selectedItem = menuItems[selectedIndex].item;
+  if ((selectedItem == MenuItem::LineHeight || selectedItem == MenuItem::TextSpace)) {
+    openNumberEditor(selectedItem == MenuItem::LineHeight ? 4 : 5);
+    return;
+  }
   if (selectedItem == MenuItem::Margins) {
     openMarginEditor();
     return;

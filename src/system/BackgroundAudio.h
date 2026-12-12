@@ -35,7 +35,7 @@ class BackgroundAudio {
 
  private:
   BackgroundAudio() = default;
-  enum class View { None, Player, Background, PlayerOverlay, TocOverlay, LockOverlay };
+  enum class View { None, Player, Background, PlayerOverlay, TocOverlay, LockOverlay, VolumeOverlay };
   View view_ = View::None;
   GfxRenderer* renderer_ = nullptr;
   MappedInputManager* input_ = nullptr;
@@ -62,6 +62,6 @@ class BackgroundAudio {
   void closeMini();
   void refreshMini();
   bool openOverlay(View view);
-  void closeOverlay(bool redraw = true);
+  void closeOverlay(bool redraw = true, bool discardInputs = true);
   void pumpPlayback();
 };

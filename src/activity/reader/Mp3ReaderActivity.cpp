@@ -28,7 +28,8 @@
 #include "system/CrashLog.h"
 #include "system/Frontlight.h"
 #include "state/ReaderSetting.h"
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include "state/RecentBooks.h"
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR)
 #include "activity/page/navigation/LightDrawer.h"
 #endif
 #include "images/ContinuousPlayIcon.h"
@@ -284,6 +285,12 @@ bool Mp3ReaderActivity::loadProgress(uint32_t& positionMs) const {
 
 void Mp3ReaderActivity::saveProgress() const {
   if (path_.empty() || durationMs_ == 0) return;
+  const float recentProgress = static_cast<float>(std::min(playbackPositionMs_.load(), durationMs_)) /
+                               static_cast<float>(durationMs_);
+  // The audio progress file is written frequently while playing. Keep the
+  // recent-widget entry in memory at the same time, but persist the shared
+  // recent list only when the activity exits to avoid extra SD writes.
+  RECENT_BOOKS.updateProgress(path_, recentProgress, false);
   saveChapterProgress();
   const std::string directory = audioProgressDirectory(path_);
   const std::string progressPath = audioProgressPath(path_);
@@ -623,21 +630,22 @@ void Mp3ReaderActivity::dispatchPowerShortAction() {
   }
 }
 
-void Mp3ReaderActivity::pollLockedVolume() {
+bool Mp3ReaderActivity::handleVolumeInput() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Bezel PREV/NEXT share logical Up/Down with the rocker. Only the TCA9555
-  // physical volume pins may change playback volume while locked.
-  const bool up = gpio.isVolumeUpPressed();
-  const bool down = gpio.isVolumeDownPressed();
-  if (up && !lockedVolumeUpHeld_) adjustVolume(5);
-  if (down && !lockedVolumeDownHeld_) adjustVolume(-5);
-  lockedVolumeUpHeld_ = up;
-  lockedVolumeDownHeld_ = down;
+  const bool up = gpio.isVolumeUpPressed(), down = gpio.isVolumeDownPressed();
 #else
-  if (mappedInput.wasPhysicalPressed(MappedInputManager::Button::Up)) adjustVolume(5);
-  if (mappedInput.wasPhysicalPressed(MappedInputManager::Button::Down)) adjustVolume(-5);
+  const bool up = mappedInput.isPressed(MappedInputManager::Button::Up) ||
+                  mappedInput.wasPhysicalPressed(MappedInputManager::Button::Up);
+  const bool down = mappedInput.isPressed(MappedInputManager::Button::Down) ||
+                    mappedInput.wasPhysicalPressed(MappedInputManager::Button::Down);
 #endif
+  const auto result = volumeControl_.poll(up, down, millis());
+  if (result.delta) adjustVolume(result.delta);
+  if ((up || down) && volumePopupVisible_) volumePopupUntilMs_ = millis() + 2000;
+  return result.consumed;
 }
+
+void Mp3ReaderActivity::pollLockedVolume() { (void)handleVolumeInput(); }
 
 void Mp3ReaderActivity::renderSoftLockScreen() {
   renderer.clearScreen();
@@ -662,90 +670,58 @@ void Mp3ReaderActivity::renderSoftLockControls() {
   const int height = renderer.getScreenHeight();
   const auto x = [width](int n) { return (n * width + 120) / 240; };
   const auto y = [height](int n) { return (n * height + 199) / 398; };
-  const int panelX = x(17), panelY = y(267), panelW = x(211), panelH = y(74);
-  const int radius = x(12);
-  // White dither leaves the cover visible through the rounded card, like the
-  // TOC overlay. Clip every corner instead of whitening the surrounding art.
-  constexpr bool paper = false;
-  for (int py = panelY; py < panelY + panelH; ++py) {
-    for (int px = panelX; px < panelX + panelW; ++px) {
-      const int dx = px < panelX + radius ? panelX + radius - px :
-                     px >= panelX + panelW - radius ? px - (panelX + panelW - radius - 1) : 0;
-      const int dy = py < panelY + radius ? panelY + radius - py :
-                     py >= panelY + panelH - radius ? py - (panelY + panelH - radius - 1) : 0;
-      if (dx && dy && dx * dx + dy * dy > radius * radius) continue;
-      if ((px & 1) != 0 || (py & 1) != 0) renderer.drawPixel(px, py, paper);
-    }
+  // Fade the full-bleed artwork into paper, without a card edge.
+  static constexpr uint8_t bayer[8][8] = {
+      {0,48,12,60,3,51,15,63},{32,16,44,28,35,19,47,31},
+      {8,56,4,52,11,59,7,55},{40,24,36,20,43,27,39,23},
+      {2,50,14,62,1,49,13,61},{34,18,46,30,33,17,45,29},
+      {10,58,6,54,9,57,5,53},{42,26,38,22,41,25,37,21}};
+  const int fadeTop = y(175), fadeBottom = y(369);
+  for (int py = fadeTop; py < height; ++py) {
+    const int t = std::min(64, (py - fadeTop) * 64 / std::max(1, fadeBottom - fadeTop));
+    const int opacity = t * (128 - t) / 64;
+    for (int px = 0; px < width; ++px)
+      if (bayer[py & 7][px & 7] < opacity) renderer.drawPixel(px, py, false);
   }
-  renderer.rectangle.render(panelX, panelY, panelW, panelH, false, true);
   const float scale = width / 240.0f;
-  const auto font = [scale](const float size) {
+  const auto font = [scale](float size) {
     int points = static_cast<int>(size * scale);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    // Keep this compact card proportional to the reference rather than
-    // applying the larger general-purpose Metalio menu text sizes.
     if (points < 20) points = std::max(1, points - 4);
 #endif
     return systemFontIdForPointSize(points);
   };
-  const int titleFont = font(4);
-  const int authorFont = font(3.5f);
-  const int detailFont = font(3.5f);
-  const int centerX = panelX + panelW / 2;
-  const auto centered = [&](const int fontId, const int top, const std::string& text, const bool gray) {
-    const std::string label = renderer.text.truncateUntranslated(fontId, text.c_str(), panelW - x(16));
-    const int left = centerX - renderer.text.getWidth(fontId, label.c_str()) / 2;
+  const int titleFont = font(6), authorFont = font(4.5f);
+  const auto centered = [&](int fontId, int top, const std::string& text, bool gray) {
+    const auto label = renderer.text.truncateUntranslated(fontId, text.c_str(), width - x(24));
+    const int left = (width - renderer.text.getWidth(fontId, label.c_str())) / 2;
     if (gray) renderer.text.renderGrayUntranslated(fontId, left, top, label.c_str());
     else renderer.text.renderUntranslated(fontId, left, top, label.c_str());
   };
   const auto* metadata = audio_ ? audio_->metadata() : nullptr;
-  centered(titleFont, y(272), metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(path_), false);
-  centered(authorFont, y(282), metadata ? metadata->artist : std::string(), true);
-
-  const uint32_t position = std::min(playbackPositionMs_.load(), durationMs_);
-  const int trackLeft = x(36), trackRight = x(208), trackY = y(296);
-  const int marker = durationMs_ ? trackLeft + uint64_t(trackRight - trackLeft) * position / durationMs_ : trackLeft;
-  renderer.rectangle.fill(trackLeft, trackY - y(1), trackRight - trackLeft, std::max(1, y(2)),
-                          static_cast<int>(GfxRenderer::FillTone::Gray), true);
-  if (marker > trackLeft) renderer.rectangle.fill(trackLeft, trackY - y(1), marker - trackLeft, std::max(1, y(2)),
-                                                 static_cast<int>(GfxRenderer::FillTone::Ink), true);
-  char elapsed[24], remaining[24];
-  formatPlaybackTime(elapsed, sizeof(elapsed), position, false);
-  formatPlaybackTime(remaining, sizeof(remaining), durationMs_ - position, true);
-  renderer.text.renderGrayUntranslated(detailFont, x(27), y(299), elapsed);
-  renderer.text.renderGrayUntranslated(detailFont, x(218) - renderer.text.getWidth(detailFont, remaining), y(299), remaining);
-
-  const int controlsY = y(313);
-  // The reference uses three plain transport symbols, without circular
-  // backplates or the additional ten-second controls from the main player.
-  const auto triangle = [&](const int cx, const bool forward) {
-    const int direction = forward ? 1 : -1;
-    const int px[] = {cx - direction * x(4), cx - direction * x(4), cx + direction * x(4)};
-    const int py[] = {controlsY - y(5), controlsY + y(5), controlsY};
-    renderer.polygon.render(px, py, 3, true, true);
-  };
-  triangle(x(82) - x(3), false);
-  triangle(x(82) + x(3), false);
+  const int titleTop = y(300);
+  centered(titleFont, titleTop, metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(path_), false);
+  centered(authorFont, titleTop + renderer.text.getLineHeight(titleFont) + y(3),
+           metadata ? metadata->artist : std::string(), true);
+  const int controlsY = y(371), iconSize = x(12);
+  renderer.bitmap.iconScaled(SkipForwardIcon, x(69) - iconSize / 2, controlsY - iconSize / 2,
+                             90, 94, iconSize, iconSize, BitmapRender::Orientation::Rotate180);
+  renderer.bitmap.iconScaled(SkipForwardIcon, x(171) - iconSize / 2, controlsY - iconSize / 2,
+                             90, 94, iconSize, iconSize);
   if (paused_.load()) {
-    triangle(centerX, true);
+    const int xx[] = {x(116), x(116), x(126)};
+    const int yy[] = {controlsY - x(7), controlsY + x(7), controlsY};
+    renderer.polygon.render(xx, yy, 3, true, true);
   } else {
-    renderer.rectangle.fill(centerX - x(4), controlsY - y(5), x(3), y(10), true);
-    renderer.rectangle.fill(centerX + x(1), controlsY - y(5), x(3), y(10), true);
+    renderer.rectangle.fill(x(115), controlsY - x(7), x(3), x(14), true);
+    renderer.rectangle.fill(x(122), controlsY - x(7), x(3), x(14), true);
   }
-  triangle(x(162) - x(3), true);
-  triangle(x(162) + x(3), true);
-
-  const int volumeY = y(328), volumeLeft = x(37), volumeRight = x(208);
-  const int speakerX[] = {x(28), x(32), x(32), x(28)};
-  const int speakerY[] = {volumeY - y(2), volumeY - y(4), volumeY + y(4), volumeY + y(2)};
-  renderer.rectangle.fill(x(26), volumeY - y(2), x(2), y(4), true);
-  renderer.polygon.render(speakerX, speakerY, 4, true, true);
-  renderer.bitmap.iconScaled(VolumeIcon, x(213), volumeY - y(4), 110, 114, x(8), y(8));
-  renderer.rectangle.fill(volumeLeft, volumeY - y(1), volumeRight - volumeLeft, std::max(1, y(2)),
-                          static_cast<int>(GfxRenderer::FillTone::Gray), true);
-  if (volumePercent_ > 0) renderer.rectangle.fill(volumeLeft, volumeY - y(1),
-      (volumeRight - volumeLeft) * volumePercent_ / 100, std::max(1, y(2)),
-      static_cast<int>(GfxRenderer::FillTone::Ink), true);
+  const uint32_t position = std::min(playbackPositionMs_.load(), durationMs_);
+  const int trackHeight = std::max(1, y(1));
+  renderer.rectangle.fill(0, height - trackHeight, width, trackHeight,
+                          static_cast<int>(GfxRenderer::FillTone::Gray));
+  if (durationMs_ && position) renderer.rectangle.fill(0, height - trackHeight,
+      uint64_t(width) * position / durationMs_, trackHeight, true);
   renderer.setImageRendering(wasImageRendering);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   lastLockRenderMs_ = millis();
@@ -1124,6 +1100,20 @@ void Mp3ReaderActivity::renderPlaybackProgress() {
   renderer.displayBufferAsync(HalDisplay::FAST_REFRESH);
 }
 
+namespace {
+GfxRenderer::DisplayRegion audioVolumePopupRegion(const GfxRenderer& renderer) {
+  const int width = renderer.getScreenWidth(), height = renderer.getScreenHeight();
+  const float scale = std::min(width / 240.0f, height / 398.0f);
+  const auto px = [scale](int n) { return static_cast<int>(n * scale + .5f); };
+  return {width - px(36) - px(12), (height - px(190)) / 2, px(36), px(190)};
+}
+}
+
+void Mp3ReaderActivity::refreshVolumePopup() {
+  renderVolumePopup();
+  renderer.displayWindow(audioVolumePopupRegion(renderer), HalDisplay::FAST_REFRESH);
+}
+
 void Mp3ReaderActivity::renderVolumePopup() {
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
@@ -1135,10 +1125,9 @@ void Mp3ReaderActivity::renderVolumePopup() {
 
   // Compact vertical overlay on the right edge. The speaker points upward and
   // the active track rises with the volume percentage.
-  const int popupW = x(36);
-  const int popupH = y(190);
-  const int popupX = width - popupW - x(12);
-  const int popupY = (height - popupH) / 2;
+  const auto region = audioVolumePopupRegion(renderer);
+  const int popupW = region.width, popupH = region.height;
+  const int popupX = region.x, popupY = region.y;
   renderer.rectangle.fill(popupX, popupY, popupW, popupH, static_cast<int>(GfxRenderer::FillTone::Ink), true);
   renderer.rectangle.fill(popupX + x(1), popupY + y(1), popupW - x(2), popupH - y(2),
                           static_cast<int>(GfxRenderer::FillTone::Paper), true);
@@ -1171,26 +1160,33 @@ void Mp3ReaderActivity::renderVolumePopup() {
 }
 
 void Mp3ReaderActivity::adjustVolume(const int delta) {
-  const int next = std::max(0, std::min(100, static_cast<int>(volumePercent_) + delta));
+  const int next = std::clamp(int(volumePercent_) + delta, 0, 100);
+  const bool changed = next != volumePercent_;
+  const bool wasVisible = volumePopupVisible_;
   volumePercent_ = static_cast<uint8_t>(next);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  speaker_.setVolume(volumePercent_);
+  if (changed) speaker_.setVolume(volumePercent_);
 #endif
-  INX_SERIAL.printf("[AUDIO][VOLUME] percent=%u locked=%u\n", volumePercent_, softLock_.locked() ? 1 : 0);
-  if (softLock_.locked()) {
-    if (softLockCoverStored_) renderSoftLockControls();
-    else renderSoftLockScreen();
-    return;
-  }
+  if (changed) INX_SERIAL.printf("[AUDIO][VOLUME] percent=%u locked=%u\n", volumePercent_, softLock_.locked() ? 1 : 0);
   volumePopupUntilMs_ = millis() + 2000;
   volumePopupVisible_ = true;
-  renderPlaybackProgress();
+  if (softLock_.locked()) {
+    if (changed || !wasVisible) {
+      if (softLockCoverStored_) renderSoftLockControls();
+      else renderSoftLockScreen();
+    }
+    return;
+  }
+  if (!background_ && (changed || !wasVisible)) {
+    renderer.syncWriteBufferFromActive();
+    refreshVolumePopup();
+  }
 }
 
 void Mp3ReaderActivity::togglePlayback() {
   const bool paused = !paused_.load();
   paused_.store(paused);
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR)
   INX_SERIAL.printf("[%lu] [AUDIO][PLAYBACK] %s\n", static_cast<unsigned long>(millis()),
                     paused ? "paused" : "resumed");
 #endif
@@ -1316,6 +1312,13 @@ void Mp3ReaderActivity::onEnter() {
 #endif
     }
   }
+  const auto* metadata = audio_->metadata();
+  const std::string audioTitle = metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(path_);
+  const std::string audioAuthor = metadata && !metadata->artist.empty() ? metadata->artist : audio_->formatName();
+  const float recentProgress = durationMs_ > 0
+                                   ? static_cast<float>(playbackPositionMs_.load()) / static_cast<float>(durationMs_)
+                                   : -1.0f;
+  RECENT_BOOKS.addAudio(path_, coverPath_, audioTitle, audioAuthor, recentProgress);
   CrashLog::trace("mp3 opened path=%s frame=%luHz/%uch samples=%lu duration=%lums cover=%s",
                   path_.c_str(), static_cast<unsigned long>(firstFrame_.sampleRate), firstFrame_.channels,
                   static_cast<unsigned long>(firstFrame_.sampleCount), static_cast<unsigned long>(durationMs_),
@@ -1385,6 +1388,11 @@ void Mp3ReaderActivity::onExit() {
   softLockCoverStored_ = false;
   stopPlaybackTasks();
   saveProgress();
+  if (durationMs_ > 0) {
+    RECENT_BOOKS.updateProgress(path_,
+                                static_cast<float>(std::min(playbackPositionMs_.load(), durationMs_)) /
+                                    static_cast<float>(durationMs_));
+  }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   speaker_.powerDown();
   bluetooth_audio::finishPlayback();
@@ -1476,6 +1484,9 @@ void Mp3ReaderActivity::playbackLoop() {
         if (chapterMs != UINT32_MAX) {
           paused_.store(false);
           INX_SERIAL.printf("[AUDIO][CHAPTER] seek_ms=%lu\n", static_cast<unsigned long>(requested));
+        } else {
+          INX_SERIAL.printf("[AUDIO][SEEK] offset_seconds=%ld target_ms=%lu\n",
+                            static_cast<long>(seekSeconds), static_cast<unsigned long>(requested));
         }
       }
     }
@@ -1582,6 +1593,11 @@ void Mp3ReaderActivity::loop() {
       }
     }
     pollLockedVolume();
+    if (volumePopupVisible_ && millis() >= volumePopupUntilMs_) {
+      volumePopupVisible_ = false;
+      if (softLockCoverStored_) renderSoftLockControls();
+      else renderSoftLockScreen();
+    }
     mappedInput.discardPendingTouchTap();
     mappedInput.discardPendingSwipe();
     mappedInput.discardPendingButtonEdges();
@@ -1592,6 +1608,24 @@ void Mp3ReaderActivity::loop() {
     }
     return;
   }
+  if (handleVolumeInput()) return;
+  if (volumePopupVisible_ && millis() >= volumePopupUntilMs_) {
+    volumePopupVisible_ = false;
+    if (metadataVisible_) renderMetadata();
+    else if (tocDrawerVisible_) renderTocDrawer();
+    else {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR)
+      auto& drawer = navigation::globalLightDrawer(renderer);
+      if (drawer.isOpen() && !inheritedLightDrawer_) {
+        drawer.restoreStoredFrameForRender();
+        drawer.render();
+        renderer.displayBufferAsync();
+      } else
+#endif
+      renderPlaybackScreen();
+    }
+  }
+
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // NEXT is the rightmost capacitive bezel key. Its BTN_DOWN mapping is
   // shared with the side volume key, so read the capacitive source separately.
@@ -1631,23 +1665,30 @@ void Mp3ReaderActivity::loop() {
     volumePopupUntilMs_ = 0;
   }
 
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Audio is a Reader activity for routing purposes, so the main loop keeps
-  // the global drawer disabled. Handle the existing light drawer here so a
-  // top-edge downward swipe still opens the standard light controls.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR)
   auto& lightDrawer = navigation::globalLightDrawer(renderer);
-  const navigation::LightDrawer::Action lightDrawerAction = lightDrawer.handleInput(mappedInput, true);
-  if (lightDrawerAction == navigation::LightDrawer::Action::Opened) {
-    lightDrawer.render();
-    renderer.displayBufferAsync();
-    return;
+  if (inheritedLightDrawer_ && lightDrawer.isOpen()) {
+    // The background page's drawer is hidden beneath this player. It must
+    // not consume transport taps or hardware buttons. Swiping down from
+    // the top returns to that drawer when the user wants the light controls.
+    if (touchSwipeDown && swipeStartY <= 0.15f && onGoBack_) {
+      onGoBack_();
+      return;
+    }
+  } else {
+    const auto action = lightDrawer.handleInput(mappedInput, true);
+    if (action == navigation::LightDrawer::Action::Opened) {
+      lightDrawer.render();
+      renderer.displayBufferAsync();
+      return;
+    }
+    if (action == navigation::LightDrawer::Action::Closed) {
+      lightDrawer.restoreStoredFrameForRender();
+      renderer.displayBufferAsync();
+      return;
+    }
+    if (action == navigation::LightDrawer::Action::Adjusted || lightDrawer.isOpen()) return;
   }
-  if (lightDrawerAction == navigation::LightDrawer::Action::Closed) {
-    lightDrawer.restoreStoredFrameForRender();
-    renderer.displayBufferAsync();
-    return;
-  }
-  if (lightDrawerAction == navigation::LightDrawer::Action::Adjusted || lightDrawer.isOpen()) return;
 #endif
 
   if (playbackEnded_.exchange(false)) {
@@ -1733,12 +1774,6 @@ void Mp3ReaderActivity::loop() {
     return;
   }
 
-  if (!touchSwipeUp && !touchSwipeDown && mappedInput.wasPhysicalPressed(MappedInputManager::Button::Up)) {
-    adjustVolume(5);
-  }
-  if (!touchSwipeUp && !touchSwipeDown && mappedInput.wasPhysicalPressed(MappedInputManager::Button::Down)) {
-    adjustVolume(-5);
-  }
 
   if (millis() - lastProgressRenderMs_ >= 500) {
     lastProgressRenderMs_ = millis();
@@ -1768,9 +1803,9 @@ void Mp3ReaderActivity::loop() {
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) togglePlayback();
   if (mappedInput.wasPhysicalPressed(MappedInputManager::Button::Left)) skipChapter(-1);
   else if (mappedInput.wasPhysicalPressed(MappedInputManager::Button::Right)) skipChapter(1);
-  if (!touchSwipeUp && !touchSwipeDown && mappedInput.hasTouch()) {
-    if (mappedInput.wasTouchSwipeLeftForRenderer(renderer)) pendingSeekSeconds_.fetch_add(-10);
-    else if (mappedInput.wasTouchSwipeRightForRenderer(renderer)) pendingSeekSeconds_.fetch_add(10);
+  if (mappedInput.wasTouchSwipeLeftForRenderer(renderer) || mappedInput.wasTouchSwipeRightForRenderer(renderer)) {
+    if (onGoBack_) onGoBack_();
+    return;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     if (suppressMetadataBackRelease_) { suppressMetadataBackRelease_ = false; return; }

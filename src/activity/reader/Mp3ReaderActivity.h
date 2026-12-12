@@ -15,6 +15,7 @@
 #include <PlaybackSpeed.h>
 #include <PcmPlaybackBuffer.h>
 #include <AudioSoftLock.h>
+#include <AudioVolumeControl.h>
 #include <AudioFactory.h>
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include <AudioManager.h>
@@ -59,6 +60,8 @@ class Mp3ReaderActivity final : public Activity {
   void dispatchPowerShortAction();
   void applySoftLock(bool locked);
   void pollLockedVolume();
+  bool handleVolumeInput();
+  void refreshVolumePopup();
   void restoreSoftLockLight();
   void renderAuthorChapterLine();
   void skipChapter(int direction);
@@ -122,8 +125,10 @@ class Mp3ReaderActivity final : public Activity {
   bool softLockCoverStored_ = false;
   bool continuingSoftLocked_ = false;
   bool background_ = false;
+  bool inheritedLightDrawer_ = false;
   std::function<void()> dismissToc_;
   int renderedChapterIndex_ = -2;
+  AudioVolumeControl volumeControl_;
   uint8_t volumePercent_ = 80;
   uint32_t volumePopupUntilMs_ = 0;
   bool volumePopupVisible_ = false;

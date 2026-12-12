@@ -27,15 +27,17 @@ void drawLightGraySelection(const GfxRenderer& renderer, const int x, const int 
 
 }
 
-PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const int contentTop,
+PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const int /*contentTop*/,
                           const int rowHeightOverride) {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr int margin = 30;
   constexpr int width = 420;
 #else
-  constexpr int margin = 20;
   constexpr int width = 300;
 #endif
+  // Keep the popup's horizontal and vertical breathing room tied to the
+  // device-wide page inset. This keeps popups centered consistently on every
+  // panel size, including EEGO's wider 40 px page margins.
+  constexpr int margin = UiLayout::PAGE_INSET;
   const int row = rowHeightOverride > 0
                       ? rowHeightOverride
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -51,11 +53,11 @@ PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const in
 #endif
   const int boxX = (renderer.getScreenWidth() - boxWidth) / 2;
   const int requestedRows = std::min(maxRows, std::max(0, count));
-  const int minBoxY = contentTop > 0 ? contentTop + 8 : margin;
-  const int availableHeight = std::max(row, renderer.getScreenHeight() - margin - minBoxY);
+  const int screenHeight = renderer.getFullScreenHeight();
+  const int availableHeight = std::max(row, screenHeight - margin * 2);
   const int rows = std::min(requestedRows, std::max(1, (availableHeight - header) / row));
   const int boxHeight = header + rows * row;
-  const int boxY = contentTop > 0 ? minBoxY : std::max(margin, (renderer.getScreenHeight() - boxHeight) / 2);
+  const int boxY = (screenHeight - boxHeight) / 2;
   return {boxX, boxY, boxWidth, boxHeight, header, row, rows};
 }
 

@@ -150,12 +150,50 @@ void RecentBooks::addBook(const std::string& path, const std::string& cachePath,
   }
 }
 
-void RecentBooks::updateProgress(const std::string& path, float progress) {
+void RecentBooks::addAudio(const std::string& path, const std::string& thumbnailPath, const std::string& title,
+                           const std::string& author, const float progress, const bool saveNow) {
+  if (path.empty()) return;
+  auto it = std::find_if(recentBooks.begin(), recentBooks.end(),
+                         [&](const RecentBook& book) { return book.path == path; });
+  if (it != recentBooks.end()) {
+    if (!thumbnailPath.empty()) it->thumbnailPath = thumbnailPath;
+    if (!title.empty()) it->title = title;
+    if (!author.empty()) it->author = author;
+    if (progress >= 0.0f) it->progress = progress;
+    if (!it->thumbnailPath.empty() && (it->thumbnailWidth == 0 || it->thumbnailHeight == 0)) {
+      int width = 0, height = 0;
+      if (ImageRender::getDimensions(it->thumbnailPath, &width, &height) && width > 0 && height > 0) {
+        it->thumbnailWidth = static_cast<uint16_t>(std::min(width, 65535));
+        it->thumbnailHeight = static_cast<uint16_t>(std::min(height, 65535));
+      }
+    }
+    it->uiMetadataReady = 1;
+    RecentBook book = *it;
+    recentBooks.erase(it);
+    recentBooks.insert(recentBooks.begin(), std::move(book));
+  } else {
+    RecentBook book(path, {}, title, author, progress);
+    book.thumbnailPath = thumbnailPath;
+    if (!thumbnailPath.empty()) {
+      int width = 0, height = 0;
+      if (ImageRender::getDimensions(thumbnailPath, &width, &height) && width > 0 && height > 0) {
+        book.thumbnailWidth = static_cast<uint16_t>(std::min(width, 65535));
+        book.thumbnailHeight = static_cast<uint16_t>(std::min(height, 65535));
+      }
+    }
+    book.uiMetadataReady = 1;
+    recentBooks.insert(recentBooks.begin(), std::move(book));
+  }
+  if (recentBooks.size() > MAX_RECENT_BOOKS) recentBooks.resize(MAX_RECENT_BOOKS);
+  if (saveNow) saveToFile();
+}
+
+void RecentBooks::updateProgress(const std::string& path, const float progress, const bool saveNow) {
   auto it =
       std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
   if (it != recentBooks.end()) {
     it->progress = progress;
-    saveToFile();
+    if (saveNow) saveToFile();
   }
 }
 

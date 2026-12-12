@@ -72,7 +72,15 @@ struct SyncCardLayout {
 };
 
 int syncContentTop();
-int syncArtworkBottom() { return syncContentTop() + kSyncImageHeight; }
+bool landscapeSync(const GfxRenderer& renderer) {
+  return renderer.getScreenWidth() > renderer.getScreenHeight();
+}
+
+int syncArtworkHeight(const GfxRenderer& renderer) {
+  return landscapeSync(renderer) ? std::min(100, renderer.getScreenHeight() / 6) : kSyncImageHeight;
+}
+
+int syncArtworkBottom(const GfxRenderer& renderer) { return syncContentTop() + syncArtworkHeight(renderer); }
 
 void trimFontsBeforeTls(SemaphoreHandle_t renderingMutex) {
   if (FontManager::getLoadedFontCount() == 0 ||
@@ -102,7 +110,7 @@ int syncFooterTop(const GfxRenderer& renderer) {
 }
 
 SyncCardLayout syncCardLayout(const GfxRenderer& renderer) {
-  const int panelY = syncArtworkBottom() + kSyncImageGap;
+  const int panelY = syncArtworkBottom(renderer) + kSyncImageGap;
   const int x = kSyncCardPadding;
   const int y = panelY + kSyncCardPadding;
   const int width = renderer.getScreenWidth() - kSyncCardPadding * 2;
@@ -111,7 +119,7 @@ SyncCardLayout syncCardLayout(const GfxRenderer& renderer) {
 }
 
 SyncCardLayout syncStatusCardLayout(const GfxRenderer& renderer, const bool multiline) {
-  const int panelY = syncArtworkBottom() + kSyncImageGap;
+  const int panelY = syncArtworkBottom(renderer) + kSyncImageGap;
   const int panelBottom = syncFooterTop(renderer);
   const int width = renderer.getScreenWidth() - kSyncCardPadding * 2;
   const int y = panelY + kSyncCardPadding;
@@ -128,18 +136,24 @@ struct SyncResultCardLayouts {
 };
 
 SyncResultCardLayouts syncResultCardLayouts(const GfxRenderer& renderer) {
-  const int panelY = syncArtworkBottom() + kSyncImageGap;
+  const int panelY = syncArtworkBottom(renderer) + kSyncImageGap;
   const int top = panelY + kSyncCardPadding;
   const int bottom = syncFooterTop(renderer);
   const int width = renderer.getScreenWidth() - kSyncCardPadding * 2;
   const int gap = 12;
+  if (landscapeSync(renderer)) {
+    const int columnWidth = std::max(1, (width - gap) / 2);
+    const int height = std::max(1, bottom - top);
+    return {{kSyncCardPadding, top, columnWidth, height},
+            {kSyncCardPadding + columnWidth + gap, top, width - columnWidth - gap, height}};
+  }
   const int height = std::max(1, (bottom - top - gap) / 2);
   return {{kSyncCardPadding, top, width, height},
           {kSyncCardPadding, top + height + gap, width, height}};
 }
 
 void renderSyncPanelBackdrop(GfxRenderer& renderer) {
-  const int panelY = syncArtworkBottom() + kSyncImageGap;
+  const int panelY = syncArtworkBottom(renderer) + kSyncImageGap;
   const int footerTop = syncFooterTop(renderer);
   for (int py = panelY; py < footerTop; py += 2) {
     const int offset = ((py - panelY) & 2) != 0 ? 0 : 1;
@@ -271,9 +285,12 @@ void syncTimeWithNTP() {
 
 int renderSyncChrome(const GfxRenderer& renderer) {
   const int contentTop = SubPage::header(renderer, LanguageManager::translateText("KOReader Sync"));
-  const int imageX = (renderer.getScreenWidth() - kSyncImageWidth) / 2;
-  renderer.bitmap.icon(kSyncSetupImage, imageX, contentTop, kSyncImageWidth, kSyncImageHeight);
-  return contentTop + kSyncImageHeight;
+  const int imageHeight = syncArtworkHeight(renderer);
+  const int imageWidth = imageHeight * kSyncImageWidth / kSyncImageHeight;
+  const int imageX = (renderer.getScreenWidth() - imageWidth) / 2;
+  renderer.bitmap.iconScaled(kSyncSetupImage, imageX, contentTop, kSyncImageWidth, kSyncImageHeight,
+                             imageWidth, imageHeight);
+  return contentTop + imageHeight;
 }
 
 void renderStatusCardLine(const GfxRenderer& renderer, const SyncCardLayout& card, const int font,
@@ -813,7 +830,13 @@ void KOReaderSyncActivity::render() {
     const std::string localChapter =
         !localChapterName.empty() ? localChapterName : ("Section " + std::to_string(currentSpineIndex + 1));
     const SyncResultCardLayouts resultCards = syncResultCardLayouts(renderer);
-    const int resultFont = systemFontIdForPointSize(12);
+    int resultFont = systemFontIdForPointSize(12);
+    if (landscapeSync(renderer)) {
+      for (const int pointSize : {12, 10, 8}) {
+        resultFont = systemFontIdForPointSize(pointSize);
+        if (renderer.text.getLineHeight(resultFont) * 4 + 18 + kSyncCardPadding * 2 <= resultCards.download.height) break;
+      }
+    }
     const int detailWidth = resultCards.download.width - kSyncCardPadding * 2 - 80;
     const int lineHeight = renderer.text.getLineHeight(resultFont);
     const int detailGap = 6;

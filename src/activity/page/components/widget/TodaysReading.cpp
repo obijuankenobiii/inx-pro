@@ -227,28 +227,28 @@ void renderReadingDuration(const GfxRenderer& renderer, const int fontId, const 
 }
 
 void TodaysReading::render(const int x, const int y, const int width, const int height, const bool compact,
-                           const bool compact20, const bool compact30) const {
-  renderContent(x, y, width, height, false, compact, compact20, compact30);
+                           const bool compact20, const bool compact30, const int verticalInset) const {
+  renderContent(x, y, width, height, false, compact, compact20, compact30, verticalInset);
 }
 
 void TodaysReading::preview(const int x, const int y, const int width, const int height, const bool compact,
-                            const bool compact20, const bool compact30) const {
-  renderContent(x, y, width, height, true, compact, compact20, compact30);
+                            const bool compact20, const bool compact30, const int verticalInset) const {
+  renderContent(x, y, width, height, true, compact, compact20, compact30, verticalInset);
 }
 
 bool TodaysReading::buttonHitTest(const int tapX, const int tapY, const int areaX, const int areaY,
                                   const int areaWidth, const int areaHeight, const bool compact,
-                                  const bool compact20) const {
+                                  const bool compact20, const int verticalInset) const {
   if (areaWidth <= 0 || areaHeight <= 0) return false;
   if (compact20) return false;
   if (compact) {
     constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, areaWidth / 2);
-    const int verticalInset = std::min(inset, areaHeight / 2);
+    const int contentInsetY = std::min(verticalInset >= 0 ? verticalInset : inset, areaHeight / 2);
     const int contentX = areaX + horizontalInset;
-    const int contentY = areaY + verticalInset;
+    const int contentY = areaY + contentInsetY;
     const int contentWidth = std::max(1, areaWidth - horizontalInset * 2);
-    const int contentHeight = std::max(1, areaHeight - verticalInset * 2);
+    const int contentHeight = std::max(1, areaHeight - contentInsetY * 2);
     const int leftWidth = std::max(1, contentWidth * 44 / 100);
     const int detailX = contentX + leftWidth + 6;
     const int detailWidth = std::max(1, contentX + contentWidth - detailX);
@@ -266,7 +266,7 @@ bool TodaysReading::buttonHitTest(const int tapX, const int tapY, const int area
 }
 
 void TodaysReading::renderContent(const int x, const int y, const int width, const int height, const bool sample,
-                                  const bool compact, const bool compact20, const bool compact30) const {
+                                  const bool compact, const bool compact20, const bool compact30, const int verticalInset) const {
   if (width <= 0 || height <= 0) return;
   renderer_.rectangle.fill(x, y, width, height, false);
 
@@ -315,11 +315,11 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
   if (compact) {
     constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, width / 2);
-    const int verticalInset = std::min(compact20 ? 10 : inset, height / 2);
+    const int contentInsetY = std::min(verticalInset >= 0 ? verticalInset : (compact20 ? 10 : inset), height / 2);
     const int contentX = x + horizontalInset;
-    const int contentY = y + verticalInset;
+    const int contentY = y + contentInsetY;
     const int contentWidth = std::max(1, width - horizontalInset * 2);
-    const int contentHeight = std::max(1, height - verticalInset * 2);
+    const int contentHeight = std::max(1, height - contentInsetY * 2);
     const int leftWidth = std::max(1, contentWidth * (compact20 ? 40 : 44) / 100);
     const int detailX = contentX + leftWidth + (compact20 ? 12 : 6);
     constexpr int caretSize = 30;

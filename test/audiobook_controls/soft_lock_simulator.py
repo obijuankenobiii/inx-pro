@@ -38,7 +38,7 @@ assert log.count('[AUDIO][POWER] short_action=6')==1
 assert '[AUDIO][SPEED]' not in log and '[AUDIO][CHAPTER]' not in log
 assert '[AUDIO][VOLUME] percent=85 locked=1' in log and '[AUDIO][VOLUME] percent=80 locked=1' in log
 before=Image.open(out/'mapped-locked.png').convert('RGB');after=Image.open(out/'mapped-ignored-input.png').convert('RGB')
-assert ImageChops.difference(before.crop((0,0,before.width,int(before.height*.6))),after.crop((0,0,after.width,int(after.height*.6)))).getbbox() is None
+assert ImageChops.difference(before.crop((0,0,int(before.width*.75),int(before.height*.6))),after.crop((0,0,int(after.width*.75),int(after.height*.6)))).getbbox() is None
 log=run('direct',0,1,['1500:POWER:80','2500:BACK','2700:TAP:0.5,0.85','4500:POWER:80','5500:QUIT'],{'locked':2100,'unlocked':5000},dark=True)
 assert '[AUDIO][POWER] short_action' not in log
 light=Image.open(out/'mapped-locked.png').convert('RGB');dark=Image.open(out/'direct-locked.png').convert('RGB')

@@ -36,7 +36,7 @@ void ImageSettingsActivity::render() {
                        EpdFontFamily::REGULAR);
   constexpr int caretWidth = 32;
   constexpr int caretHeight = 30;
-  renderer.bitmap.icon(LibraryFilterRight, width - 24 - caretWidth,
+  renderer.bitmap.icon(LibraryFilterRight, width - SettingsListLayout::kDividerInset - caretWidth,
                        contentTop_ + (kRowHeight - caretHeight) / 2, caretWidth, caretHeight);
 
   const int toggleY = contentTop_ + kRowHeight;

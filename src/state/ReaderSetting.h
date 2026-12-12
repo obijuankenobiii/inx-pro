@@ -35,9 +35,9 @@ class ReaderSetting {
 
   uint8_t statusBar = 2;
 
-  uint8_t statusBarLeft = 6;
-  uint8_t statusBarMiddle = 3;
-  uint8_t statusBarRight = 1;
+  uint8_t statusBarLeft = SystemSetting::STATUS_ITEM_NONE;
+  uint8_t statusBarMiddle = SystemSetting::STATUS_ITEM_PAGE_NUMBERS;
+  uint8_t statusBarRight = SystemSetting::STATUS_ITEM_NONE;
 
   /** Full-width bar - a second, independent bar stacked below the main status bar, spanning
    *  edge-to-edge (ignoring the left/right screen margin the main bar respects). Unlike the main bar
@@ -73,10 +73,10 @@ class ReaderSetting {
    *  speed-reading aid), 2 = Notebook (horizontal ruled lines like notebook paper). */
   uint8_t readingGuideLinesEnabled = 0;
 
-  uint8_t marginTop = 0;
-  uint8_t marginLeft = 0;
-  uint8_t marginRight = 0;
-  uint8_t marginBottom = 0;
+  uint8_t marginTop = 30;
+  uint8_t marginLeft = 30;
+  uint8_t marginRight = 30;
+  uint8_t marginBottom = 30;
 
   /**
    * @brief Page auto-turn interval in seconds

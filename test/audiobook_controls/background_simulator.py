@@ -21,7 +21,7 @@ def run(sd,name,variables,timeout):
 shots={'background-home':3000,'reading':17500,'toc':20000,'after-toc':23500,'paused':26000,
        'paused-stable':27000,'playing':28500,'player-overlay':34000,'after-player':36500,
        'reading-next':37250,'reading-restored':37850,'closed':49500,'locked':39500,'unlocked-reading':45500}
-actions=['2000:BACK','3500:TAP:0.245,0.955','5000:TAP:0.16,0.14','7500:TAP:0.16,0.14',
+actions=['2000:BACK','3000:SWIPE:0.01,0.5,0.65,0.5,250;3500:TAP:0.2,0.281','5000:TAP:0.16,0.14','7500:TAP:0.16,0.14',
          '11000:DOWN:120','13000:DOWN:120','15000:DOWN:120','16000:DOWN:120','19000:TAP:0.795,0.936','21000:TAP:0.5,0.63',
          '22000:BACK','25000:TAP:0.468,0.936','27500:TAP:0.468,0.936','30000:TAP:0.577,0.936',
          '31500:TAP:0.359,0.936','32000:TAP:0.250,0.936','32500:TAP:0.686,0.936','33000:TAP:0.106,0.936','35000:BACK','36700:DOWN:120','37500:UP:120','38000:POWER:800',

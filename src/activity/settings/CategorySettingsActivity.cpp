@@ -62,10 +62,6 @@ const char* actionDescription(const char* name) {
   return "";
 }
 
-int actionRowHeight() {
-  return SettingsListLayout::kRowHeight;
-}
-
 int categoryListTop(const GfxRenderer& renderer, const int rowHeight, const int itemFont,
                     const bool hasDescription) {
   if (hasDescription) {
@@ -100,26 +96,6 @@ void drawValueStepper(GfxRenderer& renderer, const char* value, int left, int ri
   renderer.bitmap.icon(LibraryFilterRight, x + iconSize + gap + valueWidth + gap, iconY, iconSize, iconSize);
 }
 
-int centeredHeadingY(const GfxRenderer& renderer, const int font, const int itemY, const int itemHeight,
-                     const char* text) {
-  const int lineHeight = renderer.text.getLineHeight(font);
-  int topInset = std::numeric_limits<int>::max();
-  int bottomInset = std::numeric_limits<int>::max();
-  const unsigned char* cursor = reinterpret_cast<const unsigned char*>(text ? text : "");
-  while (const uint32_t codepoint = utf8NextCodepoint(&cursor)) {
-    const int glyphTop = renderer.text.getGlyphTopInset(font, codepoint, EpdFontFamily::REGULAR);
-    if (glyphTop <= 0) continue;
-    topInset = std::min(topInset, glyphTop);
-    bottomInset = std::min(bottomInset,
-                           renderer.text.getGlyphBottomInset(font, codepoint, EpdFontFamily::REGULAR));
-  }
-  if (topInset == std::numeric_limits<int>::max()) {
-    topInset = renderer.text.getFontTopInset(font, EpdFontFamily::REGULAR);
-    bottomInset = renderer.text.getGlyphBottomInset(font, 'H', EpdFontFamily::REGULAR);
-  }
-  const int visibleHeight = std::max(1, lineHeight - topInset - bottomInset);
-  return itemY + (itemHeight - visibleHeight) / 2 - topInset;
-}
 
 void markManualTimezoneSelection(uint8_t SystemSetting::* valuePtr) {
   if (valuePtr == &SystemSetting::timeZoneQuarterOffset) {
@@ -262,7 +238,9 @@ bool CategorySettingsActivity::groupInput() {
   detailRows(rows);
   const bool actionList = detailGroup == GroupType::DEVICE_ACTIONS;
   const int itemFont = systemFontId();
-  const int rowHeight = actionList ? actionRowHeight() : SettingsListLayout::kRowHeight;
+  const int rowHeight = actionList
+      ? SettingsListLayout::describedRowHeight(renderer, systemFontIdForPointSize(8))
+      : SettingsListLayout::kRowHeight;
   const int rowStep = actionList ? rowHeight + kActionRowGap : rowHeight;
   const int listTop = categoryListTop(renderer, rowHeight, itemFont, actionList);
   const int visible = std::max(1, (renderer.getScreenHeight() - listTop - 10 + (actionList ? kActionRowGap : 0)) / rowStep);
@@ -326,7 +304,9 @@ void CategorySettingsActivity::renderGroupPage() {
   const int itemFont = systemFontId();
   const int subtitleFont = systemFontIdForPointSize(8);
   const bool actionList = detailGroup == GroupType::DEVICE_ACTIONS;
-  const int rowHeight = actionList ? actionRowHeight() : SettingsListLayout::kRowHeight;
+  const int rowHeight = actionList
+      ? SettingsListLayout::describedRowHeight(renderer, systemFontIdForPointSize(8))
+      : SettingsListLayout::kRowHeight;
   const int rowGap = actionList ? kActionRowGap : 0;
   const int rowStep = rowHeight + rowGap;
   const int listTop = categoryListTop(renderer, rowHeight, itemFont, actionList);
@@ -1308,7 +1288,7 @@ void CategorySettingsActivity::render() {
       const std::string shownName = renderer.text.truncate(headingFont, translatedName ? translatedName : "",
                                                            std::max(8, pageWidth - textX - 76),
                                                            EpdFontFamily::REGULAR);
-      const int textY = centeredHeadingY(renderer, headingFont, itemY, itemHeight, shownName.c_str());
+      const int textY = SettingsListLayout::rowTextTop(renderer, itemY, headingFont);
       renderer.text.render(headingFont, textX, textY, shownName.c_str(), true);
 
       constexpr int caretWidth = 32;

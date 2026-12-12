@@ -171,6 +171,7 @@ void ReaderPresetEditorActivity::onEnter() {
   const int screenW = renderer.getScreenWidth();
 
   drawer_.reset(new SettingsDrawer(renderer, working_, [this]() {
+    previewDirty_ = true;
     ensurePreviewFontsReady();
   }));
 
@@ -178,7 +179,9 @@ void ReaderPresetEditorActivity::onEnter() {
   previewHeight_ = screenH - drawerRegionHeight;
   drawer_->setEmbeddedRegion(0, previewHeight_, screenW, drawerRegionHeight);
   drawer_->setEmbeddedInvalidate([this]() {
+    if (!previewDirty_) return false;
     renderPreview();
+    return true;
   });
 
   renderer.clearScreen(0xFF);
@@ -186,7 +189,10 @@ void ReaderPresetEditorActivity::onEnter() {
 }
 
 void ReaderPresetEditorActivity::ensurePreviewFontsReady() {
-  FontManager::ensureFontReady(working_.getReaderFontId(), renderer);
+  const int fontId = working_.getReaderFontId();
+  if (previewFontId_ == fontId) return;
+  previewFontId_ = fontId;
+  FontManager::ensureFontReady(fontId, renderer);
 
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   // The preview uses a larger drop cap and bold glyphs.  Load those before
@@ -208,6 +214,7 @@ void ReaderPresetEditorActivity::onExit() {
 }
 
 void ReaderPresetEditorActivity::renderPreview() {
+  previewDirty_ = false;
   const int screenW = renderer.getScreenWidth();
   const int marginTop = std::max<int>(6, working_.marginTop);
   const int marginLeft = std::max<int>(6, working_.marginLeft);
@@ -506,6 +513,7 @@ void ReaderPresetEditorActivity::discardAndFinish() {
 
 void ReaderPresetEditorActivity::dismissSavePrompt() {
   savePromptOpen_ = false;
+  previewDirty_ = true;
   mappedInput.discardPendingButtonEdges();
   mappedInput.discardPendingTouchTap();
   mappedInput.discardPendingSwipe();
@@ -565,7 +573,7 @@ void ReaderPresetEditorActivity::handleSavePrompt() {
     }
   }
 
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     dismissSavePrompt();
     return;
   }
@@ -639,8 +647,13 @@ void ReaderPresetEditorActivity::loop() {
 
 
 
-  if (drawer_ && drawer_->isMarginEditorOpen()) {
+  if (drawer_ && drawer_->hasSubpageInput()) {
     drawer_->handleInput(mappedInput);
+    return;
+  }
+
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    beginExit();
     return;
   }
 
@@ -662,11 +675,6 @@ void ReaderPresetEditorActivity::loop() {
     if (drawer_) {
       drawer_->handleInput(mappedInput);
     }
-    return;
-  }
-
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
-    beginExit();
     return;
   }
 

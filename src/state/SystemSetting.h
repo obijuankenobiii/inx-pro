@@ -388,7 +388,7 @@ class SystemSetting {
   /** Hide the ambient clock from the page header. */
   uint8_t hideMenuClock = 0;
   /** Hide the bottom navigation bar and expose it through a bottom-edge swipe grid. */
-  uint8_t hiddenMenu = 0;
+  uint8_t hiddenMenu = 1;
   /** Show the curved/dithered visual when a swipe exits an activity. */
   uint8_t exitAnimation = 1;
   /** Hide reading statistics from the home shortcuts and statistics entry. */
@@ -436,7 +436,7 @@ class SystemSetting {
   uint8_t refreshOnLoadSettings = 0;
   uint8_t refreshOnLoadSync = 0;
   uint8_t refreshOnLoadStatistics = 0;
-  uint8_t libraryMode = LIBRARY_GRID;
+  uint8_t libraryMode = LIBRARY_LIST;
   uint8_t libraryViewMode = LIBRARY_VIEW_FOLDERS;
   /** Library sort mode persisted when leaving Library (0=Title A–Z … 7=Rating 10–1). */
   uint8_t librarySortMode = 0;

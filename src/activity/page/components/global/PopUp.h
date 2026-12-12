@@ -21,6 +21,7 @@ class PopUp {
 
   static constexpr int maxRows = 7;
 
+  // contentTop is retained for callers; popups center on the full device screen.
   static PopUpBounds bounds(const GfxRenderer& renderer, int count, int contentTop = 0,
                             int rowHeightOverride = 0);
   static void background(GfxRenderer& renderer, const PopUpBounds& box);

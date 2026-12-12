@@ -439,7 +439,14 @@ void SleepActivity::onEnter() {
        SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
   if (preclearSleepImage) {
     prepareSleepImageBuffer(renderer);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // The audio player can be the previous active frame. Clear that frame
+    // completely before drawing the sleep artwork so it cannot bleed through
+    // later half/quality passes.
+    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+#else
     renderer.displayBuffer();
+#endif
   }
 
   switch (SETTINGS.sleepScreen) {

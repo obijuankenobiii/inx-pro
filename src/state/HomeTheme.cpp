@@ -46,9 +46,6 @@ constexpr uint8_t kLegacyCarouselShadowStyleVersion = 9;
 constexpr uint8_t kSleepThemeVersion = 3;
 constexpr int kMaxThemes = 32;
 
-
-
-
 Theme* themeStorage = nullptr;
 Theme* themes = nullptr;
 Theme* sleepThemeStorage = nullptr;
@@ -112,10 +109,11 @@ void makeDefault() {
   selectedSleepTheme = 0;
   themes[0] = {};
   setName(themes[0], "Home");
-  themes[0].layout = Layout::OneByTwo;
+  themes[0].layout = Layout::HalfTop50Middle30;
   for (Widget& widget : themes[0].widgets) widget = Widget::Empty;
   themes[0].widgets[0] = Widget::Carousel;
-  themes[0].widgets[1] = Widget::Description;
+  themes[0].widgets[1] = Widget::Heatmap;
+  themes[0].widgets[2] = Widget::TodaysReading;
   setDefaultBackgrounds(themes[0]);
   setDefaultCarouselStyles(themes[0]);
   setDefaultCarouselLabels(themes[0]);
@@ -128,7 +126,7 @@ void makeDefault() {
   setDefaultLibraryFolders(themes[0]);
   setDefaultImageCropAnchors(themes[0]);
   setDefaultShortcutItems(themes[0]);
-  themes[0].carouselStyles[0] = CarouselStyle::Left;
+  themes[0].carouselStyles[0] = CarouselStyle::Centered;
   themes[0].borders[0] = Border::Normal;
   themes[0].carouselLabels[0] = 0;
   themes[0].backgrounds[0] = 1;
