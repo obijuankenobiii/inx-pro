@@ -23,7 +23,6 @@
 
 namespace {
 constexpr uint32_t kTaskStack = 8192;
-constexpr int kRowHeight = 100;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kLogoX = kSideMargin;
 constexpr int kTextX = 88;
@@ -32,6 +31,10 @@ constexpr int kIconSize = UiLayout::ICON_SIZE;
 
 const uint8_t* packageIcon(const PluginManager::Package& package) {
   return package.id == "xtc-converter" ? XtcConverter : Anki;
+}
+
+int listRowHeight(const GfxRenderer& renderer) {
+  return SettingsListLayout::describedRowHeight(renderer, systemFontIdForPointSize(8));
 }
 
 }
@@ -204,6 +207,7 @@ void PluginManagerActivity::displayTaskTrampoline(void* param) {
 void PluginManagerActivity::render() {
   renderer.clearScreen();
   const int top = SubPage::header(renderer, "Download", "Plugin");
+  const int rowHeight = listRowHeight(renderer);
   const int screenW = renderer.getScreenWidth();
   const int screenH = renderer.getScreenHeight();
   const int font = systemFontId();
@@ -219,7 +223,7 @@ void PluginManagerActivity::render() {
     const int iconX = screenW - kSideMargin - kIconSize;
     for (size_t index = 0; index < packages_.size(); ++index) {
       const auto& package = packages_[index];
-      const int y = top + static_cast<int>(index) * kRowHeight;
+      const int y = top + static_cast<int>(index) * rowHeight;
       const bool installed = PluginManager::isInstalled(package);
       const int descriptionMaxWidth = std::max(1, iconX - kTextX - 16);
       const char* translatedName = LanguageManager::translateText(package.name.c_str());
@@ -228,21 +232,20 @@ void PluginManagerActivity::render() {
           systemFontIdForPointSize(8), translatedDescription ? translatedDescription : "", descriptionMaxWidth,
           EpdFontFamily::REGULAR);
       const int descriptionFont = systemFontIdForPointSize(8);
-      const int contentHeight = renderer.text.getLineHeight(font) + 5 + renderer.text.getLineHeight(descriptionFont);
-      const int titleY = y + (kRowHeight - contentHeight) / 2;
-      const int descriptionY = titleY + renderer.text.getLineHeight(font) + 5;
-      renderer.bitmap.iconScaled(packageIcon(package), kLogoX, y + (kRowHeight - kLogoSize) / 2,
+      const int titleY = y + (SettingsListLayout::kRowHeight - renderer.text.getLineHeight(font)) / 2;
+      const int descriptionY = titleY + renderer.text.getLineHeight(font) + 4;
+      renderer.bitmap.iconScaled(packageIcon(package), kLogoX, y + (rowHeight - kLogoSize) / 2,
                                  40, 40, kLogoSize, kLogoSize);
       renderer.text.render(font, kTextX, titleY, translatedName ? translatedName : "", true,
                            EpdFontFamily::REGULAR);
       renderer.text.render(descriptionFont, kTextX, descriptionY, description.c_str(), true,
                            EpdFontFamily::REGULAR);
       renderer.bitmap.iconScaled(installed ? Trash : Download,
-                                 iconX, y + (kRowHeight - kIconSize) / 2,
+                                 iconX, y + (rowHeight - kIconSize) / 2,
                                  40, 40, kIconSize, kIconSize);
       if (index + 1 < packages_.size()) {
-        renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
-                             screenW - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
+        renderer.line.render(SettingsListLayout::kDividerInset, y + rowHeight - 1,
+                             screenW - SettingsListLayout::kDividerInset, y + rowHeight - 1, true,
                              LineRender::Style::Dotted);
       }
     }
@@ -269,8 +272,9 @@ void PluginManagerActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, nx, ny)) {
       const int y = static_cast<int>(ny * renderer.getScreenHeight());
       const int top = SubPage::header(renderer, "Download", "Plugin");
-      if (y >= top && y < top + static_cast<int>(packages_.size()) * kRowHeight) {
-        const size_t index = static_cast<size_t>((y - top) / kRowHeight);
+      const int rowHeight = listRowHeight(renderer);
+      if (y >= top && y < top + static_cast<int>(packages_.size()) * rowHeight) {
+        const size_t index = static_cast<size_t>((y - top) / rowHeight);
         if (index < packages_.size()) {
           selectedPackage_ = index;
           installSelected();

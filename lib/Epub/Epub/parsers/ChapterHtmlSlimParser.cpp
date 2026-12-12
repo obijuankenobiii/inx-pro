@@ -540,6 +540,19 @@ constexpr int NUM_SKIP_TAGS = sizeof(SKIP_TAGS) / sizeof(SKIP_TAGS[0]);
  * @return true if the character is space, carriage return, newline, or tab
  */
 bool isWhitespace(const char c) { return c == ' ' || c == '\r' || c == '\n' || c == '\t'; }
+int utf8WhitespaceLength(const XML_Char* text, const int index, const int length) {
+  if (index < 0 || index >= length) return 0;
+  const unsigned char c0 = static_cast<unsigned char>(text[index]);
+  if (isWhitespace(text[index])) return 1;
+  if (c0 == 0xC2 && index + 1 < length && static_cast<unsigned char>(text[index + 1]) == 0xA0) return 2;
+  // Narrow no-break space is also used by some EPUB converters.
+  if (c0 == 0xE2 && index + 2 < length && static_cast<unsigned char>(text[index + 1]) == 0x80 &&
+      (static_cast<unsigned char>(text[index + 2]) == 0xAF ||
+       static_cast<unsigned char>(text[index + 2]) == 0x89)) {
+    return 3;
+  }
+  return 0;
+}
 
 /**
  * Checks if a tag name matches any tag in a list of possible tags.
@@ -2474,11 +2487,13 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
   }
 
   for (int i = 0; i < len; i++) {
-    if (isWhitespace(s[i])) {
+    const int whitespaceLength = utf8WhitespaceLength(s, i, len);
+    if (whitespaceLength > 0) {
       if (!self->inDropCap) {
         self->flushPartWordBuffer();
         self->nextWordJoinsPrevious = false;
       }
+      i += whitespaceLength - 1;
       continue;
     }
 

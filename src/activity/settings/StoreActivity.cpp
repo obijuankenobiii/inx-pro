@@ -37,17 +37,16 @@ constexpr int kIconSize = UiLayout::ICON_SIZE;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kIconX = kSideMargin;
 constexpr int kTextX = 88;
-constexpr int kSubtitleGap = 5;
+constexpr int kSubtitleGap = 4;
 
 bool comingSoonItem(const int index) { return index == 1; }
 }
 
 int StoreActivity::bodyTop() const {
   const int titleFont = systemFontId();
-  const int subtitleFont = systemFontIdForPointSize(8);
-  const int contentHeight = renderer.text.getLineHeight(titleFont) + kSubtitleGap +
-                            renderer.text.getLineHeight(subtitleFont);
-  return SettingsListLayout::tabTextTop(renderer) - (kRowHeight - contentHeight) / 2;
+  // Match Theme's described rows: the title stays on the shared tab text
+  // anchor while the description extends below it within the row.
+  return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, titleFont);
 }
 
 void StoreActivity::onEnter() {
@@ -109,8 +108,9 @@ void StoreActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, nx, ny)) {
       const int y = static_cast<int>(ny * renderer.getScreenHeight());
       const int top = bodyTop();
-      if (y >= top && y < top + kMenuItemCount * kRowHeight) {
-        selectedIndex_ = (y - top) / kRowHeight;
+      const int rowHeight = SettingsListLayout::describedRowHeight(renderer, systemFontIdForPointSize(8));
+      if (y >= top && y < top + kMenuItemCount * rowHeight) {
+        selectedIndex_ = (y - top) / rowHeight;
         openSelected();
       }
       return;
@@ -140,20 +140,16 @@ void StoreActivity::render() {
   const int screenW = renderer.getScreenWidth();
   const int maxTextWidth = std::max(1, screenW - kTextX - kSideMargin);
 
-
-
   const int firstRowY = bodyTop();
   const int subtitleFont = systemFontIdForPointSize(8);
-  const int contentHeight = renderer.text.getLineHeight(font) + kSubtitleGap +
-                            renderer.text.getLineHeight(subtitleFont);
+  const int rowHeight = SettingsListLayout::describedRowHeight(renderer, subtitleFont);
+  const int titleTopPadding = std::max(0, (SettingsListLayout::kRowHeight - renderer.text.getLineHeight(font)) / 2);
   for (int i = 0; i < kMenuItemCount; ++i) {
-    const int y = firstRowY + i * kRowHeight;
-    const int nextY = y + kRowHeight;
-    const int rowHeight = kRowHeight;
+    const int y = firstRowY + i * rowHeight;
     const bool disabled = comingSoonItem(i);
     renderer.bitmap.iconScaled(kMenuItems[i].icon, kIconX, y + (rowHeight - kIconSize) / 2,
                                40, 40, kIconSize, kIconSize);
-    const int titleY = y + (rowHeight - contentHeight) / 2;
+    const int titleY = y + titleTopPadding;
     if (disabled) {
       renderer.text.renderGray(font, kTextX, titleY, kMenuItems[i].label, true, EpdFontFamily::REGULAR);
     } else {
@@ -169,7 +165,7 @@ void StoreActivity::render() {
                            EpdFontFamily::REGULAR);
     }
     if (i + 1 < kMenuItemCount) {
-      renderer.line.render(kSideMargin, nextY - 1, screenW - kSideMargin, nextY - 1, true,
+      renderer.line.render(kSideMargin, y + rowHeight - 1, screenW - kSideMargin, y + rowHeight - 1, true,
                            LineRender::Style::Dotted);
     }
   }

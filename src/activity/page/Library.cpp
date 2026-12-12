@@ -1901,6 +1901,14 @@ void Library::drawSidebar() const {
   const size_t baseCount = 9;
   const size_t pluginIndex = 9;
 #else
+  // Non-audiobook devices must compact the menu after Folders.  Keeping the
+  // audio placeholder here leaves a blank row and pushes Series off-screen.
+  labels[2] = "Favorites";
+  labels[3] = "Reading";
+  labels[4] = "Finished";
+  labels[5] = "Authors";
+  labels[6] = "Tags";
+  labels[7] = seriesLabel;
   const size_t baseCount = 8;
   const size_t pluginIndex = 8;
 #endif
