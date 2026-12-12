@@ -35,7 +35,6 @@ int listTop(const GfxRenderer& renderer) {
                             renderer.text.getLineHeight(valueFont);
   return SettingsListLayout::tabTextTop(renderer) - (kRowHeight - contentHeight) / 2;
 }
-
 std::string formatBytes(const size_t bytes) {
   char buffer[24];
   if (bytes >= 1024 * 1024) {

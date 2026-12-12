@@ -26,11 +26,10 @@ void HalDisplay::begin() {
   INX_SERIAL.printf("[METALIO_PLUS][DISPLAY] controller=%s size=%ux%u\n",
                     display.getControllerName() ? display.getControllerName() : "unknown",
                     display.getDisplayWidth(), display.getDisplayHeight());
-  const auto wake = gpio.getWakeupReason();
-  if (wake == HalGPIO::WakeupReason::PowerButton || wake == HalGPIO::WakeupReason::AfterFlash ||
-      wake == HalGPIO::WakeupReason::Other) {
-    display.requestResync();
-  }
+  // Do not request a boot-time resync here. EPDiy promotes the next buffer
+  // submission to a HALF_REFRESH when resync is armed, which causes the
+  // second page/frame after boot to flash. The first normal FAST_REFRESH is
+  // already the correct baseline for Metalio's dual-buffer driver.
 }
 
 void HalDisplay::clearScreen(const uint8_t color) const { display.clearScreen(color); }

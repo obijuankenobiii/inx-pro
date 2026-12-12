@@ -1064,7 +1064,9 @@ void SettingsDrawer::applyNumberEditorValue(int value) {
 void SettingsDrawer::drawNumberEditor() {
   const int top = drawerY + drawerListTop(embedded_);
   const int bottom = drawerY + drawerHeight;
-  const int row = std::max(1, (bottom - top) / 6);
+  // The keypad owns the whole editor: the old title/back strip is gone, so
+  // the +/- row and four digit rows get the reclaimed height.
+  const int row = std::max(1, (bottom - top) / 5);
   const int font = systemFontId();
   const auto label = [&](const char* text, int cx, int cy, bool gray = false) {
     const int xx = cx - renderer.text.getWidth(font, text) / 2;
@@ -1072,23 +1074,12 @@ void SettingsDrawer::drawNumberEditor() {
     if (gray) renderer.text.renderGrayUntranslated(font, xx, yy, text);
     else renderer.text.renderUntranslated(font, xx, yy, text);
   };
-  static const char* titles[] = {"Top margin", "Left margin", "Right margin", "Bottom margin", "Line height", "Word spacing"};
   renderer.rectangle.fill(drawerX, top, drawerWidth, bottom - top, false);
-  constexpr int backIconSize = 30, backGap = 8;
-  const char* backLabel = LanguageManager::translateText("Back");
-  const int backRight = drawerX + drawerWidth - UiLayout::PAGE_INSET;
-  const int backTextX = backRight - renderer.text.getWidth(font, backLabel);
-  const int backIconX = backTextX - backGap - backIconSize;
-  const int textY = top + (row - renderer.text.getLineHeight(font)) / 2;
-  const auto title = renderer.text.truncate(font, titles[numberEditorTarget_], std::max(1, backIconX - drawerX - 32));
-  renderer.text.render(font, drawerX + 20, textY, title.c_str(), true);
-  renderer.bitmap.icon(LibraryFilterLeft, backIconX, top + (row - backIconSize) / 2, backIconSize, backIconSize);
-  renderer.text.renderUntranslated(font, backTextX, textY, backLabel);
   const int third = drawerWidth / 3;
   const int side = std::max(1, std::min(third - 40, row - 16));
   for (int col : {0, 2}) {
     const int bx = drawerX + (2 * col + 1) * drawerWidth / 6 - side / 2;
-    const int by = top + row * 3 / 2 - side / 2;
+    const int by = top + row / 2 - side / 2;
     // The popup selection uses one ink pixel in each 3x3 paper cell.
     for (int yy = by; yy < by + side; yy += 3)
       for (int xx = bx; xx < bx + side; xx += 3) renderer.drawPixel(xx, yy, true);
@@ -1101,16 +1092,18 @@ void SettingsDrawer::drawNumberEditor() {
       renderer.rectangle.fill(bx + (side - stroke) / 2, by + (side - length) / 2, stroke, length, true);
   }
   const auto shown = numberEditorText_ + (numberEditorTarget_ < 4 ? " px" : "%");
-  label(shown.c_str(), drawerX + drawerWidth / 2, top + row * 3 / 2);
+  label(shown.c_str(), drawerX + drawerWidth / 2, top + row / 2);
   static constexpr const char* keys[] = {"7", "8", "9", "4", "5", "6", "1", "2", "3", "", "0", ""};
-  const int keypadTop = top + row * 2;
+  const int keypadTop = top + row;
   for (int r = 0; r < 4; ++r) {
     const int keyTop = keypadTop + (bottom - keypadTop) * r / 4;
     const int keyBottom = keypadTop + (bottom - keypadTop) * (r + 1) / 4;
     renderer.line.render(drawerX, keyTop, drawerX + drawerWidth, keyTop, true, LineRender::Style::Dotted);
     for (int c = 0; c < 3; ++c) {
       const int cx = drawerX + (2 * c + 1) * drawerWidth / 6;
-      if (r == 3 && c == 2) {
+      if (r == 3 && c == 0) {
+        renderer.bitmap.icon(LibraryFilterLeft, cx - 15, (keyTop + keyBottom) / 2 - 15, 30, 30);
+      } else if (r == 3 && c == 2) {
         renderer.bitmap.iconScaled(Delete, cx - 15, (keyTop + keyBottom) / 2 - 15, 30, 30, 30, 30);
       } else label(keys[r * 3 + c], cx, (keyTop + keyBottom) / 2);
     }
@@ -1137,25 +1130,21 @@ void SettingsDrawer::handleNumberEditorInput(MappedInputManager& input) {
   if (input.wasTouchTapInScreen(renderer, nx, ny)) {
     const int xx = nx * renderer.getScreenWidth(), yy = ny * renderer.getScreenHeight();
     const int top = drawerY + drawerListTop(embedded_), bottom = drawerY + drawerHeight;
-    const int row = std::max(1, (bottom - top) / 6);
+    const int row = std::max(1, (bottom - top) / 5);
     if (xx < drawerX || xx >= drawerX + drawerWidth || yy < top || yy >= bottom) return;
     const int col = std::min(2, (xx - drawerX) * 3 / drawerWidth);
     if (yy < top + row) {
-      const char* backLabel = LanguageManager::translateText("Back");
-      const int backRight = drawerX + drawerWidth - UiLayout::PAGE_INSET;
-      const int backLeft = backRight - renderer.text.getWidth(systemFontId(), backLabel) - 8 - 30;
-      if (xx >= backLeft - 8 && xx <= backRight + 8) back();
-      return;
-    }
-    if (yy < top + row * 2) {
       const int side = std::max(1, std::min(drawerWidth / 3 - 40, row - 16));
       const int cx = drawerX + (2 * col + 1) * drawerWidth / 6;
-      const int cy = top + row * 3 / 2;
+      const int cy = top + row / 2;
       if (std::abs(xx - cx) <= side / 2 && std::abs(yy - cy) <= side / 2)
         delta = col == 0 ? -1 : col == 2 ? 1 : 0;
     } else {
-      const int keyRow = std::min(3, (yy - top - row * 2) * 4 / (bottom - top - row * 2));
-      if (keyRow == 3 && col == 2) {
+      const int keyRow = std::min(3, (yy - top - row) * 4 / (bottom - top - row));
+      if (keyRow == 3 && col == 0) {
+        back();
+        return;
+      } else if (keyRow == 3 && col == 2) {
         if (!numberEditorText_.empty()) numberEditorText_.pop_back();
         numberEditorReplace_ = false;
       } else if (keyRow != 3 || col == 1) {

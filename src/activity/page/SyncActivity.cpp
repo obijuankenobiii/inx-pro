@@ -24,6 +24,7 @@
 #include "images/DeviceManagementIcons.h"
 #include "images/DeviceManagementCustomIcons.h"
 #include "images/DeviceManagementWifi.h"
+#include "images/LibraryFilterRight.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
@@ -40,37 +41,69 @@ struct DeviceItem {
   const char* tag;
 };
 
-constexpr int kIconSize = UiLayout::ICON_SIZE;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
-// Keep the Device list aligned with AppsActivity: the icon and text columns
-// are intentionally fixed to the same visual rhythm, while the row dividers
-// still respect the page inset.
-constexpr int kIconX = kSideMargin;
-constexpr int kTextX = 88;
 constexpr int kDividerInset = UiLayout::PAGE_INSET;
 constexpr int kSubtitleGap = 5;
-constexpr int kRowHeight = SettingsListLayout::kPageRowHeight;
-constexpr int kCompactRowHeight = SettingsListLayout::kCompactPageRowHeight;
+constexpr int kRowHeight = SettingsListLayout::kRowHeight;
+constexpr int kCompactRowHeight = SettingsListLayout::kRowHeight;
 
 int rowHeight() { return SETTINGS.hiddenMenu == 0 ? kCompactRowHeight : kRowHeight; }
+
+constexpr int kTabY = SettingsListLayout::kTabStripTop;
+constexpr int kTabHeight = Button::height + 25;
+constexpr int kTabCount = 2;
+constexpr int kActionCaretSize = 30;
+
+int tabX(const GfxRenderer& renderer, const int index) {
+  return renderer.getScreenWidth() * index / kTabCount;
+}
+
+void renderTab(const GfxRenderer& renderer, const int index, const char* label, const bool selected) {
+  const int x = tabX(renderer, index);
+  const int width = tabX(renderer, index + 1) - x;
+  const int font = systemFontId();
+  const int padding = SettingsListLayout::kListTextInset;
+  // Keep the standard settings truncation, but reserve only one inset so the
+  // short tab labels have the same usable width as the settings tabs.
+  const std::string shown = renderer.text.truncate(font, label ? label : "",
+                                                   std::max(1, width - padding));
+  const int textWidth = renderer.text.getWidth(font, shown.c_str(), EpdFontFamily::REGULAR);
+  const int textY = kTabY + (kTabHeight - renderer.text.getLineHeight(font)) / 2;
+  const int textX = x + padding;
+  if (selected) {
+    renderer.text.render(font, textX, textY, shown.c_str(), true, EpdFontFamily::REGULAR);
+    const int highlightInset = UiLayout::PAGE_INSET;
+    renderer.rectangle.fill(x + highlightInset, kTabY + kTabHeight - 3,
+                            std::max(1, width - 2 * highlightInset), 2, true);
+  } else {
+    renderer.text.renderGray(font, textX, textY, shown.c_str(), true, EpdFontFamily::REGULAR);
+  }
+}
+
+void renderTabs(const GfxRenderer& renderer, const int selectedTab) {
+  renderer.line.render(0, kTabY + kTabHeight - 1, renderer.getScreenWidth() - 1,
+                       kTabY + kTabHeight - 1, true, LineRender::Style::Dotted);
+  renderTab(renderer, 0, "Transfer", selectedTab == 0);
+  renderTab(renderer, 1, "Manage", selectedTab == 1);
+}
 
 #if FREEINK_CAP_USB_MSC
 constexpr int kCalibreIndex = 1;
 constexpr int kUsbFileTransferIndex = 2;
 constexpr int kCreateHotspotIndex = 3;
 constexpr DeviceItem fileTransferItems[] = {
-    {"Wi-fi", "Manage books, settings, and files from your browser", DeviceManagementManageWifi, nullptr},
+    {"Wireless Connection", "Manage books, settings, and files from your browser", DeviceManagementManageWifi, nullptr},
     {"Calibre", "Send books to the device from Calibre", DeviceManagementCalibreTransfer, nullptr},
-    {"USB", "Transfer books directly over USB", DeviceManagementUsbTransfer, nullptr},
-    {"Hotspot", "Create a hotspot for wireless device management", DeviceManagementHotspot, nullptr},
+    {"Connect to PC", "Transfer books directly over USB", DeviceManagementUsbTransfer, nullptr},
+    {"Create Hotspot", "Create a hotspot for wireless device management", DeviceManagementHotspot, nullptr},
 };
 #else
 constexpr int kCalibreIndex = 1;
 constexpr int kCreateHotspotIndex = 2;
 constexpr DeviceItem fileTransferItems[] = {
-    {"Wi-fi", "Manage books, settings, and files from your browser", DeviceManagementManageWifi, nullptr},
+    {"Wireless Connection", "Manage books, settings, and files from your browser", DeviceManagementManageWifi, nullptr},
     {"Calibre", "Send books to the device from Calibre", DeviceManagementCalibreTransfer, nullptr},
-    {"Hotspot", "Create a hotspot for wireless device management", DeviceManagementHotspot, nullptr},
+    {"Create Hotspot", "Create a hotspot for wireless device management", DeviceManagementHotspot, nullptr},
 };
 #endif
 
@@ -81,9 +114,9 @@ constexpr int kKoReaderSyncIndex = 3;
 constexpr int kCheckForUpdatesIndex = 4;
 constexpr int kDeviceInformationIndex = 5;
 constexpr DeviceItem menuItems[] = {
-    {"File Transfer", "Wi-fi, Calibre, USB, and hotspot", DeviceManagementFileTransfer, nullptr},
-    {"Wifi", "Manage saved WiFi networks", DeviceManagementWifi, nullptr},
-    {"Bluetooth", "Connect BLE remotes and map buttons", DeviceManagementBluetooth, nullptr},
+    {"Transfer", "Wi-fi, Calibre, USB, and hotspot", DeviceManagementFileTransfer, nullptr},
+    {"Wifi Credentials", "Manage saved WiFi networks", DeviceManagementWifi, nullptr},
+    {"Bluetooth Devices", "Connect BLE remotes and map buttons", DeviceManagementBluetooth, nullptr},
     {"KOReader Sync", "Synchronize reading progress with KOReader", DeviceManagementKoreaderSync, nullptr},
     {"Check for updates", "Check for firmware updates", DeviceManagementUpdates, nullptr},
     {"Device Information", "View device and firmware information", DeviceManagementDeviceInfo, nullptr},
@@ -94,8 +127,8 @@ constexpr int kKoReaderSyncIndex = 2;
 constexpr int kCheckForUpdatesIndex = 3;
 constexpr int kDeviceInformationIndex = 4;
 constexpr DeviceItem menuItems[] = {
-    {"File Transfer", "Wi-fi, Calibre, USB, and hotspot", DeviceManagementFileTransfer, nullptr},
-    {"Wifi", "Manage saved WiFi networks", DeviceManagementWifi, nullptr},
+    {"Transfer", "Wi-fi, Calibre, USB, and hotspot", DeviceManagementFileTransfer, nullptr},
+    {"Wifi Credentials", "Manage saved WiFi networks", DeviceManagementWifi, nullptr},
     {"KOReader Sync", "Synchronize reading progress with KOReader", DeviceManagementKoreaderSync, nullptr},
     {"Check for updates", "Check for firmware updates", DeviceManagementUpdates, nullptr},
     {"Device Information", "View device and firmware information", DeviceManagementDeviceInfo, nullptr},
@@ -104,28 +137,26 @@ constexpr DeviceItem menuItems[] = {
 
 constexpr int fileTransferItemCount = static_cast<int>(sizeof(fileTransferItems) / sizeof(fileTransferItems[0]));
 constexpr int menuItemCount = static_cast<int>(sizeof(menuItems) / sizeof(menuItems[0]));
+constexpr int manageItemCount = menuItemCount - 1;
 }
 
 void SyncActivity::onEnter() {
   UiPage::onEnter();
-  showFileTransfer_ = false;
+  showFileTransfer_ = true;
   selectedIndex_ = 0;
+#if !defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) || !FREEINK_DEVICE_METALIO_EINK4_PLUS
   SETTINGS.runHalfRefreshOnLoadIfEnabled(renderer, SystemSetting::RefreshOnLoadPage::Sync);
+#endif
 }
 
 void SyncActivity::activateItem(const int index) {
-  const int itemCount = showFileTransfer_ ? fileTransferItemCount : menuItemCount;
+  const int itemCount = showFileTransfer_ ? fileTransferItemCount : manageItemCount;
   if (index < 0 || index >= itemCount) return;
 
   if (!showFileTransfer_) {
-    if (index == 0) {
-      showFileTransfer_ = true;
-      selectedIndex_ = 0;
-      updateRequired = true;
-      return;
-    }
+    const int menuIndex = index + 1;
 #if FREEINK_CAP_BLE_HID_HOST
-    if (index == kBluetoothIndex) {
+    if (menuIndex == kBluetoothIndex) {
       enter(new BluetoothActivity(renderer, mappedInput, [this] {
         exit();
         updateRequired = true;
@@ -133,7 +164,7 @@ void SyncActivity::activateItem(const int index) {
       return;
     }
 #endif
-    if (index == kWifiIndex) {
+    if (menuIndex == kWifiIndex) {
       enter(new WifiManagerActivity(renderer, mappedInput, [this] {
         exit();
         updateRequired = true;
@@ -156,21 +187,21 @@ void SyncActivity::activateItem(const int index) {
   }
 #endif
 
-  if (!showFileTransfer_ && index == kKoReaderSyncIndex) {
+  if (!showFileTransfer_ && index + 1 == kKoReaderSyncIndex) {
     enter(new KOReaderSettingsActivity(renderer, mappedInput, [this] {
       exit();
       updateRequired = true;
     }));
     return;
   }
-  if (!showFileTransfer_ && index == kCheckForUpdatesIndex) {
+  if (!showFileTransfer_ && index + 1 == kCheckForUpdatesIndex) {
     enter(new OtaUpdateActivity(renderer, mappedInput, [this] {
       exit();
       updateRequired = true;
     }));
     return;
   }
-  if (!showFileTransfer_ && index == kDeviceInformationIndex) {
+  if (!showFileTransfer_ && index + 1 == kDeviceInformationIndex) {
     enter(new DeviceInfoActivity(renderer, mappedInput, [this] {
       exit();
       updateRequired = true;
@@ -200,20 +231,29 @@ void SyncActivity::loop() {
     return;
   }
 
-  const int itemCount = showFileTransfer_ ? fileTransferItemCount : menuItemCount;
+  const int itemCount = showFileTransfer_ ? fileTransferItemCount : manageItemCount;
   if (mappedInput.hasTouch()) {
     float tapNx = 0.0f;
     float tapNy = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-      const int listStartY = SettingsListLayout::kPageContentTop;
+      const int tabTop = kTabY;
+      const int listStartY = SettingsListLayout::kPanelListTop;
       const int contentBottom = renderer.getScreenHeight() - navigation::Menu::bottomInset() - 10;
+      if (tapY >= tabTop && tapY < tabTop + kTabHeight) {
+        const int tappedTab = std::min(kTabCount - 1, tapX * kTabCount / renderer.getScreenWidth());
+        showFileTransfer_ = tappedTab == 0;
+        selectedIndex_ = 0;
+        updateRequired = true;
+        renderPage();
+        return;
+      }
       const int currentRowHeight = rowHeight();
       const int tappedIndex = (tapY - listStartY) / currentRowHeight;
 
       if (tapY >= listStartY && tapY < contentBottom && tappedIndex >= 0 && tappedIndex < itemCount) {
-        const DeviceItem* items = showFileTransfer_ ? fileTransferItems : menuItems;
+        const DeviceItem* items = showFileTransfer_ ? fileTransferItems : menuItems + 1;
         INX_SERIAL.printf("[DEVICE][TOUCH] row=%d label=%s\n", tappedIndex, items[tappedIndex].label);
         selectedIndex_ = tappedIndex;
         activateItem(tappedIndex);
@@ -249,54 +289,32 @@ void SyncActivity::loop() {
 void SyncActivity::content() {
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();
-  const int listStartY = FREEINK_DEVICE_X4PRO ? 80 : SettingsListLayout::kPageContentTop;
+  const int listStartY = SettingsListLayout::kPanelListTop;
   const int currentRowHeight = rowHeight();
   const int titleFont = systemFontId();
-  const int subtitleFont = systemFontIdForPointSize(8);
   const int titleHeight = renderer.text.getLineHeight(titleFont);
-  const int subtitleHeight = renderer.text.getLineHeight(subtitleFont);
-  const int contentHeight = titleHeight + kSubtitleGap + subtitleHeight;
+  const int contentHeight = titleHeight;
   const int contentBottom = screenHeight - navigation::Menu::bottomInset() - 10;
-  const DeviceItem* items = showFileTransfer_ ? fileTransferItems : menuItems;
-  const int itemCount = showFileTransfer_ ? fileTransferItemCount : menuItemCount;
+  const DeviceItem* items = showFileTransfer_ ? fileTransferItems : menuItems + 1;
+  const int itemCount = showFileTransfer_ ? fileTransferItemCount : manageItemCount;
 
-  const int tagFont = systemFontIdForPointSize(8);
-  const int tagLineHeight = renderer.text.getLineHeight(tagFont);
+  const int selectedTab = showFileTransfer_ ? 0 : 1;
+  renderTabs(renderer, selectedTab);
+
   for (int index = 0; index < itemCount; ++index) {
     const int itemY = listStartY + index * currentRowHeight;
     if (itemY >= contentBottom || itemY + currentRowHeight <= listStartY) continue;
 
-    const int maxTextWidth = std::max(8, screenWidth - kTextX - kSideMargin);
+    const int maxTextWidth = std::max(8, screenWidth - kSideMargin * 2);
 
     const int titleY = itemY + (currentRowHeight - contentHeight) / 2;
-    renderer.bitmap.iconScaled(items[index].icon, kIconX,
-                               itemY + (currentRowHeight - kIconSize) / 2, 40, 40,
-                               kIconSize, kIconSize);
     const char* label = LanguageManager::translateText(items[index].label);
-    const char* description = LanguageManager::translateText(items[index].description);
-    const char* tag = items[index].tag ? LanguageManager::translateText(items[index].tag) : nullptr;
-
-    int titleWidth = maxTextWidth;
-    if (tag != nullptr && tag[0] != '\0') {
-      const int tagWidth = renderer.text.getWidth(tagFont, tag, EpdFontFamily::REGULAR);
-      titleWidth = std::max(8, maxTextWidth - tagWidth - 12);
-    }
-    const std::string title = renderer.text.truncate(titleFont, label ? label : "", titleWidth,
+    const std::string title = renderer.text.truncate(titleFont, label ? label : "", maxTextWidth,
                                                      EpdFontFamily::REGULAR);
-    renderer.text.render(titleFont, kTextX, titleY, title.c_str(), true, EpdFontFamily::REGULAR);
-    if (tag != nullptr && tag[0] != '\0') {
-      const int labelWidth = renderer.text.getWidth(titleFont, title.c_str(), EpdFontFamily::REGULAR);
-      const int tagX = kTextX + labelWidth + 12;
-      const int tagWidth = std::max(8, screenWidth - kSideMargin - tagX);
-      const std::string shownTag = renderer.text.truncate(tagFont, tag, tagWidth, EpdFontFamily::REGULAR);
-      renderer.text.renderGray(tagFont, tagX,
-                               titleY + (titleHeight - tagLineHeight) / 2, shownTag.c_str(), true,
-                               EpdFontFamily::REGULAR);
-    }
-    const std::string subtitle = renderer.text.truncate(subtitleFont, description ? description : "",
-                                                        maxTextWidth, EpdFontFamily::REGULAR);
-    renderer.text.render(subtitleFont, kTextX, titleY + titleHeight + kSubtitleGap, subtitle.c_str(), true,
-                         EpdFontFamily::REGULAR);
+    renderer.text.render(titleFont, kSideMargin, titleY, title.c_str(), true, EpdFontFamily::REGULAR);
+    renderer.bitmap.icon(LibraryFilterRight, screenWidth - kSideMargin - kActionCaretSize,
+                         itemY + (currentRowHeight - kActionCaretSize) / 2,
+                         kActionCaretSize, kActionCaretSize);
     if (index + 1 < itemCount) {
       renderer.line.render(kDividerInset, itemY + currentRowHeight - 1, screenWidth - kSideMargin,
                            itemY + currentRowHeight - 1, true, LineRender::Style::Dotted);

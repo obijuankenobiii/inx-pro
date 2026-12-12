@@ -18,7 +18,7 @@ class SyncActivity final : public UiPage {
                const std::function<void(NetworkMode)>& onModeSelected)
       : UiPage("Device", renderer, mappedInput), onModeSelected(onModeSelected) {}
 
-  const char* name() const override { return showFileTransfer_ ? "File Transfer" : "Device"; }
+  const char* name() const override { return "Device"; }
 
   void onEnter() override;
   void onExit() override;

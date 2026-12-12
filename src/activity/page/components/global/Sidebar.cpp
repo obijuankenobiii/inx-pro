@@ -33,8 +33,15 @@ int Sidebar::visibleRows(const GfxRenderer& renderer) {
 
 void Sidebar::renderFrame(const GfxRenderer& renderer, const char* title) {
   const int drawerWidth = width(renderer);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio's full-screen dither overlay causes a visible black flash when
+  // the sidebar opens. Paint only the drawer region so the underlying page
+  // remains untouched during the fast refresh.
+  renderer.rectangle.fill(0, 0, drawerWidth, renderer.getScreenHeight(), false);
+#else
   ScreenComponents::drawWhiteOverlay(renderer, 0);
   renderer.rectangle.fill(0, 0, drawerWidth, renderer.getScreenHeight(), false);
+#endif
   renderer.line.render(drawerWidth - 1, 0, drawerWidth - 1, renderer.getScreenHeight(), true);
   const int font = systemFontIdForPointSize(16);
   const int textY = navigation::Menu::headerContentTop +

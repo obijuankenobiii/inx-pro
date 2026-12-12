@@ -40,19 +40,23 @@ constexpr AppItem kMenuItems[] = {
     {"OPDS", "Browse books from OPDS catalogs", Search},
 };
 
-constexpr int kIconSize = UiLayout::ICON_SIZE;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
-constexpr int kIconX = kSideMargin;
-constexpr int kTextX = 88;
-constexpr int kSubtitleGap = 5;
+constexpr int kGridColumns = 3;
+// Keep the row spacing fixed instead of distributing the remaining screen
+// height. EEGO keeps its current inset; the shorter-panel devices get a little
+// more breathing room between rows.
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kGridGap = UiLayout::PAGE_INSET;
+#else
+constexpr int kGridGap = UiLayout::PAGE_INSET + UiLayout::PAGE_INSET / 2;
+#endif
+constexpr int kGridHeaderGap = UiLayout::PAGE_INSET * 2;
 }
 
 
 int AppsActivity::bodyTop() const {
   const int titleFont = systemFontId();
-  const int subtitleFont = systemFontIdForPointSize(8);
-  const int contentHeight = renderer.text.getLineHeight(titleFont) + kSubtitleGap +
-                            renderer.text.getLineHeight(subtitleFont);
+  const int contentHeight = renderer.text.getLineHeight(titleFont);
   return SettingsListLayout::tabTextTop(renderer) - (rowHeight() - contentHeight) / 2;
 }
 
@@ -143,11 +147,21 @@ void AppsActivity::loop() {
     float nx = 0.0f;
     float ny = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, nx, ny)) {
+      const int screenW = renderer.getScreenWidth();
       const int y = static_cast<int>(ny * renderer.getScreenHeight());
-      const int top = bodyTop();
-      const int currentRowHeight = rowHeight();
-      if (y >= top && y < top + visibleItemCount() * currentRowHeight) {
-        selectedIndex_ = (y - top) / currentRowHeight;
+      const int top = bodyTop() + kGridHeaderGap;
+      const int cellWidth = std::max(1, (screenW - kSideMargin * 2) / kGridColumns);
+      const int circleRadius = std::min(56, std::max(28, cellWidth / 4));
+      const int labelHeight = renderer.text.getLineHeight(systemFontIdForPointSize(10));
+      const int cellHeight = circleRadius * 2 + labelHeight + 18;
+      const int col = std::min(kGridColumns - 1,
+                               std::max(0, (static_cast<int>(nx * screenW) - kSideMargin) / cellWidth));
+      const int rowStride = cellHeight + kGridGap;
+      const int row = std::max(0, (y - top) / rowStride);
+      const int index = row * kGridColumns + col;
+      const int rowOffset = y - top - row * rowStride;
+      if (y >= top && rowOffset >= 0 && rowOffset < cellHeight && index < visibleItemCount()) {
+        selectedIndex_ = index;
         openSelected();
       }
       renderPage();
@@ -156,13 +170,33 @@ void AppsActivity::loop() {
   }
 
   if (mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-    selectedIndex_ = (selectedIndex_ + visibleItemCount() - 1) % visibleItemCount();
+    const int rows = (visibleItemCount() + kGridColumns - 1) / kGridColumns;
+    const int col = selectedIndex_ % kGridColumns;
+    const int row = selectedIndex_ / kGridColumns;
+    selectedIndex_ = ((row + rows - 1) % rows) * kGridColumns + col;
+    if (selectedIndex_ >= visibleItemCount()) selectedIndex_ = visibleItemCount() - 1;
     updateRequired = true;
     renderPage();
     return;
   }
   if (mappedInput.wasPressed(MappedInputManager::Button::Down)) {
-    selectedIndex_ = (selectedIndex_ + 1) % visibleItemCount();
+    const int rows = (visibleItemCount() + kGridColumns - 1) / kGridColumns;
+    const int col = selectedIndex_ % kGridColumns;
+    const int row = selectedIndex_ / kGridColumns;
+    selectedIndex_ = ((row + 1) % rows) * kGridColumns + col;
+    if (selectedIndex_ >= visibleItemCount()) selectedIndex_ = visibleItemCount() - 1;
+    updateRequired = true;
+    renderPage();
+    return;
+  }
+  if (mappedInput.wasPressed(MappedInputManager::Button::Left) ||
+      mappedInput.wasPressed(MappedInputManager::Button::Right)) {
+    const int delta = mappedInput.wasPressed(MappedInputManager::Button::Left) ? -1 : 1;
+    const int col = selectedIndex_ % kGridColumns;
+    const int row = selectedIndex_ / kGridColumns;
+    const int nextCol = (col + kGridColumns + delta) % kGridColumns;
+    const int candidate = row * kGridColumns + nextCol;
+    if (candidate < visibleItemCount()) selectedIndex_ = candidate;
     updateRequired = true;
     renderPage();
     return;
@@ -176,39 +210,38 @@ void AppsActivity::loop() {
 }
 
 void AppsActivity::content() {
-  const int top = bodyTop();
-  const int titleFont = systemFontId();
-  const int subtitleFont = systemFontIdForPointSize(8);
+  const int top = bodyTop() + kGridHeaderGap;
+  const int labelFont = systemFontIdForPointSize(10);
   const int screenW = renderer.getScreenWidth();
-  const int maxTextWidth = std::max(8, screenW - kTextX - kSideMargin);
   const int itemCount = visibleItemCount();
-  const int currentRowHeight = rowHeight();
-  const int titleHeight = renderer.text.getLineHeight(titleFont);
-  const int subtitleHeight = renderer.text.getLineHeight(subtitleFont);
-  const int contentHeight = titleHeight + kSubtitleGap + subtitleHeight;
+  const int cellWidth = std::max(1, (screenW - kSideMargin * 2) / kGridColumns);
+  const int circleRadius = std::min(56, std::max(28, cellWidth / 4));
+  const int labelHeight = renderer.text.getLineHeight(labelFont);
+  const int cellHeight = circleRadius * 2 + labelHeight + 18;
+  // Keep the artwork at the shared UI default size. The larger grid cell and
+  // outline provide the visual emphasis without scaling the source icon.
+  const int iconSize = UiLayout::ICON_SIZE;
 
   for (int visible = 0; visible < itemCount; ++visible) {
     const AppItem& item = kMenuItems[itemIndex(visible)];
-    const int y = top + visible * currentRowHeight;
-    const int titleY = y + (currentRowHeight - contentHeight) / 2;
-    renderer.bitmap.iconScaled(item.icon, kIconX, y + (currentRowHeight - kIconSize) / 2,
-                               40, 40, kIconSize, kIconSize);
+    const int row = visible / kGridColumns;
+    const int col = visible % kGridColumns;
+    const int cellX = kSideMargin + col * cellWidth;
+    const int cellY = top + row * (cellHeight + kGridGap);
+    const int centerX = cellX + cellWidth / 2;
+    const int circleY = cellY + circleRadius + 10;
+    renderer.circle.render(centerX, circleY, circleRadius, true);
+    renderer.circle.render(centerX, circleY, std::max(1, circleRadius - 2), false);
+    renderer.bitmap.iconScaled(item.icon, centerX - iconSize / 2, circleY - iconSize / 2,
+                               40, 40, iconSize, iconSize);
 
     const char* label = LanguageManager::translateText(item.label);
-    const char* subtitleText = LanguageManager::translateText(item.subtitle);
-    const std::string title = renderer.text.truncate(titleFont, label ? label : "", maxTextWidth,
+    const std::string title = renderer.text.truncate(labelFont, label ? label : "", cellWidth - 8,
                                                      EpdFontFamily::REGULAR);
-    renderer.text.render(titleFont, kTextX, titleY, title.c_str(), true, EpdFontFamily::REGULAR);
-    const std::string subtitle = renderer.text.truncate(subtitleFont, subtitleText ? subtitleText : "",
-                                                        maxTextWidth, EpdFontFamily::REGULAR);
-    renderer.text.render(subtitleFont, kTextX, titleY + titleHeight + kSubtitleGap, subtitle.c_str(), true,
-                         EpdFontFamily::REGULAR);
-    if (visible + 1 < itemCount) {
-      renderer.line.render(kSideMargin, y + currentRowHeight - 1, screenW - kSideMargin,
-                           y + currentRowHeight - 1, true,
-                           LineRender::Style::Dotted);
-    }
+    const int titleWidth = renderer.text.getWidth(labelFont, title.c_str());
+    const int titleY = circleY + circleRadius + 8;
+    renderer.text.render(labelFont, centerX - titleWidth / 2, titleY, title.c_str(), true, EpdFontFamily::REGULAR);
   }
 
-  mappedInput.mapLabels("\xC2\xAB Back", "Open", "Up", "Down");
+  mappedInput.mapLabels("\xC2\xAB Back", "Open", "Up/Down", "Left/Right");
 }
