@@ -55,7 +55,7 @@ class Library final : public UiPage {
   enum class View { List, Grid, Thumb, ListThumb, Thumb3x2 };
   enum class ControlTab { View, Sort, Filter };
   enum class FilterCategory : uint8_t { Categories, Title, Type, Author, Series, Tags, Options };
-  enum class StateFilter { None, Favorites, Reading, Finished, Metadata, Plugin };
+  enum class StateFilter { None, Favorites, Reading, Finished, Metadata, Plugin, Audio };
 
   struct MetadataKeyHash {
     using is_transparent = void;
@@ -113,7 +113,7 @@ class Library final : public UiPage {
   Sort sort = Sort::TitleAZ;
   View view = View::Grid;
   std::bitset<26> titleFilters_;
-  std::bitset<4> typeFilters_;
+  std::bitset<6> typeFilters_;
   std::array<MetadataFilterSelection, 3> metadataFilters_{{
       {MetadataIndex::Kind::Authors, {}, {}},
       {MetadataIndex::Kind::Series, {}, {}},

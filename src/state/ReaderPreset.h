@@ -79,7 +79,7 @@ class ReaderPresetStore {
   static constexpr const char* kDir = "/.system";
   static constexpr const char* kPath = "/.system/reader_presets.bin";
   static constexpr uint32_t kMagic = 0x52505253;
-  static constexpr uint8_t kVersion = 9;
+  static constexpr uint8_t kVersion = 10;
 };
 
 #define READER_PRESETS ReaderPresetStore::getInstance()

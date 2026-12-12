@@ -23,6 +23,8 @@
  */
 class TextBlock final : public Block {
  public:
+  static void setBodyFontWeight(uint8_t halfStepWeight);
+  static EpdFontFamily::Style bodyFontStyle(EpdFontFamily::Style style);
   enum Style : uint8_t {
     JUSTIFIED = 0,
     LEFT_ALIGN = 1,

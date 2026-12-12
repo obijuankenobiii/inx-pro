@@ -321,8 +321,9 @@ std::vector<uint16_t> ParsedText::calculateWordWidths(const GfxRenderer& rendere
     if (imgPathIt != wordImagePaths.end() && !imgPathIt->empty()) {
       wordWidths.push_back(imgWIt != wordImageW.end() ? *imgWIt : 0);
     } else {
-      wordWidths.push_back(
-          measureWordWidthForAlign(renderer, fontId, *wordsIt, *wordStylesIt, *bionicIt, smallCaps, verticalAlign));
+      wordWidths.push_back(measureWordWidthForAlign(renderer, fontId, *wordsIt,
+                                                    TextBlock::bodyFontStyle(*wordStylesIt), *bionicIt,
+                                                    smallCaps, verticalAlign));
     }
 
     ++wordsIt;

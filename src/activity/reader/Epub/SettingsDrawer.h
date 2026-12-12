@@ -152,6 +152,7 @@ class SettingsDrawer {
 
     FontFamily,
     FontSize,
+    FontWeight,
 
     LineHeight,
     TextSpace,

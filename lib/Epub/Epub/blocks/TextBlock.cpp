@@ -17,6 +17,8 @@
 
 namespace {
 
+EpdFontFamily::Style gBodyFontStyle = EpdFontFamily::REGULAR;
+
 constexpr uint8_t kScriptScalePct = 70;
 
 EpdFontFamily::Style bionicStyleFor(EpdFontFamily::Style style) {
@@ -71,6 +73,16 @@ int measureWordSegment(const GfxRenderer& renderer, const int fontId, const std:
                    : renderer.text.getUntranslatedWidth(fontId, text.c_str(), style);
 }
 
+}
+
+void TextBlock::setBodyFontWeight(const uint8_t halfStepWeight) {
+  gBodyFontStyle = halfStepWeight >= 20 ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+}
+
+EpdFontFamily::Style TextBlock::bodyFontStyle(const EpdFontFamily::Style style) {
+  return style == EpdFontFamily::REGULAR && gBodyFontStyle == EpdFontFamily::BOLD
+             ? EpdFontFamily::BOLD
+             : style;
 }
 
 uint8_t TextBlock::compactByteList(std::list<uint8_t>& values, const uint8_t emptyDefault) {
@@ -332,7 +344,8 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
   for (size_t placementIndex = 0; placementIndex < wordCount; ++placementIndex) {
     const size_t dataIndex = rtl ? wordCount - placementIndex - 1 : placementIndex;
     const WordSlot& slot = wordSlots[dataIndex];
-    const EpdFontFamily::Style wordStyle = wordStyles ? (*wordStyles)[dataIndex] : EpdFontFamily::REGULAR;
+    EpdFontFamily::Style wordStyle = wordStyles ? (*wordStyles)[dataIndex] : EpdFontFamily::REGULAR;
+    wordStyle = TextBlock::bodyFontStyle(wordStyle);
 
 
     const uint8_t prefixBytes = !rtl && hasBionicVector ? (*bionicPrefixBytes)[dataIndex] : bionicPrefixDefault;

@@ -277,6 +277,13 @@ bool isChild(const std::string& value, const std::string& base) {
   return value.find('/', prefix.size()) == std::string::npos;
 }
 
+bool isDescendant(const std::string& value, const std::string& base) {
+  const std::string cleanBase = cleanPath(base);
+  if (value == cleanBase) return false;
+  const std::string prefix = cleanBase == "/" ? "/" : cleanBase + "/";
+  return value.compare(0, prefix.size(), prefix) == 0;
+}
+
 const LibraryIndex::Book* singleBookInFolder(const std::string& folder,
                                              const LibraryIndex::BookVector& books) {
   const std::string prefix = folder == "/" ? "/" : folder + "/";
@@ -383,7 +390,14 @@ bool matchesTypeFilter(const std::string& path, const std::string& category) {
   if (category == "pdf") return endsWith(value, ".pdf");
   if (category == "txt") return endsWith(value, ".txt") || endsWith(value, ".md");
   if (category == "xtc") return endsWith(value, ".xtc") || endsWith(value, ".xtch");
+  if (category == "mp3") return endsWith(value, ".mp3");
+  if (category == "m4b") return endsWith(value, ".m4b");
   return true;
+}
+
+bool isAudioPath(const std::string& path) {
+  const std::string value = lower(path);
+  return endsWith(value, ".mp3") || endsWith(value, ".m4b");
 }
 
 float ratingValue(const std::string& value) {
@@ -545,10 +559,12 @@ void Library::onEnter() {
       SETTINGS.saveToFile();
     }
   } else if (path != "/") {
-    if (SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_FOLDERS) {
+    if (SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_FOLDERS &&
+        SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_AUDIO) {
       SETTINGS.libraryViewMode = SystemSetting::LIBRARY_VIEW_FOLDERS;
       SETTINGS.saveToFile();
     }
+    if (SETTINGS.libraryViewMode == SystemSetting::LIBRARY_VIEW_AUDIO) stateFilter = StateFilter::Audio;
   } else {
     switch (SETTINGS.libraryViewMode) {
       case SystemSetting::LIBRARY_VIEW_BOOKS:
@@ -574,6 +590,9 @@ void Library::onEnter() {
       case SystemSetting::LIBRARY_VIEW_SERIES:
         stateFilter = StateFilter::Metadata;
         metadataKind_ = MetadataIndex::Kind::Series;
+        break;
+      case SystemSetting::LIBRARY_VIEW_AUDIO:
+        stateFilter = StateFilter::Audio;
         break;
       default:
         if (SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_FOLDERS) {
@@ -713,6 +732,24 @@ void Library::load() {
       }
     }
     books.clear();
+  } else if (stateFilter == StateFilter::Audio) {
+    // Audiobooks have no separate index: derive a folder-preserving view from
+    // the flat index while keeping only MP3/M4B files and their parent folders.
+    if (!LibraryIndex::search("", books, LibraryIndex::all)) return;
+    for (const LibraryIndex::Book& item : books) {
+      const std::string itemPath = cleanPath(LibraryIndex::toStdString(item.path));
+      if (item.type == LibraryIndex::Book::Type::BOOK) {
+        if (isAudioPath(itemPath) && parent(itemPath) == path) items.push_back(item);
+      } else if (item.type == LibraryIndex::Book::Type::FOLDER && isChild(itemPath, path)) {
+        const bool containsAudio = std::any_of(
+            books.begin(), books.end(), [&itemPath](const LibraryIndex::Book& candidate) {
+              const std::string candidatePath = cleanPath(LibraryIndex::toStdString(candidate.path));
+              return candidate.type == LibraryIndex::Book::Type::BOOK && isAudioPath(candidatePath) &&
+                     isDescendant(candidatePath, itemPath);
+            });
+        if (containsAudio) items.push_back(item);
+      }
+    }
   } else if (stateFilter != StateFilter::None) {
     if (!LibraryIndex::search("", items, LibraryIndex::all)) return;
 
@@ -1201,6 +1238,9 @@ void Library::title() const {
     case StateFilter::Plugin:
       heading = pluginMenu_.label.empty() ? "Library" : pluginMenu_.label.c_str();
       break;
+    case StateFilter::Audio:
+      heading = "Audiobooks";
+      break;
     case StateFilter::None:
       if (allBooksMode) heading = "All books";
       break;
@@ -1661,7 +1701,12 @@ bool Library::handleSidebarInput() {
   }
   PluginManager::LibraryMenuLink pluginMenu;
   const bool hasPluginMenu = PluginManager::findLibraryMenuPlugin(pluginMenu);
-  const size_t sidebarItemCount = hasPluginMenu ? 9 : 8;
+  const size_t sidebarItemCount = hasPluginMenu ?
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      10 : 9;
+#else
+      9 : 8;
+#endif
   if (mappedInput.hasTouch() && (mappedInput.wasTouchSwipeUp() || mappedInput.wasTouchSwipeDown())) {
     const int maxOffset = std::max(0, static_cast<int>(sidebarItemCount) - Sidebar::visibleRows(renderer));
     const int step = std::max(1, Sidebar::visibleRows(renderer) - 1);
@@ -1696,6 +1741,24 @@ bool Library::handleSidebarInput() {
   }
 
   const int item = Sidebar::hitTest(renderer, tapX, tapY, sidebarItemCount, sidebarScrollOffset_);
+ #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (item == 2) {
+    discardOverlayFrame();
+    stateFilter = StateFilter::Audio;
+    SETTINGS.libraryViewMode = SystemSetting::LIBRARY_VIEW_AUDIO;
+    SETTINGS.saveToFile();
+    pluginMode_ = false;
+    metadataGroupKey_.clear();
+    allBooksMode = false;
+    sortOpen = false;
+    filterOpen = false;
+    popupBook = -1;
+    thumb.setPage(0);
+    sidebarOpen = false;
+    load();
+    updateRequired = true;
+  } else
+ #endif
   if (item == 0 || item == 1) {
     discardOverlayFrame();
     stateFilter = StateFilter::None;
@@ -1719,13 +1782,31 @@ bool Library::handleSidebarInput() {
       load();
     }
     updateRequired = true;
-  } else if (item >= 2 && item <= 4) {
+  } else if (item >=
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+             3
+#else
+             2
+#endif
+             && item <=
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+             5
+#else
+             4
+#endif
+  ) {
     discardOverlayFrame();
-    stateFilter = item == 2 ? StateFilter::Favorites
-                            : (item == 3 ? StateFilter::Reading : StateFilter::Finished);
-    SETTINGS.libraryViewMode = item == 2 ? SystemSetting::LIBRARY_VIEW_FAVORITES
-                                         : (item == 3 ? SystemSetting::LIBRARY_VIEW_READING
-                                                      : SystemSetting::LIBRARY_VIEW_FINISHED);
+    const int offset =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        item - 3;
+#else
+        item - 2;
+#endif
+    stateFilter = offset == 0 ? StateFilter::Favorites
+                              : (offset == 1 ? StateFilter::Reading : StateFilter::Finished);
+    SETTINGS.libraryViewMode = offset == 0 ? SystemSetting::LIBRARY_VIEW_FAVORITES
+                                           : (offset == 1 ? SystemSetting::LIBRARY_VIEW_READING
+                                                          : SystemSetting::LIBRARY_VIEW_FINISHED);
     SETTINGS.saveToFile();
     pluginMode_ = false;
     metadataGroupKey_.clear();
@@ -1737,13 +1818,31 @@ bool Library::handleSidebarInput() {
     sidebarOpen = false;
     load();
     updateRequired = true;
-  } else if (item >= 5 && item <= 7) {
+  } else if (item >=
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+             6
+#else
+             5
+#endif
+             && item <=
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+             8
+#else
+             7
+#endif
+  ) {
     discardOverlayFrame();
-    metadataKind_ = item == 5 ? MetadataIndex::Kind::Authors
-                              : (item == 6 ? MetadataIndex::Kind::Tags : MetadataIndex::Kind::Series);
-    SETTINGS.libraryViewMode = item == 5 ? SystemSetting::LIBRARY_VIEW_AUTHORS
-                                         : (item == 6 ? SystemSetting::LIBRARY_VIEW_TAGS
-                                                      : SystemSetting::LIBRARY_VIEW_SERIES);
+    const int offset =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        item - 6;
+#else
+        item - 5;
+#endif
+    metadataKind_ = offset == 0 ? MetadataIndex::Kind::Authors
+                                : (offset == 1 ? MetadataIndex::Kind::Tags : MetadataIndex::Kind::Series);
+    SETTINGS.libraryViewMode = offset == 0 ? SystemSetting::LIBRARY_VIEW_AUTHORS
+                                           : (offset == 1 ? SystemSetting::LIBRARY_VIEW_TAGS
+                                                          : SystemSetting::LIBRARY_VIEW_SERIES);
     SETTINGS.saveToFile();
     metadataGroupKey_.clear();
     metadataIndexAvailable_ = false;
@@ -1763,7 +1862,13 @@ bool Library::handleSidebarInput() {
     sidebarScrollOffset_ = 0;
     load();
     updateRequired = true;
-  } else if (hasPluginMenu && item == 8) {
+  } else if (hasPluginMenu && item ==
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+             9
+#else
+             8
+#endif
+  ) {
     discardOverlayFrame();
     pluginMenu_ = pluginMenu;
     pluginMode_ = true;
@@ -1789,11 +1894,19 @@ void Library::drawSidebar() const {
   PluginManager::LibraryMenuLink pluginMenu;
   const bool hasPluginMenu = PluginManager::findLibraryMenuPlugin(pluginMenu);
   const char* seriesLabel = LanguageManager::translateText("Series");
-  const char* labels[9] = {"All books", "Folders", "Favorites", "Reading", "Finished",
-                           "Authors", "Tags", seriesLabel, nullptr};
-  if (hasPluginMenu) labels[8] = pluginMenu.label.c_str();
+  const char* labels[11] = {"All books", "Folders", nullptr, "Favorites", "Reading", "Finished",
+                            "Authors", "Tags", seriesLabel, nullptr, nullptr};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  labels[2] = "Audiobooks";
+  const size_t baseCount = 9;
+  const size_t pluginIndex = 9;
+#else
+  const size_t baseCount = 8;
+  const size_t pluginIndex = 8;
+#endif
+  if (hasPluginMenu) labels[pluginIndex] = pluginMenu.label.c_str();
   Sidebar::renderFrame(renderer, "Library");
-  Sidebar::renderTextList(renderer, labels, hasPluginMenu ? 9 : 8, sidebarScrollOffset_);
+  Sidebar::renderTextList(renderer, labels, hasPluginMenu ? baseCount + 1 : baseCount, sidebarScrollOffset_);
 }
 
 navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) const {
@@ -2219,6 +2332,10 @@ const char* Library::typeFilterLabel(const int index) {
       return "TXT";
     case 3:
       return "XTC";
+    case 4:
+      return "MP3";
+    case 5:
+      return "M4B";
     default:
       return "";
   }
@@ -2234,6 +2351,10 @@ const char* Library::typeFilterCategory(const int index) {
       return "txt";
     case 3:
       return "xtc";
+    case 4:
+      return "mp3";
+    case 5:
+      return "m4b";
     default:
       return "";
   }
@@ -2253,7 +2374,7 @@ const char* Library::filterCategoryLabel(const FilterCategory category) {
 }
 
 void Library::applyTypeFilter(const int index) {
-  if (index < 0 || index >= 4) return;
+  if (index < 0 || index >= 6) return;
   typeFilters_.flip(index);
   discardOverlayFrame();
   load();
@@ -2273,7 +2394,7 @@ int Library::filterRowCount() const {
   switch (filterCategory_) {
     case FilterCategory::Categories: return kFilterMenuRowCount;
     case FilterCategory::Title: return 26;
-    case FilterCategory::Type: return 4;
+    case FilterCategory::Type: return 6;
     case FilterCategory::Options: return 1;
     case FilterCategory::Author:
     case FilterCategory::Series:

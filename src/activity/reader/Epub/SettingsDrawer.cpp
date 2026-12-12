@@ -490,6 +490,22 @@ void SettingsDrawer::setupMenu() {
     };
     menuItems.push_back(fontEntry);
 
+    MenuEntry weightEntry;
+    weightEntry.item = MenuItem::FontWeight;
+    weightEntry.group = GroupType::FONT;
+    weightEntry.name = "Weight";
+    weightEntry.getValueText = [](const BookSettings& s) -> const char* {
+      static char buf[8];
+      const int value = std::clamp<int>(s.fontWeight, 10, 30);
+      snprintf(buf, sizeof(buf), "%d.%d", value / 10, value % 10);
+      return buf;
+    };
+    weightEntry.change = [](BookSettings& s, const int delta) {
+      s.fontWeight = static_cast<uint8_t>(std::clamp<int>(static_cast<int>(s.fontWeight) + delta * 2, 10, 30));
+      s.markCustomSettings();
+    };
+    menuItems.push_back(weightEntry);
+
     MenuEntry alignEntry;
     alignEntry.item = MenuItem::Alignment;
     alignEntry.group = GroupType::FONT;
@@ -1624,7 +1640,8 @@ void SettingsDrawer::drawMenuItemRow(int visibleRow, int menuIndex) {
                              entry.item == MenuItem::ParagraphCssIndent || entry.item == MenuItem::Hyphenation ||
                              entry.item == MenuItem::BionicReading || entry.item == MenuItem::DarkMode ||
                              entry.item == MenuItem::AntiAliasing;
-  const bool valueStepper = entry.item == MenuItem::FontSize || entry.item == MenuItem::LineHeight ||
+  const bool valueStepper = entry.item == MenuItem::FontSize || entry.item == MenuItem::FontWeight ||
+                            entry.item == MenuItem::LineHeight ||
                             entry.item == MenuItem::TextSpace;
   const int valueAreaLeft = checkboxEntry
                                 ? valueColumnRight - Toggle::width
@@ -2288,7 +2305,8 @@ void SettingsDrawer::handleInput(MappedInputManager& input) {
           renderWithRefresh(HalDisplay::FAST_REFRESH);
         } else {
           bool appliedTouchPosition = false;
-          if (selectedItem == MenuItem::FontSize || selectedItem == MenuItem::LineHeight ||
+          if (selectedItem == MenuItem::FontSize || selectedItem == MenuItem::FontWeight ||
+              selectedItem == MenuItem::LineHeight ||
               selectedItem == MenuItem::TextSpace) {
             const auto& entry = menuItems[static_cast<size_t>(selectedIndex)];
             const char* value = entry.getValueText(settings);
@@ -2445,6 +2463,7 @@ void SettingsDrawer::applyChange(int delta) {
   } else {
     switch (selectedItem) {
       case MenuItem::FontSize:
+      case MenuItem::FontWeight:
       case MenuItem::LineHeight:
       case MenuItem::TextSpace:
       case MenuItem::Alignment:

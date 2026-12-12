@@ -39,6 +39,7 @@
 #endif
 #include "KOReaderSyncActivity.h"
 #include "SettingsDrawer.h"
+#include <Epub/blocks/TextBlock.h>
 #include "activity/page/components/global/Button.h"
 #include "activity/page/components/global/PopUp.h"
 #include "activity/util/KeyboardEntryActivity.h"
@@ -3201,6 +3202,7 @@ bool EpubActivity::pageTurn(bool forward) {
  * @brief Renders the current screen content
  */
 void EpubActivity::renderScreen(const bool clearFramebuffer) {
+  TextBlock::setBodyFontWeight(bookSettings.fontWeight);
   const bool tracePageTurn = pageTurnTracePending_;
   const uint32_t traceId = pageTurnTraceId_;
   const unsigned long traceStart = pageTurnTraceStartedAt_;

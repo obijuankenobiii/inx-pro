@@ -9,6 +9,7 @@
 
 #include "images/BookLarge.h"
 #include "images/AudioFile.h"
+#include "images/AudioFileLarge.h"
 #include "images/FolderLarge.h"
 #include "images/ImageLarge.h"
 #include "images/Pdf72.h"
@@ -153,8 +154,9 @@ void drawItem(const GfxRenderer& renderer, const LibraryIndex::Book& item, const
   // These library glyphs are 72x72 1-bit assets. Always use the scaler when
   // fitting them into the runtime-sized cell; treating the resized target as
   // the source stride produces corrupted/jibberish pixels.
-  const int sourceSize = isAudio(LibraryIndex::toStdString(item.path)) ? 40 : 72;
-  renderer.bitmap.iconScaled(icon, drawX, drawY, sourceSize, sourceSize, iconSize, iconSize);
+  const int sourceSize = isAudio(LibraryIndex::toStdString(item.path)) ? 72 : 72;
+  const uint8_t* sourceIcon = isAudio(LibraryIndex::toStdString(item.path)) ? AudioFileLarge : icon;
+  renderer.bitmap.iconScaled(sourceIcon, drawX, drawY, sourceSize, sourceSize, iconSize, iconSize);
   drawItemBadge(renderer, x, y, width, LibraryIndex::toStdString(item.badge));
   if (favorite) renderer.bitmap.icon(Star, x + width - 30, y + 6, 24, 24);
   const int font = systemFontId();

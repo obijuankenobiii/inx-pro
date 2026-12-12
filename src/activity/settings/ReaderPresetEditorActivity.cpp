@@ -221,6 +221,8 @@ void ReaderPresetEditorActivity::renderPreview() {
   const int marginRight = std::max<int>(6, working_.marginRight);
   const int marginBottom = std::max<int>(6, working_.marginBottom);
   const int fontId = working_.getReaderFontId();
+  const EpdFontFamily::Style bodyStyle = working_.fontWeight >= 20 ? EpdFontFamily::BOLD
+                                                                    : EpdFontFamily::REGULAR;
 
   renderer.rectangle.fill(0, 0, screenW, previewHeight_, false);
   renderer.bitmap.iconScaled(Close, screenW - navigation::Menu::leftMargin - navigation::Menu::iconSize,
@@ -259,12 +261,12 @@ void ReaderPresetEditorActivity::renderPreview() {
     char wordBuf[kPreviewWordBufferSize];
     const char* text = wordToBuffer(word, wordBuf, sizeof(wordBuf));
     if (smallCaps) {
-      renderer.text.renderSmallCaps(fontId, x, y, text, true, EpdFontFamily::REGULAR);
+      renderer.text.renderSmallCaps(fontId, x, y, text, true, bodyStyle);
       return;
     }
     const size_t len = std::strlen(text);
     if (!bionic || len < 2) {
-      renderer.text.render(fontId, x, y, text, true, EpdFontFamily::REGULAR);
+      renderer.text.render(fontId, x, y, text, true, bodyStyle);
       return;
     }
     const size_t boldLen = (len + 1) / 2;
@@ -274,9 +276,9 @@ void ReaderPresetEditorActivity::renderPreview() {
     head[boldLen] = '\0';
     std::strncpy(tail, text + boldLen, sizeof(tail) - 1);
     tail[sizeof(tail) - 1] = '\0';
-    renderer.text.render(fontId, x, y, head, true, EpdFontFamily::BOLD);
-    const int headW = renderer.text.getWidth(fontId, head, EpdFontFamily::BOLD);
-    renderer.text.render(fontId, x + headW, y, tail, true, EpdFontFamily::REGULAR);
+    renderer.text.render(fontId, x, y, head, true, bodyStyle == EpdFontFamily::BOLD ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+    const int headW = renderer.text.getWidth(fontId, head, bodyStyle);
+    renderer.text.render(fontId, x + headW, y, tail, true, bodyStyle);
   };
 
   constexpr int kDropCapLines = 2;

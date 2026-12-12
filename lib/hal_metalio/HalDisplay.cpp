@@ -90,11 +90,6 @@ void HalDisplay::copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer) { display.cop
 void HalDisplay::copyGrayscaleMsbBuffers(const uint8_t* msbBuffer) { display.copyGrayscaleMsbBuffers(msbBuffer); }
 void HalDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) {
   display.cleanupGrayscaleBuffers(bwBuffer);
-  // EPDiy keeps the displayed 4bpp image in its own front buffer. Once the
-  // facade is restored to the current page's B/W frame, make that frame the
-  // host-side active baseline too; otherwise a manual half-refresh copies the
-  // pre-Ultra page back into the write buffer before the next page turn.
-  display.syncActiveFromWriteBuffer();
 }
 
 void HalDisplay::displayGrayBuffer(const bool quality, const bool trackForRevert) {

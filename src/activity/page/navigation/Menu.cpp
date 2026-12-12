@@ -487,7 +487,8 @@ void Menu::popup() const {
     menuRenderer.bitmap.iconScaled(itemForIndex(index).icon, iconX, iconY, 40, 40, itemSize, itemSize,
                                    BitmapRender::Orientation::None, active);
   }
-  menuRenderer.rectangle.render(left, top, popupW, popupH, true);
+  // The search/menu popup should blend into the dithered shell; its former
+  // one-pixel outline reads as an unwanted black border on e-ink.
 }
 
 Menu::Action Menu::choose() const {
