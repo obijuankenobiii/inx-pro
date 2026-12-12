@@ -999,8 +999,29 @@ void PageCssBorderBox::render(GfxRenderer& renderer, const int fontId, const int
   const bool hasBackground = backgroundTone != 0;
   const uint8_t effectiveBorderTone = hasBackground ? 0 : borderTone;
   if (hasBackground) {
-    renderer.rectangle.fill(left, top, boxWidth, boxHeight, static_cast<int>(GfxRenderer::FillTone::Ink), radius > 0,
-                            true);
+    if (backgroundTone == 2) {
+      // Match the UI popup's light-gray treatment: sparse 3px dither dots,
+      // not a solid gray/50% checkerboard fill.
+      constexpr int kDitherSpacing = 3;
+      const int rr = std::max(0, static_cast<int>(radius));
+      for (int py = top; py < top + boxHeight; ++py) {
+        for (int px = left; px < left + boxWidth; ++px) {
+          if (rr > 0) {
+            const int cx = px < left + rr ? left + rr : (px >= right - rr + 1 ? right - rr : px);
+            const int cy = py < top + rr ? top + rr : (py >= bottom - rr + 1 ? bottom - rr : py);
+            const int dx = px - cx;
+            const int dy = py - cy;
+            if (dx * dx + dy * dy > rr * rr) continue;
+          }
+          if ((px - left) % kDitherSpacing == 0 && (py - top) % kDitherSpacing == 0) {
+            renderer.drawPixel(px, py, true);
+          }
+        }
+      }
+    } else {
+      renderer.rectangle.fill(left, top, boxWidth, boxHeight, static_cast<int>(GfxRenderer::FillTone::Ink), radius > 0,
+                              true);
+    }
   }
   if (radius > 0 && borderTop == borderRight && borderTop == borderBottom && borderTop == borderLeft &&
       styleTop == PageCssBorderLine::SOLID && styleRight == PageCssBorderLine::SOLID &&
@@ -1184,6 +1205,7 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
     int16_t y;
     int16_t w;
     int16_t h;
+    uint8_t backgroundTone;
   };
   std::vector<InvertedTextRegion> invertedTextRegions;
   auto isInvertedText = [&](const int textX, const int textY, const int textFontId) {
@@ -1192,7 +1214,10 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
     for (const auto& region : invertedTextRegions) {
       const int regionRight = region.x + region.w;
       const int regionBottom = region.y + region.h;
-      if (textX >= region.x && textX < regionRight && textBottom >= region.y && textY < regionBottom) {
+      // Light gray/dithered EPUB boxes still use ordinary black text.  Only
+      // boxes explicitly rendered as black should invert their text.
+      if (region.backgroundTone == 1 && textX >= region.x && textX < regionRight &&
+          textBottom >= region.y && textY < regionBottom) {
         return true;
       }
     }
@@ -1241,7 +1266,7 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
         if (box->hasBackground()) {
           invertedTextRegions.push_back(
               {static_cast<int16_t>(box->xPos + xOffset), static_cast<int16_t>(box->yPos + yOffset), box->getWidth(),
-               box->getHeight()});
+               box->getHeight(), box->getBackgroundTone()});
         }
       }
     }

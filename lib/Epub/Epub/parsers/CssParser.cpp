@@ -36,14 +36,15 @@ inline void cssParserCooperativeYield() {
 constexpr size_t kMaxCssRules = 4096;
 constexpr uint32_t kCssParserCacheMagic = 0x43535042;
 
-constexpr uint16_t kCssParserCacheVersion = 8;
+constexpr uint16_t kCssParserCacheVersion = 9;
 constexpr uint8_t kCssPropertyInvalid = 0xFF;
 
 uint8_t cssPropertyId(const std::string& name) {
   static const char* const kNames[] = {
       "background",       "background-color", "background-image", "border",       "border-bottom",
-      "border-color",     "border-left",      "border-radius",    "border-right", "border-style",
-      "border-top",       "border-width",     "display",          "font-size",    "font-style",
+      "border-bottom-left-radius", "border-bottom-right-radius", "border-color", "border-left", "border-radius",
+      "border-right", "border-style", "border-top", "border-top-left-radius", "border-top-right-radius",
+      "border-width",     "display",          "font-size",    "font-style",
       "font-variant",     "font-variant-caps", "font-weight",      "height",       "initial-letter",
       "line-height",      "margin",           "margin-bottom",    "margin-left",  "margin-right",
       "margin-top",       "max-height",       "max-width",        "min-height",   "min-width",
@@ -62,8 +63,9 @@ uint8_t cssPropertyId(const std::string& name) {
 const char* cssPropertyName(const uint8_t id) {
   static const char* const kNames[] = {
       "background",       "background-color", "background-image", "border",       "border-bottom",
-      "border-color",     "border-left",      "border-radius",    "border-right", "border-style",
-      "border-top",       "border-width",     "display",          "font-size",    "font-style",
+      "border-bottom-left-radius", "border-bottom-right-radius", "border-color", "border-left", "border-radius",
+      "border-right", "border-style", "border-top", "border-top-left-radius", "border-top-right-radius",
+      "border-width",     "display",          "font-size",    "font-style",
       "font-variant",     "font-variant-caps", "font-weight",      "height",       "initial-letter",
       "line-height",      "margin",           "margin-bottom",    "margin-left",  "margin-right",
       "margin-top",       "max-height",       "max-width",        "min-height",   "min-width",
@@ -1450,10 +1452,22 @@ int CssParser::getBorderRadiusPx(const std::string& elementTagLower, const std::
     raw = getCascadedPropertyValue("border-radius", className, id, styleAttr, elementTagLower);
   }
   const auto tokens = splitCssWhitespaceList(trimCssWs(raw));
-  if (tokens.empty()) {
-    return 0;
+  if (!tokens.empty()) {
+    return std::max(0, parseCssLength(tokens[0], viewportWidth, viewportHeight, true));
   }
-  return std::max(0, parseCssLength(tokens[0], viewportWidth, viewportHeight, true));
+
+  // Many EPUB generators emit the four corner declarations separately.
+  // Use the largest corner radius so rounded chat bubbles remain rounded.
+  int radius = 0;
+  for (const char* corner : {"border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
+                             "border-bottom-left-radius"}) {
+    const std::string cornerValue = getCascadedPropertyValue(corner, className, id, styleAttr, elementTagLower);
+    const auto cornerTokens = splitCssWhitespaceList(trimCssWs(cornerValue));
+    if (!cornerTokens.empty()) {
+      radius = std::max(radius, parseCssLength(cornerTokens[0], viewportWidth, viewportHeight, true));
+    }
+  }
+  return radius;
 }
 
 uint8_t CssParser::getBorderTone(const std::string& elementTagLower, const std::string& className,

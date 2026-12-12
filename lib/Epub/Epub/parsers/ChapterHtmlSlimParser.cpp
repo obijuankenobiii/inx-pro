@@ -1907,11 +1907,18 @@ void ChapterHtmlSlimParser::beginCssBlockBox(const std::string& tagLower, const 
   const int paddingRight = applyCssTextLayout
                                ? css().getPaddingRightPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
                                : 0;
-  const int borderTop = css().getBorderTopPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
-  const int borderRight = css().getBorderRightPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
-  const int borderBottom =
+  int borderTop = css().getBorderTopPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
+  int borderRight = css().getBorderRightPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
+  int borderBottom =
       css().getBorderBottomPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
-  const int borderLeft = css().getBorderLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
+  int borderLeft = css().getBorderLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
+  // Some generated EPUB styles expose border-style/color without a usable
+  // border-width value. CSS defaults that to a visible medium border; keep
+  // the authored bubble instead of silently dropping its box.
+  if (borderTop == 0 && borderRight == 0 && borderBottom == 0 && borderLeft == 0 &&
+      css().hasBorderSpecified(tagLower, classAttr, idAttr, styleAttr)) {
+    borderTop = borderRight = borderBottom = borderLeft = 1;
+  }
   int horizontalLeft = marginLeft + borderLeft + paddingLeft;
   int horizontalRight = marginRight + borderRight + paddingRight;
   if (applyCssTextLayout && marginLeft > 0) {
@@ -2689,6 +2696,25 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
       }
       if (scope.marginBottom > 0) {
         self->applyVerticalSpacing(scope.marginBottom);
+      }
+
+      // Inline chat bubbles contain nested <p> elements. Their child block
+      // marks the parent scope stale, so makePages(true) defers the normal
+      // geometry update. Finalize the bubble here instead of leaving the
+      // placeholder height of one pixel that was created at startElement.
+      if (scope.elem && scope.shrinkToContent && self->currentPageNextY >= scope.y) {
+        int16_t finalWidth = scope.width;
+        if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
+          const int contentWidth = static_cast<int>(self->currentTextBlock->maxLineContentWidth());
+          if (contentWidth > 0) {
+            finalWidth = static_cast<int16_t>(std::max<int>(1, std::min<int>(scope.width,
+                                                                               contentWidth + scope.horizontalChrome)));
+          }
+        }
+        scope.elem->setGeometry(scope.x, scope.y, finalWidth,
+                                static_cast<int16_t>(std::max<int>(1, static_cast<int>(self->currentPageNextY) -
+                                                                          static_cast<int>(scope.y))));
+        scope.finalized = true;
       }
     }
     const bool completedBorderBox = scope.finalized;
