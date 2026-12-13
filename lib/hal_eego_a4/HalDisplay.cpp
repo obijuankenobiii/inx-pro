@@ -11,7 +11,11 @@ bool eegoBusyWaitSlice(const int8_t busyPin, const uint8_t busyLevel) {
   (void)busyPin;
   (void)busyLevel;
   gpio.updateDuringDisplay();
-  delay(1);
+  // Keep the CPU scheduler/input service point, but do not add a fixed 1 ms
+  // sleep to every BUSY poll.  EEGO refreshes run hundreds of polls long;
+  // delay(1) made touch and button actions feel needlessly sluggish after a
+  // refresh.  delay(0) yields to IDLE/WiFi without imposing that latency.
+  delay(0);
   return true;
 }
 

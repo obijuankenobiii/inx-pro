@@ -6,14 +6,15 @@
 #include <freertos/task.h>
 #include "../../src/system/TaskWatchdogCompat.h"
 
-// yield() leaves loopTask ready, so it need not let lower-priority IDLE0 run.
-// Block for one real tick at bounded intervals during EEGO image work.
+// Keep image work cooperative without inserting a full FreeRTOS tick of idle
+// time into every decode.  EEGO thumbnails were noticeably slower than the
+// other S3 boards because this budget added ~1 ms every 16 ms of JPEG work.
 class EegoImageWorkBudget {
  public:
   void service() {
     if (static_cast<uint32_t>(millis() - lastServiceAt_) < 16u) return;
     inxTaskWdtReset();
-    vTaskDelay(1);
+    yield();
     lastServiceAt_ = millis();
   }
 

@@ -181,6 +181,28 @@ bool MappedInputManager::wasAnyReleased() const { return gpio.wasAnyReleased(); 
 HalGPIO::TouchSwipe MappedInputManager::swipeForRenderer(const GfxRenderer& renderer) const {
   const auto raw = gpio.touchSwipe();
   auto mapped = inx::touch::forOrientation(renderer.getOrientation(), raw);
+#if FREEINK_DEVICE_EEGO_A4
+  // EEGO reports its touch frame in the panel's native landscape axes. Use
+  // both endpoints after the renderer transform instead of trusting the raw
+  // axis classification; this keeps book swipes correct in portrait mode.
+  float startX = 0.0f;
+  float startY = 0.0f;
+  float endX = 0.0f;
+  float endY = 0.0f;
+  if (raw != HalGPIO::TouchSwipe::None && gpio.touchSwipeStart(startX, startY) &&
+      gpio.touchSwipeEnd(endX, endY)) {
+    float screenStartX = 0.0f;
+    float screenStartY = 0.0f;
+    float screenEndX = 0.0f;
+    float screenEndY = 0.0f;
+    inx::touch::nativeToScreen(renderer.getOrientation(), startX, startY, screenStartX, screenStartY);
+    inx::touch::nativeToScreen(renderer.getOrientation(), endX, endY, screenEndX, screenEndY);
+    const float dx = screenEndX - screenStartX;
+    const float dy = screenEndY - screenStartY;
+    mapped = std::fabs(dy) >= std::fabs(dx) ? (dy < 0.0f ? HalGPIO::TouchSwipe::Up : HalGPIO::TouchSwipe::Down)
+                                            : (dx < 0.0f ? HalGPIO::TouchSwipe::Left : HalGPIO::TouchSwipe::Right);
+  }
+#endif
 #if FREEINK_DEVICE_PICCO
 
 

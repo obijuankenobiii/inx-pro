@@ -42,6 +42,8 @@ void HalGPIO::serviceTouchGestures() {
   touchSwipeDirection = TouchSwipe::None;
   touchSwipeStartNx = 0.0f;
   touchSwipeStartNy = 0.0f;
+  touchSwipeEndNx = 0.0f;
+  touchSwipeEndNy = 0.0f;
   if (suppressTouchUntilRelease) {
     if (!inputMgr.isTouchPressed()) suppressTouchUntilRelease = false;
     return;
@@ -52,6 +54,8 @@ void HalGPIO::serviceTouchGestures() {
   if (!touchGesture.wasSwipe(sx, sy, ex, ey)) return;
   touchSwipeStartNx = sx;
   touchSwipeStartNy = sy;
+  touchSwipeEndNx = ex;
+  touchSwipeEndNy = ey;
   suppressPostSwipeTap = true;
   swipeDetectedAtMs = millis();
   const float dx = ex - sx;
@@ -155,6 +159,13 @@ bool HalGPIO::touchSwipeStart(float& nx, float& ny) const {
   if (touchSwipeDirection == TouchSwipe::None) return false;
   nx = touchSwipeStartNx;
   ny = touchSwipeStartNy;
+  return true;
+}
+
+bool HalGPIO::touchSwipeEnd(float& nx, float& ny) const {
+  if (touchSwipeDirection == TouchSwipe::None) return false;
+  nx = touchSwipeEndNx;
+  ny = touchSwipeEndNy;
   return true;
 }
 

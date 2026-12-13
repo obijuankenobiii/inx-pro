@@ -484,7 +484,16 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
   const ImageRender image = ImageRender::create(renderer, path);
   const bool generatedThumbnail = isGeneratedThumbnailPath(path);
   unsigned long stageStartedAt = micros();
-  bool rendered = image.renderDisplayCacheOnly(x, y, width, height, options);
+  // EEGO's cache-resize path costs ~250 ms for every generated JPEG, then the
+  // renderer still falls back to decoding that same JPEG because the target
+  // cache dimensions are not exact.  Decode generated thumbnails directly on
+  // EEGO; other devices retain the cache-first path.
+  bool rendered = false;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (!generatedThumbnail) rendered = image.renderDisplayCacheOnly(x, y, width, height, options);
+#else
+  rendered = image.renderDisplayCacheOnly(x, y, width, height, options);
+#endif
   targetCacheUs = micros() - stageStartedAt;
   INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-CACHE] path=%s rect=%d,%d %dx%d exact=%d deferred=%d generated=%d\n",
                     millis(), path.c_str(), x, y, width, height, rendered ? 1 : 0, deferredAtStart ? 1 : 0,

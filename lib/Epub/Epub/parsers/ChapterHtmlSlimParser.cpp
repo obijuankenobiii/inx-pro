@@ -27,6 +27,7 @@
 
 #if defined(ARDUINO_ARCH_ESP32)
 #include <esp_heap_caps.h>
+#include <esp_task_wdt.h>
 #endif
 
 #include "../../../../src/util/StringUtils.h"
@@ -3483,10 +3484,24 @@ bool ChapterHtmlSlimParser::feedParse(const uint8_t* data, const size_t size) {
       size > static_cast<size_t>(INT_MAX)) {
     return false;
   }
-  const XML_Status status = XML_Parse(xmlParser_, reinterpret_cast<const char*>(data), static_cast<int>(size), XML_FALSE);
-  if (status != XML_STATUS_OK) {
-    recordParseXmlError();
-    return false;
+  // Expat callbacks can spend a long time laying out a large text node. Feed
+  // bounded slices so the background chapter task yields to the idle task and
+  // services the ESP task watchdog instead of monopolizing its core.
+  constexpr size_t kFeedSlice = 256;
+  size_t offset = 0;
+  while (offset < size) {
+    const size_t slice = std::min(kFeedSlice, size - offset);
+    const XML_Status status =
+        XML_Parse(xmlParser_, reinterpret_cast<const char*>(data + offset), static_cast<int>(slice), XML_FALSE);
+    if (status != XML_STATUS_OK) {
+      recordParseXmlError();
+      return false;
+    }
+    offset += slice;
+#if defined(ARDUINO_ARCH_ESP32)
+    esp_task_wdt_reset();
+    vTaskDelay(pdMS_TO_TICKS(1));
+#endif
   }
   return true;
 }

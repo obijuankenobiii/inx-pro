@@ -611,8 +611,13 @@ void EpubActivity::nextChapterPrefetchTaskLoop() {
     if (shouldRun &&
         (!sourceReady || (readerLayoutMutex_ != nullptr && xSemaphoreTake(readerLayoutMutex_, 0) == pdTRUE))) {
       layoutLocked = sourceReady;
+      // Give the core's idle task a scheduling point before and after the
+      // parser/SD step.  The prefetch worker is deliberately cooperative and
+      // must never hold CPU0 continuously during a page turn.
+      vTaskDelay(pdMS_TO_TICKS(1));
       nextChapterPrefetch_->pumpProgressive(1);
       if (layoutLocked) xSemaphoreGive(readerLayoutMutex_);
+      vTaskDelay(pdMS_TO_TICKS(1));
     }
     const bool finished = nextChapterPrefetch_ && !nextChapterPrefetch_->progressiveActive();
     xSemaphoreGive(nextChapterPrefetchMutex_);
@@ -823,7 +828,8 @@ void EpubActivity::serviceNextChapterPrefetch() {
   const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
   const BaseType_t taskResult =
       xTaskCreatePinnedToCoreWithCaps(&EpubActivity::nextChapterPrefetchTaskTrampoline, "EpubNextChapter", 8192, this,
-                                      1, &nextChapterPrefetchTask_, workerCore, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                                      tskIDLE_PRIORITY, &nextChapterPrefetchTask_, workerCore,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (taskResult != pdPASS) {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetch task create failed spine=%d core=%d\n", millis(),
                       nextSpine, static_cast<int>(workerCore));
@@ -2070,8 +2076,6 @@ void EpubActivity::loop() {
   }
 
   serviceInitialSectionBuild();
-  serviceNextChapterPrefetch();
-  serviceDeferredCoverGeneration();
 
   if (bookFinished_) {
     if (handleFinishedBookInput()) return;
@@ -2387,6 +2391,11 @@ void EpubActivity::loop() {
     return;
   }
 
+  // Background chapter/cover work must never run ahead of input dispatch.
+  // EEGO refreshes are already long enough that doing SD/parser work first
+  // makes touch and Back appear dead.
+  serviceNextChapterPrefetch();
+  serviceDeferredCoverGeneration();
   runIdlePreparedPage();
   runIdleSecondNextPage();
 }

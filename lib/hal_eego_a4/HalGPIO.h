@@ -52,6 +52,7 @@ class HalGPIO {
   enum class TouchSwipe : uint8_t { None, Up, Down, Left, Right };
   TouchSwipe touchSwipe() const { return touchSwipeDirection; }
   bool touchSwipeStart(float& nx, float& ny) const;
+  bool touchSwipeEnd(float& nx, float& ny) const;
 
   enum class MotionGesture : uint8_t { None, Previous, Next };
   MotionGesture readMotionGesture(uint8_t orientation, uint8_t mode, uint8_t sensitivity);
@@ -84,6 +85,8 @@ class HalGPIO {
   TouchSwipe touchSwipeDirection = TouchSwipe::None;
   float touchSwipeStartNx = 0.0f;
   float touchSwipeStartNy = 0.0f;
+  float touchSwipeEndNx = 0.0f;
+  float touchSwipeEndNy = 0.0f;
   bool suppressTouchUntilRelease = false;
   bool touchSwipeLatchedDuringDisplay = false;
   mutable bool suppressPostSwipeTap = false;

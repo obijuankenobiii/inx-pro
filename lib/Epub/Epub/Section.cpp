@@ -17,6 +17,7 @@
 
 #if defined(ARDUINO_ARCH_ESP32)
 #include <esp_heap_caps.h>
+#include <esp_task_wdt.h>
 #endif
 
 #include "Page.h"
@@ -758,14 +759,29 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
   const size_t remaining = progressiveXml_->size() - progressiveXmlOffset_;
   const size_t chunk = std::min(kChunkBytes, remaining);
   const uint32_t parseStart = millis();
-  if (chunk > 0 && !progressiveParser_->feedParse(progressiveXml_->data() + progressiveXmlOffset_, chunk)) {
+  // Keep the background chapter parser cooperative on ESP32.  A single 4 KiB
+  // HTML chunk can contain a large text run and exceed the task-watchdog
+  // window on X4/X4 Pro while the parser holds the SD lock.
+  const size_t cooperativeChunk =
+#if defined(ARDUINO_ARCH_ESP32)
+      std::min<size_t>(chunk, 1024);
+#else
+      chunk;
+#endif
+  if (cooperativeChunk > 0) {
+#if defined(ARDUINO_ARCH_ESP32)
+    esp_task_wdt_reset();
+#endif
+  }
+  if (cooperativeChunk > 0 &&
+      !progressiveParser_->feedParse(progressiveXml_->data() + progressiveXmlOffset_, cooperativeChunk)) {
     INX_SERIAL.printf("[%lu] [SCT] next chapter prefetch parser failed spine=%d pages=%u\n", millis(), spineIndex,
                       static_cast<unsigned>(pageCount));
     return fail();
   }
   progressiveParseMs_ += millis() - parseStart;
-  progressiveXmlOffset_ += chunk;
-  progressiveBytesRead_ += chunk;
+  progressiveXmlOffset_ += cooperativeChunk;
+  progressiveBytesRead_ += cooperativeChunk;
   if (progressiveXmlOffset_ < progressiveXml_->size()) return pageCount > 0;
   if (!progressiveParser_->finishParse() || pageCount == 0) return fail();
 

@@ -333,12 +333,22 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
     const int centerY = contentY + contentHeight / 2;
     drawReadingGauge(renderer_, centerX, centerY, outerRadius, std::max(8, outerRadius / 8), progress, true);
 
-    const int compactTimeFont = systemFontIdForPointSize(18);
+    // The 25% row is especially tight on the smaller non-Metalio panels. Keep
+    // Metalio's existing typography, but use the compact scale elsewhere so
+    // the gauge/details do not collide.
+#if defined(FREEINK_DEVICE_METALIO_EINK4) && FREEINK_DEVICE_METALIO_EINK4
+    constexpr bool keepMetalioCompactFont = true;
+#elif defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    constexpr bool keepMetalioCompactFont = true;
+#else
+    constexpr bool keepMetalioCompactFont = false;
+#endif
+    const int compactTimeFont = systemFontIdForPointSize(keepMetalioCompactFont ? 18 : 16);
     const int compactTimeLine = renderer_.text.getLineHeight(compactTimeFont);
     renderReadingDuration(renderer_, compactTimeFont, centerX, centerY - compactTimeLine / 2, elapsedSeconds);
 
-    const int compactTitleFont = systemFontIdForPointSize(12);
-    const int compactGoalFont = systemFontIdForPointSize(10);
+    const int compactTitleFont = systemFontIdForPointSize(keepMetalioCompactFont ? 12 : 10);
+    const int compactGoalFont = systemFontIdForPointSize(keepMetalioCompactFont ? 10 : 8);
     const int compactTitleLine = renderer_.text.getLineHeight(compactTitleFont);
     const int compactGoalLine = renderer_.text.getLineHeight(compactGoalFont);
     const int detailButtonHeight = compact20 ? 0 : readingButtonHeight(renderer_);
