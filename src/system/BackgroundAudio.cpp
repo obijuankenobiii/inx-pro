@@ -71,10 +71,16 @@ BackgroundAudio& BackgroundAudio::instance() { static BackgroundAudio audio; ret
 BackgroundAudio::~BackgroundAudio() { stop(); }
 
 void BackgroundAudio::bind(GfxRenderer& renderer, MappedInputManager& input) {
-  if (renderer_ == &renderer && input_ == &input) return;
   renderer_ = &renderer;
   input_ = &input;
-  renderer.setFrameOverlay([](void* context) { static_cast<BackgroundAudio*>(context)->renderMini(); }, this);
+  // Keep the compositor hook detached unless an active background session
+  // actually needs the mini controls. A stale hook can repaint old audio
+  // pixels into otherwise unrelated page frames.
+  if (active() && view_ == View::Background) {
+    renderer.setFrameOverlay([](void* context) { static_cast<BackgroundAudio*>(context)->renderMini(); }, this);
+  } else {
+    renderer.setFrameOverlay(nullptr, nullptr);
+  }
 }
 
 void BackgroundAudio::setUiCallbacks(std::function<bool()> redraw, std::function<void(bool)> suspend,
@@ -151,12 +157,23 @@ void BackgroundAudio::leavePlayer() {
 void BackgroundAudio::loopPlayer() { if (player_ && view_ == View::Player) player_->loop(); }
 
 void BackgroundAudio::stop() {
+  const bool hadAudioUi = player_ != nullptr || view_ != View::None;
   if (hasModal()) closeOverlay(false);
   view_ = View::None;
   pendingActions_.clear();
   miniTouch_ = false;
+  if (renderer_) renderer_->setFrameOverlay(nullptr, nullptr);
   if (renderer_) renderer_->setReservedBottomInset(0);
   if (player_) { player_->onExit(); player_.reset(); }
+  if (hadAudioUi && renderer_) {
+    // Audio controls are composed into the shared framebuffer. Invalidate it
+    // when the session closes so those pixels cannot leak into the next page.
+    renderer_->clearScreen(0xFF);
+    if (redraw_) redraw_();
+    // redrawAfterOverlay() only schedules the page render; it does not submit
+    // the restored buffer. Always submit once after the overlay is disabled.
+    renderer_->displayBuffer();
+  }
   INX_SERIAL.println("[AUDIO][SESSION] stopped");
 }
 
@@ -232,8 +249,6 @@ void BackgroundAudio::renderMini() {
                      static_cast<int>(GfxRenderer::FillTone::Paper));
     r.line.render(0, layout.y, layout.width - 1, layout.y, true);
   } else {
-    // A one-pixel full-width divider followed by exactly the page inset
-    // of paper before the thumbnail and audio controls begin.
     const int borderY = layout.coverY - UiLayout::PAGE_INSET - 1;
     r.rectangle.fill(0, borderY, r.getScreenWidth(), r.getFullScreenHeight() - borderY,
                      static_cast<int>(GfxRenderer::FillTone::Paper));
@@ -261,16 +276,18 @@ void BackgroundAudio::renderMini() {
     r.text.renderGrayUntranslated(detailFont, layout.left, authorTop,
         r.text.truncateUntranslated(detailFont, author.c_str(), textWidth).c_str());
 
-    r.circle.render(layout.closeX, layout.controlY, radius, true);
+    r.circle.render(layout.closeX, layout.controlY, radius, false);
     const int icon = radius * 4 / 5;
     if (player_->paused_.load()) {
       const int xx[] = {layout.closeX - icon / 3, layout.closeX - icon / 3, layout.closeX + icon / 2};
       const int yy[] = {layout.controlY - icon / 2, layout.controlY + icon / 2, layout.controlY};
-      r.polygon.render(xx, yy, 3, true, false);
+      r.polygon.render(xx, yy, 3, true, true);
     } else {
       const int bar = std::max(2, icon / 4);
-      r.rectangle.fill(layout.closeX - bar - bar / 2, layout.controlY - icon / 2, bar, icon, false);
-      r.rectangle.fill(layout.closeX + bar / 2, layout.controlY - icon / 2, bar, icon, false);
+      r.rectangle.fill(layout.closeX - bar - bar / 2, layout.controlY - icon / 2, bar, icon,
+                       static_cast<int>(GfxRenderer::FillTone::Ink));
+      r.rectangle.fill(layout.closeX + bar / 2, layout.controlY - icon / 2, bar, icon,
+                       static_cast<int>(GfxRenderer::FillTone::Ink));
     }
 
     const uint32_t duration = player_->durationMs_, position = std::min(duration, player_->playbackPositionMs_.load());
@@ -309,11 +326,13 @@ void BackgroundAudio::renderMini() {
   if (player_->paused_.load()) {
     const int xx[] = {playX - playSize / 3, playX - playSize / 3, playX + playSize / 2};
     const int yy[] = {centerY - playSize / 2, centerY + playSize / 2, centerY};
-    r.polygon.render(xx, yy, 3, true, true);
+    r.polygon.render(xx, yy, 3, true, false);
   } else {
     const int bar = std::max(2, playSize / 4);
-    r.rectangle.fill(playX - bar - bar / 2, centerY - playSize / 2, bar, playSize, true);
-    r.rectangle.fill(playX + bar / 2, centerY - playSize / 2, bar, playSize, true);
+      r.rectangle.fill(playX - bar - bar / 2, centerY - playSize / 2, bar, playSize,
+                       static_cast<int>(GfxRenderer::FillTone::Paper));
+      r.rectangle.fill(playX + bar / 2, centerY - playSize / 2, bar, playSize,
+                       static_cast<int>(GfxRenderer::FillTone::Paper));
   }
   r.bitmap.iconScaled(SkipForwardIcon, center(3) - chapterSize / 2, centerY - chapterSize / 2,
                       90, 94, chapterSize, chapterSize);
@@ -334,8 +353,6 @@ void BackgroundAudio::renderMini() {
 void BackgroundAudio::refreshMini() {
   if (!active() || view_ != View::Background) return;
   auto& r = *renderer_;
-  // EPUB keeps the prepared next page in the write framebuffer. A footer
-  // update uses the visible baseline, then restores that prepared page intact.
   std::unique_ptr<uint8_t, decltype(&std::free)> saved(allocateFrame(r.getBufferSize()), &std::free);
   if (!saved) { if (redraw_) redraw_(); return; }
   std::memcpy(saved.get(), r.getFrameBuffer(), r.getBufferSize());
@@ -408,8 +425,6 @@ bool BackgroundAudio::openOverlay(const View view) {
 void BackgroundAudio::closeOverlay(const bool redraw, const bool discardInputs) {
   if (!hasModal()) return;
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_EEGO_A4
-  // A drawer opened inside the player belongs to that view. An inherited
-  // drawer belongs to the page snapshot and stays open when we return.
   if (!player_->inheritedLightDrawer_) navigation::globalLightDrawer(*renderer_).dismiss();
 #endif
   player_->inheritedLightDrawer_ = false;
@@ -437,8 +452,16 @@ void BackgroundAudio::closeOverlay(const bool redraw, const bool discardInputs) 
     input_->ignoreCurrentTouch();
   }
   if (suspend_) suspend_(false);
-  if (redraw && lightDrawerOpen(*renderer_)) renderer_->displayBuffer();
-  else if (redraw && (!redraw_ || !redraw_())) renderer_->displayBuffer();
+  if (redraw) {
+    if (lightDrawerOpen(*renderer_)) {
+      renderer_->displayBuffer();
+    } else {
+      if (redraw_) redraw_();
+      // The callback schedules the underlying page redraw; submit it now that
+      // renderMini()/the modal overlay is no longer active.
+      renderer_->displayBuffer();
+    }
+  }
   INX_SERIAL.printf("[AUDIO][MINI] overlay-closed position_ms=%lu\n",
                     static_cast<unsigned long>(player_->playbackPositionMs_.load()));
 }

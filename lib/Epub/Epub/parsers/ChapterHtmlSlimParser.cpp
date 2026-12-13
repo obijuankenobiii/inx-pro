@@ -1912,13 +1912,6 @@ void ChapterHtmlSlimParser::beginCssBlockBox(const std::string& tagLower, const 
   int borderBottom =
       css().getBorderBottomPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
   int borderLeft = css().getBorderLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
-  // Some generated EPUB styles expose border-style/color without a usable
-  // border-width value. CSS defaults that to a visible medium border; keep
-  // the authored bubble instead of silently dropping its box.
-  if (borderTop == 0 && borderRight == 0 && borderBottom == 0 && borderLeft == 0 &&
-      css().hasBorderSpecified(tagLower, classAttr, idAttr, styleAttr)) {
-    borderTop = borderRight = borderBottom = borderLeft = 1;
-  }
   int horizontalLeft = marginLeft + borderLeft + paddingLeft;
   int horizontalRight = marginRight + borderRight + paddingRight;
   if (applyCssTextLayout && marginLeft > 0) {

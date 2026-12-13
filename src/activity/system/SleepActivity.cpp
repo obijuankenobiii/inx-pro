@@ -11,21 +11,17 @@
 #include <Epub.h>
 #include <Epub/Page.h>
 #include <Epub/Section.h>
-#include <GfxRenderer.h>
 #include <HalDisplay.h>
 #include <HalGPIO.h>
-#include <ImageRender.h>
 #include <ImageDisplayCache.h>
+#include <ImageRender.h>
 #include <PngRender.h>
 #include <SDCardManager.h>
 #include <Txt.h>
 #include <Xtc.h>
-#include <esp_system.h>
-#include <esp_task_wdt.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -51,9 +47,7 @@ bool isSupportedSleepImageFile(const std::string& filename) {
          StringUtils::checkFileExtension(filename, ".jpeg") || StringUtils::checkFileExtension(filename, ".png");
 }
 
-bool sleepTwoBitEnabled() {
-  return SETTINGS.sleepImageQuality != SystemSetting::SLEEP_IMAGE_LOW;
-}
+bool sleepTwoBitEnabled() { return SETTINGS.sleepImageQuality != SystemSetting::SLEEP_IMAGE_LOW; }
 
 #ifndef INX_GRAY_OVERLAY
 #define INX_GRAY_OVERLAY 0
@@ -91,13 +85,9 @@ bool hasSleepImageDisplayCache(GfxRenderer& renderer, const std::string& imagePa
   const int height = renderer.getScreenHeight();
   const ImageRender image = ImageRender::create(renderer, imagePath);
 
-
-
   if (options.mode == ImageRenderMode::TwoBit) {
     return image.hasCachedGrayscale(0, 0, width, height, options, options.quality);
   }
-
-
 
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = options.cropToFill;
@@ -130,8 +120,6 @@ void submitSleepBitmapBase(GfxRenderer& renderer, const bool hasTwoBit) {
 
 void runSleepImageTwoBitPasses(GfxRenderer& renderer, const std::string& imagePath,
                                const ImageRender::Options& baseOptions, const bool allowQuality = true) {
-
-
   if (!sleepTwoBitEnabled() || baseOptions.preserveTransparency) {
     return;
   }
@@ -155,12 +143,9 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
 
   renderer.syncWriteBufferFromActive();
 
-
-
-
   renderer.setRenderMode(GfxRenderer::BW);
-  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f,
-                   nullptr, true)) {
+  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
+                    true)) {
     return false;
   }
 
@@ -173,8 +158,8 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
 
   renderer.clearScreen(0x00);
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
-  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f,
-                    nullptr, true)) {
+  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
+                    true)) {
     renderer.setRenderMode(GfxRenderer::BW);
     return true;
   }
@@ -182,8 +167,8 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
 
   renderer.clearScreen(0x00);
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
-  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f,
-                    nullptr, true)) {
+  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
+                    true)) {
     renderer.setRenderMode(GfxRenderer::BW);
     return true;
   }
@@ -363,9 +348,9 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
       const std::string coverBmpPath = book.getCoverBmpPath(cropped);
       const bool sourceIsPng = StringUtils::checkFileExtension(book.getCoverItemHref(), ".png");
       coverPath = sourceIsPng && SdMan.exists(coverPngPath.c_str()) ? coverPngPath
-                 : SdMan.exists(coverJpegPath.c_str()) ? coverJpegPath
-                 : SdMan.exists(coverPngPath.c_str()) ? coverPngPath
-                                                      : coverBmpPath;
+                  : SdMan.exists(coverJpegPath.c_str())             ? coverJpegPath
+                  : SdMan.exists(coverPngPath.c_str())              ? coverPngPath
+                                                                    : coverBmpPath;
       if (sourceIsPng && !SdMan.exists(coverPngPath.c_str())) {
         SdMan.remove(coverBmpPath.c_str());
         book.generateCoverBmp(cropped);
@@ -374,9 +359,9 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
       if (!SdMan.exists(coverPath.c_str())) {
         book.generateCoverBmp(cropped);
         coverPath = sourceIsPng && SdMan.exists(coverPngPath.c_str()) ? coverPngPath
-                   : SdMan.exists(coverJpegPath.c_str()) ? coverJpegPath
-                   : SdMan.exists(coverPngPath.c_str()) ? coverPngPath
-                                                        : coverBmpPath;
+                    : SdMan.exists(coverJpegPath.c_str())             ? coverJpegPath
+                    : SdMan.exists(coverPngPath.c_str())              ? coverPngPath
+                                                                      : coverBmpPath;
       }
       if (!SdMan.exists(coverPath.c_str())) {
         coverPath.clear();
@@ -407,7 +392,7 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
   return coverPath;
 }
 
-}
+}  // namespace
 
 /**
  * @brief Initializes and renders the sleep screen when activity becomes active.
@@ -426,23 +411,17 @@ void SleepActivity::onEnter() {
     SETTINGS.sleepImageQuality = HomeTheme::sleep().sleepImageQuality;
   }
 
-  // Keep one cleanup before the sleep image. The bitmap base is staged and
-  // the driver skips a shutdown redraw after a complete HQ image.
-  const bool preclearSleepImage =
-      (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 ||
+  const bool preclearSleepImage = (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 ||
 #if defined(SIMULATOR)
-       false) &&
+                                   false) &&
 #else
-       BoardConfig::isMetalioEInk4Plus()) &&
+                                   BoardConfig::isMetalioEInk4Plus()) &&
 #endif
-      (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
-       SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
+                                  (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
+                                   SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
   if (preclearSleepImage) {
     prepareSleepImageBuffer(renderer);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    // The audio player can be the previous active frame. Clear that frame
-    // completely before drawing the sleep artwork so it cannot bleed through
-    // later half/quality passes.
     renderer.displayBuffer(HalDisplay::FULL_REFRESH);
 #else
     renderer.displayBuffer();
@@ -676,7 +655,6 @@ void SleepActivity::renderFill(const Bitmap& bitmap) const {
   constexpr bool kCoverFill = true;
   renderer.bitmap.sleepScreen(bitmap, x, y, pageWidth, pageHeight, cropX, cropY, kCoverFill, sleepImageRenderMode());
 
-
   submitSleepBitmapBase(renderer, hasTwoBit);
 
   if (hasTwoBit) {
@@ -748,7 +726,6 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
   const bool hasTwoBit = bitmap.hasGreyscale() && sleepTwoBitEnabled();
 
   renderer.bitmap.sleepScreen(bitmap, x, y, pageWidth, pageHeight, cropX, cropY, coverFill, sleepImageRenderMode());
-
 
   submitSleepBitmapBase(renderer, hasTwoBit);
 

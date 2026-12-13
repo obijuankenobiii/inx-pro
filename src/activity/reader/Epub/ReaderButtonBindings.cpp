@@ -276,7 +276,9 @@ void ReaderButtonBindings::dispatch(EpubActivity& act, const uint8_t action) {
       act.renderer.syncWriteBufferFromActive();
       act.renderer.displayBuffer(FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 ? HalDisplay::FULL_REFRESH
                                                                                      : HalDisplay::MANUAL_REFRESH);
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
       act.updateRequired = true;
+#endif
       break;
     case SystemSetting::BTN_ACTION_CHAPTER_SKIP_NEXT:
     case SystemSetting::BTN_ACTION_CHAPTER_SKIP_PREVIOUS: {

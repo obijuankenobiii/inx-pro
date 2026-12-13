@@ -55,7 +55,13 @@ constexpr int LANDING_ACTION_MARGIN = 20;
 constexpr int LANDING_BUTTON_GAP = 20;
 constexpr int LANDING_PANEL_BUTTON_GAP = 20;
 constexpr int TRANSFER_QR_VERSION = 3;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+// Metalio's 1216px panel can use a larger QR while retaining the same card
+// geometry and spacing on every other device.
+constexpr int TRANSFER_QR_PIXEL_SIZE = 8;
+#else
 constexpr int TRANSFER_QR_PIXEL_SIZE = 6;
+#endif
 constexpr int TRANSFER_QR_SIZE = TRANSFER_QR_PIXEL_SIZE * (17 + 4 * TRANSFER_QR_VERSION);
 constexpr uint32_t scanMaxMs = 120;
 
@@ -193,7 +199,10 @@ void WifiSelectionActivity::onEnter() {
   }
 
   if (state != WifiSelectionState::CONNECTING) {
-    if (!usesLandingLayout()) {
+    // With no saved credentials there is nothing useful to show in the
+    // saved-networks view. Start discovery immediately, including on the
+    // Metalio landing layout, instead of displaying “No saved WiFi networks”.
+    if (!usesLandingLayout() || networks.empty()) {
       startWifiScan();
     } else {
       render();

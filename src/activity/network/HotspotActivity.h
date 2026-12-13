@@ -44,6 +44,7 @@ class HotspotActivity final : public Activity {
                            const std::function<void()>& onGoBack)
       : Activity("Hotspot", renderer, mappedInput),
         displayTaskHandle(nullptr),
+        startupTaskHandle(nullptr),
         renderingMutex(nullptr),
         updateRequired(false),
         state(HotspotState::STARTING),
@@ -84,6 +85,9 @@ class HotspotActivity final : public Activity {
    */
   static void taskTrampoline(void* param);
 
+  /** @brief Runs hotspot startup off the UI/input task. */
+  static void startupTaskTrampoline(void* param);
+
   /**
    * @brief Background task loop for display updates
    * @details Never returns - [[noreturn]] attribute
@@ -114,6 +118,7 @@ class HotspotActivity final : public Activity {
   void drawQRCode(int x, int y, const std::string& data) const;
 
   TaskHandle_t displayTaskHandle;   /**< Handle for display update task */
+  TaskHandle_t startupTaskHandle;   /**< Handle for asynchronous AP startup */
   SemaphoreHandle_t renderingMutex; /**< Mutex for thread-safe rendering */
   bool updateRequired;              /**< Flag indicating render update needed */
   HotspotState state;               /**< Current activity state */

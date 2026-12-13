@@ -817,14 +817,16 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
   renderer.bitmap.iconScaled(SkipForwardIcon, previousX, controlY - y(21) / 2, 90, 94, x(20), y(21),
                              BitmapRender::Orientation::Rotate180);
 
-  renderer.circle.render(centerX, controlY, x(24), true);
+  renderer.circle.render(centerX, controlY, x(24), false);
   if (paused_.load()) {
     const int playX[] = {centerX - x(5), centerX - x(5), centerX + x(9)};
     const int playY[] = {controlY - y(8), controlY + y(8), controlY};
-    renderer.polygon.render(playX, playY, 3, true, false);
+    renderer.polygon.render(playX, playY, 3, true, true);
   } else {
-    renderer.rectangle.fill(centerX - x(6), controlY - y(8), x(4), y(16), false);
-    renderer.rectangle.fill(centerX + x(2), controlY - y(8), x(4), y(16), false);
+    renderer.rectangle.fill(centerX - x(6), controlY - y(8), x(4), y(16),
+                           static_cast<int>(GfxRenderer::FillTone::Ink));
+    renderer.rectangle.fill(centerX + x(2), controlY - y(8), x(4), y(16),
+                           static_cast<int>(GfxRenderer::FillTone::Ink));
   }
 
   renderer.bitmap.iconScaled(SkipForwardIcon, nextX, controlY - y(21) / 2, 90, 94, x(20), y(21));

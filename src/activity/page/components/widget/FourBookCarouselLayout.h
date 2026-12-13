@@ -32,7 +32,16 @@ inline std::array<FourBookCarouselCard, 4> fourBookCarouselLayout(int x, int y, 
   constexpr int gap = 10;
   const int sizingGap = fullHeight ? (width >= 360 ? 4 : 2) : gap;
   const int available = std::max(4, width - sizingGap * 3);
-  const auto main = carouselCoverSize(available * 5 / 13, std::min(300, height - (fullHeight ? 6 : 8)));
+  const int availableHeight = std::max(1, height - (fullHeight ? 6 : 8));
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio has substantially more vertical space in its 40% rows. The old
+  // 300px ceiling made its four-cover carousel look undersized; use the row's
+  // real height so the cover scales with the available display area.
+  const int maxCoverHeight = availableHeight;
+#else
+  const int maxCoverHeight = std::min(300, availableHeight);
+#endif
+  const auto main = carouselCoverSize(available * 5 / 13, maxCoverHeight);
 
 
   const auto side = main;
