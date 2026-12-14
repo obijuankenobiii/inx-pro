@@ -15,7 +15,7 @@
 
 class ButtonMappingActivity final : public ActivityWithSubactivity {
  public:
-  enum class Section { Main, Buttons, Gestures };
+  enum class Section { Main, Buttons, Gestures, Haptics };
 
   ButtonMappingActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::function<void()> onDone,
                         Section section = Section::Main)
@@ -31,7 +31,11 @@ class ButtonMappingActivity final : public ActivityWithSubactivity {
   static constexpr int kButtonCount = 5;
 #endif
   static constexpr int kGestureCount = 3;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr int kMainRowCount = 7;
+#else
   static constexpr int kMainRowCount = 6;
+#endif
   static constexpr int kQuickActionRow = 0;
   static constexpr int kButtonStartRow = kQuickActionRow + 1;
   static constexpr int kGestureStartRow = kButtonStartRow + kButtonCount;
@@ -41,9 +45,17 @@ class ButtonMappingActivity final : public ActivityWithSubactivity {
   static constexpr int kTapZoneRow = kGestureStartRow;
   static constexpr int kDoubleTapZoneRow = kGestureStartRow + 1;
   static constexpr int kSwipeZoneRow = kGestureStartRow + 2;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr int kMainHapticsRow = 3;
+  static constexpr int kMainDisableLightRow = 4;
+  static constexpr int kMainDisableHighlightRow = 5;
+  static constexpr int kMainDisableSwipeHighlightRow = 6;
+#else
+  static constexpr int kMainHapticsRow = -1;
   static constexpr int kMainDisableLightRow = 3;
   static constexpr int kMainDisableHighlightRow = 4;
   static constexpr int kMainDisableSwipeHighlightRow = 5;
+#endif
   static constexpr int kTapZoneSelectorRow = -2;
   static constexpr int kSwipeZoneSelectorRow = -3;
   enum class SwipeDirection : uint8_t { Up, Down, Left, Right };

@@ -68,12 +68,6 @@ void BootActivity::onEnter() {
     renderer.setDarkMode(SETTINGS.darkMode != 0);
     READER_SETTINGS.loadFromFile();
     OPDS_STORE.loadOrMigrate({"Default", SETTINGS.opdsServerUrl, SETTINGS.opdsUsername, SETTINGS.opdsPassword});
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    auto& haptic = HapticManager::getInstance();
-    if (haptic.begin()) {
-      haptic.setEnabled(SETTINGS.metalioHapticFeedback != 0);
-    }
-#endif
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
     FREEINK_DEVICE_EEGO_A4
     frontlight_preferences::Settings lightSettings;
@@ -87,6 +81,13 @@ void BootActivity::onEnter() {
     }
 #endif
   }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Haptics are independent of the SD card; initialize them even when booting
+  // without mounted storage.
+  auto& haptic = HapticManager::getInstance();
+  if (haptic.begin()) haptic.setEnabled(SETTINGS.metalioHapticFeedback != 0);
+#endif
 
   APP_STATE.loadFromFile();
   RECENT_BOOKS.loadFromFile();

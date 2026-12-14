@@ -63,6 +63,9 @@
 #include "system/ScreenComponents.h"
 #include "system/BackgroundAudio.h"
 #include "util/StringUtils.h"
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <HapticManager.h>
+#endif
 
 extern "C" {
 #include "lua.h"
@@ -74,6 +77,18 @@ namespace {
 constexpr unsigned long goHomeMs = 1000;
 constexpr unsigned long bookmarkHoldMs = 1000;
 constexpr unsigned long wordSelectionHoldMs = 300;
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+void readerHaptic(const bool enabled) {
+  if (!enabled || !SETTINGS.metalioHapticFeedback) return;
+  auto& haptic = HapticManager::getInstance();
+  // Boot normally initializes the manager, but keep reader feedback reliable if
+  // the device entered the reader before the normal boot path completed.
+  if (!haptic.present() && !haptic.begin()) return;
+  if (!haptic.enabled()) haptic.setEnabled(true);
+  haptic.pulse(45, 255);
+}
+#endif
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
 // Only a small look-ahead is needed before the first page can be displayed.
@@ -1737,6 +1752,9 @@ bool EpubActivity::handleWordTouch() {
   if (!openWordSelection(x, y)) {
     return false;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  readerHaptic(READER_SETTINGS.hapticLookupMode != 0);
+#endif
 
   return true;
 }
@@ -3131,6 +3149,9 @@ bool EpubActivity::pageTurn(bool forward) {
                       static_cast<unsigned long>(millis() - pageTurnTraceStartedAt_));
     pageTurnTracePending_ = false;
     startPageTimer();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    readerHaptic(READER_SETTINGS.hapticPageTurns != 0);
+#endif
     return true;
   }
 
@@ -3200,6 +3221,10 @@ bool EpubActivity::pageTurn(bool forward) {
     stopInitialSectionBuild();
     section.reset();
   }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  readerHaptic(needSectionReset ? READER_SETTINGS.hapticNewChapters != 0 : READER_SETTINGS.hapticPageTurns != 0);
+#endif
 
   startPageTimer();
   updateRequired = true;

@@ -54,10 +54,14 @@ constexpr uint8_t READER_SETTINGS_VERSION_11_COUNT = 78;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr uint8_t READER_SETTINGS_VERSION_12 = 12;
 constexpr uint8_t READER_SETTINGS_VERSION_12_COUNT = 79;
+constexpr uint8_t READER_SETTINGS_VERSION_14 = 14;
+constexpr uint8_t READER_SETTINGS_VERSION_14_COUNT = 83;
+constexpr uint8_t READER_SETTINGS_VERSION_13 = 13;
+constexpr uint8_t READER_SETTINGS_VERSION_13_COUNT = 80;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 13;
-constexpr uint8_t READER_SETTINGS_COUNT = 80;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_14;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_14_COUNT;
 #else
 constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_11;
 constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_11_COUNT;
@@ -199,6 +203,9 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   hashPod(hash, settings.btnAiAction);
   hashPod(hash, settings.btnSideAction);
+  hashPod(hash, settings.hapticPageTurns);
+  hashPod(hash, settings.hapticNewChapters);
+  hashPod(hash, settings.hapticLookupMode);
 #endif
   return hash;
 }
@@ -302,6 +309,9 @@ bool ReaderSetting::saveToFile() const {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   serialization::writePod(outputFile, btnAiAction);
   serialization::writePod(outputFile, btnSideAction);
+  serialization::writePod(outputFile, hapticPageTurns);
+  serialization::writePod(outputFile, hapticNewChapters);
+  serialization::writePod(outputFile, hapticLookupMode);
 #endif
   serialization::writePod(outputFile, fontWeight);
 
@@ -351,6 +361,8 @@ bool ReaderSetting::loadFromFile() {
   else if (version == READER_SETTINGS_VERSION_11) expectedSettingsCount = READER_SETTINGS_VERSION_11_COUNT;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   else if (version == READER_SETTINGS_VERSION_12) expectedSettingsCount = READER_SETTINGS_VERSION_12_COUNT;
+  else if (version == READER_SETTINGS_VERSION_13) expectedSettingsCount = READER_SETTINGS_VERSION_13_COUNT;
+  else if (version == READER_SETTINGS_VERSION_14) expectedSettingsCount = READER_SETTINGS_VERSION_14_COUNT;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // Metalio v11/v12 had the two bezel-button fields; v13 appends fontWeight.
@@ -648,10 +660,13 @@ bool ReaderSetting::loadFromFile() {
       readAndValidate(inputFile, btnSideAction, SystemSetting::READER_BUTTON_ACTION_COUNT);
       ++settingsRead;
     }
+    if (version >= READER_SETTINGS_VERSION_14 && settingsRead < fileSettingsCount) { serialization::readPod(inputFile, hapticPageTurns); ++settingsRead; }
+    if (version >= READER_SETTINGS_VERSION_14 && settingsRead < fileSettingsCount) { serialization::readPod(inputFile, hapticNewChapters); ++settingsRead; }
+    if (version >= READER_SETTINGS_VERSION_14 && settingsRead < fileSettingsCount) { serialization::readPod(inputFile, hapticLookupMode); ++settingsRead; }
 #endif
     if ((version >= READER_SETTINGS_VERSION_11 &&
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-         version >= READER_SETTINGS_FILE_VERSION
+         version >= READER_SETTINGS_VERSION_13
 #else
          true
 #endif
@@ -706,6 +721,9 @@ bool ReaderSetting::loadFromFile() {
   if (btnSideAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
     btnSideAction = SystemSetting::BTN_ACTION_NONE;
   }
+  if (hapticPageTurns > 1) hapticPageTurns = 1;
+  if (hapticNewChapters > 1) hapticNewChapters = 1;
+  if (hapticLookupMode > 1) hapticLookupMode = 1;
 #endif
   if (doubleTapAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
     doubleTapAction = SystemSetting::BTN_ACTION_NONE;
