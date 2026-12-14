@@ -457,6 +457,8 @@ class SystemSetting {
 #endif
   /** Metalio Plus button vibration feedback; enabled by default. */
   uint8_t metalioHapticFeedback = 1;
+  /** Use a conservative SD write clock for cards that stall at high speed. */
+  uint8_t slowSdCard = 0;
 
 
 

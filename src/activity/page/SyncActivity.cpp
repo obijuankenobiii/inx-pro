@@ -73,9 +73,9 @@ void renderTab(const GfxRenderer& renderer, const int index, const char* label, 
   const int textX = x + padding;
   if (selected) {
     renderer.text.render(font, textX, textY, shown.c_str(), true, EpdFontFamily::REGULAR);
-    const int highlightInset = UiLayout::PAGE_INSET;
-    renderer.rectangle.fill(x + highlightInset, kTabY + kTabHeight - 3,
-                            std::max(1, width - 2 * highlightInset), 2, true);
+    const int highlightWidth = std::max(1, textWidth);
+    const int highlightX = textX;
+    renderer.rectangle.fill(highlightX, kTabY + kTabHeight - 3, highlightWidth, 2, true);
   } else {
     renderer.text.renderGray(font, textX, textY, shown.c_str(), true, EpdFontFamily::REGULAR);
   }

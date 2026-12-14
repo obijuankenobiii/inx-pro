@@ -2584,9 +2584,9 @@ bool EpubActivity::composePreparedForwardPage() {
       readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
   const bool smartRefreshAfterQualityImage = lastPageHadHighQualityImage;
   const bool smartRefreshAfterLargeImage = lastPageHadImages && lastPageHadLargeImage;
+  const bool periodicHalfRefreshDue = refreshFrequency > 0 && pagesUntilFullRefresh <= 1;
   const bool forceHalfRefresh = smartRefreshAfterQualityImage ||
-                                (smartImageRefreshEnabled && smartRefreshAfterLargeImage) ||
-                                (refreshFrequency > 0 && pagesUntilFullRefresh <= 1);
+                                (smartImageRefreshEnabled && smartRefreshAfterLargeImage) || periodicHalfRefreshDue;
 
   preparedPage_.ready = true;
   preparedPage_.spineIndex = currentSpineIndex;

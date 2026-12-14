@@ -36,12 +36,8 @@ class ThumbnailList final {
 
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // The E-Ink4 Plus is a much wider panel than the original library targets.
-  // Let the larger panel calculate its row count while giving every item
-  // 30pt of vertical breathing room around its thumbnail.
   static constexpr int metalioTopInset = 0;
   static constexpr int metalioBottomInset = 30;
-  // Add 20pt of cover height while retaining the existing cover aspect ratio.
   static constexpr int thumbnailHeight = 172;
   static constexpr int thumbnailWidth = 125;
   static constexpr int metalioItemVerticalPadding = 30;
@@ -80,7 +76,7 @@ class ThumbnailList final {
   int itemAt(int x, int y) const;
   static std::string titleFor(const LibraryIndex::Book& book);
   std::string thumbnailPathFor(const LibraryIndex::Book& book) const;
-  bool renderThumbnail(const LibraryIndex::Book& book, int x, int y, bool favorite) const;
+  bool renderThumbnail(const LibraryIndex::Book& book, int x, int y, int height, bool favorite) const;
 };
 
 }

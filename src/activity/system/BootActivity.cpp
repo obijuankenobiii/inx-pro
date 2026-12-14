@@ -55,6 +55,13 @@ void BootActivity::onEnter() {
 
   if (sdCardAvailable) {
     SETTINGS.loadFromFile();
+    SdMan.setSlowWriteMode(SETTINGS.slowSdCard != 0);
+#if FREEINK_SD_SDMMC
+    // SDMMC chooses its host clock during mount, so remount once after the
+    // persisted setting is loaded to apply the selected speed.
+    SdMan.shutdown();
+    sdCardAvailable = SdMan.begin();
+#endif
     LanguageManager::initialize();
     renderer.setDarkMode(SETTINGS.darkMode != 0);
     READER_SETTINGS.loadFromFile();

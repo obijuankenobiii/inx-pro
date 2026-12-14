@@ -46,9 +46,9 @@ void readAndValidate(FsFile& file, uint8_t& member, const uint8_t maxValue) {
 namespace {
 constexpr uint8_t SETTINGS_FILE_VERSION = 1;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t SETTINGS_COUNT = 51;
+constexpr uint8_t SETTINGS_COUNT = 52;
 #else
-constexpr uint8_t SETTINGS_COUNT = 50;
+constexpr uint8_t SETTINGS_COUNT = 51;
 #endif
 constexpr uint8_t RESERVED_THUMBNAIL_TITLE_SETTING = 0;
 constexpr uint8_t RESERVED_SLEEP_COVER_FILTER_SETTING = 0;
@@ -238,6 +238,7 @@ uint32_t settingsHash(const SystemSetting& settings) {
   hashPod(hash, settings.piccoToggleMode);
   hashPod(hash, settings.hideMenuClock);
   hashPod(hash, settings.disableStatistics);
+  hashPod(hash, settings.slowSdCard);
   hashPod(hash, settings.systemFontFamily);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   hashPod(hash, settings.metalioAiButtonAction);
@@ -383,8 +384,13 @@ bool SystemSetting::saveToFile() const {
 #endif
   serialization::writePod(outputFile, x4proHomeDoubleTap);
   serialization::writePod(outputFile, metalioHapticFeedback);
+  serialization::writePod(outputFile, slowSdCard);
 
   outputFile.close();
+
+  // Apply SPI-card speed changes immediately; SDMMC applies the same choice
+  // on its next mount (the boot path remounts after loading this setting).
+  SdMan.setSlowWriteMode(slowSdCard != 0);
 
   INX_SERIAL.printf("[%lu] [CPS] Settings saved to file (version %u)\n", millis(), SETTINGS_FILE_VERSION);
   return true;
@@ -670,6 +676,11 @@ bool SystemSetting::loadFromFile() {
     if (settingsRead < fileSettingsCount) {
       serialization::readPod(inputFile, metalioHapticFeedback);
       if (metalioHapticFeedback > 1) metalioHapticFeedback = 1;
+      ++settingsRead;
+    }
+    if (settingsRead < fileSettingsCount) {
+      serialization::readPod(inputFile, slowSdCard);
+      if (slowSdCard > 1) slowSdCard = 0;
       ++settingsRead;
     }
   } while (false);

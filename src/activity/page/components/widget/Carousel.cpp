@@ -481,17 +481,37 @@ void Carousel::render(const int index, const int x, const int y, const int width
   const auto& books = RECENT_BOOKS.getBooks();
   const size_t count = visibleBookCount(books, hideFirst);
   if (count == 0) {
-    // Keep the same preview geometry used by the theme editor, but make the
-    // empty state actionable so the carousel is not a dead placeholder.
-    preview(x, y, width, height, background, style, showLabel, labelColor, shadowStyle, false, fullHeight,
-            fourBooks, center50Preview);
-    const int plusSize = std::max(24, std::min(width, content.height) / 7);
-    const int plusX = x + (width - plusSize) / 2;
-    const int plusY = content.y + (content.height - plusSize) / 2;
+    // Empty recent keeps one centered cover placeholder as the add target.
+    int coverX = x;
+    int coverY = content.y;
+    int coverWidth = width;
+    int coverHeight = content.height;
+    if (center50Preview) {
+      const LargeCenterCarouselBounds layout = largeCenterBounds(x, content.y, width, content.height, fullHeight);
+      coverX = layout.centerX;
+      coverY = layout.centerY;
+      coverWidth = layout.centerWidth;
+      coverHeight = layout.centerHeight;
+    } else {
+      const CarouselBounds layout = bounds(x, content.y, width, content.height, fullHeight, true);
+      coverX = layout.centerX;
+      coverY = layout.centerY;
+      coverWidth = layout.centerWidth;
+      coverHeight = layout.centerHeight;
+    }
+    renderShadow(renderer_, coverX + 6, coverY + 6, coverWidth, coverHeight, shadowStyle);
+    renderer_.rectangle.fill(coverX, coverY, coverWidth, coverHeight, false, SETTINGS.bitmapRoundedCorners != 0,
+                             SETTINGS.bitmapRoundedCorners == 2);
+    renderer_.rectangle.render(coverX, coverY, coverWidth, coverHeight, true,
+                               SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
+    const int plusSize = std::max(24, std::min(coverWidth, coverHeight) / 5);
+    const int plusX = coverX + (coverWidth - plusSize) / 2;
+    const int plusY = coverY + (coverHeight - plusSize) / 2;
     const int plusMidX = plusX + plusSize / 2;
     const int plusMidY = plusY + plusSize / 2;
-    renderer_.line.render(plusMidX - plusSize / 2, plusMidY, plusMidX + plusSize / 2, plusMidY, true);
-    renderer_.line.render(plusMidX, plusMidY - plusSize / 2, plusMidX, plusMidY + plusSize / 2, true);
+    constexpr int plusThickness = 2;
+    renderer_.rectangle.fill(plusMidX - plusSize / 2, plusMidY - plusThickness / 2, plusSize, plusThickness, true);
+    renderer_.rectangle.fill(plusMidX - plusThickness / 2, plusMidY - plusSize / 2, plusThickness, plusSize, true);
     return;
   }
 

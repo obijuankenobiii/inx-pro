@@ -314,13 +314,13 @@ std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) cons
   return resolved;
 }
 
-bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x, const int y,
+bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x, const int y, const int height,
                                     const bool favorite) const {
   const std::string path = thumbnailPathFor(book);
   const int imageX = x + 2;
   const int imageY = y + 2;
   const int imageWidth = thumbnailWidth - 4;
-  const int imageHeight = thumbnailHeight - 4;
+  const int imageHeight = std::max(1, height - 4);
   ImageRender::Options options;
   options.cropToFill = true;
   options.asyncDisplayCache = true;
@@ -381,9 +381,9 @@ bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
     const bool subtle = roundedOutside == BitmapRender::RoundedOutside::SubtlePaperOutside ||
                         roundedOutside == BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside;
     if (!rounded) {
-      renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true);
+      renderer.rectangle.render(x, y, thumbnailWidth, height, true);
     } else {
-      renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true, subtle);
+      renderer.rectangle.render(x, y, thumbnailWidth, height, true, true, subtle);
     }
     drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
     return false;
@@ -393,16 +393,16 @@ bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
   const bool rounded = roundedOutside != BitmapRender::RoundedOutside::None;
   const bool subtle = roundedOutside == BitmapRender::RoundedOutside::SubtlePaperOutside ||
                       roundedOutside == BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside;
-  renderer.rectangle.fill(x, y, thumbnailWidth, thumbnailHeight, false, rounded);
+  renderer.rectangle.fill(x, y, thumbnailWidth, height, false, rounded);
   if (!rounded) {
-    renderer.rectangle.dotted(x, y, thumbnailWidth, thumbnailHeight, true);
+    renderer.rectangle.dotted(x, y, thumbnailWidth, height, true);
   } else {
-    renderer.rectangle.render(x, y, thumbnailWidth, thumbnailHeight, true, true, subtle);
+    renderer.rectangle.render(x, y, thumbnailWidth, height, true, true, subtle);
   }
   if (book.type == LibraryIndex::Book::Type::BOOK && isAudio(LibraryIndex::toStdString(book.path))) {
     constexpr int audioIconSize = 40;
     renderer.bitmap.iconScaled(AudioFile, x + (thumbnailWidth - audioIconSize) / 2,
-                               y + (thumbnailHeight - audioIconSize) / 2, 40, 40,
+                               y + (height - audioIconSize) / 2, 40, 40,
                                audioIconSize, audioIconSize);
   }
   drawFavoriteBadge(renderer, imageX, imageY, imageWidth, imageHeight, favorite);
@@ -426,10 +426,11 @@ bool ThumbnailList::render() const {
   for (int index = start; index < end; ++index) {
     const int row = index - start;
     const int rowY = top() + row * currentRowHeight;
+    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90) / 100);
     const LibraryIndex::Book& book = items[static_cast<size_t>(index)];
     const bool favorite = isFavorite && isFavorite(book);
-    needsDecode = renderThumbnail(book, sideMargin, rowY + (currentRowHeight - thumbnailHeight) / 2, favorite) ||
-                  needsDecode;
+    needsDecode = renderThumbnail(book, sideMargin, rowY + (currentRowHeight - currentThumbnailHeight) / 2,
+                                  currentThumbnailHeight, favorite) || needsDecode;
 
     const std::string title = renderer.text.truncate(titleFont, titleFor(book).c_str(), textWidth,
                                                      EpdFontFamily::REGULAR);

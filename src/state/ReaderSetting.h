@@ -59,7 +59,11 @@ class ReaderSetting {
   uint8_t orientation = 0;
 
   uint8_t fontFamily = SystemSetting::LIBRON;
-  uint8_t fontSize = SystemSetting::SMALL;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t fontSize = SystemSetting::EXTRA_LARGE;
+#else
+  uint8_t fontSize = SystemSetting::LARGE;
+#endif
   uint8_t fontWeight = 10; // tenths: 10=1.0 through 30=3.0
   uint8_t lineHeight = 100;
   uint8_t textSpace = 100;
