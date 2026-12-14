@@ -1185,6 +1185,13 @@ void Mp3ReaderActivity::adjustVolume(const int delta) {
   }
 }
 
+void Mp3ReaderActivity::setVolumeFromDrawer(const uint8_t percent) {
+  volumePercent_ = std::min<uint8_t>(100, percent);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  speaker_.setVolume(volumePercent_);
+#endif
+}
+
 void Mp3ReaderActivity::togglePlayback() {
   const bool paused = !paused_.load();
   paused_.store(paused);

@@ -65,7 +65,8 @@ void renderTab(const GfxRenderer& renderer, const int index, const char* label, 
   const int padding = SettingsListLayout::kListTextInset;
   // Keep the standard settings truncation, but reserve only one inset so the
   // short tab labels have the same usable width as the settings tabs.
-  const std::string shown = renderer.text.truncate(font, label ? label : "",
+  const char* translatedLabel = LanguageManager::translateText(label ? label : "");
+  const std::string shown = renderer.text.truncate(font, translatedLabel ? translatedLabel : "",
                                                    std::max(1, width - padding));
   const int textWidth = renderer.text.getWidth(font, shown.c_str(), EpdFontFamily::REGULAR);
   const int textY = kTabY + (kTabHeight - renderer.text.getLineHeight(font)) / 2;

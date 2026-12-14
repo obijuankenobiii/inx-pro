@@ -122,6 +122,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool deferredCoverRunning_ = false;
   bool firstPagePresented_ = false;
   bool postOpenStatePending_ = false;
+  bool deferredGlyphPrewarmPending_ = false;
   std::unique_ptr<BookProgress> bookProgress = nullptr;
   std::unique_ptr<StatusBar> statusBar = nullptr;
   int currentSpineIndex = 0;
@@ -214,6 +215,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   void pauseNextChapterPrefetchForPageTurn();
   void serviceDeferredCoverGeneration();
   void servicePostOpenState();
+  void serviceDeferredGlyphPrewarm();
   void stopDeferredCoverGeneration();
   void generateDeferredCoverAsset();
 

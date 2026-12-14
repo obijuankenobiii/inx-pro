@@ -4,7 +4,6 @@
 #include <ArduinoJson.h>
 #include <BitmapRender.h>
 #include <GfxRenderer.h>
-#include <BoardConfig.h>
 #include <SDCardManager.h>
 #include <Epub/BookMetadataCache.h>
 #include <esp_heap_caps.h>
@@ -62,15 +61,6 @@ extern void openBookDetails(const std::string& bookPath, const std::string& cach
 namespace {
 std::map<std::string, int> gLibraryPage;
 
-// Metalio keeps destination-sized image caches, so deferring their decode
-// causes a second full-panel refresh after navigation for no useful gain.
-constexpr bool kMetalioImmediateImageDecode =
-#if FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
-    true;
-#else
-    false;
-#endif
-
 constexpr int kFilterCategoryCount = 5;
 constexpr int kFilterMenuRowCount = kFilterCategoryCount + 1;
 constexpr int kRefreshIconSize = UiLayout::ICON_SIZE;
@@ -99,6 +89,14 @@ constexpr int kControlRadioInnerRadius = 7;
 constexpr int kControlRadioSelectedRadius = 4;
 #endif
 bool gLibraryInitialLoadPending = true;
+
+ButtonBounds buildLibraryButtonBounds(const GfxRenderer& renderer) {
+  const int font = systemFontId();
+  const int width = std::min(renderer.getScreenWidth() - UiLayout::PAGE_INSET * 2,
+                             Button::width(renderer, "Build Library", font));
+  return {(renderer.getScreenWidth() - width) / 2, (renderer.getScreenHeight() - Button::height) / 2, width,
+          Button::height};
+}
 
 int controlTabFontId() {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -516,9 +514,9 @@ void Library::onEnter() {
   filterOpen = false;
   controlModalOpen = false;
   controlTab = ControlTab::View;
-  listThumbDeferImageDecode_ = view == View::ListThumb && !kMetalioImmediateImageDecode;
+  listThumbDeferImageDecode_ = view == View::ListThumb;
   listThumbWarmupPending_ = false;
-  thumbDeferImageDecode_ = (view == View::Thumb || view == View::Thumb3x2) && !kMetalioImmediateImageDecode;
+  thumbDeferImageDecode_ = view == View::Thumb || view == View::Thumb3x2;
   thumbWarmupPending_ = false;
   popupBook = -1;
   folderDeleteConfirm = false;
@@ -1039,6 +1037,26 @@ void Library::loop() {
     return;
   }
 
+  // The unindexed library has an explicit action instead of a dead-end
+  // message. Keep this restricted to the main library view; filters and
+  // plugin/metadata pages have their own empty-state explanations.
+  if (items.empty() && !LibraryIndex::hasIndex() && stateFilter == StateFilter::None) {
+    float tapNx = 0.0f;
+    float tapNy = 0.0f;
+    if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
+      const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
+      const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
+      const ButtonBounds button = buildLibraryButtonBounds(renderer);
+      if (tapX >= button.x && tapX < button.x + button.width && tapY >= button.y &&
+          tapY < button.y + button.height) {
+        refreshing = true;
+        LibraryIndexRefresh::start(renderer, this, "Updating...");
+        updateRequired = true;
+        return;
+      }
+    }
+  }
+
 
 
   if ((listThumbWarmupPending_ || thumbWarmupPending_) && !mappedInput.wasTouchActivity()) {
@@ -1070,14 +1088,14 @@ void Library::loop() {
     if (view == View::ListThumb) {
 
 
-      listThumbDeferImageDecode_ = !kMetalioImmediateImageDecode;
+      listThumbDeferImageDecode_ = true;
       listThumbWarmupPending_ = false;
     }
     if (view == View::Thumb || view == View::Thumb3x2) {
 
 
 
-      thumbDeferImageDecode_ = !kMetalioImmediateImageDecode;
+      thumbDeferImageDecode_ = true;
       thumbWarmupPending_ = false;
       thumbTimingPassesRemaining_ = 2;
     }
@@ -1107,7 +1125,10 @@ void Library::content() {
     return;
   }
   if (items.empty()) {
-    const char* message = stateFilter == StateFilter::Plugin
+    const bool needsBuild = stateFilter == StateFilter::None && !LibraryIndex::hasIndex();
+    const char* message = needsBuild
+                              ? "Build Library"
+                              : stateFilter == StateFilter::Plugin
                               ? "No items in this plugin view"
                               : (stateFilter == StateFilter::Metadata && !metadataIndexAvailable_
                                      ? "Generate Metadata in Settings first"
@@ -1115,7 +1136,14 @@ void Library::content() {
                                                                             : (LibraryIndex::hasIndex()
                                                                                    ? "No books in this folder"
                                                                                    : "Build the library index first")));
-    renderer.text.centered(systemFontId(), renderer.getScreenHeight() / 2, message);
+    const int font = systemFontId();
+    if (needsBuild) {
+      Button::render(renderer, buildLibraryButtonBounds(renderer), "Build Library", false, font);
+    } else {
+      const char* translated = LanguageManager::translateText(message);
+      const int messageY = renderer.getScreenHeight() / 2 - renderer.text.getLineHeight(font) / 2;
+      renderer.text.centered(font, messageY, translated ? translated : message);
+    }
     return;
   }
   const auto renderThumb = [this](const char* mode) {
@@ -2190,11 +2218,11 @@ void Library::resetViews() {
   listThumb.reset();
   thumb.reset();
   if (view == View::ListThumb) {
-    listThumbDeferImageDecode_ = !kMetalioImmediateImageDecode;
+    listThumbDeferImageDecode_ = true;
     listThumbWarmupPending_ = false;
   }
   if (view == View::Thumb || view == View::Thumb3x2) {
-    thumbDeferImageDecode_ = !kMetalioImmediateImageDecode;
+    thumbDeferImageDecode_ = true;
     thumbWarmupPending_ = false;
     thumbTimingPassesRemaining_ = 2;
   }

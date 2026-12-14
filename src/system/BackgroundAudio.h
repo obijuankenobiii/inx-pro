@@ -32,9 +32,13 @@ class BackgroundAudio {
   bool isSoftLocked() const;
   bool keepsAwake() const;
   bool hasModal() const;
+  uint8_t volumePercent() const;
+  void setVolumePercent(uint8_t percent);
 
  private:
-  BackgroundAudio() = default;
+  BackgroundAudio();
+  void loadVolumePreference();
+  void saveVolumePreference() const;
   enum class View { None, Player, Background, PlayerOverlay, TocOverlay, LockOverlay, VolumeOverlay };
   View view_ = View::None;
   GfxRenderer* renderer_ = nullptr;
@@ -55,6 +59,7 @@ class BackgroundAudio {
   bool miniTouch_ = false;
   bool miniPaused_ = false;
   bool volumeUp_ = false, volumeDown_ = false;
+  uint8_t volumePercent_ = 80;
   uint32_t lastMiniRenderMs_ = 0;
   int miniHeight() const;
   void updateViewport();

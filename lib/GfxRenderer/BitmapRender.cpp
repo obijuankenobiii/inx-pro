@@ -14,13 +14,14 @@
 #include "GfxRenderer.h"
 
 namespace {
-/** Corner radius for rounded fillRect/drawRect: subtle, not pill-shaped (was min/4). */
+/** Corner radius shared with RectangleRender so bitmap masks and card borders
+ * have identical geometry at every corner. */
 int roundedRectCornerRadius(const int width, const int height) {
   const int m = std::min(width, height);
   if (m < 5) {
     return 1;
   }
-  int r = m / 10;
+  int r = m / 14;
   if (r < 2) {
     r = 2;
   }

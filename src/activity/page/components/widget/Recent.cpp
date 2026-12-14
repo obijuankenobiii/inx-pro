@@ -67,9 +67,12 @@ void thumbnailDimensions(const int width, const int height, int& thumbnailWidth,
 }
 
 void renderThumbnail(GfxRenderer& renderer, const RecentBook& book, const int x, const int y, const int width,
-                     const int height, const HomeTheme::CarouselShadowStyle shadowStyle) {
+                     const int height, const HomeTheme::CarouselShadowStyle shadowStyle,
+                     const bool ditherCorners) {
   BaseCarousel::renderShadow(renderer, x + 6, y + 6, width, height, shadowStyle);
-  renderer.rectangle.fill(x, y, width, height, false);
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
+  renderer.rectangle.fill(x, y, width, height, false, rounded, subtleRounded);
   const std::string path = thumbnailPath(book);
   if (!path.empty()) {
     ImageRender::Options options;
@@ -80,11 +83,20 @@ void renderThumbnail(GfxRenderer& renderer, const RecentBook& book, const int x,
     if (SETTINGS.bitmapRoundedCorners == 0) {
       options.roundedOutside = BitmapRender::RoundedOutside::None;
     } else if (SETTINGS.bitmapRoundedCorners == 2) {
-      options.roundedOutside = BitmapRender::RoundedOutside::SubtlePaperOutside;
+      options.roundedOutside = ditherCorners ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
+                                             : BitmapRender::RoundedOutside::SubtlePaperOutside;
     } else {
-      options.roundedOutside = BitmapRender::RoundedOutside::PaperOutside;
+      options.roundedOutside = ditherCorners ? BitmapRender::RoundedOutside::SparseInkAlignedOutside
+                                             : BitmapRender::RoundedOutside::PaperOutside;
     }
-    if (ImageRender::create(renderer, path).render(x, y, width, height, options)) return;
+    if (ImageRender::create(renderer, path).render(x, y, width, height, options)) {
+      if (ditherCorners && rounded) {
+        renderer.bitmap.maskRoundedOutside(x, y, width, height,
+            subtleRounded ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
+                          : BitmapRender::RoundedOutside::SparseInkAlignedOutside);
+      }
+      return;
+    }
   }
   renderer.rectangle.render(x, y, width, height, true, SETTINGS.bitmapRoundedCorners != 0,
                            SETTINGS.bitmapRoundedCorners == 2);
@@ -119,9 +131,16 @@ void Recent::render(const int x, const int y, const int width, const int height,
   const bool rightAligned = style == HomeTheme::CarouselStyle::Right;
   const int thumbnailX = rightAligned ? x + width - innerPadding - thumbnailWidth : x + innerPadding;
   const int thumbnailY = content.y + (content.height - thumbnailHeight) / 2;
-  renderThumbnail(renderer_, book, thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight, shadowStyle);
+  renderThumbnail(renderer_, book, thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight, shadowStyle, background);
   renderer_.rectangle.render(thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight, true,
                              SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
+  if (background && SETTINGS.bitmapRoundedCorners != 0) {
+    renderer_.bitmap.maskRoundedOutside(
+        thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight,
+        SETTINGS.bitmapRoundedCorners == 2
+            ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
+            : BitmapRender::RoundedOutside::SparseInkAlignedOutside);
+  }
 
   const int contentX = rightAligned ? x + innerPadding : thumbnailX + thumbnailWidth + 18;
   const int contentWidth = std::max(1, rightAligned ? thumbnailX - contentX - 18 : x + width - contentX - innerPadding);

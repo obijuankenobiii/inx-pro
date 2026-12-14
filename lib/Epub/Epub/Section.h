@@ -38,6 +38,7 @@ class Section {
   uint32_t lutOffset = 0;
   std::vector<uint32_t> pageOffsets;
   std::unique_ptr<ChapterHtmlSlimParser> progressiveParser_;
+  std::unique_ptr<Epub::ItemStream> progressiveItemStream_;
   using ProgressiveXmlBuffer = std::vector<uint8_t, EpubPsramAllocator<uint8_t>>;
   std::unique_ptr<ProgressiveXmlBuffer> progressiveXml_;
   std::string progressiveSourcePath_;

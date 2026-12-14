@@ -235,9 +235,10 @@ bool Epub::extractCoverJpegToPathAndPsram(const std::string& itemHref, const std
   return ok;
 }
 
-void Epub::loadPersistedImageMetadata() {
+void Epub::loadPersistedImageMetadata() const {
   imageMetadata_.clear();
   imageMetadataDirty_ = false;
+  imageMetadataLoaded_ = true;
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
     return;
   }
@@ -1092,12 +1093,15 @@ bool Epub::load(const bool buildIfMissing) {
   clearCoverJpegPsram();
   imageMetadata_.clear();
   imageMetadataDirty_ = false;
+  imageMetadataLoaded_ = false;
   parsedCssParser_.reset();
   parsedCssLoaded_ = false;
   bookMetadataCache.reset(new BookMetadataCache(cachePath));
 
   if (bookMetadataCache->load()) {
-    loadPersistedImageMetadata();
+    // Image dimensions are loaded lazily on first image layout. Reading the
+    // whole sidecar here needlessly delays the first text page of image-free
+    // EPUBs.
     return true;
   }
 
@@ -1183,7 +1187,8 @@ bool Epub::load(const bool buildIfMissing) {
   bookMetadataCache.reset(new BookMetadataCache(cachePath));
   const bool loaded = bookMetadataCache->load();
   if (loaded) {
-    loadPersistedImageMetadata();
+    // Keep first-page open independent of the optional image metadata sidecar.
+    imageMetadataLoaded_ = false;
   }
   if (!loaded) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: rebuilt metadata cache could not be reopened cache=%s book=%s\n",
@@ -1207,6 +1212,7 @@ bool Epub::clearCache() {
   clearCoverJpegPsram();
   imageMetadata_.clear();
   imageMetadataDirty_ = false;
+  imageMetadataLoaded_ = false;
   if (bookMetadataCache) {
     bookMetadataCache.reset();
   }
@@ -1350,6 +1356,7 @@ bool Epub::probeImageDimensions(const std::string& itemHref, int* width, int* he
 }
 
 bool Epub::getImageMetadata(const std::string& path, int* width, int* height, const uint8_t format) const {
+  if (!imageMetadataLoaded_) loadPersistedImageMetadata();
   for (const ImageMetadata& item : imageMetadata_) {
     if (item.path.compare(path.c_str()) == 0 && item.format == format) {
       if (width) *width = item.width;
@@ -1362,6 +1369,7 @@ bool Epub::getImageMetadata(const std::string& path, int* width, int* height, co
 
 void Epub::setImageMetadata(const std::string& path, const int width, const int height, const uint8_t format,
                             const bool valid) const {
+  if (!imageMetadataLoaded_) loadPersistedImageMetadata();
   for (ImageMetadata& item : imageMetadata_) {
     if (item.path.compare(path.c_str()) == 0 && item.format == format) {
       item.width = width;
@@ -1379,6 +1387,7 @@ void Epub::setImageMetadata(const std::string& path, const int width, const int 
 }
 
 void Epub::invalidateImageMetadata(const std::string& path) const {
+  if (!imageMetadataLoaded_) loadPersistedImageMetadata();
   for (auto it = imageMetadata_.begin(); it != imageMetadata_.end();) {
     if (it->path.compare(path.c_str()) == 0) {
       it = imageMetadata_.erase(it);

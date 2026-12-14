@@ -44,6 +44,8 @@ class Mp3ReaderActivity final : public Activity {
   bool handlesReaderPowerButton() const override { return true; }
   bool ownsPowerButton() const override { return true; }
   bool isSoftLocked() const override { return softLock_.locked(); }
+  uint8_t volumePercent() const { return volumePercent_; }
+  void setVolumeFromDrawer(uint8_t percent);
 
  private:
   static void playbackTaskEntry(void* context);

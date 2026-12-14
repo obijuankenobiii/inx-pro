@@ -75,6 +75,9 @@ constexpr unsigned long bookmarkHoldMs = 1000;
 constexpr unsigned long wordSelectionHoldMs = 300;
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
+// Only a small look-ahead is needed before the first page can be displayed.
+// The rest of the chapter continues through the existing background builder;
+// parsing hundreds of pages here made uncached EPUB opens feel stalled.
 constexpr int kInitialProgressivePages = 400;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
@@ -1107,8 +1110,17 @@ void EpubActivity::servicePostOpenState() {
   postOpenStatePending_ = false;
   const unsigned long start = millis();
   updateExternalState();
+  if (section && section->pageCount > 0) {
+    saveProgress(currentSpineIndex, section->currentPage, section->pageCount, false);
+  }
   BOOK_STATE.setReading(epub->getPath(), true, epub->getTitle());
   INX_SERIAL.printf("[%lu] [OPEN-TIME] post-open state persisted elapsed=%lu ms\n", millis(), millis() - start);
+}
+
+void EpubActivity::serviceDeferredGlyphPrewarm() {
+  if (!deferredGlyphPrewarmPending_ || !firstPagePresented_ || !epub || !section) return;
+  deferredGlyphPrewarmPending_ = false;
+  FontManager::prewarmReaderGlyphs(bookSettings.getReaderFontId(), renderer);
 }
 
 /**
@@ -1215,6 +1227,7 @@ void EpubActivity::onEnter() {
   deferredCoverRunning_ = false;
   firstPagePresented_ = false;
   postOpenStatePending_ = false;
+  deferredGlyphPrewarmPending_ = true;
   readerSuggestionAvailable_ = false;
   readerSuggestionPath_.clear();
   readerSuggestionTitle_.clear();
@@ -2387,9 +2400,13 @@ void EpubActivity::loop() {
   if (updateRequired) {
     updateRequired = false;
     renderScreen();
-    servicePostOpenState();
     return;
   }
+
+  // Do bookkeeping and glyph warming only after the first page has already
+  // been submitted. They must never extend the initial open critical path.
+  servicePostOpenState();
+  serviceDeferredGlyphPrewarm();
 
   // Background chapter/cover work must never run ahead of input dispatch.
   // EEGO refreshes are already long enough that doing SD/parser work first
@@ -3086,15 +3103,31 @@ bool EpubActivity::pageTurn(bool forward) {
 
   if (forward) {
     if (section->progressiveActive() && section->currentPage >= section->pageCount - 1) {
-      const uint16_t pagesBefore = section->pageCount;
-      section->pumpProgressive(1);
-      if (section->pageCount > pagesBefore && section->currentPage < section->pageCount - 1) {
+      // The background parser may be between page records when the user
+      // reaches the current frontier. A single pump can leave pageCount
+      // unchanged; rendering then tries to load a page that does not exist
+      // and briefly shows the chapter-loading UI. Pump until the next page
+      // is actually published, without resetting the section.
+      const unsigned long waitStart = millis();
+      constexpr unsigned long kProgressivePageWaitMs = 350;
+      while (section->progressiveActive() && section->currentPage >= section->pageCount - 1 &&
+             millis() - waitStart < kProgressivePageWaitMs) {
+        const uint16_t pagesBefore = section->pageCount;
+        section->pumpProgressive(4);
+        if (section->pageCount > pagesBefore) break;
+        yield();
+      }
+      if (section->currentPage < section->pageCount - 1) {
         section->currentPage++;
       } else {
-        INX_SERIAL.printf("[%lu] [PAGE-TIMING] id=%lu waiting for progressive chapter pages=%u\n", millis(),
-                          static_cast<unsigned long>(pageTurnTraceId_), static_cast<unsigned>(section->pageCount));
-        updateRequired = true;
-        return false;
+        INX_SERIAL.printf("[%lu] [PAGE-TIMING] id=%lu progressive frontier pending pages=%u wait=%lu ms\n", millis(),
+                          static_cast<unsigned long>(pageTurnTraceId_), static_cast<unsigned>(section->pageCount),
+                          static_cast<unsigned long>(millis() - waitStart));
+        // Keep the current page on screen. Do not schedule a render against
+        // an unavailable page, which is what caused the loading flash.
+        pageTurnTracePending_ = false;
+        startPageTimer();
+        return true;
       }
     } else if (section->currentPage < section->pageCount - 1) {
       section->currentPage++;
@@ -3271,7 +3304,9 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
   if (settingsDrawerVisible && settingsDrawer) settingsDrawer->render();
   if (navigation_) navigation_->render();
 
-  saveProgress(currentSpineIndex, section->currentPage, section->pageCount, false);
+  if (firstPagePresented_) {
+    saveProgress(currentSpineIndex, section->currentPage, section->pageCount, false);
+  }
   if (sectionWasMissing) {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] first page section=%lu page=%lu render=%lu total=%lu ms\n", millis(),
                       sectionLoadMs, pageLoadMs, renderMs, millis() - firstPageStart);
@@ -3613,9 +3648,6 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
     }
   }
 
-#if !FREEINK_DEVICE_EEGO_A4
-  FontManager::prewarmReaderGlyphs(fontId, renderer);
-#endif
 }
 
 /**

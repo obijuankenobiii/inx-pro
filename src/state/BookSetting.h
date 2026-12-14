@@ -553,6 +553,7 @@ struct BookSettings {
     std::strncpy(languageCode, global.defaultLanguageCode, sizeof(languageCode) - 1);
     languageCode[sizeof(languageCode) - 1] = '\0';
     fontSize = global.fontSize;
+    fontWeight = global.fontWeight;
     lineHeight = global.lineHeight;
     textSpace = global.textSpace;
     extraParagraphSpacing = global.extraParagraphSpacing;
@@ -615,6 +616,7 @@ struct BookSettings {
     std::strncpy(global.defaultLanguageCode, languageCode, sizeof(global.defaultLanguageCode) - 1);
     global.defaultLanguageCode[sizeof(global.defaultLanguageCode) - 1] = '\0';
     global.fontSize = fontSize;
+    global.fontWeight = fontWeight;
     global.lineHeight = lineHeight;
     global.textSpace = textSpace;
     global.extraParagraphSpacing = extraParagraphSpacing;

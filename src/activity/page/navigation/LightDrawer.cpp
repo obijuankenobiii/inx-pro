@@ -1,7 +1,7 @@
 #include "LightDrawer.h"
 
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_EEGO_A4
+    FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 
 #include <Arduino.h>
 #include <GfxRenderer.h>
@@ -19,6 +19,7 @@
 #include "system/Fonts.h"
 #include "system/Frontlight.h"
 #include "system/FrontlightPreferences.h"
+#include "system/BackgroundAudio.h"
 #include "system/ScreenComponents.h"
 #include "state/SystemSetting.h"
 
@@ -57,7 +58,7 @@ int lightDrawerHeight() {
 #if FREEINK_DEVICE_EEGO_A4
   return hasBalanceSlider() ? 500 : 340;
 #elif FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return hasTemperatureSlider() ? 520 : 340;
+  return hasTemperatureSlider() ? 570 : 430;
 #else
   return hasTemperatureSlider() ? 380 : 240;
 #endif
@@ -77,7 +78,7 @@ int lightTrackWidth(const int width) {
 
 int lightBrightnessLabelY() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return 150;
+  return 120;
 #else
   return kLightBrightnessLabelY;
 #endif
@@ -85,7 +86,7 @@ int lightBrightnessLabelY() {
 
 int lightBrightnessY() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return 240;
+  return 210;
 #else
   return kLightBrightnessY;
 #endif
@@ -93,7 +94,7 @@ int lightBrightnessY() {
 
 int lightTemperatureLabelY() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return 330;
+  return 270;
 #else
   return kLightTemperatureLabelY;
 #endif
@@ -101,9 +102,25 @@ int lightTemperatureLabelY() {
 
 int lightTemperatureY() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return 420;
+  return 360;
 #else
   return kLightTemperatureY;
+#endif
+}
+
+int lightSoundLabelY() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return 420;
+#else
+  return 0;
+#endif
+}
+
+int lightSoundY() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return 510;
+#else
+  return 0;
 #endif
 }
 
@@ -126,12 +143,18 @@ int lightBalanceY() {
 int lightSliderY(const uint8_t control) {
   if (control == 0) return lightBrightnessY();
   if (control == 1) return lightTemperatureY();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (control == 2) return lightSoundY();
+#endif
   return lightBalanceY();
 }
 
 int lightSliderValue(const uint8_t control) {
   if (control == 0) return frontlight.brightness();
   if (control == 1) return frontlight.colorTemperature();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (control == 2) return BackgroundAudio::instance().volumePercent();
+#endif
 #if FREEINK_DEVICE_EEGO_A4
   return frontlight.eegoBalance();
 #else
@@ -144,7 +167,10 @@ void setLightSliderValue(const uint8_t control, const int value) {
     frontlight.setBrightness(static_cast<uint8_t>(value));
   } else if (control == 1) {
     frontlight.setColorTemperature(static_cast<uint8_t>(value));
-#if FREEINK_DEVICE_EEGO_A4
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  } else if (control == 2) {
+    BackgroundAudio::instance().setVolumePercent(static_cast<uint8_t>(value));
+#elif FREEINK_DEVICE_EEGO_A4
   } else {
     frontlight.setEegoBalance(static_cast<uint8_t>(value));
 #endif
@@ -371,11 +397,19 @@ void LightDrawer::render() const {
   drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - brightnessValueWidth, lightBrightnessLabelY(),
                              brightnessValue.c_str(), true);
   drawLightTrack(drawerRenderer, lightBrightnessY(), frontlight.brightness(), width, true);
-  if (!hasTemperatureSlider()) return;
-  drawerRenderer.text.render(labelFont, UiLayout::PAGE_INSET, lightTemperatureLabelY(), "Cool", true);
-  const int warmWidth = drawerRenderer.text.getWidth(labelFont, "Warm");
-  drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - warmWidth, lightTemperatureLabelY(), "Warm", true);
-  drawLightTrack(drawerRenderer, lightTemperatureY(), frontlight.colorTemperature(), width, false);
+  if (hasTemperatureSlider()) {
+    drawerRenderer.text.render(labelFont, UiLayout::PAGE_INSET, lightTemperatureLabelY(), "Cool", true);
+    const int warmWidth = drawerRenderer.text.getWidth(labelFont, "Warm");
+    drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - warmWidth, lightTemperatureLabelY(), "Warm", true);
+    drawLightTrack(drawerRenderer, lightTemperatureY(), frontlight.colorTemperature(), width, false);
+  }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  drawerRenderer.text.render(labelFont, UiLayout::PAGE_INSET, lightSoundLabelY(), "Sound", true);
+  const std::string soundValue = std::to_string(BackgroundAudio::instance().volumePercent()) + "%";
+  const int soundWidth = drawerRenderer.text.getWidth(labelFont, soundValue.c_str());
+  drawerRenderer.text.render(labelFont, width - UiLayout::PAGE_INSET - soundWidth, lightSoundLabelY(), soundValue.c_str(), true);
+  drawLightTrack(drawerRenderer, lightSoundY(), BackgroundAudio::instance().volumePercent(), width, false);
+#endif
 #if FREEINK_DEVICE_EEGO_A4
   if (hasBalanceSlider()) {
     drawerRenderer.text.render(labelFont, UiLayout::PAGE_INSET, lightBalanceLabelY(), "Balance", true);
@@ -445,6 +479,7 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
       const int brightnessY = lightBrightnessY();
       const int temperatureY = lightTemperatureY();
       const int balanceY = lightBalanceY();
+      const int soundY = lightSoundY();
       const int trackX = lightTrackX(width);
       const int trackWidth = lightTrackWidth(width);
 
@@ -454,6 +489,10 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
                            isInCaret(x, y, brightnessY, true, width) ||
                            isInCaret(x, y, temperatureY, false, width) ||
                            isInCaret(x, y, temperatureY, true, width) ||
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+                           isInCaret(x, y, soundY, false, width) ||
+                           isInCaret(x, y, soundY, true, width) ||
+#endif
                            (hasBalanceSlider() && (isInCaret(x, y, balanceY, false, width) ||
                                                    isInCaret(x, y, balanceY, true, width)));
       const bool inBrightnessTrack = !onCaret && y >= brightnessY - 24 && y <= brightnessY + 24 &&
@@ -463,7 +502,14 @@ LightDrawer::Action LightDrawer::handleInput(MappedInputManager& input, const bo
                                       x <= trackX + trackWidth + lightKnobRadius;
       const bool inBalanceTrack = !onCaret && hasBalanceSlider() && y >= balanceY - 24 && y <= balanceY + 24 &&
                                   x >= trackX - lightKnobRadius && x <= trackX + trackWidth + lightKnobRadius;
-      if (inBrightnessTrack || inTemperatureTrack || inBalanceTrack) {
+      const bool inSoundTrack =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+          !onCaret && y >= soundY - 24 && y <= soundY + 24 && x >= trackX - lightKnobRadius &&
+          x <= trackX + trackWidth + lightKnobRadius;
+#else
+          false;
+#endif
+      if (inBrightnessTrack || inTemperatureTrack || inBalanceTrack || inSoundTrack) {
         sliderControl = inBrightnessTrack ? 0 : (inTemperatureTrack ? 1 : 2);
         sliderDragging = true;
         sliderDragChanged = false;
@@ -562,10 +608,8 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     return Action::Opened;
   }
 
-  if (!hasTemperatureSlider()) return Action::Opened;
-
-  if (isInCaret(tapX, tapY, lightTemperatureY(), false, width) ||
-      isInCaret(tapX, tapY, lightTemperatureY(), true, width)) {
+  if (hasTemperatureSlider() && (isInCaret(tapX, tapY, lightTemperatureY(), false, width) ||
+      isInCaret(tapX, tapY, lightTemperatureY(), true, width))) {
     const bool increase = isInCaret(tapX, tapY, lightTemperatureY(), true, width);
     const int next = frontlight_ui::stepPercent(frontlight.colorTemperature(), increase);
     frontlight.setColorTemperature(static_cast<uint8_t>(next));
@@ -586,6 +630,18 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
   }
 #endif
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (isInCaret(tapX, tapY, lightSoundY(), false, width) ||
+      isInCaret(tapX, tapY, lightSoundY(), true, width)) {
+    const bool increase = isInCaret(tapX, tapY, lightSoundY(), true, width);
+    const int next = std::max(0, std::min(100, int(BackgroundAudio::instance().volumePercent()) +
+                                                       (increase ? 5 : -5)));
+    BackgroundAudio::instance().setVolumePercent(static_cast<uint8_t>(next));
+    drawerRenderer.syncWriteBufferFromActive();
+    return Action::Opened;
+  }
+#endif
+
   if (tapY >= lightBrightnessY() - 24 && tapY <= lightBrightnessY() + 24) {
     frontlight.setBrightness(static_cast<uint8_t>(lightValueFromTrack(tapX, 0, width)));
     drawerRenderer.syncWriteBufferFromActive();
@@ -593,7 +649,7 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     return Action::Opened;
   }
 
-  if (tapY >= lightTemperatureY() - 24 && tapY <= lightTemperatureY() + 24) {
+  if (hasTemperatureSlider() && tapY >= lightTemperatureY() - 24 && tapY <= lightTemperatureY() + 24) {
     frontlight.setColorTemperature(static_cast<uint8_t>(lightValueFromTrack(tapX, 1, width)));
     drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
@@ -605,6 +661,15 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     frontlight.setEegoBalance(static_cast<uint8_t>(lightValueFromTrack(tapX, 2, width)));
     drawerRenderer.syncWriteBufferFromActive();
     saveLightPreferences();
+    return Action::Opened;
+  }
+#endif
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (tapY >= lightSoundY() - 24 && tapY <= lightSoundY() + 24) {
+    BackgroundAudio::instance().setVolumePercent(
+        static_cast<uint8_t>(lightValueFromTrack(tapX, 2, width)));
+    drawerRenderer.syncWriteBufferFromActive();
     return Action::Opened;
   }
 #endif

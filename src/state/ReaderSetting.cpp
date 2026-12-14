@@ -49,16 +49,18 @@ constexpr uint8_t READER_SETTINGS_VERSION_9 = 9;
 constexpr uint8_t READER_SETTINGS_VERSION_9_COUNT = 76;
 constexpr uint8_t READER_SETTINGS_VERSION_10 = 10;
 constexpr uint8_t READER_SETTINGS_VERSION_10_COUNT = 77;
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr uint8_t READER_SETTINGS_VERSION_11 = 11;
 constexpr uint8_t READER_SETTINGS_VERSION_11_COUNT = 78;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr uint8_t READER_SETTINGS_VERSION_12 = 12;
+constexpr uint8_t READER_SETTINGS_VERSION_12_COUNT = 79;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 12;
-constexpr uint8_t READER_SETTINGS_COUNT = 79;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = 13;
+constexpr uint8_t READER_SETTINGS_COUNT = 80;
 #else
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 10;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_10_COUNT;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_11;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_11_COUNT;
 #endif
 constexpr uint8_t READER_SETTINGS_LEGACY_COUNT = 35;
 constexpr char READER_SETTINGS_FILE[] = "/.system/reader_settings.bin";
@@ -158,6 +160,7 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
   hashPod(hash, settings.orientation);
   hashPod(hash, fontFamilyToSave);
   hashPod(hash, settings.fontSize);
+  hashPod(hash, settings.fontWeight);
   hashPod(hash, settings.lineHeight);
   hashPod(hash, settings.textSpace);
   hashPod(hash, settings.paragraphAlignment);
@@ -300,6 +303,7 @@ bool ReaderSetting::saveToFile() const {
   serialization::writePod(outputFile, btnAiAction);
   serialization::writePod(outputFile, btnSideAction);
 #endif
+  serialization::writePod(outputFile, fontWeight);
 
   outputFile.close();
 
@@ -344,8 +348,12 @@ bool ReaderSetting::loadFromFile() {
   else if (version == READER_SETTINGS_VERSION_8) expectedSettingsCount = READER_SETTINGS_VERSION_8_COUNT;
   else if (version == READER_SETTINGS_VERSION_9) expectedSettingsCount = READER_SETTINGS_VERSION_9_COUNT;
   else if (version == READER_SETTINGS_VERSION_10) expectedSettingsCount = READER_SETTINGS_VERSION_10_COUNT;
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
   else if (version == READER_SETTINGS_VERSION_11) expectedSettingsCount = READER_SETTINGS_VERSION_11_COUNT;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  else if (version == READER_SETTINGS_VERSION_12) expectedSettingsCount = READER_SETTINGS_VERSION_12_COUNT;
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio v11/v12 had the two bezel-button fields; v13 appends fontWeight.
 #endif
   if (fileSettingsCount != expectedSettingsCount) {
     INX_SERIAL.printf("[%lu] [CPR] Deserialization failed: Expected %u settings, found %u\n", millis(),
@@ -636,11 +644,21 @@ bool ReaderSetting::loadFromFile() {
       readAndValidate(inputFile, btnAiAction, SystemSetting::READER_BUTTON_ACTION_COUNT);
       ++settingsRead;
     }
-    if (version >= READER_SETTINGS_FILE_VERSION && settingsRead < fileSettingsCount) {
+    if (version >= READER_SETTINGS_VERSION_12 && settingsRead < fileSettingsCount) {
       readAndValidate(inputFile, btnSideAction, SystemSetting::READER_BUTTON_ACTION_COUNT);
       ++settingsRead;
     }
 #endif
+    if ((version >= READER_SETTINGS_VERSION_11 &&
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+         version >= READER_SETTINGS_FILE_VERSION
+#else
+         true
+#endif
+         ) && settingsRead < fileSettingsCount) {
+      serialization::readPod(inputFile, fontWeight);
+      ++settingsRead;
+    }
 
   } while (false);
 
@@ -680,6 +698,7 @@ bool ReaderSetting::loadFromFile() {
   if (disableHighlight > 1) disableHighlight = 0;
   if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
   if (seamlessChapters > 1) seamlessChapters = 1;
+  if (fontWeight < 10 || fontWeight > 30) fontWeight = 10;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (btnAiAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
     btnAiAction = SystemSetting::BTN_ACTION_NONE;

@@ -117,7 +117,7 @@ CoverBounds fittedCoverBounds(const RecentBook& book, int x, int y, int width, i
 void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, const int y, const int width,
                  const int height, const int font, const float cropAnchorX = 0.5f, const bool cropToFill = true,
                  const HomeTheme::CarouselShadowStyle shadowStyle = HomeTheme::CarouselShadowStyle::None,
-                 const bool uniformFrame = false) {
+                 const bool uniformFrame = false, const bool ditherCorners = false) {
   // The first Home frame may use an already-generated display cache. ImageRender
   // will draw cache hits immediately and only defer a source decode on a miss.
   const std::string path = usableThumbnailPath(book);
@@ -129,9 +129,15 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
   const int backgroundY = background.y;
   const int backgroundWidth = background.width;
   const int backgroundHeight = background.height;
+  const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
+  const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
   BaseCarousel::renderShadow(renderer, backgroundX + 6, backgroundY + 6, backgroundWidth, backgroundHeight,
                              shadowStyle);
-  renderer.rectangle.fill(backgroundX, backgroundY, backgroundWidth, backgroundHeight, false);
+  // Keep the dithered widget background visible through rounded corners. A
+  // square white underlay here was producing sharp white corner pixels after
+  // the thumbnail's rounded mask was applied.
+  renderer.rectangle.fill(backgroundX, backgroundY, backgroundWidth, backgroundHeight, false, rounded,
+                          subtleRounded);
   if (!path.empty()) {
     ImageRender::Options options;
     options.cropToFill = cropToFill;
@@ -142,9 +148,11 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
     if (SETTINGS.bitmapRoundedCorners == 0) {
       options.roundedOutside = BitmapRender::RoundedOutside::None;
     } else if (SETTINGS.bitmapRoundedCorners == 2) {
-      options.roundedOutside = BitmapRender::RoundedOutside::SubtlePaperOutside;
+      options.roundedOutside = ditherCorners ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
+                                             : BitmapRender::RoundedOutside::SubtlePaperOutside;
     } else {
-      options.roundedOutside = BitmapRender::RoundedOutside::PaperOutside;
+      options.roundedOutside = ditherCorners ? BitmapRender::RoundedOutside::SparseInkAlignedOutside
+                                             : BitmapRender::RoundedOutside::PaperOutside;
     }
     const CoverBounds image = cropToFill ? CoverBounds{x, y, width, height}
                                          : fittedCoverBounds(book, x, y, width, height);
@@ -172,13 +180,22 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
     if (renderedWithFallback) {
       renderer.rectangle.render(backgroundX, backgroundY, backgroundWidth, backgroundHeight, true,
                                 SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
+      // Apply this last. The frame border is drawn after the image/cache path;
+      // masking before it lets the border restore paper pixels in the outside
+      // corner. Reapplying the backdrop-aware mask makes the corners inherit
+      // the widget's dither instead of showing sharp white pixels.
+      if (ditherCorners && rounded) {
+        renderer.bitmap.maskRoundedOutside(
+            image.x, image.y, image.width, image.height,
+            subtleRounded ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
+                          : BitmapRender::RoundedOutside::SparseInkAlignedOutside);
+      }
       return;
     }
   }
 
-  renderer.rectangle.fill(backgroundX, backgroundY, backgroundWidth, backgroundHeight, false);
-  renderer.rectangle.render(backgroundX, backgroundY, backgroundWidth, backgroundHeight, true,
-                            SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
+  renderer.rectangle.fill(backgroundX, backgroundY, backgroundWidth, backgroundHeight, false, rounded, subtleRounded);
+  renderer.rectangle.render(backgroundX, backgroundY, backgroundWidth, backgroundHeight, true, rounded, subtleRounded);
   const std::string text = bookTitle(book);
   const int maxTextWidth = std::max(1, backgroundWidth - 8);
   const std::string shown = renderer.text.truncate(font, text.c_str(), maxTextWidth, EpdFontFamily::REGULAR);
@@ -401,7 +418,7 @@ LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, co
 
 void renderLargeCenter(GfxRenderer& renderer, const RecentBookVector& books, const int index,
                        const LargeCenterCarouselBounds& layout, const bool hideFirst, const bool showProgress,
-                       const HomeTheme::CarouselShadowStyle shadowStyle) {
+                       const HomeTheme::CarouselShadowStyle shadowStyle, const bool ditherCorners) {
   const size_t count = visibleBookCount(books, hideFirst);
   if (count < 3) return;
   const size_t current = visibleBookIndex(books, index, hideFirst);
@@ -413,11 +430,11 @@ void renderLargeCenter(GfxRenderer& renderer, const RecentBookVector& books, con
 
 
   renderCover(renderer, books[previous], layout.leftX, layout.leftY, layout.sideWidth, layout.sideHeight, sideFont,
-              1.0f, true, shadowStyle, true);
+              1.0f, true, shadowStyle, true, ditherCorners);
   renderCover(renderer, books[next], layout.rightX, layout.rightY, layout.sideWidth, layout.sideHeight, sideFont,
-              0.0f, true, shadowStyle, true);
+              0.0f, true, shadowStyle, true, ditherCorners);
   renderCover(renderer, books[current], layout.centerX, layout.centerY, layout.centerWidth, layout.centerHeight,
-              centerFont, 0.5f, true, shadowStyle, true);
+              centerFont, 0.5f, true, shadowStyle, true, ditherCorners);
   if (showProgress) {
     renderProgressTag(renderer, books[current], layout.centerX, layout.centerY, layout.centerWidth,
                       layout.centerHeight);
@@ -464,20 +481,30 @@ void Carousel::render(const int index, const int x, const int y, const int width
   const auto& books = RECENT_BOOKS.getBooks();
   const size_t count = visibleBookCount(books, hideFirst);
   if (count == 0) {
-    renderer_.text.centered(systemFontIdForPointSize(12), content.y + content.height / 2, "No recent");
+    // Keep the same preview geometry used by the theme editor, but make the
+    // empty state actionable so the carousel is not a dead placeholder.
+    preview(x, y, width, height, background, style, showLabel, labelColor, shadowStyle, false, fullHeight,
+            fourBooks, center50Preview);
+    const int plusSize = std::max(24, std::min(width, content.height) / 7);
+    const int plusX = x + (width - plusSize) / 2;
+    const int plusY = content.y + (content.height - plusSize) / 2;
+    const int plusMidX = plusX + plusSize / 2;
+    const int plusMidY = plusY + plusSize / 2;
+    renderer_.line.render(plusMidX - plusSize / 2, plusMidY, plusMidX + plusSize / 2, plusMidY, true);
+    renderer_.line.render(plusMidX, plusMidY - plusSize / 2, plusMidX, plusMidY + plusSize / 2, true);
     return;
   }
 
   if (center50Preview && count >= 3) {
     renderLargeCenter(renderer_, books, index,
                       largeCenterBounds(x, content.y, width, content.height, fullHeight), hideFirst, showProgress,
-                      shadowStyle);
+                      shadowStyle, background);
     return;
   }
 
   if (style == HomeTheme::CarouselStyle::Left) {
     renderLeft(index, x, content.y, width, content.height, shadowStyle, showProgress, hideFirst, fullHeight,
-               centerLeftNoMenu);
+               centerLeftNoMenu, background);
     return;
   }
 
@@ -485,7 +512,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
     for (const auto& card : fiveBookCarouselLayout(x, content.y, width, content.height, fullHeight)) {
       const RecentBook& book = books[visibleBookIndex(books, index + card.offset, hideFirst)];
       renderCover(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height, systemFontIdForPointSize(12),
-                  card.cropAnchor, true, shadowStyle, true);
+                  card.cropAnchor, true, shadowStyle, true, background);
       if (showProgress && (card.offset == 0 || card.offset == 1)) {
         renderProgressTag(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height);
       }
@@ -497,7 +524,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
                                                 SETTINGS.hiddenMenu != 0 ? 5 : 0)) {
       const RecentBook& book = books[visibleBookIndex(books, index + card.offset, hideFirst)];
       renderCover(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height, systemFontIdForPointSize(14),
-                  card.cropAnchor, true, shadowStyle, true);
+                  card.cropAnchor, true, shadowStyle, true, background);
       if (showProgress && (card.offset == 0 || card.offset == 1)) {
         renderProgressTag(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height);
       }
@@ -512,12 +539,13 @@ void Carousel::render(const int index, const int x, const int y, const int width
   const int current = index;
   if (count == 2) {
     renderCover(renderer_, books[visibleBookIndex(books, 0, hideFirst)], layout.centerX, layout.centerY,
-                layout.centerWidth, layout.centerHeight, systemFontIdForPointSize(14), 0.5f, true, shadowStyle, true);
+                layout.centerWidth, layout.centerHeight, systemFontIdForPointSize(14), 0.5f, true, shadowStyle, true,
+                background);
     if (showProgress)
       renderProgressTag(renderer_, books[visibleBookIndex(books, 0, hideFirst)], layout.centerX, layout.centerY,
                         layout.centerWidth, layout.centerHeight);
     renderCover(renderer_, books[visibleBookIndex(books, 1, hideFirst)], layout.sideX, layout.sideY, layout.sideWidth,
-                layout.sideHeight, systemFontIdForPointSize(10), 0.0f, true, shadowStyle, true);
+                layout.sideHeight, systemFontIdForPointSize(10), 0.0f, true, shadowStyle, true, background);
     if (showProgress)
       renderProgressTag(renderer_, books[visibleBookIndex(books, 1, hideFirst)], layout.sideX, layout.sideY,
                         layout.sideWidth, layout.sideHeight);
@@ -525,7 +553,8 @@ void Carousel::render(const int index, const int x, const int y, const int width
   }
   if (count > 1) {
     renderCover(renderer_, books[visibleBookIndex(books, current - 1, hideFirst)], layout.sideX, layout.sideY,
-                layout.sideWidth, layout.sideHeight, systemFontIdForPointSize(10), 1.0f, true, shadowStyle, true);
+                layout.sideWidth, layout.sideHeight, systemFontIdForPointSize(10), 1.0f, true, shadowStyle, true,
+                background);
     if (showProgress) {
       const RecentBook& book = books[visibleBookIndex(books, current - 1, hideFirst)];
       renderProgressTag(renderer_, book, layout.sideX, layout.sideY, layout.sideWidth, layout.sideHeight);
@@ -534,7 +563,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
   if (count > 1) {
     renderCover(renderer_, books[visibleBookIndex(books, current + 1, hideFirst)],
                 layout.centerX + layout.centerWidth + layout.gap, layout.sideY, layout.sideWidth, layout.sideHeight,
-                systemFontIdForPointSize(10), 0.0f, true, shadowStyle, true);
+                systemFontIdForPointSize(10), 0.0f, true, shadowStyle, true, background);
     if (showProgress) {
       const RecentBook& book = books[visibleBookIndex(books, current + 1, hideFirst)];
       renderProgressTag(renderer_, book, layout.centerX + layout.centerWidth + layout.gap, layout.sideY,
@@ -542,7 +571,8 @@ void Carousel::render(const int index, const int x, const int y, const int width
     }
   }
   renderCover(renderer_, books[visibleBookIndex(books, current, hideFirst)], layout.centerX, layout.centerY,
-              layout.centerWidth, layout.centerHeight, systemFontIdForPointSize(14), 0.5f, true, shadowStyle, true);
+              layout.centerWidth, layout.centerHeight, systemFontIdForPointSize(14), 0.5f, true, shadowStyle, true,
+              background);
   if (showProgress) {
     renderProgressTag(renderer_, books[visibleBookIndex(books, current, hideFirst)], layout.centerX, layout.centerY,
                       layout.centerWidth, layout.centerHeight);
@@ -551,7 +581,8 @@ void Carousel::render(const int index, const int x, const int y, const int width
 
 void Carousel::renderLeft(const int index, const int x, const int y, const int width, const int height,
                           const HomeTheme::CarouselShadowStyle shadowStyle, const bool showProgress,
-                          const bool hideFirst, const bool fullHeight, const bool centerNoMenu) const {
+                          const bool hideFirst, const bool fullHeight, const bool centerNoMenu,
+                          const bool ditherCorners) const {
   const auto& books = RECENT_BOOKS.getBooks();
   const size_t count = visibleBookCount(books, hideFirst);
   if (count == 0) {
@@ -573,7 +604,7 @@ void Carousel::renderLeft(const int index, const int x, const int y, const int w
     if (visibleWidth <= 0) break;
     const bool clipped = visibleWidth < card.width;
     renderCover(renderer_, books[bookIndex], card.x, card.y, visibleWidth, card.height, systemFontIdForPointSize(10),
-                clipped ? 0.0f : 0.5f, even || clipped, shadowStyle);
+                clipped ? 0.0f : 0.5f, even || clipped, shadowStyle, false, ditherCorners);
     if (showProgress && !clipped) {
       renderProgressTag(renderer_, books[static_cast<size_t>(bookIndex)], card.x, card.y, visibleWidth, card.height);
     }
@@ -679,7 +710,8 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
     const auto renderPreviewCard = [this, shadowStyle](const int cardX, const int cardY, const int cardWidth,
                                                        const int cardHeight) {
       renderShadow(renderer_, cardX + 6, cardY + 6, cardWidth, cardHeight, shadowStyle);
-      renderer_.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false);
+      renderer_.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false, SETTINGS.bitmapRoundedCorners != 0,
+                               SETTINGS.bitmapRoundedCorners == 2);
       renderer_.rectangle.render(cardX, cardY, cardWidth, cardHeight, true,
                                  SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
     };
@@ -698,7 +730,8 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
                                                                   const int coverWidth, const int coverHeight,
                                                                   const bool allowProgress = true) {
     renderShadow(renderer_, coverX + 6, coverY + 6, coverWidth, coverHeight, shadowStyle);
-    renderer_.rectangle.fill(coverX, coverY, coverWidth, coverHeight, false);
+    renderer_.rectangle.fill(coverX, coverY, coverWidth, coverHeight, false, SETTINGS.bitmapRoundedCorners != 0,
+                             SETTINGS.bitmapRoundedCorners == 2);
     renderer_.rectangle.render(coverX, coverY, coverWidth, coverHeight, true, SETTINGS.bitmapRoundedCorners != 0,
                                SETTINGS.bitmapRoundedCorners == 2);
     if (showProgress && allowProgress) {
@@ -741,7 +774,8 @@ void Carousel::previewLeft(const int x, const int y, const int width, const int 
     const int visibleWidth = std::min(cardWidth, x + width - cardX);
     const int cardY = y + height - bottomPadding - cardHeight;
     renderShadow(renderer_, cardX + 6, cardY + 6, visibleWidth, cardHeight, shadowStyle);
-    renderer_.rectangle.fill(cardX, cardY, visibleWidth, cardHeight, false);
+    renderer_.rectangle.fill(cardX, cardY, visibleWidth, cardHeight, false, SETTINGS.bitmapRoundedCorners != 0,
+                             SETTINGS.bitmapRoundedCorners == 2);
     renderer_.rectangle.render(cardX, cardY, visibleWidth, cardHeight, true, SETTINGS.bitmapRoundedCorners != 0,
                                SETTINGS.bitmapRoundedCorners == 2);
     if (showProgress && visibleWidth == cardWidth) {
@@ -756,7 +790,9 @@ int Carousel::hitTest(const int index, const int count, const int x, const int y
                       const HomeTheme::CarouselLabelColor /*labelColor*/, const bool hideFirst,
                       const bool fullHeight, const bool fourBooks, const bool centerLeftNoMenu,
                       const bool center50Preview) const {
-  if (count <= 0 || x < areaX || x >= areaX + areaW || y < areaY || y >= areaY + areaH) return -1;
+  if (x < areaX || x >= areaX + areaW || y < areaY || y >= areaY + areaH) return -1;
+  // The empty preview occupies the whole carousel widget and opens Library.
+  if (count <= 0) return 0;
   const ContentArea content = contentArea(areaY, areaH, showLabel);
   const auto& books = RECENT_BOOKS.getBooks();
   const int visibleCount = std::min(count, static_cast<int>(visibleBookCount(books, hideFirst)));

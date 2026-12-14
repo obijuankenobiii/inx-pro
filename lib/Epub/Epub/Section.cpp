@@ -105,6 +105,10 @@ Section::Section(const std::string& cachePath, const int spineIndexIn, GfxRender
 Section::~Section() {
   if (progressiveParser_) progressiveParser_->cancelParse();
   progressiveParser_.reset();
+  // Release the ZIP stream before touching the partial section file. Keeping
+  // the stream alive while removing .part can leave the SD/ZIP backend with
+  // an active handle during activity teardown.
+  progressiveItemStream_.reset();
   progressiveXml_.reset();
   progressiveSourcePath_.clear();
   progressiveXmlOffset_ = 0;
@@ -159,6 +163,10 @@ uint32_t Section::onPageComplete(std::unique_ptr<Page> page, const std::function
     progressiveWriteFailed_ = progressiveActive_;
     return 0;
   }
+  // Progressive pages can be read by the foreground page renderer and must
+  // survive a sleep/activity teardown. Flush each completed record before
+  // exposing its offset to the reader.
+  if (progressiveActive_) file.sync();
   if (progressiveActive_) progressiveSerializeMs_ += millis() - serializeStart;
   if (progressiveActive_) {
     progressivePageOffsets_.push_back(position);
@@ -651,6 +659,7 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
 
 
   progressiveSourcePath_ = localPath;
+  progressiveItemStream_.reset();
   progressiveXml_.reset();
   progressiveXmlOffset_ = 0;
   progressiveActive_ = true;
@@ -690,6 +699,7 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
   const auto fail = [this, &backupPath]() {
     if (progressiveParser_) progressiveParser_->cancelParse();
     progressiveParser_.reset();
+    progressiveItemStream_.reset();
     progressiveXml_.reset();
     progressiveSourcePath_.clear();
     progressiveXmlOffset_ = 0;
@@ -725,64 +735,38 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
     }
   }
 
-  if (!progressiveXml_) {
-    size_t expectedBytes = 0;
-    if (!epub->getItemSize(progressiveSourcePath_, &expectedBytes) || expectedBytes == 0) {
-      INX_SERIAL.printf("[%lu] [SCT] next chapter XML size lookup failed spine=%d\n", millis(), spineIndex);
-      return fail();
-    }
-
-    auto xml = std::unique_ptr<ProgressiveXmlBuffer>(new (std::nothrow) ProgressiveXmlBuffer());
-    if (!xml) return fail();
-    try {
-      xml->resize(expectedBytes);
-    } catch (const std::bad_alloc&) {
-      INX_SERIAL.printf("[%lu] [SCT] next chapter XML PSRAM allocation failed spine=%d bytes=%lu\n", millis(),
-                        spineIndex, static_cast<unsigned long>(expectedBytes));
-      return fail();
-    }
-
-    ProgressiveXmlSink sink(*xml, expectedBytes);
-    const bool readOk = epub->readItemContentsToStream(progressiveSourcePath_, sink, 16 * 1024, expectedBytes);
-    if (!readOk || sink.written() != expectedBytes) {
-      INX_SERIAL.printf("[%lu] [SCT] next chapter XML short read spine=%d bytes=%lu expected=%lu\n", millis(),
-                        spineIndex, static_cast<unsigned long>(sink.written()),
-                        static_cast<unsigned long>(expectedBytes));
-      return fail();
-    }
-    progressiveXml_ = std::move(xml);
-
-
-    return pageCount > 0;
-  }
-
-  const size_t remaining = progressiveXml_->size() - progressiveXmlOffset_;
-  const size_t chunk = std::min(kChunkBytes, remaining);
   const uint32_t parseStart = millis();
   // Keep the background chapter parser cooperative on ESP32.  A single 4 KiB
   // HTML chunk can contain a large text run and exceed the task-watchdog
   // window on X4/X4 Pro while the parser holds the SD lock.
   const size_t cooperativeChunk =
 #if defined(ARDUINO_ARCH_ESP32)
-      std::min<size_t>(chunk, 1024);
+      std::min<size_t>(kChunkBytes, 1024);
 #else
-      chunk;
+      kChunkBytes;
 #endif
+  if (!progressiveItemStream_) {
+    progressiveItemStream_ = epub->openItemStream(progressiveSourcePath_);
+    if (!progressiveItemStream_) {
+      INX_SERIAL.printf("[%lu] [SCT] progressive stream open failed spine=%d\n", millis(), spineIndex);
+      return fail();
+    }
+  }
+  ProgressiveParseSink sink(*progressiveParser_);
   if (cooperativeChunk > 0) {
 #if defined(ARDUINO_ARCH_ESP32)
     esp_task_wdt_reset();
 #endif
   }
-  if (cooperativeChunk > 0 &&
-      !progressiveParser_->feedParse(progressiveXml_->data() + progressiveXmlOffset_, cooperativeChunk)) {
+  const Epub::ItemStream::Result streamResult = progressiveItemStream_->pump(sink, cooperativeChunk);
+  if (!sink.ok() || streamResult == Epub::ItemStream::Result::Error) {
     INX_SERIAL.printf("[%lu] [SCT] next chapter prefetch parser failed spine=%d pages=%u\n", millis(), spineIndex,
                       static_cast<unsigned>(pageCount));
     return fail();
   }
   progressiveParseMs_ += millis() - parseStart;
-  progressiveXmlOffset_ += cooperativeChunk;
-  progressiveBytesRead_ += cooperativeChunk;
-  if (progressiveXmlOffset_ < progressiveXml_->size()) return pageCount > 0;
+  progressiveBytesRead_ += sink.bytes();
+  if (streamResult == Epub::ItemStream::Result::More) return pageCount > 0;
   if (!progressiveParser_->finishParse() || pageCount == 0) return fail();
 
   EpubImagePrefetch::IoLock ioLock;
@@ -843,6 +827,7 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
 
 
   progressiveParser_.reset();
+  progressiveItemStream_.reset();
   progressiveXml_.reset();
   progressiveSourcePath_.clear();
   progressiveXmlOffset_ = 0;

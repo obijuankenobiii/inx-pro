@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <SDCardManager.h>
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
 #include <esp_heap_caps.h>
 #endif
@@ -16,6 +17,7 @@
 #include "system/MappedInputManager.h"
 #include "system/Fonts.h"
 #include "system/UiLayout.h"
+#include "util/SdIoMutex.h"
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_EEGO_A4
 #include "activity/page/navigation/LightDrawer.h"
 #endif
@@ -68,7 +70,31 @@ void audioTime(char* text, size_t size, uint32_t ms) {
 }
 
 BackgroundAudio& BackgroundAudio::instance() { static BackgroundAudio audio; return audio; }
+BackgroundAudio::BackgroundAudio() { loadVolumePreference(); }
 BackgroundAudio::~BackgroundAudio() { stop(); }
+
+namespace {
+constexpr char kAudioVolumePath[] = "/.metadata/audio/volume.bin";
+}
+
+void BackgroundAudio::loadVolumePreference() {
+  FsFile file;
+  SdIoMutex::Lock lock;
+  if (!SdMan.openFileForRead("AUDIOVOL", kAudioVolumePath, file)) return;
+  uint8_t saved = 0;
+  const bool ok = file.read(&saved, sizeof(saved)) == sizeof(saved);
+  file.close();
+  if (ok && saved <= 100) volumePercent_ = saved;
+}
+
+void BackgroundAudio::saveVolumePreference() const {
+  SdIoMutex::Lock lock;
+  if (!SdMan.exists("/.metadata/audio")) SdMan.mkdir("/.metadata/audio");
+  FsFile file;
+  if (!SdMan.openFileForWrite("AUDIOVOL", kAudioVolumePath, file)) return;
+  file.write(&volumePercent_, sizeof(volumePercent_));
+  file.close();
+}
 
 void BackgroundAudio::bind(GfxRenderer& renderer, MappedInputManager& input) {
   renderer_ = &renderer;
@@ -97,6 +123,14 @@ bool BackgroundAudio::keepsAwake() const { return active() && !player_->paused_.
 bool BackgroundAudio::hasModal() const {
   return view_ == View::PlayerOverlay || view_ == View::TocOverlay || view_ == View::LockOverlay || view_ == View::VolumeOverlay;
 }
+
+uint8_t BackgroundAudio::volumePercent() const { return player_ ? player_->volumePercent() : volumePercent_; }
+
+void BackgroundAudio::setVolumePercent(const uint8_t percent) {
+  volumePercent_ = std::min<uint8_t>(100, percent);
+  saveVolumePreference();
+  if (player_) player_->setVolumeFromDrawer(volumePercent_);
+}
 int BackgroundAudio::miniHeight() const {
   return renderer_ ? UiLayout::PAGE_INSET * 2 + std::max(56, std::min(renderer_->getScreenWidth(), renderer_->getFullScreenHeight()) * 13 / 100) : 0;
 }
@@ -122,6 +156,7 @@ void BackgroundAudio::open(const std::string& path, std::function<void()> back,
   input_->setInvertDirectionalAxes180(false);
   if (!player_) {
     player_.reset(new Mp3ReaderActivity(*renderer_, *input_, path, std::move(back), std::move(openAudio)));
+    player_->setVolumeFromDrawer(volumePercent_);
     player_->onEnter();
     INX_SERIAL.printf("[AUDIO][SESSION] started path=%s\n", path.c_str());
   } else {

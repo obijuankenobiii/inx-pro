@@ -60,6 +60,7 @@ class ReaderSetting {
 
   uint8_t fontFamily = SystemSetting::LIBRON;
   uint8_t fontSize = SystemSetting::SMALL;
+  uint8_t fontWeight = 10; // tenths: 10=1.0 through 30=3.0
   uint8_t lineHeight = 100;
   uint8_t textSpace = 100;
   uint8_t paragraphAlignment = 4;
