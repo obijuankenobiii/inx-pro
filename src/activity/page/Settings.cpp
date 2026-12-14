@@ -100,6 +100,8 @@ std::vector<SettingInfo> buildSystemSettings() {
   settings.push_back(SettingInfo::Enum("Time to Sleep", &SystemSetting::sleepTimeout,
                                        {"1 min", "5 min", "10 min", "15 min", "30 min", "Never"},
                                        GroupType::DEVICE_ADVANCED));
+  settings.push_back(SettingInfo::Enum("Power off mode", &SystemSetting::powerOffMode,
+                                       {"Deep sleep", "Quick Wake"}, GroupType::DEVICE_ADVANCED));
   settings.push_back(SettingInfo::Enum("Boot Mode", &SystemSetting::bootSetting, {"Recent Book", "Home"},
                                        GroupType::DEVICE_ADVANCED));
   settings.push_back(SettingInfo::Action("Language", GroupType::DEVICE_ADVANCED));
@@ -160,6 +162,7 @@ std::vector<SettingInfo> buildSystemSettings() {
 #endif
 
   settings.push_back(SettingInfo::Separator("Actions", GroupType::DEVICE_ACTIONS));
+  settings.push_back(SettingInfo::Action("Calibrate screen", GroupType::DEVICE_ACTIONS));
   settings.push_back(SettingInfo::Action("Delete Cache", GroupType::DEVICE_ACTIONS));
   settings.push_back(SettingInfo::Action("Generate Metadata", GroupType::DEVICE_ACTIONS));
   return settings;

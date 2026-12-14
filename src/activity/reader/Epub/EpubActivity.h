@@ -225,7 +225,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool handleWordSelection();
   bool openWordSelection(int x, int y);
   void startVoiceNoteForSelection(const std::string& selectedText, uint16_t wordLo, uint16_t wordHi,
-                                  bool attachToHighlight = false);
+                                  bool attachToHighlight = false, bool typeOnly = false);
   void restoreWordSelectionAfterNote();
   void startVoiceNoteForPage();
   void closeWordSelection();

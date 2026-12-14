@@ -2186,6 +2186,7 @@ void LocalServer::handleSettingsGet() const {
   doc["shortPwrBtn"] = SETTINGS.shortPwrBtn;
 
   doc["sleepTimeout"] = SETTINGS.sleepTimeout;
+  doc["powerOffMode"] = SETTINGS.powerOffMode;
   doc["bootSetting"] = SETTINGS.bootSetting;
   doc["pageAutoTurnSeconds"] = READER_SETTINGS.pageAutoTurnSeconds;
   doc["dailyReadingGoalMinutes"] = READER_SETTINGS.dailyReadingGoalMinutes;
@@ -2392,6 +2393,11 @@ void LocalServer::handleSettingsUpdate() const {
                                   ? static_cast<uint8_t>(value)
                                   : SystemSetting::SLEEP_10_MIN;
       changed = true;
+    } else if (strcmp(key, "powerOffMode") == 0) {
+      SETTINGS.powerOffMode = (value >= 0 && value < SystemSetting::POWER_OFF_MODE_COUNT)
+                                  ? static_cast<uint8_t>(value)
+                                  : SystemSetting::POWER_OFF_QUICK_WAKE;
+      changed = true;
     } else if (strcmp(key, "bootSetting") == 0) {
       SETTINGS.bootSetting = (value >= 0 && value < SystemSetting::BOOT_SETTING_COUNT)
                                  ? static_cast<uint8_t>(value)
@@ -2521,9 +2527,13 @@ void LocalServer::handleKOReaderPost() const {
 
 #ifndef INX_SIMULATOR_WEB_ONLY
 void LocalServer::handleGeminiGet() const {
+  const GeminiTranscription::Config config = GeminiTranscription::config();
   JsonDocument doc;
   doc["configured"] = GeminiTranscription::configured();
   doc["apiKeyLast4"] = GeminiTranscription::apiKeyLast4();
+  doc["provider"] = config.provider;
+  doc["endpoint"] = config.endpoint;
+  doc["model"] = config.model;
   String json;
   serializeJson(doc, json);
   server->send(200, "application/json", json);
@@ -2539,9 +2549,17 @@ void LocalServer::handleGeminiPost() const {
     server->send(400, "text/plain", "Invalid JSON");
     return;
   }
+  GeminiTranscription::Config config = GeminiTranscription::config();
   const String apiKey = doc["apiKey"] | "";
-  if (!GeminiTranscription::saveApiKey(apiKey.c_str())) {
-    server->send(500, "text/plain", "Failed to save Gemini API key");
+  const String provider = doc["provider"] | config.provider.c_str();
+  const String endpoint = doc["endpoint"] | config.endpoint.c_str();
+  const String model = doc["model"] | config.model.c_str();
+  config.apiKey = apiKey.c_str();
+  config.provider = provider.c_str();
+  config.endpoint = endpoint.c_str();
+  config.model = model.c_str();
+  if (!GeminiTranscription::saveConfig(config)) {
+    server->send(500, "text/plain", "Failed to save transcription configuration");
     return;
   }
   server->send(200, "application/json", "{\"status\":\"ok\"}");

@@ -51,6 +51,8 @@ class HalGPIO {
   MotionGesture readMotionGesture(uint8_t orientation, uint8_t mode, uint8_t sensitivity);
 
   void startDeepSleep();
+  /** Turn off the board rails using the vendor hard power-off pulse sequence. */
+  void startPowerOff();
   int getBatteryPercentage() const;
   bool isCharging() const;
   bool isUsbConnected() const;

@@ -59,6 +59,7 @@ const char* actionDescription(const char* name) {
   if (name == nullptr) return "";
   if (strcmp(name, "Delete Cache") == 0) return "Remove generated cache files";
   if (strcmp(name, "Generate Metadata") == 0) return "Build metadata for your books";
+  if (strcmp(name, "Calibrate screen") == 0) return "Clear display buffers and reset the panel";
   return "";
 }
 
@@ -547,6 +548,13 @@ void CategorySettingsActivity::setupMenu() {
                 exitActivity();
                 updateRequired = true;
               }));
+              return;
+            }
+            if (strcmp(settingPtr->name, "Calibrate screen") == 0) {
+              INX_SERIAL.printf("[%lu] [DISPLAY] screen calibration: clearing both buffers\n", millis());
+              renderer.clearBothBuffers(0xFF);
+              renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+              updateRequired = true;
               return;
             }
             if (strcmp(settingPtr->name, "Delete Cache") == 0) {

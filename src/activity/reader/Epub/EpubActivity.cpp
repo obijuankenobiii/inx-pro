@@ -61,6 +61,7 @@
 #include "system/MappedInputManager.h"
 #include "system/PluginManager.h"
 #include "system/ScreenComponents.h"
+#include "system/BackgroundAudio.h"
 #include "util/StringUtils.h"
 
 extern "C" {
@@ -1593,7 +1594,8 @@ bool EpubActivity::openWordSelection(const int x, const int y) {
 }
 
 void EpubActivity::startVoiceNoteForSelection(const std::string& selectedText, const uint16_t wordLo,
-                                              const uint16_t wordHi, const bool attachToHighlight) {
+                                              const uint16_t wordHi, const bool attachToHighlight,
+                                              const bool typeOnly) {
 #if !FREEINK_CAP_MIC
   if (selectedText.empty()) {
     return;
@@ -1627,6 +1629,43 @@ void EpubActivity::startVoiceNoteForSelection(const std::string& selectedText, c
       }));
   return;
 #else
+  // Metalio microphone recording is temporarily disabled; keep the note and
+  // transcription code available, but route note entry to the keyboard.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr bool metalioTypeOnly = true;
+#else
+  constexpr bool metalioTypeOnly = false;
+#endif
+  if (typeOnly || metalioTypeOnly) {
+    enterNewActivity(new KeyboardEntryActivity(
+        renderer, mappedInput, "Add note", "", 10, 256, false,
+        [this, selectedText, wordLo, wordHi, attachToHighlight](const std::string& note) {
+          exitActivity();
+          if (!note.empty()) {
+            if (attachToHighlight) {
+              if (!annUi_.saveExternalHighlight(*this, selectedText, wordLo, wordHi, note)) {
+                readerPopup("Could not save note");
+              }
+            } else if (annUi_.isActive()) {
+              annUi_.setPendingNoteText(note);
+            }
+          }
+          if (attachToHighlight) {
+            restoreWordSelectionAfterNote();
+          } else {
+            updateRequired = true;
+          }
+        },
+        [this, attachToHighlight]() {
+          exitActivity();
+          if (attachToHighlight) {
+            restoreWordSelectionAfterNote();
+          } else {
+            updateRequired = true;
+          }
+        }));
+    return;
+  }
   if (!epub || !section || selectedText.empty()) {
     return;
   }
@@ -3328,7 +3367,9 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
       INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter file handoff closed after first page\n", millis());
     }
   }
+  const bool firstPage = !firstPagePresented_;
   firstPagePresented_ = true;
+  if (firstPage) BackgroundAudio::instance().notifyReadingPageRendered();
 }
 
 /**

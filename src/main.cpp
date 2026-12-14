@@ -591,7 +591,13 @@ void enterDeepSleep() {
   switchTo<SleepActivity>(render, input);
   display.deepSleep();
   SdMan.shutdown();
-  DeviceRuntime::startDeepSleep(gpio);
+  if (SETTINGS.powerOffMode == SystemSetting::POWER_OFF_DEEP_SLEEP) {
+    INX_SERIAL.println("[INPUT][POWER] mode=deep-sleep");
+    DeviceRuntime::startPowerOff(gpio);
+  } else {
+    INX_SERIAL.println("[INPUT][POWER] mode=quick-wake");
+    DeviceRuntime::startDeepSleep(gpio);
+  }
 }
 
 void setupDisplayAndFonts() {

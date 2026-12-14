@@ -206,6 +206,13 @@ class SystemSetting {
     SLEEP_TIMEOUT_COUNT
   };
 
+  /** Power-button sleep behavior. Quick wake is the existing light-sleep path. */
+  enum POWER_OFF_MODE {
+    POWER_OFF_DEEP_SLEEP = 0,
+    POWER_OFF_QUICK_WAKE = 1,
+    POWER_OFF_MODE_COUNT
+  };
+
   /**
    * @brief Screen refresh frequency options
    */
@@ -419,6 +426,8 @@ class SystemSetting {
   char languageCode[33] = "";
 
   uint8_t sleepTimeout = SLEEP_10_MIN;
+  /** Keep the existing quick-wake behavior as the default for compatibility. */
+  uint8_t powerOffMode = POWER_OFF_QUICK_WAKE;
 
   char opdsServerUrl[128] = "";
   char opdsUsername[64] = "";

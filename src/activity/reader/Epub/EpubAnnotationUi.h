@@ -117,6 +117,8 @@ class EpubAnnotationUi {
   bool touchGestureCandidate_ = false;
   bool touchSelectionUi_ = false;
   bool touchSelectionComplete_ = false;
+  // The selection action bar is replaced by this note editor after Add note.
+  bool noteInputMode_ = false;
   int touchGestureStartX_ = 0;
   int touchGestureStartY_ = 0;
   unsigned long touchGestureStartMs_ = 0;

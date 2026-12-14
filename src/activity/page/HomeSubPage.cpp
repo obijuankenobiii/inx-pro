@@ -269,6 +269,7 @@ void HomeSubPage::onEnter() {
   transcriptionPending_ = false;
   transcriptionLastRefreshMs_ = 0;
   transcriptionDots_ = 1;
+  transcriptionError_.clear();
   transcriptionCachePath_.clear();
   transcriptionRecord_ = {};
   dictionarySelected_ = -1;
@@ -303,6 +304,15 @@ void HomeSubPage::onEnter() {
 }
 
 void HomeSubPage::onExit() {
+  // The highlight detail/transcription UI is composed into the page buffer.
+  // Erase that buffer before the parent page is shown so the AI controls do
+  // not survive as ghost pixels on the next screen.
+  if (section == Section::Highlights && (selected >= 0 || transcriptionPending_)) {
+    INX_SERIAL.printf("[%lu] [HIGHLIGHTS] clearing transcription UI buffer on exit\n", millis());
+    transcriptionPending_ = false;
+    renderer.clearBothBuffers();
+    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+  }
   if (dictionaryPicker_) {
     dictionaryPicker_->onExit();
     dictionaryPicker_.reset();
@@ -1400,6 +1410,10 @@ void HomeSubPage::highlightContent(const Row& row) {
       }
     }
   }
+  if (!transcriptionPending_ && !transcriptionError_.empty()) {
+    renderer.text.renderGray(systemFontIdForPointSize(10), left, noteLabelY, transcriptionError_.c_str(), true,
+                             EpdFontFamily::REGULAR);
+  }
 }
 
 void HomeSubPage::startNoteTranscription() {
@@ -1411,12 +1425,14 @@ void HomeSubPage::startNoteTranscription() {
     return;
   }
   if (!GeminiTranscription::start(row.annotation.noteAudioPath)) {
+    transcriptionError_ = "Could not start transcription";
     updateRequired = true;
     return;
   }
   transcriptionCachePath_ = row.cachePath;
   transcriptionRecord_ = row.annotation;
   transcriptionPending_ = true;
+  transcriptionError_.clear();
   transcriptionLastRefreshMs_ = millis();
   transcriptionDots_ = 1;
   updateRequired = true;
@@ -1429,15 +1445,18 @@ void HomeSubPage::pollNoteTranscription() {
   }
   transcriptionPending_ = false;
   if (!result.success || result.transcript.empty()) {
+    transcriptionError_ = result.error.empty() ? "Transcription failed" : result.error;
     updateRequired = true;
     return;
   }
   EpubAnnotationRecord updated = transcriptionRecord_;
   updated.note = result.transcript;
   if (!EpubAnnotationStorage::update(transcriptionCachePath_, transcriptionRecord_, updated)) {
+    transcriptionError_ = "Could not save transcript";
     updateRequired = true;
     return;
   }
+  transcriptionError_.clear();
   rows[static_cast<size_t>(selected)].annotation = updated;
   transcriptionRecord_ = updated;
   updateRequired = true;

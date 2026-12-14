@@ -335,6 +335,16 @@ void HalGPIO::startDeepSleep() {
   freeink::metalioplus::powerOff();
 }
 
+void HalGPIO::startPowerOff() {
+  // This is deliberately separate from startDeepSleep(): Quick Wake uses the
+  // S31 light-sleep path above, while Deep sleep must remove the board rails
+  // with the vendor's repeated power-pulse sequence.
+  inputMgr.endBufferedTouch();
+  freeink::metalioplus::holdPanelBusForSleep();
+  INX_SERIAL.println("[METALIO_PLUS][SLEEP] deep sleep: vendor hard power-off");
+  freeink::metalioplus::powerOff();
+}
+
 int HalGPIO::getBatteryPercentage() const {
   const unsigned long now = millis();
   if (batteryLastPollMs != 0 && now - batteryLastPollMs < 1500) return batteryCachedPercent;

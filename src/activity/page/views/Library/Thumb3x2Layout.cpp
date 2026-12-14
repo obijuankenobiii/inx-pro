@@ -6,14 +6,15 @@ namespace views {
 namespace library {
 
 namespace {
-constexpr int kThreeByTwoRowGap = 15;
 constexpr int kLabelAllowance = 90;
 constexpr int kPortraitCoverNumerator = 3;
 constexpr int kPortraitCoverDenominator = 2;
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr int kMetalioThumbnailHeightExtra = 20;
+constexpr int kThreeByTwoRowGap = 25;
+constexpr int kMetalioThumbnailHeightExtra = 40;
 constexpr int kThreeByTwoCellWidthExtra = 0;
 #else
+constexpr int kThreeByTwoRowGap = 15;
 constexpr int kMetalioThumbnailHeightExtra = 0;
 // Keep the grid inside the shared 20pt page inset on non-Metalio devices.
 constexpr int kThreeByTwoCellWidthExtra = 0;

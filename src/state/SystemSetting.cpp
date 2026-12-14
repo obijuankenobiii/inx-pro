@@ -46,9 +46,9 @@ void readAndValidate(FsFile& file, uint8_t& member, const uint8_t maxValue) {
 namespace {
 constexpr uint8_t SETTINGS_FILE_VERSION = 1;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t SETTINGS_COUNT = 52;
+constexpr uint8_t SETTINGS_COUNT = 53;
 #else
-constexpr uint8_t SETTINGS_COUNT = 51;
+constexpr uint8_t SETTINGS_COUNT = 52;
 #endif
 constexpr uint8_t RESERVED_THUMBNAIL_TITLE_SETTING = 0;
 constexpr uint8_t RESERVED_SLEEP_COVER_FILTER_SETTING = 0;
@@ -239,6 +239,7 @@ uint32_t settingsHash(const SystemSetting& settings) {
   hashPod(hash, settings.hideMenuClock);
   hashPod(hash, settings.disableStatistics);
   hashPod(hash, settings.slowSdCard);
+  hashPod(hash, settings.powerOffMode);
   hashPod(hash, settings.systemFontFamily);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   hashPod(hash, settings.metalioAiButtonAction);
@@ -385,12 +386,15 @@ bool SystemSetting::saveToFile() const {
   serialization::writePod(outputFile, x4proHomeDoubleTap);
   serialization::writePod(outputFile, metalioHapticFeedback);
   serialization::writePod(outputFile, slowSdCard);
+  serialization::writePod(outputFile, powerOffMode);
 
   outputFile.close();
 
   // Apply SPI-card speed changes immediately; SDMMC applies the same choice
   // on its next mount (the boot path remounts after loading this setting).
+#if !defined(SIMULATOR)
   SdMan.setSlowWriteMode(slowSdCard != 0);
+#endif
 
   INX_SERIAL.printf("[%lu] [CPS] Settings saved to file (version %u)\n", millis(), SETTINGS_FILE_VERSION);
   return true;
@@ -683,6 +687,11 @@ bool SystemSetting::loadFromFile() {
       if (slowSdCard > 1) slowSdCard = 0;
       ++settingsRead;
     }
+    if (settingsRead < fileSettingsCount) {
+      serialization::readPod(inputFile, powerOffMode);
+      if (powerOffMode >= POWER_OFF_MODE_COUNT) powerOffMode = POWER_OFF_QUICK_WAKE;
+      ++settingsRead;
+    }
   } while (false);
 
   inputFile.close();
@@ -703,6 +712,7 @@ bool SystemSetting::loadFromFile() {
     x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
   }
   if (metalioHapticFeedback > 1) metalioHapticFeedback = 1;
+  if (powerOffMode >= POWER_OFF_MODE_COUNT) powerOffMode = POWER_OFF_QUICK_WAKE;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (metalioSideButtonAction > METALIO_AI_BUTTON_ACTION_COUNT) {
     metalioSideButtonAction = METALIO_AI_BUTTON_ACTION_COUNT;

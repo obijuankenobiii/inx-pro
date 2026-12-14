@@ -98,6 +98,16 @@ void startDeepSleep(HalGPIO& gpio) {
 #endif
 }
 
+void startPowerOff(HalGPIO& gpio) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  gpio.startPowerOff();
+#else
+  // Other boards already use their hardware deep-sleep implementation for
+  // power-off; keep their existing behavior unchanged.
+  startDeepSleep(gpio);
+#endif
+}
+
 void refreshAfterPowerButton(HalDisplay& display, GfxRenderer& renderer) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // The inactive buffer may already hold a prepared EPUB page. Native

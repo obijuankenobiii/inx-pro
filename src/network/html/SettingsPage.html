@@ -28,7 +28,7 @@
     .setting-item:last-child { border-bottom: 0; }
     .setting-label { color: #1d1d1f; font-size: 14px; font-weight: 550; }
     .setting-control { width: 260px; text-align: right; }
-    .setting-control input[type=text], .setting-control select, .setting-control input[type=password] { width: 100%; padding: 8px 10px; border: 1px solid #d9d9dd; border-radius: 8px; background: #fff; color: #1d1d1f; font: inherit; font-size: 13px; }
+    .setting-control input[type=text], .setting-control input[type=file], .setting-control select, .setting-control input[type=password] { width: 100%; padding: 8px 10px; border: 1px solid #d9d9dd; border-radius: 8px; background: #fff; color: #1d1d1f; font: inherit; font-size: 13px; }
     .toggle-switch { position: relative; display: inline-block; width: 46px; height: 26px; }
     .toggle-switch input { width: 0; height: 0; opacity: 0; }
     .toggle-slider { position: absolute; inset: 0; border-radius: 26px; background: #c6c6c8; cursor: pointer; }
@@ -97,6 +97,7 @@
       <section class="settings-section">
         <div class="section-header"><h2>Device</h2></div>
         <div class="setting-item"><span class="setting-label">Time to Sleep</span><div class="setting-control"><select id="sleepTimeout"></select></div></div>
+        <div class="setting-item"><span class="setting-label">Power off mode</span><div class="setting-control"><select id="powerOffMode"></select></div></div>
         <div class="setting-item"><span class="setting-label">Boot Mode</span><div class="setting-control"><select id="bootSetting"></select></div></div>
         <div id="flickPageTurnSetting" class="setting-item"><span class="setting-label">Flick page turn</span><div class="setting-control"><select id="shakePageTurn"></select></div></div>
         <div id="flickSensitivitySetting" class="setting-item"><span class="setting-label">Flick sensitivity</span><div class="setting-control"><select id="shakePageTurnSensitivity"></select></div></div>
@@ -123,6 +124,18 @@
           <div class="wifi-form-buttons"><button class="btn-primary" type="button" onclick="saveOpdsServer()">Save</button><button class="btn-secondary" type="button" onclick="hideAddOpdsForm()">Cancel</button></div>
         </div>
         <div class="setting-item"><span class="setting-label">KOReader Sync</span><div class="setting-control"><a class="nav-btn" href="#koreaderSettings">Configure below</a></div></div>
+      </section>
+
+      <section id="aiSettings" class="settings-section">
+        <div class="section-header"><h2>AI transcription</h2></div>
+        <p class="hint">Use Gemini or any OpenAI-compatible transcription endpoint. The key is saved on the device as <code>/.system/gemini_api_key.txt</code>.</p>
+        <div class="setting-item"><span class="setting-label">Provider</span><div class="setting-control"><select id="geminiProvider"><option value="gemini">Google Gemini</option><option value="openai-compatible">OpenAI-compatible</option></select></div></div>
+        <div class="setting-item"><span class="setting-label">Endpoint URL</span><div class="setting-control"><input id="geminiEndpoint" type="text" placeholder="https://api.openai.com/v1/audio/transcriptions" autocomplete="off" spellcheck="false"></div></div>
+        <div class="setting-item"><span class="setting-label">Model</span><div class="setting-control"><input id="geminiModel" type="text" placeholder="models/gemini-3.5-flash-lite" autocomplete="off" spellcheck="false"></div></div>
+        <div class="setting-item"><span class="setting-label">API key</span><div class="setting-control"><input id="geminiApiKey" type="password" placeholder="Paste API key" autocomplete="off" spellcheck="false"></div></div>
+        <div class="setting-item"><span class="setting-label">Upload key file</span><div class="setting-control"><input id="geminiApiKeyFile" type="file" accept=".txt,text/plain" onchange="loadGeminiKeyFile(this)"></div></div>
+        <div class="wifi-form-buttons"><button class="btn-primary" type="button" onclick="saveGeminiKey()">Save key</button><button class="btn-secondary" type="button" onclick="clearGeminiKey()">Clear key</button></div>
+        <div id="geminiStatus" class="wifi-empty">Checking key status…</div>
       </section>
 
       <section id="koreaderSettings" class="settings-section">
@@ -161,6 +174,7 @@
       sleepClockTimeFormat: {labels: ['12 hour', '24 hour']},
       bitmapRoundedCorners: {labels: ['Square', 'Rounded', 'Subtle']},
       sleepTimeout: {labels: ['1 min', '5 min', '10 min', '15 min', '30 min', 'Never']},
+      powerOffMode: {labels: ['Deep sleep', 'Quick Wake']},
       bootSetting: {labels: ['Recent Book', 'Home Page']},
       shakePageTurn: {labels: ['Off', 'Normal', 'Inverted']},
       shakePageTurnSensitivity: {labels: ['Low', 'Normal', 'High']},
@@ -237,7 +251,7 @@
         const response = await fetch('/api/settings');
         settingsData = await response.json();
         populateSettings();
-        await Promise.all([loadWifiNetworks(), loadOpdsServers(), loadKOReaderSettings()]);
+        await Promise.all([loadWifiNetworks(), loadOpdsServers(), loadKOReaderSettings(), loadGeminiSettings()]);
       } catch (error) { showToast('Failed to load settings', true); }
     }
     async function saveSetting(key, value) {
@@ -274,6 +288,50 @@
     function hideAddOpdsForm() { document.getElementById('addOpdsForm').classList.remove('show'); }
     async function saveOpdsServer() { const name = document.getElementById('newOpdsName').value.trim(); const url = document.getElementById('newOpdsUrl').value.trim(); if (!name || !url) return showToast('Enter server name and URL', true); const body = {name, url, username: document.getElementById('newOpdsUsername').value, password: document.getElementById('newOpdsPassword').value}; const response = await fetch('/api/opds', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); if (!response.ok) return showToast('Failed to save server', true); hideAddOpdsForm(); await loadOpdsServers(); showToast('Saved ' + name); }
     async function removeOpdsServer(name) { if (!confirm('Remove "' + name + '"?')) return; const response = await fetch('/api/opds/' + encodeURIComponent(name), {method: 'DELETE'}); if (response.ok) { await loadOpdsServers(); showToast('Removed ' + name); } else showToast('Failed to remove server', true); }
+    async function loadGeminiSettings() {
+      const status = document.getElementById('geminiStatus');
+      try {
+        const response = await fetch('/api/gemini');
+        if (!response.ok) throw new Error('unavailable');
+        const data = await response.json();
+        document.getElementById('geminiProvider').value = data.provider || 'gemini';
+        document.getElementById('geminiEndpoint').value = data.endpoint || '';
+        document.getElementById('geminiModel').value = data.model || 'models/gemini-3.5-flash-lite';
+        status.textContent = data.configured ? 'Key saved' + (data.apiKeyLast4 ? ' (••••' + data.apiKeyLast4 + ')' : '') : 'No key saved';
+      } catch (_) { status.textContent = 'AI key storage unavailable on this build'; }
+    }
+    async function loadGeminiKeyFile(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        document.getElementById('geminiApiKey').value = (await file.text()).trim();
+        showToast('Key loaded from file');
+      } catch (_) { showToast('Could not read key file', true); }
+    }
+    async function saveGeminiKey() {
+      const input = document.getElementById('geminiApiKey');
+      const apiKey = input.value.trim();
+      if (!apiKey) return showToast('Paste or upload an API key first', true);
+      try {
+        const response = await fetch('/api/gemini', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({apiKey, provider: document.getElementById('geminiProvider').value, endpoint: document.getElementById('geminiEndpoint').value.trim(), model: document.getElementById('geminiModel').value.trim()})});
+        if (!response.ok) throw new Error('save failed');
+        input.value = '';
+        document.getElementById('geminiApiKeyFile').value = '';
+        await loadGeminiSettings();
+        showToast('AI API key saved');
+      } catch (_) { showToast('Failed to save AI API key', true); }
+    }
+    async function clearGeminiKey() {
+      if (!confirm('Clear the saved AI API key?')) return;
+      try {
+        const response = await fetch('/api/gemini', {method: 'DELETE'});
+        if (!response.ok) throw new Error('clear failed');
+        document.getElementById('geminiApiKey').value = '';
+        document.getElementById('geminiApiKeyFile').value = '';
+        await loadGeminiSettings();
+        showToast('AI API key cleared');
+      } catch (_) { showToast('Failed to clear AI API key', true); }
+    }
     async function loadKOReaderSettings() { try { const response = await fetch('/api/koreader'); const data = await response.json(); document.getElementById('koreaderUsername').value = data.username || ''; document.getElementById('koreaderServerUrl').value = data.serverUrl || ''; document.getElementById('koreaderMatchMethod').value = data.matchMethod || 0; } catch (_) {} }
     async function saveKOReaderSettings() { const password = document.getElementById('koreaderPassword').value; const body = {username: document.getElementById('koreaderUsername').value, serverUrl: document.getElementById('koreaderServerUrl').value, matchMethod: Number(document.getElementById('koreaderMatchMethod').value)}; if (password) body.password = password; try { return (await fetch('/api/koreader', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).ok; } catch (_) { return false; } }
     loadSettings();

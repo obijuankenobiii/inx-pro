@@ -145,6 +145,8 @@ class GfxRenderer {
   void invertScreen() const;
   void invertRect(const DisplayRegion& region) const;
   void clearScreen(uint8_t color = 0xFF) const;
+  /** Clears both the writable and active panel buffers where the HAL supports dual buffering. */
+  void clearBothBuffers(uint8_t color = 0xFF) const;
   /** Clears only a logical-coordinate rectangle, preserving pixels outside it. */
   void clearRect(const DisplayRegion& region, uint8_t color = 0xFF) const;
   void begin();

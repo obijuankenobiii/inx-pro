@@ -55,7 +55,7 @@ void pageNotePopupBounds(const GfxRenderer& renderer, int& x, int& y, int& width
 }
 
 void EpubActivity::startVoiceNoteForPage() {
-#if !FREEINK_CAP_MIC
+#if !FREEINK_CAP_MIC || FREEINK_DEVICE_METALIO_EINK4_PLUS
   enterNewActivity(new KeyboardEntryActivity(
       renderer, mappedInput, "Add note", "", 10, 256, false,
       [this](const std::string& note) {

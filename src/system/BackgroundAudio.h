@@ -19,6 +19,8 @@ class BackgroundAudio {
   void setUiCallbacks(std::function<bool()> redraw, std::function<void(bool)> suspend,
                       std::function<bool(const std::function<void()>&)> stable, std::function<void()> viewportChanged = {});
   void setReadingContext(bool reading);
+  /** Allow the mini player only after the reader has presented its first page. */
+  void notifyReadingPageRendered();
   void open(const std::string& path, std::function<void()> back,
             std::function<void(const std::string&)> openAudio = {});
   void leavePlayer();
@@ -56,6 +58,7 @@ class BackgroundAudio {
   std::function<void()> viewportChanged_;
   std::vector<int> pendingActions_;
   bool reading_ = false;
+  bool readingPageReady_ = false;
   bool miniTouch_ = false;
   bool miniPaused_ = false;
   bool volumeUp_ = false, volumeDown_ = false;

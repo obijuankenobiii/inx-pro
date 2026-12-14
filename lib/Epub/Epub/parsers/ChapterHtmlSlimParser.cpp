@@ -2413,9 +2413,19 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     self->skipUntilDepth = self->depth;
   }
 
+  // Paragraphs are the reader's primary text flow.  Their line height must
+  // always come from the active reader preset (lineCompression), even when
+  // paragraph CSS is enabled.  Applying an EPUB `p { line-height: ... }`
+  // override here makes the preset appear to stop working for books that set
+  // paragraph CSS.  Keep CSS line-height for headings and other block boxes,
+  // but deliberately leave <p> on the user-defined/default value.
   if (isBlockLikeElement && self->currentTextBlock) {
+    if (tagLower == "p") {
+      // A parent block's CSS line-height must not leak into a paragraph.
+      self->currentBlockLineHeightPx = 0;
+    }
     const float cssLineHeightEm = self->css().getLineHeightEm(tagLower, classAttr, idAttr, styleAttr);
-    if (cssLineHeightEm > 0.0f) {
+    if (tagLower != "p" && cssLineHeightEm > 0.0f) {
       self->currentBlockLineHeightPx = std::max(
           1, static_cast<int>(std::lround(self->renderer.text.getLineHeight(self->activeBlockFontId()) *
                                            cssLineHeightEm)));

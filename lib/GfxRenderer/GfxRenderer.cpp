@@ -436,6 +436,14 @@ void GfxRenderer::syncWriteBufferFromActive() const {
   display.syncWriteBufferFromActive();
 }
 
+void GfxRenderer::clearBothBuffers(const uint8_t color) const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  display.clearBothBuffers(color);
+#else
+  display.clearScreen(color);
+#endif
+}
+
 void GfxRenderer::clearRect(const DisplayRegion& region, const uint8_t color) const {
   uint8_t* frameBuffer = display.getFrameBuffer();
   if (!frameBuffer || region.width <= 0 || region.height <= 0) return;

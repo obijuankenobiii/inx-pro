@@ -141,7 +141,14 @@ void BackgroundAudio::updateViewport() {
 void BackgroundAudio::setReadingContext(bool reading) {
   if (reading_ == reading) return;
   reading_ = reading;
+  readingPageReady_ = !reading;
   updateViewport();
+  lastMiniRenderMs_ = 0;
+}
+
+void BackgroundAudio::notifyReadingPageRendered() {
+  if (!reading_) return;
+  readingPageReady_ = true;
   lastMiniRenderMs_ = 0;
 }
 
@@ -271,6 +278,7 @@ void BackgroundAudio::renderMini() {
   }
   auto& r = *renderer_;
   const bool drawer = lightDrawerOpen(r);
+  if (reading_ && !readingPageReady_) return;
   if (!reading_ && !drawer) return;
   const bool compact = reading_ && !drawer;
   const auto layout = miniLayout(r, compact);
@@ -361,7 +369,7 @@ void BackgroundAudio::renderMini() {
   if (player_->paused_.load()) {
     const int xx[] = {playX - playSize / 3, playX - playSize / 3, playX + playSize / 2};
     const int yy[] = {centerY - playSize / 2, centerY + playSize / 2, centerY};
-    r.polygon.render(xx, yy, 3, true, false);
+    r.polygon.render(xx, yy, 3, true, true);
   } else {
     const int bar = std::max(2, playSize / 4);
       r.rectangle.fill(playX - bar - bar / 2, centerY - playSize / 2, bar, playSize,

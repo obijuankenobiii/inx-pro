@@ -83,6 +83,7 @@ class HomeSubPage final : public SubPage {
   bool transcriptionPending_ = false;
   uint32_t transcriptionLastRefreshMs_ = 0;
   uint8_t transcriptionDots_ = 1;
+  std::string transcriptionError_;
   std::string transcriptionCachePath_;
   EpubAnnotationRecord transcriptionRecord_{};
   int dictionarySelected_ = -1;
