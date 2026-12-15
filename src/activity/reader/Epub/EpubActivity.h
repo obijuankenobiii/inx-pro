@@ -108,6 +108,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   volatile bool initialSectionBuildStopRequested_ = false;
   volatile bool initialSectionBuildFinished_ = false;
   bool initialSectionBuildDeferred_ = false;
+  int initialSectionBuildTargetPages_ = 0;
   unsigned long initialSectionBuildNextPumpAt_ = 0;
   volatile unsigned long initialSectionBuildPauseUntil_ = 0;
   unsigned long lastLayoutBusyLogAt_ = 0;
@@ -216,7 +217,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   void initialSectionBuildTaskLoop();
   void serviceInitialSectionBuild();
   void stopInitialSectionBuild();
-  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages);
+  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false);
   static void nextChapterPrefetchTaskTrampoline(void* param);
   void nextChapterPrefetchTaskLoop();
   void stopNextChapterPrefetch();

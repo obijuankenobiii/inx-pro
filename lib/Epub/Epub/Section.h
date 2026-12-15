@@ -8,6 +8,7 @@
 #include <ImageRenderMode.h>
 
 #include <array>
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -41,15 +42,23 @@ class Section {
   std::unique_ptr<Epub::ItemStream> progressiveItemStream_;
   using ProgressiveXmlBuffer = std::vector<uint8_t, EpubPsramAllocator<uint8_t>>;
   std::unique_ptr<ProgressiveXmlBuffer> progressiveXml_;
+  bool progressiveXmlLoaded_ = false;
   std::string progressiveSourcePath_;
   size_t progressiveXmlOffset_ = 0;
   std::vector<uint32_t> progressivePageOffsets_;
+  std::vector<std::string> progressivePageFiles_;
+  std::vector<std::unique_ptr<Page>, EpubPsramAllocator<std::unique_ptr<Page>>> progressivePages_;
+  uint8_t progressiveSegmentIndex_ = 0;
+  size_t progressiveSegmentTargetBytes_ = 0;
+  size_t progressiveNextSegmentBoundary_ = 0;
   uint32_t progressiveBytesRead_ = 0;
   uint32_t progressiveParseMs_ = 0;
   uint32_t progressiveSerializeMs_ = 0;
   uint8_t progressivePagesSinceSync_ = 0;
   bool progressiveFileDirty_ = false;
   bool progressiveActive_ = false;
+  bool progressivePartial_ = false;
+  bool progressivePsramMode_ = false;
   bool progressiveWriteFailed_ = false;
 
   struct CachedPage {
@@ -84,11 +93,15 @@ class Section {
    * @return The file position where the page was written
    */
   uint32_t onPageComplete(std::unique_ptr<Page> page, const std::function<void(Page&, uint16_t)>& pageBuiltFn);
+  bool startProgressiveSegment(uint8_t segmentIndex);
 
  public:
 
   uint16_t pageCount = 0;
+  uint16_t knownPageCount = 0;
   int currentPage = 0;
+
+  uint16_t reportedPageCount() const { return std::max(pageCount, knownPageCount); }
 
   /**
    * Constructs a new Section.
@@ -163,6 +176,7 @@ class Section {
   /** Advances the background build for at most budgetMs. */
   bool pumpProgressive(uint32_t budgetMs = 1);
   bool progressiveActive() const { return progressiveActive_; }
+  bool progressivePartial() const { return progressivePartial_; }
   bool progressiveSourceReady() const { return progressiveXml_ != nullptr; }
 
   /**

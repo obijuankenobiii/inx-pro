@@ -1415,11 +1415,22 @@ bool Page::serialize(FsFile& file) const {
 std::unique_ptr<Page> Page::deserialize(FsFile& file) {
   auto page = std::unique_ptr<Page>(new Page());
   uint16_t count;
+  const uint32_t start = file.position();
   serialization::readPod(file, count);
 
 
 
-  if (count == 0) return nullptr;
+  if (count == 0) {
+    INX_SERIAL.printf("[%lu] [PAGE-READ] empty record pos=%lu size=%lu\n", millis(), static_cast<unsigned long>(start),
+                      static_cast<unsigned long>(file.size()));
+    return nullptr;
+  }
+  if (count > 512) {
+    INX_SERIAL.printf("[%lu] [PAGE-READ] invalid element count=%u pos=%lu size=%lu\n", millis(),
+                      static_cast<unsigned>(count), static_cast<unsigned long>(start),
+                      static_cast<unsigned long>(file.size()));
+    return nullptr;
+  }
   for (uint16_t i = 0; i < count; i++) {
     uint8_t tag;
     serialization::readPod(file, tag);
@@ -1445,9 +1456,19 @@ std::unique_ptr<Page> Page::deserialize(FsFile& file) {
     } else if (tag == TAG_PageListMarker) {
       element = PageListMarker::deserialize(file);
     } else {
+      INX_SERIAL.printf("[%lu] [PAGE-READ] unknown tag=%u element=%u/%u pos=%lu start=%lu size=%lu\n", millis(),
+                        static_cast<unsigned>(tag), static_cast<unsigned>(i), static_cast<unsigned>(count),
+                        static_cast<unsigned long>(file.position()), static_cast<unsigned long>(start),
+                        static_cast<unsigned long>(file.size()));
       return nullptr;
     }
-    if (!element) return nullptr;
+    if (!element) {
+      INX_SERIAL.printf("[%lu] [PAGE-READ] element decode failed tag=%u element=%u/%u pos=%lu start=%lu size=%lu\n",
+                        millis(), static_cast<unsigned>(tag), static_cast<unsigned>(i), static_cast<unsigned>(count),
+                        static_cast<unsigned long>(file.position()), static_cast<unsigned long>(start),
+                        static_cast<unsigned long>(file.size()));
+      return nullptr;
+    }
     page->elements.push_back(std::move(element));
   }
   return page;

@@ -587,6 +587,13 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
         const bool heatmapOneByTwo = theme.layout == HomeTheme::Layout::OneByTwo ||
                                      isHalfStack50Row(theme.layout, slot);
         const bool heatmapCompact = compactWidgetLayout || heatmapOneByTwo;
+        const bool heatmapThirtyPercent =
+            (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
+            (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30);
+        const int heatmapVerticalInset =
+            theme.layout == HomeTheme::Layout::OneByThree || heatmapThirtyPercent
+                ? (UiLayout::PAGE_INSET/2)
+                : compactWidgetVerticalInset(theme.layout, slot);
       heatmap_.render(bounds.x, bounds.y, bounds.width, bounds.height, HomeTheme::HeatmapView::Monthly, false,
                       theme.carouselLabelColors[slot], heatmapCompact,
                       compactWidgetLayout && !mostCompactRow, mostCompactRow,
@@ -594,7 +601,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                       theme.layout == HomeTheme::Layout::OneByThree ||
                           (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) < 40) ||
                           (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) < 40),
-                      mostCompactRow, compactWidgetVerticalInset(theme.layout, slot));
+                      mostCompactRow, heatmapVerticalInset);
       }
       break;
     case HomeTheme::Widget::Library:

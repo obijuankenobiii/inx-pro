@@ -91,10 +91,7 @@ void readerHaptic(const bool enabled) {
 #endif
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
-// Only a small look-ahead is needed before the first page can be displayed.
-// The rest of the chapter continues through the existing background builder;
-// parsing hundreds of pages here made uncached EPUB opens feel stalled.
-constexpr int kInitialProgressivePages = 200;
+constexpr int kInitialProgressivePages = 50;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
 constexpr int kWordSelectionActionBarPadding = 20;
@@ -478,22 +475,29 @@ void EpubActivity::initialSectionBuildTaskTrampoline(void* param) {
 void EpubActivity::initialSectionBuildTaskLoop() {
   for (;;) {
     if (initialSectionBuildStopRequested_ || !section || !section->progressiveActive()) break;
+    if (!firstPagePresented_ && initialSectionBuildTargetPages_ > 0 &&
+        section->pageCount >= initialSectionBuildTargetPages_) {
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter yielded at first-page target pages=%u\n", millis(),
+                        static_cast<unsigned>(section->pageCount));
+      break;
+    }
     if (static_cast<int32_t>(millis() - initialSectionBuildPauseUntil_) < 0) {
       vTaskDelay(pdMS_TO_TICKS(1));
       continue;
     }
-    if (pageTurnTracePending_) {
-      vTaskDelay(pdMS_TO_TICKS(1));
-      continue;
-    }
-
-    bool layoutLocked = false;
-    if (readerLayoutMutex_ == nullptr || xSemaphoreTake(readerLayoutMutex_, pdMS_TO_TICKS(1)) == pdTRUE) {
-      layoutLocked = readerLayoutMutex_ != nullptr;
-      if (!initialSectionBuildStopRequested_ && section && section->progressiveActive()) {
-        section->pumpProgressive(4);
+    // The parser is independent of layout/rendering.  Do not hold the
+    // reader layout mutex while it reads/parses a ZIP chunk: page turns must
+    // be able to render any already-published page while this continues.
+    if (!initialSectionBuildStopRequested_ && section && section->progressiveActive()) {
+      const unsigned long pumpStart = millis();
+      const uint16_t pagesBefore = section->pageCount;
+      section->pumpProgressive(4);
+      const uint16_t pagesAfter = section->pageCount;
+      if (pagesAfter != pagesBefore || millis() - pumpStart >= 20) {
+        INX_SERIAL.printf("[%lu] [EPA][PROGRESSIVE] background pump pages=%u->%u elapsed=%lu active=%d\n", millis(),
+                          static_cast<unsigned>(pagesBefore), static_cast<unsigned>(pagesAfter),
+                          static_cast<unsigned long>(millis() - pumpStart), section->progressiveActive() ? 1 : 0);
       }
-      if (layoutLocked) xSemaphoreGive(readerLayoutMutex_);
     }
     vTaskDelay(pdMS_TO_TICKS(1));
   }
@@ -510,6 +514,20 @@ void EpubActivity::serviceInitialSectionBuild() {
 
   if (initialSectionBuildDeferred_) {
     initialSectionBuildDeferred_ = false;
+#if !defined(SIMULATOR)
+    // The first worker stops at the initial page target. Restart it only
+    // after page 1 has rendered, so foreground reads cannot race its writer.
+    if (initialSectionBuildTask_) {
+      if (!initialSectionBuildFinished_) return;
+      if (!section || !section->progressiveActive()) {
+        initialSectionBuildTask_ = nullptr;
+        initialSectionBuildFinished_ = false;
+        return;
+      }
+      initialSectionBuildTask_ = nullptr;
+      initialSectionBuildFinished_ = false;
+    }
+#endif
 #if defined(SIMULATOR)
     INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter background build started after first page\n", millis());
 #else
@@ -517,11 +535,14 @@ void EpubActivity::serviceInitialSectionBuild() {
     initialSectionBuildFinished_ = false;
     const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
     const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(
-        &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 8192, this, 1,
+        &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 16384, this, 1,
         &initialSectionBuildTask_, workerCore, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (taskResult != pdPASS) {
       INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter task create failed after first page\n", millis());
-      while (section && section->progressiveActive()) section->pumpProgressive(4);
+      // Never fall back to parsing on loopTask: that is the stack-overflow
+      // path this worker exists to prevent. Leave the section at its published
+      // frontier and let the normal section loader handle a later retry.
+      if (section) section->closeProgressiveFile();
     } else {
       INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter background build started after first page core=%d\n",
                         millis(), static_cast<int>(workerCore));
@@ -550,6 +571,7 @@ void EpubActivity::serviceInitialSectionBuild() {
 
 void EpubActivity::stopInitialSectionBuild() {
   initialSectionBuildDeferred_ = false;
+  initialSectionBuildTargetPages_ = 0;
   if (!initialSectionBuildTask_) return;
   initialSectionBuildStopRequested_ = true;
   while (!initialSectionBuildFinished_) {
@@ -561,10 +583,11 @@ void EpubActivity::stopInitialSectionBuild() {
   initialSectionBuildPauseUntil_ = 0;
 }
 
-bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int minimumPages) {
+bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int minimumPages,
+                                            const bool openImmediately) {
   if (!epub || !READER_SETTINGS.seamlessChapters || section || epub->getSpineItemsCount() <= 0) return false;
 
-  const int targetPages = std::max(kInitialProgressivePages, minimumPages);
+  const int targetPages = openImmediately ? std::max(1, minimumPages) : std::max(kInitialProgressivePages, minimumPages);
   const int spineIndex = currentSpineIndex;
   std::shared_ptr<Epub> sharedEpub = std::shared_ptr<Epub>(epub.get(), [](Epub*) {});
   auto candidate = std::unique_ptr<Section>(new Section(sharedEpub, spineIndex, renderer));
@@ -577,13 +600,37 @@ bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int 
   }
 
   section = std::move(candidate);
+  section->knownPageCount = (currentSpineIndex == cachedSpineIndex) ? cachedChapterTotalPageCount : 0;
+  initialSectionBuildTargetPages_ = targetPages;
   initialSectionBuildNextPumpAt_ = 0;
   initialSectionBuildPauseUntil_ = millis() + 250;
+  initialSectionBuildStopRequested_ = false;
+  initialSectionBuildFinished_ = false;
+#if !defined(SIMULATOR)
+  // The parser/layout callback exceeds loopTask's stack on Metalio. Run it on
+  // the existing PSRAM-backed worker before waiting for the first pages.
+  const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
+  const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(
+      &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 16384, this, 1,
+      &initialSectionBuildTask_, workerCore, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (taskResult != pdPASS) {
+    initialSectionBuildTask_ = nullptr;
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter task create failed before first page\n", millis());
+    section.reset();
+    return false;
+  }
+  initialSectionBuildDeferred_ = true;
+#endif
   const unsigned long start = millis();
   while (section->progressiveActive() && section->pageCount < targetPages) {
+#if defined(SIMULATOR)
     if (!section->pumpProgressive(4)) {
       if (!section->progressiveActive()) break;
     }
+#else
+    if (initialSectionBuildFinished_) break;
+    vTaskDelay(pdMS_TO_TICKS(1));
+#endif
     yield();
   }
 
@@ -599,10 +646,8 @@ bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int 
     return true;
   }
 
-  initialSectionBuildStopRequested_ = false;
-  initialSectionBuildFinished_ = false;
-  initialSectionBuildDeferred_ = true;
 #ifdef SIMULATOR
+  initialSectionBuildDeferred_ = true;
   INX_SERIAL.printf(
       "[%lu] [OPEN-TIME] initial chapter progressive ready; deferring background build until first page\n", millis());
   return true;
@@ -758,6 +803,16 @@ void EpubActivity::serviceNextChapterPrefetch() {
     }
     return;
   }
+
+  // The initial chapter and next-chapter builders both write section files.
+  // Running them on separate cores concurrently can interleave SD writes and
+  // leave the active chapter parser with a short/corrupt XML stream. Wait for
+  // the initial progressive writer to finish before starting prefetch.
+  if (initialSectionBuildTask_) {
+    if (!initialSectionBuildFinished_) return;
+    stopInitialSectionBuild();
+  }
+  if (section && section->progressiveActive()) return;
 
   bool prefetchFinished = false;
   if (nextChapterPrefetchTask_ && nextChapterPrefetchMutex_) {
@@ -940,8 +995,10 @@ void EpubActivity::saveProgress(int spineIndex, int currentPage, int pageCount, 
     return;
   }
 
+  const int persistedChapterPageCount =
+      (spineIndex == cachedSpineIndex) ? std::max(pageCount, cachedChapterTotalPageCount) : pageCount;
   const bool sameProgress = spineIndex == lastPersistedProgressSpine_ && currentPage == lastPersistedProgressPage_ &&
-                            pageCount == lastPersistedProgressCount_;
+                            persistedChapterPageCount == lastPersistedProgressCount_;
   if (sameProgress) {
     // A close still needs to flush the recent-books index, but the fixed-size
     // progress record itself does not need another SD write.
@@ -957,7 +1014,7 @@ void EpubActivity::saveProgress(int spineIndex, int currentPage, int pageCount, 
   BookProgress::Data data;
   data.spineIndex = spineIndex;
   data.pageNumber = currentPage;
-  data.chapterPageCount = pageCount;
+  data.chapterPageCount = persistedChapterPageCount;
   data.lastReadTimestamp = millis();
 
   if (pageCount > 0) {
@@ -968,7 +1025,7 @@ void EpubActivity::saveProgress(int spineIndex, int currentPage, int pageCount, 
   if (!bookProgress->save(data)) return;
   lastPersistedProgressSpine_ = spineIndex;
   lastPersistedProgressPage_ = currentPage;
-  lastPersistedProgressCount_ = pageCount;
+  lastPersistedProgressCount_ = persistedChapterPageCount;
 
   if (pageCount > 0) {
     float spineProgress = static_cast<float>(currentPage) / static_cast<float>(pageCount);
@@ -1187,7 +1244,17 @@ void EpubActivity::fastPath() {
   }
 
   const unsigned long sectionStart = millis();
-  loadCurrentSection();
+  const std::string sectionCachePath =
+      epub->getCachePath() + "/sections/" + std::to_string(currentSpineIndex) + ".bin";
+  const bool hasSectionCache = SdMan.exists(sectionCachePath.c_str());
+  const int resumeTargetPages = nextPageNumber + 1;
+  if (!hasSectionCache && READER_SETTINGS.seamlessChapters &&
+      startInitialSectionBuild(calculateViewport(), resumeTargetPages, true)) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] fast path cache miss resumed progressive spine=%d target_page=%d saved_frontier=%d\n",
+                      millis(), currentSpineIndex, resumeTargetPages, cachedChapterTotalPageCount);
+  } else {
+    loadCurrentSection();
+  }
   const unsigned long sectionMs = millis() - sectionStart;
   const unsigned long statusStart = millis();
   statusBar = std::unique_ptr<StatusBar>(new StatusBar(renderer, *epub, bookSettings, &readingStats_));
@@ -2617,7 +2684,8 @@ bool EpubActivity::composePreparedForwardPage() {
 
   const bool pageHasImages = page->hasImages();
   const bool textAa =
-      bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 && renderer.text.supportsAntiAliasing(fontId);
+      bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
+      READER_SETTINGS.getRefreshFrequency() > 0 && renderer.text.supportsAntiAliasing(fontId);
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
@@ -2652,8 +2720,12 @@ bool EpubActivity::composePreparedForwardPage() {
   const int refreshFrequency = refreshFrequencyPages();
   const bool smartImageRefreshEnabled =
       readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
-  const bool smartRefreshAfterQualityImage = lastPageHadHighQualityImage;
-  const bool smartRefreshAfterLargeImage = lastPageHadImages && lastPageHadLargeImage;
+  // The refresh-frequency setting is the master switch for automatic half
+  // refreshes.  Previously image cleanup bypassed it, so with frequency OFF
+  // the third turn after an HQ/large image still unexpectedly used HALF.
+  const bool automaticHalfRefreshEnabled = refreshFrequency > 0;
+  const bool smartRefreshAfterQualityImage = automaticHalfRefreshEnabled && lastPageHadHighQualityImage;
+  const bool smartRefreshAfterLargeImage = automaticHalfRefreshEnabled && lastPageHadImages && lastPageHadLargeImage;
   const bool periodicHalfRefreshDue = refreshFrequency > 0 && pagesUntilFullRefresh <= 1;
   const bool forceHalfRefresh = smartRefreshAfterQualityImage ||
                                 (smartImageRefreshEnabled && smartRefreshAfterLargeImage) || periodicHalfRefreshDue;
@@ -2724,7 +2796,8 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   const int headerFontId = FontManager::getNextFont(fontId);
   const bool pageHasImages = page->hasImages();
   const bool textAa =
-      bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 && renderer.text.supportsAntiAliasing(fontId);
+      bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
+      READER_SETTINGS.getRefreshFrequency() > 0 && renderer.text.supportsAntiAliasing(fontId);
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
@@ -3176,19 +3249,17 @@ bool EpubActivity::pageTurn(bool forward) {
 
   if (forward) {
     if (section->progressiveActive() && section->currentPage >= section->pageCount - 1) {
-      // The background parser may be between page records when the user
-      // reaches the current frontier. A single pump can leave pageCount
-      // unchanged; rendering then tries to load a page that does not exist
-      // and briefly shows the chapter-loading UI. Pump until the next page
-      // is actually published, without resetting the section.
+      // Let the worker publish the next offset while this frontier turn is
+      // pending. pageTurnTracePending_ must not pause that worker, otherwise
+      // the first turn at the generated-page boundary always shows loading.
       const unsigned long waitStart = millis();
-      constexpr unsigned long kProgressivePageWaitMs = 350;
       while (section->progressiveActive() && section->currentPage >= section->pageCount - 1 &&
-             millis() - waitStart < kProgressivePageWaitMs) {
-        const uint16_t pagesBefore = section->pageCount;
-        section->pumpProgressive(4);
-        if (section->pageCount > pagesBefore) break;
+             millis() - waitStart < 250) {
+#if defined(ARDUINO_ARCH_ESP32)
+        vTaskDelay(pdMS_TO_TICKS(1));
+#else
         yield();
+#endif
       }
       if (section->currentPage < section->pageCount - 1) {
         section->currentPage++;
@@ -3196,8 +3267,10 @@ bool EpubActivity::pageTurn(bool forward) {
         INX_SERIAL.printf("[%lu] [PAGE-TIMING] id=%lu progressive frontier pending pages=%u wait=%lu ms\n", millis(),
                           static_cast<unsigned long>(pageTurnTraceId_), static_cast<unsigned>(section->pageCount),
                           static_cast<unsigned long>(millis() - waitStart));
-        // Keep the current page on screen. Do not schedule a render against
-        // an unavailable page, which is what caused the loading flash.
+        // Show the existing loading state while the parser publishes the next
+        // page; keep the section alive so another page input can continue as
+        // soon as an offset becomes available.
+        readerLoadingPopup();
         pageTurnTracePending_ = false;
         startPageTimer();
         return true;
@@ -3362,8 +3435,37 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
 
   const unsigned long pageLoadStart = millis();
   auto page = section->loadPageFromSectionFile();
+  if (!page && section->progressiveActive()) {
+    // The parser may have just synced the writer handle while this read was
+    // attempted. The page offset is already published, so retry the same
+    // page briefly before showing the loading state.
+    // A published offset can still be waiting for the writer's SD cache to
+    // sync. Keep the already-available page on the normal render path rather
+    // than flashing the chapter-loading UI for that short handoff.
+    for (uint16_t retry = 0; retry < 100 && !page; ++retry) {
+#if defined(ARDUINO_ARCH_ESP32)
+      vTaskDelay(pdMS_TO_TICKS(2));
+#else
+      yield();
+#endif
+      page = section->loadPageFromSectionFile();
+    }
+  }
   const unsigned long pageLoadMs = millis() - pageLoadStart;
   if (!page) {
+    // A progressive page can be requested exactly while the parser is
+    // publishing its next offset. Keep the current section alive and retry on
+    // the next loop; tearing it down here was corrupting the .part cache.
+    if (section->progressiveActive() || initialSectionBuildDeferred_) {
+      INX_SERIAL.printf("[%lu] [EPA] progressive page pending spine=%d page=%d available=%u\n", millis(),
+                        currentSpineIndex, section->currentPage,
+                        static_cast<unsigned>(section->pageCount));
+      readerLoadingPopup();
+      pageTurnTracePending_ = false;
+      updateRequired = true;
+      startPageTimer();
+      return;
+    }
     INX_SERIAL.printf("[%lu] [EPA] renderScreen: page deserialize failed spine=%d page=%d count=%u\n", millis(),
                       currentSpineIndex, section->currentPage, static_cast<unsigned>(section->pageCount));
     section->clearCache();
@@ -3402,7 +3504,7 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
   if (initialSectionBuildDeferred_ && section->progressiveActive()) {
     if (section->closeProgressiveFile()) {
       initialSectionBuildPauseUntil_ = millis() + 50;
-      INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter file handoff closed after first page\n", millis());
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter file handed to background parser after first page\n", millis());
     }
   }
   const bool firstPage = !firstPagePresented_;
@@ -3490,7 +3592,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   }
 
   const bool textAa =
-      bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 && renderer.text.supportsAntiAliasing(fontId);
+      bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
+      READER_SETTINGS.getRefreshFrequency() > 0 && renderer.text.supportsAntiAliasing(fontId);
 
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
@@ -3509,10 +3612,10 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 
   const bool smartImageRefreshEnabled =
       readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
-  const bool smartRefreshAfterQualityImage = lastPageHadHighQualityImage;
-  const bool smartRefreshAfterLargeImage = lastPageHadImages && lastPageHadLargeImage;
   const int periodicRefreshPages = READER_SETTINGS.getRefreshFrequency();
   const bool periodicRefreshEnabled = periodicRefreshPages > 0;
+  const bool smartRefreshAfterQualityImage = periodicRefreshEnabled && lastPageHadHighQualityImage;
+  const bool smartRefreshAfterLargeImage = periodicRefreshEnabled && lastPageHadImages && lastPageHadLargeImage;
 
   constexpr bool skipImagesInPageRender = false;
   if (skipImagesInPageRender) {

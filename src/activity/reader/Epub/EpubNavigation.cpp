@@ -151,10 +151,16 @@ void EpubNavigation::onDrawerDismissed() {
 }
 
 void EpubNavigation::onTocChapterSelected(const int spineIndex) {
-  activity_.renderScreen(true);
+  if (!activity_.epub || spineIndex < 0 || spineIndex >= activity_.epub->getSpineItemsCount()) {
+    return;
+  }
+
+  activity_.stopInitialSectionBuild();
   activity_.currentSpineIndex = spineIndex;
   activity_.nextPageNumber = 0;
   activity_.section.reset();
+  activity_.invalidatePreparedPage();
   activity_.updateRequired = true;
   activity_.startPageTimer();
+  INX_SERIAL.printf("[%lu] [EPUB-TOC] navigate spine=%d page=0\n", millis(), spineIndex);
 }

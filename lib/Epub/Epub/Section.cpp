@@ -70,12 +70,13 @@ class ProgressiveParseSink final : public Print {
 
 class ProgressiveXmlSink final : public Print {
  public:
-  ProgressiveXmlSink(std::vector<uint8_t, EpubPsramAllocator<uint8_t>>& buffer, const size_t expected)
-      : buffer_(buffer), expected_(expected) {}
+  ProgressiveXmlSink(std::vector<uint8_t, EpubPsramAllocator<uint8_t>>& buffer, const size_t offset,
+                     const size_t expected)
+      : buffer_(buffer), offset_(offset), expected_(expected) {}
 
   size_t write(const uint8_t* data, const size_t size) override {
-    if (!data || size == 0 || size > expected_ - written_) return 0;
-    std::memcpy(buffer_.data() + written_, data, size);
+    if (!data || size == 0 || offset_ > expected_ || size > expected_ - offset_ - written_) return 0;
+    std::memcpy(buffer_.data() + offset_ + written_, data, size);
     written_ += size;
     return size;
   }
@@ -85,6 +86,7 @@ class ProgressiveXmlSink final : public Print {
 
  private:
   std::vector<uint8_t, EpubPsramAllocator<uint8_t>>& buffer_;
+  size_t offset_ = 0;
   size_t expected_ = 0;
   size_t written_ = 0;
 };
@@ -110,11 +112,15 @@ Section::~Section() {
   // an active handle during activity teardown.
   progressiveItemStream_.reset();
   progressiveXml_.reset();
+  progressiveXmlLoaded_ = false;
+  progressivePages_.clear();
   progressiveSourcePath_.clear();
   progressiveXmlOffset_ = 0;
   const bool removeIncompleteProgressive = progressiveActive_;
   const std::string incompleteProgressivePath = progressiveFilePath_;
   progressiveActive_ = false;
+  progressivePartial_ = false;
+  progressivePsramMode_ = false;
   progressiveFilePath_.clear();
   clearPageCache();
   EpubImagePrefetch::IoLock ioLock;
@@ -122,8 +128,29 @@ Section::~Section() {
     file.close();
   }
   if (removeIncompleteProgressive && !incompleteProgressivePath.empty()) {
-    SdMan.remove(incompleteProgressivePath.c_str());
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] preserving incomplete file on teardown: %s\n", millis(),
+                      incompleteProgressivePath.c_str());
   }
+}
+
+bool Section::startProgressiveSegment(const uint8_t segmentIndex) {
+  if (!epub) return false;
+  if (file) {
+    file.sync();
+    file.close();
+  }
+  progressiveSegmentIndex_ = segmentIndex;
+  progressiveFilePath_ = filePath + ".part." + std::to_string(static_cast<unsigned>(segmentIndex));
+  // openFileForWrite() uses O_TRUNC. Removing first is unreliable on the
+  // Metalio SDMMC path while another segment was just closed.
+  if (!SdMan.openFileForWrite("SCT", progressiveFilePath_, file)) return false;
+  if (segmentIndex == 0) {
+    // Header is written by beginProgressiveSectionFile immediately after the
+    // first segment is opened.
+  }
+  INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] segment=%u path=%s\n", millis(),
+                    static_cast<unsigned>(segmentIndex), progressiveFilePath_.c_str());
+  return true;
 }
 
 void Section::clearPageCache() {
@@ -148,11 +175,47 @@ uint32_t Section::onPageComplete(std::unique_ptr<Page> page, const std::function
     progressiveWriteFailed_ = progressiveActive_;
     return 0;
   }
-  if (!file) {
+  if (progressiveActive_ && progressivePsramMode_) {
+    if (pageBuiltFn) pageBuiltFn(*page, pageCount);
+    page->bindEpub(epub);
+    try {
+      progressivePages_.push_back(std::move(page));
+    } catch (...) {
+      progressivePsramMode_ = false;
+      progressiveWriteFailed_ = true;
+      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] page retention OOM page=%u\n", millis(),
+                        static_cast<unsigned>(pageCount));
+      return 0;
+    }
+    ++pageCount;
+    return pageCount;
+  }
+  if (!progressivePsramMode_ && !file) {
     INX_SERIAL.printf("[%lu] [SCT] File not open for writing page %d\n", millis(), pageCount);
     progressiveWriteFailed_ = progressiveActive_;
     return 0;
   }
+  if (progressiveActive_ && !progressivePsramMode_ && progressiveSegmentIndex_ < 9 &&
+      progressiveSegmentTargetBytes_ > 0 &&
+      progressiveXmlOffset_ >= progressiveNextSegmentBoundary_ && !progressivePageOffsets_.empty()) {
+    if (!startProgressiveSegment(static_cast<uint8_t>(progressiveSegmentIndex_ + 1))) {
+      progressiveWriteFailed_ = true;
+      return 0;
+    }
+    progressiveNextSegmentBoundary_ += progressiveSegmentTargetBytes_;
+  }
+#if defined(ARDUINO_ARCH_ESP32)
+  if (progressiveActive_) {
+    const uint32_t appendEnd = file.size();
+    if (!file.seek(appendEnd) || file.position() != appendEnd) {
+      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-WRITE] append seek failed page=%u end=%lu pos=%lu\n", millis(),
+                        static_cast<unsigned>(pageCount), static_cast<unsigned long>(appendEnd),
+                        static_cast<unsigned long>(file.position()));
+      progressiveWriteFailed_ = true;
+      return 0;
+    }
+  }
+#endif
   const uint32_t position = file.position();
   if (pageBuiltFn) {
     pageBuiltFn(*page, pageCount);
@@ -163,6 +226,15 @@ uint32_t Section::onPageComplete(std::unique_ptr<Page> page, const std::function
     progressiveWriteFailed_ = progressiveActive_;
     return 0;
   }
+#if defined(ARDUINO_ARCH_ESP32)
+  if (file.getWriteError()) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-WRITE] write error page=%u start=%lu size=%lu\n", millis(),
+                      static_cast<unsigned>(pageCount), static_cast<unsigned long>(position),
+                      static_cast<unsigned long>(file.size()));
+    progressiveWriteFailed_ = progressiveActive_;
+    return 0;
+  }
+#endif
   // Keep the partial chapter readable without forcing an SD sync for every
   // page. The foreground uses the same open handle, so sync periodically and
   // again whenever a reader needs an uncached record.
@@ -177,6 +249,7 @@ uint32_t Section::onPageComplete(std::unique_ptr<Page> page, const std::function
   if (progressiveActive_) progressiveSerializeMs_ += millis() - serializeStart;
   if (progressiveActive_) {
     progressivePageOffsets_.push_back(position);
+    progressivePageFiles_.push_back(progressiveFilePath_);
   }
   pageCount++;
   return position;
@@ -618,22 +691,17 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
 
   EpubImagePrefetch::IoLock ioLock;
   if (file) file.close();
-  SdMan.mkdir((epub->getCachePath() + "/sections").c_str());
-  progressiveFilePath_ = filePath + ".part";
-  if (SdMan.exists(progressiveFilePath_.c_str()) && !SdMan.remove(progressiveFilePath_.c_str())) {
-    INX_SERIAL.printf("[%lu] [SCT] Failed to remove stale progressive file: %s\n", millis(),
-                      progressiveFilePath_.c_str());
-    progressiveFilePath_.clear();
-    return false;
-  }
-  if (!SdMan.openFileForWrite("SCT", progressiveFilePath_, file)) {
-    progressiveFilePath_.clear();
-    return false;
-  }
+  progressiveFilePath_.clear();
 
   clearPageCache();
   pageOffsets.clear();
   progressivePageOffsets_.clear();
+  progressivePageFiles_.clear();
+  progressivePages_.clear();
+  progressiveSegmentIndex_ = 0;
+  progressiveSegmentTargetBytes_ = 0;
+  progressiveNextSegmentBoundary_ = 0;
+  progressivePageOffsets_.reserve(MAX_CACHED_PAGE_OFFSETS);
   pageCount = 0;
   progressiveBytesRead_ = 0;
   progressiveParseMs_ = 0;
@@ -641,8 +709,7 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   progressivePagesSinceSync_ = 0;
   progressiveFileDirty_ = false;
   progressiveWriteFailed_ = false;
-  writeSectionFileHeader(fontId, lineCompression, wordSpacing, extraParagraphSpacing, paragraphAlignment, viewportWidth,
-                         viewportHeight, hyphenationEnabled, respectCssParagraphIndent, bionicReadingEnabled);
+  progressivePsramMode_ = true;
 
   std::string contentBasePath;
   const size_t lastSlash = localPath.find_last_of('/');
@@ -658,8 +725,6 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   if (!progressiveParser_->beginParse(skipImages)) {
     progressiveParser_.reset();
-    file.close();
-    SdMan.remove(progressiveFilePath_.c_str());
     progressiveFilePath_.clear();
     return false;
   }
@@ -670,48 +735,68 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   progressiveSourcePath_ = localPath;
   progressiveItemStream_.reset();
   progressiveXml_.reset();
+  progressiveXmlLoaded_ = false;
   progressiveXmlOffset_ = 0;
   progressiveActive_ = true;
+  progressivePartial_ = false;
   return true;
 }
 
 bool Section::closeProgressiveFile() {
-  if (!progressiveActive_ || progressiveFilePath_.empty()) return false;
-  if (!file) return true;
+  if (!progressiveActive_) return false;
+  if (progressivePsramMode_) return true;
+  if (progressiveFilePath_.empty()) return false;
+  // Keep the writer handle alive across the foreground/background handoff.
+  // Reopening the .part file on the Metalio SDMMC path is not reliable after
+  // the first sync and made the worker discard its published page offsets.
+  // Foreground reads and background appends are serialized by IoLock, and
+  // loadPage() restores the append position after each read.
+  if (!progressivePsramMode_ && !file) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] handoff file already closed path=%s\n", millis(),
+                      progressiveFilePath_.c_str());
+    return true;
+  }
   EpubImagePrefetch::IoLock ioLock;
   file.sync();
   progressivePagesSinceSync_ = 0;
   progressiveFileDirty_ = false;
-  file.close();
+  INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] handoff keeps writer open path=%s\n", millis(),
+                    progressiveFilePath_.c_str());
   return true;
 }
 
 bool Section::pumpProgressive(const uint32_t budgetMs) {
   if (!progressiveActive_ || !progressiveParser_ || progressiveSourcePath_.empty()) return false;
 
-#if defined(ARDUINO_ARCH_ESP32)
-  // Seamless generation may run on the other ESP32 core. The parser callback
-  // serializes page records through the open .part FsFile, so locking only
-  // individual writes still lets the foreground page-turn path enter SdFat
-  // while a page is being serialized. Keep the whole cooperative pump inside
-  // the recursive SD/SPI lock on every ESP32 board; nested IoLock scopes below
-  // remain valid for the same task.
-  EpubImagePrefetch::IoLock progressivePumpIoLock;
-#endif
+  // Limit how many complete pages one parser slice can publish. A large XML
+  // chunk can otherwise run many page layouts back-to-back and starve display
+  // and input work on the other core.
+  constexpr uint16_t kPagesPerPump = 4;
+  const uint16_t pagesAtPumpStart = pageCount;
 
+  INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] pump begin spine=%d pages=%u offsets=%u file=%d dirty=%d\n", millis(),
+                    spineIndex, static_cast<unsigned>(pageCount),
+                    static_cast<unsigned>(progressivePageOffsets_.size()), file ? 1 : 0,
+                    progressiveFileDirty_ ? 1 : 0);
 
 #if defined(ARDUINO_ARCH_ESP32)
-  const size_t kChunkBytes = budgetMs >= 4 ? 8 * 1024 : 4 * 1024;
+  // Keep each SD/parser slice small enough that a long chapter cannot publish
+  // dozens of pages before the reader loop gets scheduled again.
+  const size_t kChunkBytes = budgetMs >= 4 ? 2 * 1024 : 1024;
 #else
-  const size_t kChunkBytes = budgetMs >= 4 ? 32 * 1024 : 4 * 1024;
+  const size_t kChunkBytes = budgetMs >= 4 ? 8 * 1024 : 2 * 1024;
 #endif
 
   const std::string backupPath = filePath + ".bak";
   const auto fail = [this, &backupPath]() {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] pump failure spine=%d pages=%u offsets=%u path=%s\n", millis(),
+                      spineIndex, static_cast<unsigned>(pageCount),
+                      static_cast<unsigned>(progressivePageOffsets_.size()), progressiveFilePath_.c_str());
     if (progressiveParser_) progressiveParser_->cancelParse();
     progressiveParser_.reset();
     progressiveItemStream_.reset();
     progressiveXml_.reset();
+    progressiveXmlLoaded_ = false;
     progressiveSourcePath_.clear();
     progressiveXmlOffset_ = 0;
     progressivePagesSinceSync_ = 0;
@@ -719,26 +804,41 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
     progressiveActive_ = false;
     EpubImagePrefetch::IoLock ioLock;
     if (file) file.close();
-    if (!progressiveFilePath_.empty()) SdMan.remove(progressiveFilePath_.c_str());
+    if (!progressiveFilePath_.empty()) {
+      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] preserving failed partial file: %s\n", millis(),
+                        progressiveFilePath_.c_str());
+    }
 
 
 
     if (!SdMan.exists(filePath.c_str()) && SdMan.exists(backupPath.c_str())) {
       SdMan.rename(backupPath.c_str(), filePath.c_str());
     }
-    progressiveFilePath_.clear();
-    progressivePageOffsets_.clear();
-    pageCount = 0;
+    progressivePartial_ = (!progressivePages_.empty() || !progressivePageOffsets_.empty()) && pageCount > 0;
     lutOffset = 0;
     return false;
   };
 
+  if (progressiveWriteFailed_) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] aborting after write failure spine=%d pages=%u\n", millis(), spineIndex,
+                      static_cast<unsigned>(pageCount));
+    return fail();
+  }
 
 
 
   if (budgetMs == 0) return pageCount > 0;
 
-  if (!file) {
+#if defined(ARDUINO_ARCH_ESP32)
+  if (progressivePsramMode_ && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 512 * 1024) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] stopping before OOM spine=%d pages=%u free_psram=%u\n", millis(),
+                      spineIndex, static_cast<unsigned>(pageCount),
+                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    return fail();
+  }
+#endif
+
+  if (!progressivePsramMode_ && !file) {
     EpubImagePrefetch::IoLock ioLock;
     file = SdMan.open(progressiveFilePath_.c_str(), O_RDWR);
     if (!file || !file.seek(file.size())) {
@@ -763,33 +863,132 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
                         spineIndex, static_cast<unsigned long>(expectedBytes));
       return fail();
     }
-    ProgressiveXmlSink sink(*xml, expectedBytes);
-    const bool readOk = epub->readItemContentsToStream(progressiveSourcePath_, sink, 16 * 1024, expectedBytes);
-    if (!readOk || sink.written() != expectedBytes) {
-      INX_SERIAL.printf("[%lu] [SCT] next chapter XML short read spine=%d bytes=%lu expected=%lu\n", millis(),
-                        spineIndex, static_cast<unsigned long>(sink.written()),
-                        static_cast<unsigned long>(expectedBytes));
+    ProgressiveXmlSink sink(*xml, 0, expectedBytes);
+    if (!epub->readItemContentsToStream(progressiveSourcePath_, sink, 16 * 1024, expectedBytes) ||
+        sink.written() != expectedBytes) {
+      INX_SERIAL.printf("[%lu] [SCT] next chapter XML read failed spine=%d wrote=%lu expected=%lu\n", millis(), spineIndex,
+                        static_cast<unsigned long>(sink.written()), static_cast<unsigned long>(expectedBytes));
       return fail();
     }
     progressiveXml_ = std::move(xml);
-    return pageCount > 0;
+    progressiveXmlLoaded_ = true;
+    progressiveSegmentTargetBytes_ = std::max<size_t>(1, expectedBytes / 10);
+    progressiveNextSegmentBoundary_ = progressiveSegmentTargetBytes_;
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] segment target=%lu bytes\n", millis(),
+                      static_cast<unsigned long>(progressiveSegmentTargetBytes_));
   }
 
   const size_t remaining = progressiveXml_->size() - progressiveXmlOffset_;
   const size_t chunk = std::min(kChunkBytes, remaining);
-  const uint32_t parseStart = millis();
-  if (chunk > 0 && !progressiveParser_->feedParse(progressiveXml_->data() + progressiveXmlOffset_, chunk)) {
-    INX_SERIAL.printf("[%lu] [SCT] next chapter prefetch parser failed spine=%d pages=%u\n", millis(), spineIndex,
+  if (chunk > 0) {
+    const uint32_t parseStart = millis();
+    bool parseOk = false;
+    try {
+      parseOk = progressiveParser_->feedParse(progressiveXml_->data() + progressiveXmlOffset_, chunk);
+    } catch (const std::bad_alloc&) {
+      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] parser allocation failed spine=%d pages=%u\n", millis(),
+                        spineIndex, static_cast<unsigned>(pageCount));
+      return fail();
+    } catch (...) {
+      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] parser exception spine=%d pages=%u\n", millis(), spineIndex,
+                        static_cast<unsigned>(pageCount));
+      return fail();
+    }
+    if (!parseOk) {
+      INX_SERIAL.printf("[%lu] [SCT] next chapter prefetch parser failed spine=%d pages=%u\n", millis(), spineIndex,
+                        static_cast<unsigned>(pageCount));
+      return fail();
+    }
+    if (progressiveWriteFailed_ && !progressivePsramMode_) {
+      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] parser stopped after page write failure spine=%d pages=%u\n", millis(),
+                        spineIndex, static_cast<unsigned>(pageCount));
+      return fail();
+    }
+    progressiveParseMs_ += millis() - parseStart;
+    progressiveXmlOffset_ += chunk;
+    progressiveBytesRead_ += chunk;
+    if (pageCount >= pagesAtPumpStart + kPagesPerPump) {
+      return pageCount > 0;
+    }
+    if (progressiveXmlOffset_ < progressiveXml_->size()) {
+      return pageCount > 0;
+    }
+  }
+  bool finishOk = false;
+  try {
+    finishOk = progressiveParser_->finishParse();
+  } catch (const std::bad_alloc&) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] final parser allocation failed spine=%d pages=%u\n", millis(),
+                      spineIndex, static_cast<unsigned>(pageCount));
+    return fail();
+  } catch (...) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] final parser exception spine=%d pages=%u\n", millis(), spineIndex,
                       static_cast<unsigned>(pageCount));
     return fail();
   }
-  progressiveParseMs_ += millis() - parseStart;
-  progressiveXmlOffset_ += chunk;
-  progressiveBytesRead_ += chunk;
-  if (progressiveXmlOffset_ < progressiveXml_->size()) return pageCount > 0;
-  if (!progressiveParser_->finishParse() || pageCount == 0) return fail();
+  if (!finishOk || (!progressivePsramMode_ && progressiveWriteFailed_) || pageCount == 0) return fail();
+
+  if (progressivePsramMode_) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] complete spine=%d pages=%u storage=memory-only\n", millis(),
+                      spineIndex, static_cast<unsigned>(pageCount));
+    progressiveParser_.reset();
+    progressiveItemStream_.reset();
+    progressiveXml_.reset();
+    progressiveXmlLoaded_ = false;
+    progressiveSourcePath_.clear();
+    progressiveXmlOffset_ = 0;
+    progressiveFilePath_.clear();
+    progressiveActive_ = false;
+    progressivePartial_ = false;
+    return true;
+  }
 
   EpubImagePrefetch::IoLock ioLock;
+  // Merge the ten-percent segment files into the normal finalized section
+  // cache only after parsing is complete. During progressive reading each
+  // segment remains independent; this merge is never on the page-turn path.
+  if (progressiveSegmentIndex_ > 0) {
+    if (file) {
+      file.sync();
+      file.close();
+    }
+    const std::string mergedPath = filePath + ".merged";
+    if (SdMan.exists(mergedPath.c_str())) SdMan.remove(mergedPath.c_str());
+    FsFile merged = SdMan.open(mergedPath.c_str(), O_RDWR | O_CREAT | O_TRUNC);
+    if (!merged) return fail();
+    std::vector<std::string> segments;
+    for (const std::string& path : progressivePageFiles_) {
+      if (segments.empty() || segments.back() != path) segments.push_back(path);
+    }
+    std::vector<uint32_t> segmentBases;
+    uint32_t mergedSize = 0;
+    std::array<uint8_t, 4096> copyBuffer{};
+    for (const std::string& path : segments) {
+      segmentBases.push_back(mergedSize);
+      FsFile source = SdMan.open(path.c_str(), O_RDONLY);
+      if (!source) {
+        merged.close();
+        return fail();
+      }
+      while (source.available()) {
+        const size_t got = source.read(copyBuffer.data(), copyBuffer.size());
+        if (got == 0 || merged.write(copyBuffer.data(), got) != got) {
+          source.close();
+          merged.close();
+          return fail();
+        }
+        mergedSize += got;
+      }
+      source.close();
+    }
+    file = std::move(merged);
+    for (size_t i = 0; i < progressivePageOffsets_.size(); ++i) {
+      size_t segment = 0;
+      while (segment + 1 < segments.size() && progressivePageFiles_[i] != segments[segment]) ++segment;
+      progressivePageOffsets_[i] += segmentBases[segment];
+    }
+    progressiveFilePath_ = mergedPath;
+  }
   lutOffset = file.position();
   for (const uint32_t position : progressivePageOffsets_) serialization::writePod(file, position);
   file.sync();
@@ -849,6 +1048,7 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
   progressiveParser_.reset();
   progressiveItemStream_.reset();
   progressiveXml_.reset();
+  progressiveXmlLoaded_ = false;
   progressiveSourcePath_.clear();
   progressiveXmlOffset_ = 0;
   progressiveFilePath_.clear();
@@ -868,7 +1068,9 @@ Page* Section::loadPage(const int pageIndex) {
 
   EpubImagePrefetch::IoLock ioLock;
 
-  const bool progressive = progressiveActive_;
+  const bool psramPages = static_cast<size_t>(pageIndex) < progressivePages_.size();
+  if (psramPages) return progressivePages_[static_cast<size_t>(pageIndex)].get();
+  const bool progressive = progressiveActive_ || progressivePartial_;
   const size_t availablePages = progressive ? progressivePageOffsets_.size() : pageCount;
   if (pageIndex < 0 || static_cast<size_t>(pageIndex) >= availablePages) {
     return nullptr;
@@ -892,6 +1094,8 @@ Page* Section::loadPage(const int pageIndex) {
 
   uint32_t pagePos = 0;
   FsFile* readFile = &file;
+  FsFile progressiveReadFile;
+  bool progressiveWriterClosed = false;
   uint32_t progressiveWritePosition = 0;
   if (progressive) {
     if (progressiveFileDirty_) {
@@ -899,8 +1103,35 @@ Page* Section::loadPage(const int pageIndex) {
       progressivePagesSinceSync_ = 0;
       progressiveFileDirty_ = false;
     }
-    progressiveWritePosition = file.position();
+    progressiveWritePosition = file.size();
     pagePos = progressivePageOffsets_[static_cast<size_t>(pageIndex)];
+    const std::string pageFile = pageIndex < static_cast<int>(progressivePageFiles_.size())
+                                     ? progressivePageFiles_[static_cast<size_t>(pageIndex)]
+                                     : progressiveFilePath_;
+    // Metalio's SDMMC path cannot reliably open a second file while the
+    // progressive writer handle is open, even when that file is an older
+    // segment. Close the writer for every progressive read, use a fresh
+    // read-only handle, then reopen the writer at its saved append position.
+    // IoLock prevents the background parser from writing during this handoff.
+    file.close();
+    progressiveWriterClosed = true;
+    progressiveReadFile = SdMan.open(pageFile.c_str(), O_RDONLY);
+    if (!progressiveReadFile) {
+      if (progressiveWriterClosed) {
+        file = SdMan.open(progressiveFilePath_.c_str(), O_RDWR);
+        if (file && file.seek(file.size())) {
+          progressiveWriterClosed = false;
+        } else {
+          progressiveWriteFailed_ = true;
+        }
+      } else {
+        progressiveWriteFailed_ = true;
+      }
+      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-READ] fresh handle open failed page=%d path=%s writer=%s\n", millis(),
+                        pageIndex, pageFile.c_str(), progressiveFilePath_.c_str());
+      return nullptr;
+    }
+    readFile = &progressiveReadFile;
   } else if (pageIndex < static_cast<int>(pageOffsets.size())) {
     pagePos = pageOffsets[pageIndex];
   } else {
@@ -913,13 +1144,46 @@ Page* Section::loadPage(const int pageIndex) {
   }
 
   if (pagePos == 0) {
+    if (progressiveReadFile) progressiveReadFile.close();
+    if (progressiveWriterClosed) {
+      file = SdMan.open(progressiveFilePath_.c_str(), O_RDWR);
+      if (!file || !file.seek(file.size())) progressiveWriteFailed_ = true;
+    }
     return nullptr;
   }
 
-  readFile->seek(pagePos);
+  if (!readFile->seek(pagePos)) {
+    if (progressiveReadFile) progressiveReadFile.close();
+    if (progressiveWriterClosed) {
+      file = SdMan.open(progressiveFilePath_.c_str(), O_RDWR);
+      if (!file || !file.seek(file.size())) progressiveWriteFailed_ = true;
+    }
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-READ] seek failed page=%d pos=%lu size=%lu\n", millis(), pageIndex,
+                      static_cast<unsigned long>(pagePos), static_cast<unsigned long>(file.size()));
+    return nullptr;
+  }
   auto page = Page::deserialize(*readFile);
-  if (progressive) file.seek(progressiveWritePosition);
+  if (progressiveReadFile) progressiveReadFile.close();
+  if (progressiveWriterClosed) {
+    file = SdMan.open(progressiveFilePath_.c_str(), O_RDWR);
+    if (!file || !file.seek(file.size())) progressiveWriteFailed_ = true;
+  } else if (progressive) {
+    file.seek(progressiveWritePosition);
+  }
   if (!page) {
+    if (progressive) {
+      uint8_t raw[8] = {};
+      const uint32_t endPosition = file.position();
+      const bool rawSeek = file.seek(pagePos);
+      const size_t rawRead = rawSeek ? file.read(raw, sizeof(raw)) : 0;
+      file.seek(endPosition);
+      INX_SERIAL.printf(
+          "[%lu] [SCT][PROGRESSIVE-READ] deserialize failed page=%d pos=%lu size=%lu available=%u raw=%u "
+          "bytes=%02X %02X %02X %02X %02X %02X %02X %02X\n",
+          millis(), pageIndex, static_cast<unsigned long>(pagePos), static_cast<unsigned long>(file.size()),
+          static_cast<unsigned>(progressivePageOffsets_.size()), static_cast<unsigned>(rawRead), raw[0], raw[1], raw[2],
+          raw[3], raw[4], raw[5], raw[6], raw[7]);
+    }
     return nullptr;
   }
   if (epub) {

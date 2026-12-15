@@ -396,7 +396,8 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
 }
 
 struct Epub::ItemStream::Impl {
-  Impl(const Epub& epubIn, std::unique_ptr<ZipFile::Stream> streamIn) : epub(epubIn), stream(std::move(streamIn)) {
+  Impl(const Epub& epubIn, std::unique_ptr<ZipFile> zipIn, std::unique_ptr<ZipFile::Stream> streamIn)
+      : epub(epubIn), streamZip(std::move(zipIn)), stream(std::move(streamIn)) {
     ++epub.zipStreamDepth_;
   }
 
@@ -407,6 +408,10 @@ struct Epub::ItemStream::Impl {
   }
 
   const Epub& epub;
+  // A ZipFile owns one mutable FsFile cursor. Progressive chapter parsers can
+  // run on both ESP32 cores, so each resumable stream needs its own ZIP
+  // handle; sharing Epub::zip()/nestedZip() lets one stream seek another.
+  std::unique_ptr<ZipFile> streamZip;
   std::unique_ptr<ZipFile::Stream> stream;
 };
 
@@ -440,12 +445,15 @@ std::unique_ptr<Epub::ItemStream> Epub::openItemStream(const std::string& itemHr
 
   EpubImagePrefetch::IoLock ioLock;
   const std::string path = FsHelpers::normalisePath(FsHelpers::decodeUriPath(itemHref));
-  ZipFile& reader = zipForNestedOperation();
-  std::unique_ptr<ZipFile::Stream> stream = reader.openStream(path.c_str());
+  // Do not borrow Epub's shared ZIP reader here. Its FsFile cursor is mutable
+  // and another progressive parser may be running concurrently.
+  auto streamZip = std::make_unique<ZipFile>(filepath);
+  std::unique_ptr<ZipFile::Stream> stream = streamZip->openStream(path.c_str());
   if (!stream) {
     return nullptr;
   }
-  return std::unique_ptr<ItemStream>(new ItemStream(std::make_unique<ItemStream::Impl>(*this, std::move(stream))));
+  return std::unique_ptr<ItemStream>(
+      new ItemStream(std::make_unique<ItemStream::Impl>(*this, std::move(streamZip), std::move(stream))));
 }
 
 /**

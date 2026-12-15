@@ -408,7 +408,7 @@ void StatusBar::renderPageBars(int sectionStart, int sectionCenter, int sectionW
   const int barHeight = 5;
   const int minBarWidth = 2;
 
-  int pageCount = static_cast<int>(section->pageCount);
+  int pageCount = static_cast<int>(section->reportedPageCount());
   int barCount = (pageCount < maxBars) ? pageCount : maxBars;
   int pagesPerBar = pageCount / barCount;
   if (pagesPerBar < 1) pagesPerBar = 1;
@@ -472,7 +472,7 @@ StatusBarSectionConfig StatusBar::getConfig(int position) const {
 std::string StatusBar::getPageString(const Section* section) const {
   if (!section) return "0/0";
   char buffer[16];
-  snprintf(buffer, sizeof(buffer), "%d/%d", section->currentPage + 1, section->pageCount);
+  snprintf(buffer, sizeof(buffer), "%d/%d", section->currentPage + 1, section->reportedPageCount());
   return std::string(buffer);
 }
 
@@ -543,6 +543,6 @@ std::string StatusBar::getChapterTitle(int currentSpineIndex) const {
  */
 float StatusBar::calculateBookProgress(const Section* section, int currentSpineIndex) const {
   if (!section || section->pageCount == 0) return 0;
-  float spineProgress = static_cast<float>(section->currentPage) / section->pageCount;
+  float spineProgress = static_cast<float>(section->currentPage) / section->reportedPageCount();
   return m_epub.calculateProgress(currentSpineIndex, spineProgress) * 100;
 }
