@@ -500,7 +500,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
   const bool mostCompactRow = isMostCompactRow(theme.layout, slot);
   switch (theme.widgets[slot]) {
     case HomeTheme::Widget::Carousel:
-      carousel_.render(carouselIndex, bounds.x, bounds.y, bounds.width, bounds.height, theme.backgrounds[slot] != 0,
+    carousel_.render(carouselIndex, bounds.x, bounds.y, bounds.width, bounds.height, theme.backgrounds[slot] != 0,
                        theme.carouselStyles[slot], theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot],
                        theme.carouselShadowStyles[slot], theme.carouselProgress[slot] != 0, hideFirst,
                        theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),

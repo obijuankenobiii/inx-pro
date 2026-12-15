@@ -40,8 +40,18 @@ int cornerSpanFromRy(const int r, const int ry) {
 }
 
 int roundedOutsideRadius(const int width, const int height, const bool subtle) {
-  return subtle ? std::max(1, roundedRectCornerRadius(width, height) / 3)
-                : roundedRectCornerRadius(width, height);
+  if (!subtle) return roundedRectCornerRadius(width, height);
+
+  // Keep image masks identical to RectangleRender's subtle geometry. Using a
+  // fraction of the normal radius made the bitmap mask smaller than the
+  // rounded thumbnail frame, exposing sharp paper corners over a dithered
+  // carousel background.
+  const int m = std::min(width, height);
+  if (m < 5) return 1;
+  int r = m / 25;
+  if (r < 2) r = 2;
+  if (2 * r > m) r = m / 2;
+  return std::max(1, r);
 }
 
 /** Same interior as `fillRect(..., rounded=true)` — O(1) per pixel (must match fillRect scanlines). */

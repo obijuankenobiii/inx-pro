@@ -620,21 +620,12 @@ void EpubAnnotationUi::drawUiOverlay(EpubActivity& act) {
     const ButtonBounds save{act.renderer.getScreenWidth() - margin - saveWidth,
                             act.renderer.getScreenHeight() - margin - Button::height, saveWidth, Button::height};
     Button::render(act.renderer, save, "Save", true, font);
-    const char* secondaryLabel = noteInputMode_ ?
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-        "Type" : "Add note";
-#else
-        "Speak" : "Add note";
-#endif
+    const char* secondaryLabel = noteInputMode_ ? "Speak" : "Add note";
     const int secondaryWidth = Button::width(act.renderer, secondaryLabel, font);
     const ButtonBounds secondary{save.x - margin - secondaryWidth, save.y, secondaryWidth, Button::height};
     // Keep note-input choices light so Save remains the primary filled action.
     Button::render(act.renderer, secondary, secondaryLabel, false, font);
-    if (noteInputMode_
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
-        && true
-#endif
-    ) {
+    if (noteInputMode_) {
       const int typeWidth = Button::width(act.renderer, "Type", font);
       const ButtonBounds type{secondary.x - margin - typeWidth, save.y, typeWidth, Button::height};
       Button::render(act.renderer, type, "Type", false, font);
@@ -709,21 +700,10 @@ void EpubAnnotationUi::handleInput(EpubActivity& act) {
         const int saveWidth = Button::width(act.renderer, "Save", font);
         const ButtonBounds save{act.renderer.getScreenWidth() - margin - saveWidth,
                                 act.renderer.getScreenHeight() - margin - Button::height, saveWidth, Button::height};
-        const char* secondaryLabel = noteInputMode_ ?
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-            "Type" : "Add note";
-#else
-            "Speak" : "Add note";
-#endif
+        const char* secondaryLabel = noteInputMode_ ? "Speak" : "Add note";
         const int secondaryWidth = Button::width(act.renderer, secondaryLabel, font);
         const ButtonBounds secondary{save.x - margin - secondaryWidth, save.y, secondaryWidth, Button::height};
-        const int typeWidth = noteInputMode_ &&
-#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
-            true
-#else
-            false
-#endif
-            ? Button::width(act.renderer, "Type", font) : 0;
+        const int typeWidth = noteInputMode_ ? Button::width(act.renderer, "Type", font) : 0;
         const ButtonBounds type{secondary.x - margin - typeWidth, save.y, typeWidth, Button::height};
         INX_SERIAL.printf("[%lu] [ANNOTATION] touch=(%d,%d) save=(%d,%d,%d,%d) spine=%d page=%d\n", millis(), x, y,
                       save.x, save.y, save.width, save.height, act.currentSpineIndex,
@@ -777,12 +757,7 @@ void EpubAnnotationUi::handleInput(EpubActivity& act) {
           return;
         }
           act.startVoiceNoteForSelection(selectedText, static_cast<uint16_t>(std::min<size_t>(lo, 0xFFFEu)),
-                                       static_cast<uint16_t>(std::min<size_t>(hi, 0xFFFEu)), false,
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-                                       true);
-#else
-                                       false);
-#endif
+                                         static_cast<uint16_t>(std::min<size_t>(hi, 0xFFFEu)), false, false);
         act.startPageTimer();
           return;
         }

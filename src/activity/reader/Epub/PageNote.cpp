@@ -55,7 +55,7 @@ void pageNotePopupBounds(const GfxRenderer& renderer, int& x, int& y, int& width
 }
 
 void EpubActivity::startVoiceNoteForPage() {
-#if !FREEINK_CAP_MIC || FREEINK_DEVICE_METALIO_EINK4_PLUS
+#if !FREEINK_CAP_MIC
   enterNewActivity(new KeyboardEntryActivity(
       renderer, mappedInput, "Add note", "", 10, 256, false,
       [this](const std::string& note) {
@@ -328,7 +328,7 @@ void EpubActivity::renderPageNotePopup() {
     const int buttonX = renderer.getScreenWidth() - popupRightPadding - buttonWidth;
     const int buttonY = popupY + popupHeight - Button::height - popupBottomPadding;
     Button::render(renderer, {buttonX, buttonY, buttonWidth, Button::height},
-                   pageNoteTranscriptionPending_ ? "" : label, true, font);
+                   pageNoteTranscriptionPending_ ? "" : label, false, font);
     if (pageNoteTranscriptionPending_) {
       constexpr int dotSize = 6;
       constexpr int dotGap = 8;

@@ -112,6 +112,9 @@ class EpubActivity final : public ActivityWithSubactivity {
   volatile unsigned long initialSectionBuildPauseUntil_ = 0;
   unsigned long lastLayoutBusyLogAt_ = 0;
   int nextChapterPrefetchSpine_ = -1;
+  // Prevents serviceNextChapterPrefetch() from reopening and validating the
+  // same completed cache on every reader loop iteration.
+  int nextChapterCacheValidatedSpine_ = -1;
   unsigned long nextChapterPrefetchRetryAt_ = 0;
   TaskHandle_t nextChapterPrefetchTask_ = nullptr;
   SemaphoreHandle_t nextChapterPrefetchMutex_ = nullptr;
@@ -124,6 +127,11 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool postOpenStatePending_ = false;
   bool deferredGlyphPrewarmPending_ = false;
   std::unique_ptr<BookProgress> bookProgress = nullptr;
+  // Avoid rewriting the same progress record repeatedly when a page is
+  // composited more than once (prepared-page handoff, overlays, and redraws).
+  int lastPersistedProgressSpine_ = -1;
+  int lastPersistedProgressPage_ = -1;
+  int lastPersistedProgressCount_ = -1;
   std::unique_ptr<StatusBar> statusBar = nullptr;
   int currentSpineIndex = 0;
   int nextPageNumber = 0;

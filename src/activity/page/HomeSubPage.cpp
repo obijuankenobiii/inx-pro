@@ -1397,7 +1397,7 @@ void HomeSubPage::highlightContent(const Row& row) {
     const ButtonBounds openPage = openPageActionBounds(renderer);
     const int buttonX = openPage.x - 12 - buttonW;
     Button::render(renderer, {buttonX, noteButtonY, buttonW, Button::height}, transcriptionPending_ ? "" : buttonLabel,
-                   true, font);
+                   false, font);
     if (transcriptionPending_) {
       constexpr int dotSize = 6;
       constexpr int dotGap = 8;

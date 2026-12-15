@@ -33,21 +33,35 @@ void BaseCarousel::renderShadow(GfxRenderer& renderer, const int x, const int y,
     return;
   }
 
-  // The shadow is offset from the cover. Give its outer silhouette a radius
-  // larger than the cover radius so the offset never forms a square step at
-  // the lower/right corners.
-  const int baseRadius = std::max(1, std::min(width, height) / (SETTINGS.bitmapRoundedCorners == 2 ? 25 : 14));
-  const int radius = std::min(std::min(width, height) / 2, baseRadius + 20);
+  // Match the thumbnail's corner geometry. In particular, subtle rounding is
+  // intentionally a very small radius; adding a large shadow radius here made
+  // every carousel shadow look fully rounded even when the thumbnail was only
+  // subtly rounded.
+  const int minimumDimension = std::min(width, height);
+  int thumbnailRadius = minimumDimension < 5 ? 1 : minimumDimension / 14;
+  if (thumbnailRadius < 2) thumbnailRadius = 2;
+  if (2 * thumbnailRadius > minimumDimension) thumbnailRadius = minimumDimension / 2;
+  int radius = thumbnailRadius;
+  if (SETTINGS.bitmapRoundedCorners == 2) {
+    radius = minimumDimension < 5 ? 1 : minimumDimension / 25;
+    if (radius < 2) radius = 2;
+    if (2 * radius > minimumDimension) radius = minimumDimension / 2;
+  }
+  radius = std::max(1, radius);
   const bool gray = style == HomeTheme::CarouselShadowStyle::Gray;
   for (int py = y; py < y + height; ++py) {
     for (int px = x; px < x + width; ++px) {
       const int lx = px - x;
       const int ly = py - y;
-      const int cx = lx < radius ? radius : (lx >= width - radius ? width - radius - 1 : lx);
-      const int cy = ly < radius ? radius : (ly >= height - radius ? height - radius - 1 : ly);
-      const int dx = lx - cx;
-      const int dy = ly - cy;
-      if (dx * dx + dy * dy > radius * radius) continue;
+      // The gray inset is the shadow itself. Match its complete rounded
+      // rectangle to the thumbnail's selected corner mode.
+      if (rounded) {
+        const int cx = lx < radius ? radius : (lx >= width - radius ? width - radius - 1 : lx);
+        const int cy = ly < radius ? radius : (ly >= height - radius ? height - radius - 1 : ly);
+        const int dx = lx - cx;
+        const int dy = ly - cy;
+        if (dx * dx + dy * dy > radius * radius) continue;
+      }
       renderer.drawPixel(px, py, gray ? (((px + py) & 1) == 0) : true);
     }
   }

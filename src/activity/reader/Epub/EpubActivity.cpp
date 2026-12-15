@@ -94,7 +94,7 @@ constexpr unsigned long kPreparedPageIdleDelayMs = 120;
 // Only a small look-ahead is needed before the first page can be displayed.
 // The rest of the chapter continues through the existing background builder;
 // parsing hundreds of pages here made uncached EPUB opens feel stalled.
-constexpr int kInitialProgressivePages = 400;
+constexpr int kInitialProgressivePages = 200;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
 constexpr int kWordSelectionActionBarPadding = 20;
@@ -776,6 +776,7 @@ void EpubActivity::serviceNextChapterPrefetch() {
                           static_cast<unsigned>(finishedPages));
         nextChapterPrefetch_.reset();
         nextChapterPrefetchSpine_ = -1;
+        nextChapterCacheValidatedSpine_ = finishedSpine;
       } else {
         nextChapterPrefetch_.reset();
         nextChapterPrefetchSpine_ = -1;
@@ -787,6 +788,7 @@ void EpubActivity::serviceNextChapterPrefetch() {
 
   const int nextSpine = currentSpineIndex + 1;
   if (nextSpine < 0 || nextSpine >= epub->getSpineItemsCount()) return;
+  if (nextChapterCacheValidatedSpine_ == nextSpine) return;
   if (nextChapterPrefetchTask_ || nextChapterPrefetch_) return;
   if (nextChapterPrefetchRetryAt_ != 0 && static_cast<int32_t>(millis() - nextChapterPrefetchRetryAt_) < 0) {
     return;
@@ -808,6 +810,7 @@ void EpubActivity::serviceNextChapterPrefetch() {
         bookSettings.paragraphAlignment, info.width, info.height, bookSettings.hyphenationEnabled,
         bookSettings.paragraphCssIndentEnabled != 0, bookSettings.bionicReadingEnabled != 0);
     if (cacheReady) {
+      nextChapterCacheValidatedSpine_ = nextSpine;
       return;
     }
     INX_SERIAL.printf("[%lu] [OPEN-TIME] discarded incomplete next chapter cache spine=%d\n", millis(), nextSpine);
@@ -847,7 +850,7 @@ void EpubActivity::serviceNextChapterPrefetch() {
   const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
   const BaseType_t taskResult =
       xTaskCreatePinnedToCoreWithCaps(&EpubActivity::nextChapterPrefetchTaskTrampoline, "EpubNextChapter", 8192, this,
-                                      tskIDLE_PRIORITY, &nextChapterPrefetchTask_, workerCore,
+                                      1, &nextChapterPrefetchTask_, workerCore,
                                       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (taskResult != pdPASS) {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetch task create failed spine=%d core=%d\n", millis(),
@@ -937,6 +940,20 @@ void EpubActivity::saveProgress(int spineIndex, int currentPage, int pageCount, 
     return;
   }
 
+  const bool sameProgress = spineIndex == lastPersistedProgressSpine_ && currentPage == lastPersistedProgressPage_ &&
+                            pageCount == lastPersistedProgressCount_;
+  if (sameProgress) {
+    // A close still needs to flush the recent-books index, but the fixed-size
+    // progress record itself does not need another SD write.
+    if (saveRecentNow && pageCount > 0) {
+      const float progress = epub->calculateProgress(
+          spineIndex, static_cast<float>(currentPage) / static_cast<float>(pageCount));
+      RECENT_BOOKS.addBook(epub->getPath(), epub->getCachePath(), epub->getTitle(), epub->getAuthor(), progress, true,
+                           false);
+    }
+    return;
+  }
+
   BookProgress::Data data;
   data.spineIndex = spineIndex;
   data.pageNumber = currentPage;
@@ -948,7 +965,10 @@ void EpubActivity::saveProgress(int spineIndex, int currentPage, int pageCount, 
     data.progressPercent = epub->calculateProgress(spineIndex, spineProgress) * 100.0f;
   }
 
-  bookProgress->save(data);
+  if (!bookProgress->save(data)) return;
+  lastPersistedProgressSpine_ = spineIndex;
+  lastPersistedProgressPage_ = currentPage;
+  lastPersistedProgressCount_ = pageCount;
 
   if (pageCount > 0) {
     float spineProgress = static_cast<float>(currentPage) / static_cast<float>(pageCount);
@@ -1644,14 +1664,7 @@ void EpubActivity::startVoiceNoteForSelection(const std::string& selectedText, c
       }));
   return;
 #else
-  // Metalio microphone recording is temporarily disabled; keep the note and
-  // transcription code available, but route note entry to the keyboard.
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr bool metalioTypeOnly = true;
-#else
-  constexpr bool metalioTypeOnly = false;
-#endif
-  if (typeOnly || metalioTypeOnly) {
+  if (typeOnly) {
     enterNewActivity(new KeyboardEntryActivity(
         renderer, mappedInput, "Add note", "", 10, 256, false,
         [this, selectedText, wordLo, wordHi, attachToHighlight](const std::string& note) {
