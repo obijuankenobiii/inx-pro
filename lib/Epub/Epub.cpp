@@ -1715,37 +1715,8 @@ int Epub::getSpineIndexForTextReference() const {
 }
 
 int Epub::getSpineIndexForInitialOpen() const {
-  if (!bookMetadataCache || !bookMetadataCache->isLoaded() || getSpineItemsCount() <= 0) {
-    return 0;
-  }
-
-  const std::string& ref = bookMetadataCache->coreMetadata.textReferenceHref;
-  if (!ref.empty()) {
-    const int tr = getSpineIndexForTextReference();
-    if (tr >= 0 && tr < getSpineItemsCount()) {
-      const std::string& sh = getSpineItem(tr).href;
-      if (spineHrefLooksLikeRenderableHtml(sh)) {
-        return tr;
-      }
-    }
-  }
-
-  for (int ti = 0; ti < getTocItemsCount(); ++ti) {
-    const int sp = getTocItem(ti).spineIndex;
-    if (sp < 0 || sp >= getSpineItemsCount()) {
-      continue;
-    }
-    if (spineHrefLooksLikeRenderableHtml(getSpineItem(sp).href)) {
-      return sp;
-    }
-  }
-
-  for (int i = 0; i < getSpineItemsCount(); ++i) {
-    if (spineHrefLooksLikeRenderableHtml(getSpineItem(i).href)) {
-      return i;
-    }
-  }
-
+  // EPUB reading order starts at the first spine item. Do not replace it
+  // with a text-reference or TOC target during initial open.
   return 0;
 }
 

@@ -220,13 +220,13 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false);
   static void nextChapterPrefetchTaskTrampoline(void* param);
   void nextChapterPrefetchTaskLoop();
-  void stopNextChapterPrefetch();
+  void stopNextChapterPrefetch(bool discard = true);
   void pauseNextChapterPrefetchForPageTurn();
   void serviceDeferredCoverGeneration();
   void servicePostOpenState();
   void serviceDeferredGlyphPrewarm();
   void stopDeferredCoverGeneration();
-  void generateDeferredCoverAsset();
+  bool generateDeferredCoverAsset();
 
   bool handleTopRightTap();
   bool handleImageTouch();

@@ -457,7 +457,8 @@ bool collectFinalCompoundSelectorKeys(const std::string& selectorLower, std::vec
   return needsFallback;
 }
 
-bool sortedContains(const std::vector<std::string>& values, const TextSlice token) {
+template <typename StringVector>
+bool sortedContains(const StringVector& values, const TextSlice token) {
   if (token.empty()) {
     return false;
   }

@@ -140,6 +140,7 @@ class StatusBar {
    * @return Formatted page string (e.g., "42/100")
    */
   std::string getPageString(const Section* section) const;
+  std::string getBookPageString(const Section* section) const;
 
   /**
    * @brief Gets formatted percentage string

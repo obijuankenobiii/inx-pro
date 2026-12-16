@@ -697,6 +697,7 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   pageOffsets.clear();
   progressivePageOffsets_.clear();
   progressivePageFiles_.clear();
+  progressiveBookPageNumbers_.clear();
   progressivePages_.clear();
   progressiveSegmentIndex_ = 0;
   progressiveSegmentTargetBytes_ = 0;
@@ -719,7 +720,13 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
       localPath, *epub, epub->getCachePath(), contentBasePath, renderer, fontId, headerFontId, maxFontId,
       lineCompression, wordSpacing, extraParagraphSpacing, paragraphAlignment, viewportWidth, viewportHeight,
       hyphenationEnabled, respectCssParagraphIndent, bionicReadingEnabled,
-      [this](std::unique_ptr<Page> page) { onPageComplete(std::move(page), nullptr); }, false,
+      [this](std::unique_ptr<Page> page) {
+        const uint16_t pagesBefore = pageCount;
+        onPageComplete(std::move(page), nullptr);
+        if (pageCount > pagesBefore && progressiveParser_) {
+          progressiveBookPageNumbers_.push_back(progressiveParser_->currentBookPageNumber());
+        }
+      }, false,
       ImageRenderMode::OneBit, false, 0, nullptr));
   progressiveParser_->internalPath = localPath;
   Hyphenator::setPreferredLanguage(epub->getLanguage());
@@ -789,9 +796,10 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
 
   const std::string backupPath = filePath + ".bak";
   const auto fail = [this, &backupPath]() {
-    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] pump failure spine=%d pages=%u offsets=%u path=%s\n", millis(),
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] pump failure spine=%d pages=%u offsets=%u source=%s xml_offset=%lu parser=%d\n", millis(),
                       spineIndex, static_cast<unsigned>(pageCount),
-                      static_cast<unsigned>(progressivePageOffsets_.size()), progressiveFilePath_.c_str());
+                      static_cast<unsigned>(progressivePageOffsets_.size()), progressiveSourcePath_.c_str(),
+                      static_cast<unsigned long>(progressiveXmlOffset_), progressiveParser_ ? 1 : 0);
     if (progressiveParser_) progressiveParser_->cancelParse();
     progressiveParser_.reset();
     progressiveItemStream_.reset();

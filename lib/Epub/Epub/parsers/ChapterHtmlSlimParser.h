@@ -41,7 +41,12 @@ constexpr uint8_t EPUB_PARAGRAPH_ALIGNMENT_FOLLOW_CSS = 4;
  */
 class ChapterHtmlSlimParser {
  private:
-  const std::string& filepath;
+  template <typename T>
+  using ParserPsramVector = std::vector<T, EpubPsramAllocator<T>>;
+
+  // Own the path: progressive parsers outlive beginProgressiveSectionFile(),
+  // whose local spine-item path must not be retained by reference.
+  EpubPsramString filepath;
   const Epub& epub;
   const std::string cachePath;
   const std::string contentBasePath;
@@ -59,7 +64,7 @@ class ChapterHtmlSlimParser {
   int subscriptUntilDepth = INT_MAX;
   int footnoteLinkUntilDepth = INT_MAX;
   std::string currentFootnoteTarget;
-  std::vector<int> listNoIndentDepths_;
+  ParserPsramVector<int> listNoIndentDepths_;
 
   int fontId;
   int headerFontId;
@@ -104,6 +109,7 @@ class ChapterHtmlSlimParser {
   ImageRenderMode warmImageRenderMode = ImageRenderMode::OneBit;
   bool warmImageQuality = false;
   int warmImageYOffset = 0;
+  int currentBookPageNumber_ = -1;
 
   /** After cold image extract, yield occasionally so heap can consolidate (ZIP + converters). */
   unsigned imageExtractCountForYield_ = 0;
@@ -112,12 +118,12 @@ class ChapterHtmlSlimParser {
   const CssParser* sharedCssParser = nullptr;
   CssParser::UsageFilter cssUsageFilter_;
   bool cssLoaded;
-  std::vector<TextBlock::Style> cssAlignmentStack;
-  std::vector<bool> cssAlignmentExplicitStack;
-  std::vector<int> cssAlignmentDepths;
-  std::vector<int> cssDisplayBlockDepths;
-  std::vector<bool> ulBulletVisibleStack;
-  std::vector<int> ulBulletVisibleDepths;
+  ParserPsramVector<TextBlock::Style> cssAlignmentStack;
+  ParserPsramVector<bool> cssAlignmentExplicitStack;
+  ParserPsramVector<int> cssAlignmentDepths;
+  ParserPsramVector<int> cssDisplayBlockDepths;
+  ParserPsramVector<bool> ulBulletVisibleStack;
+  ParserPsramVector<int> ulBulletVisibleDepths;
   bool pendingListMarker_ = false;
   int16_t pendingListMarkerX_ = 0;
   int listMarkerIndentPx_ = 0;
@@ -126,14 +132,14 @@ class ChapterHtmlSlimParser {
     bool bold = false;
     bool italic = false;
   };
-  std::vector<CssFontStyleScope> cssFontStyleStack;
-  std::vector<bool> smallCapsStack;
-  std::vector<int> smallCapsDepths;
+  ParserPsramVector<CssFontStyleScope> cssFontStyleStack;
+  ParserPsramVector<bool> smallCapsStack;
+  ParserPsramVector<int> smallCapsDepths;
   struct InlineXOffsetScope {
     int depth = 0;
     int offset = 0;
   };
-  std::vector<InlineXOffsetScope> inlineXOffsetStack;
+  ParserPsramVector<InlineXOffsetScope> inlineXOffsetStack;
   int currentInlineXOffsetPx = 0;
   struct CssHorizontalInsetScope {
     int depth = 0;
@@ -173,9 +179,9 @@ class ChapterHtmlSlimParser {
     int16_t contentStartY = 0;
     bool stale = false;
   };
-  std::vector<CssHorizontalInsetScope> cssHorizontalInsetStack;
-  std::vector<CssBorderBoxScope> cssBorderBoxStack;
-  std::vector<BlockClosingScope> blockClosingStack;
+  ParserPsramVector<CssHorizontalInsetScope> cssHorizontalInsetStack;
+  ParserPsramVector<CssBorderBoxScope> cssBorderBoxStack;
+  ParserPsramVector<BlockClosingScope> blockClosingStack;
   /** Pushes a BlockClosingScope for the element that just called beginCssBlockBox(), if it has any CSS
    *  closing spacing of its own worth preserving against nested-child clobbering. */
   void pushBlockClosingScopeIfNeeded();
@@ -227,8 +233,8 @@ class ChapterHtmlSlimParser {
   int tableRowDepth_ = INT_MAX;
   int tableCellDepth_ = INT_MAX;
   bool tableLastWasSpace_ = true;
-  std::vector<std::vector<TableCellCapture>> tableRows_;
-  std::vector<TableCellCapture> currentTableRow_;
+  ParserPsramVector<ParserPsramVector<TableCellCapture>> tableRows_;
+  ParserPsramVector<TableCellCapture> currentTableRow_;
   std::unique_ptr<TableCellCapture> currentTableCell_;
   size_t tableTextBytes_ = 0;
   bool tableCaptureTruncated_ = false;
@@ -462,4 +468,5 @@ class ChapterHtmlSlimParser {
   bool finishParse();
   void cancelParse();
   bool parseActive() const { return parseActive_; }
+  int currentBookPageNumber() const { return currentBookPageNumber_; }
 };

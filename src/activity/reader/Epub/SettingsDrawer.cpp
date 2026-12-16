@@ -57,7 +57,7 @@ const char* statusBarItemName(const StatusBarItem item) {
   static const char* names[] = {"None",       "Page Numbers",   "Percentage",   "Chapter Title",      "Battery Icon",
                                 "Battery %",  "Battery Icon+%", "Progress Bar", "Progress Bar+%",     "Page Bars",
                                 "Book Title", "Author Name",    "Page Num+%",   "Time Left (Chapter)", "Time Left (Book)",
-                                "Clock"};
+                                "Clock",      "Book Page Number"};
   int index = static_cast<int>(item);
   if (index < 0 || index >= static_cast<int>(StatusBarItem::STATUS_BAR_ITEM_COUNT)) {
     index = 0;

@@ -52,14 +52,12 @@ constexpr size_t MAX_TABLE_TEXT_BYTES = 256 * 1024;
 #if defined(ARDUINO_ARCH_ESP32)
 void* expatPsramMalloc(const size_t size) {
   const size_t request = std::max<size_t>(1, size);
-  void* memory = heap_caps_malloc(request, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return memory != nullptr ? memory : heap_caps_malloc(request, MALLOC_CAP_8BIT);
+  return heap_caps_malloc(request, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
 void* expatPsramRealloc(void* memory, const size_t size) {
   const size_t request = std::max<size_t>(1, size);
-  void* resized = heap_caps_realloc(memory, request, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return resized != nullptr ? resized : heap_caps_realloc(memory, request, MALLOC_CAP_8BIT);
+  return heap_caps_realloc(memory, request, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
 void expatPsramFree(void* memory) { heap_caps_free(memory); }
@@ -110,7 +108,8 @@ uint8_t imageFormat(const std::string& path) {
   return 4;
 }
 
-void addSortedUnique(std::vector<std::string>& values, std::string value) {
+template <typename StringVector>
+void addSortedUnique(StringVector& values, std::string value) {
   if (value.empty()) {
     return;
   }
@@ -709,7 +708,7 @@ bool ChapterHtmlSlimParser::parseHtmlThroughExpat(const bool callProgressPopup) 
   }
 
   size_t fileSize = 0;
-  const std::string& chapterHref = internalPath.empty() ? filepath : internalPath;
+  const std::string chapterHref = internalPath.empty() ? std::string(filepath.c_str()) : internalPath;
   if (!epub.getItemSize(chapterHref, &fileSize)) {
     INX_SERIAL.printf("[%lu] [SCT] Failed to get chapter ZIP entry size path=%s internal=%s\n", millis(), filepath.c_str(),
                   internalPath.c_str());
@@ -847,7 +846,7 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
     }
   }
 
-  std::string base = internalPath.empty() ? filepath : internalPath;
+  std::string base = internalPath.empty() ? std::string(filepath.c_str()) : internalPath;
   std::string fullInternalPath = FsHelpers::resolveRelativePath(base, src);
   std::string cacheImgPath = epub.getCacheImgPath(fullInternalPath);
   EPUB_PERF_LOG("[%lu] [CHAPTER-IMG] source=%s resolved=%s cache=%s explicit=%dx%d\n", millis(), src.c_str(),
@@ -1689,7 +1688,7 @@ std::string ChapterHtmlSlimParser::classifyFootnoteLink(const XML_Char** atts) c
                                                  startsWithAsciiInsensitive(fragmentId, "fn"));
   std::string resolvedPath;
   if (!hrefPath.empty()) {
-    const std::string base = internalPath.empty() ? filepath : internalPath;
+    const std::string base = internalPath.empty() ? std::string(filepath.c_str()) : internalPath;
     resolvedPath = FsHelpers::resolveRelativePath(base, hrefPath);
   }
 
@@ -2167,6 +2166,40 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   std::string styleAttr;
   std::string tagLower;
   extractSelectorAttributes(name, atts, tagLower, classAttr, idAttr, styleAttr);
+  std::string epubType;
+  std::string role;
+  std::string title;
+  std::string ariaLabel;
+  if (atts != nullptr) {
+    for (int i = 0; atts[i]; i += 2) {
+      if (strcmp(atts[i], "epub:type") == 0) epubType = atts[i + 1];
+      else if (strcmp(atts[i], "role") == 0) role = atts[i + 1];
+      else if (strcmp(atts[i], "title") == 0) title = atts[i + 1];
+      else if (strcmp(atts[i], "aria-label") == 0) ariaLabel = atts[i + 1];
+    }
+  }
+  const bool isBookPageMarker = containsAsciiInsensitive(epubType, "pagebreak") ||
+                                containsAsciiInsensitive(role, "doc-pagebreak") ||
+                                hasExactClassToken(classAttr, "pagebreak") ||
+                                hasExactClassToken(classAttr, "page-break") ||
+                                containsAsciiInsensitive(idAttr, "page_") ||
+                                containsAsciiInsensitive(idAttr, "page-");
+  if (isBookPageMarker) {
+    const std::string candidates[] = {title, ariaLabel, idAttr};
+    for (const std::string& candidate : candidates) {
+      int value = 0;
+      size_t end = candidate.size();
+      while (end > 0 && !std::isdigit(static_cast<unsigned char>(candidate[end - 1]))) --end;
+      if (end == 0) continue;
+      size_t start = end;
+      while (start > 0 && std::isdigit(static_cast<unsigned char>(candidate[start - 1]))) --start;
+      for (size_t i = start; i < end; ++i) value = value * 10 + (candidate[i] - '0');
+      if (value > 0) {
+        self->currentBookPageNumber_ = value;
+        break;
+      }
+    }
+  }
   const bool applyCssTextLayout = self->shouldApplyCssTextLayout(tagLower);
 
 
@@ -3505,6 +3538,10 @@ bool ChapterHtmlSlimParser::feedParse(const uint8_t* data, const size_t size) {
         XML_Parse(xmlParser_, reinterpret_cast<const char*>(data + offset), static_cast<int>(slice), XML_FALSE);
     if (status != XML_STATUS_OK) {
       recordParseXmlError();
+      INX_SERIAL.printf("[%lu] [SCT][EXPAT] feed error=%d line=%lu col=%lu byte=%ld size=%lu chapter=%s internal=%s\n",
+                        millis(), static_cast<int>(parseXmlError_), static_cast<unsigned long>(parseXmlLine_),
+                        static_cast<unsigned long>(parseXmlColumn_), static_cast<long>(parseXmlByte_),
+                        static_cast<unsigned long>(slice), filepath.c_str(), internalPath.c_str());
       return false;
     }
     offset += slice;

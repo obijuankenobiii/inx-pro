@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "Block.h"
+#include "../PsramAllocator.h"
 
 /**
  * Represents a line of text on a page.
@@ -39,23 +40,29 @@ class TextBlock final : public Block {
 
  private:
   template <typename T>
-  static std::vector<T> moveListToVector(std::list<T>& values) {
-    std::vector<T> out;
+  using TextPsramVector = std::vector<T, EpubPsramAllocator<T>>;
+
+  template <typename T>
+  static TextPsramVector<T> moveListToVector(std::list<T>& values) {
+    TextPsramVector<T> out;
     out.reserve(values.size());
     out.insert(out.end(), std::make_move_iterator(values.begin()), std::make_move_iterator(values.end()));
     return out;
   }
 
   struct Extra {
-    std::vector<EpdFontFamily::Style> wordStyles;
-    std::vector<uint8_t> bionicPrefixBytes;
-    std::vector<uint8_t> wordSmallCaps;
-    std::vector<uint8_t> wordUnderline;
-    std::vector<uint8_t> wordVerticalAlign;
-    std::vector<std::string> wordImagePaths;
-    std::vector<uint16_t> wordImageW;
-    std::vector<uint16_t> wordImageH;
-    std::vector<std::string> wordFootnoteTargets;
+    TextPsramVector<EpdFontFamily::Style> wordStyles;
+    TextPsramVector<uint8_t> bionicPrefixBytes;
+    TextPsramVector<uint8_t> wordSmallCaps;
+    TextPsramVector<uint8_t> wordUnderline;
+    TextPsramVector<uint8_t> wordVerticalAlign;
+    TextPsramVector<std::string> wordImagePaths;
+    TextPsramVector<uint16_t> wordImageW;
+    TextPsramVector<uint16_t> wordImageH;
+    TextPsramVector<std::string> wordFootnoteTargets;
+
+    static void* operator new(std::size_t size) { return epubPsramObjectAllocate(size); }
+    static void operator delete(void* pointer) noexcept { epubPsramObjectFree(pointer); }
   };
 
   struct WordSlot {
@@ -76,10 +83,10 @@ class TextBlock final : public Block {
   void initWordStyles(std::vector<EpdFontFamily::Style>&& values);
   static uint8_t compactByteList(std::list<uint8_t>& values, uint8_t emptyDefault);
   static uint8_t compactByteVector(std::vector<uint8_t>& values, uint8_t emptyDefault);
-  static std::vector<WordSlot> makeWordSlots(std::list<std::string>& words, std::list<int16_t>& word_xpos);
-  static std::vector<WordSlot> makeWordSlots(std::vector<std::string>&& words, std::vector<int16_t>&& word_xpos);
+  static TextPsramVector<WordSlot> makeWordSlots(std::list<std::string>& words, std::list<int16_t>& word_xpos);
+  static TextPsramVector<WordSlot> makeWordSlots(std::vector<std::string>&& words, std::vector<int16_t>&& word_xpos);
 
-  std::vector<WordSlot> wordSlots;
+  TextPsramVector<WordSlot> wordSlots;
   uint8_t bionicPrefixDefault = 0;
   uint8_t smallCapsDefault = 0;
   uint8_t underlineDefault = 0;

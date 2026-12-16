@@ -218,6 +218,7 @@ void StatusBar::renderSection(int position, int sectionStart, int sectionCenter,
 
   const float bookProgress = calculateBookProgress(section, currentSpineIndex);
   const std::string pageStr = getPageString(section);
+  const std::string bookPageStr = getBookPageString(section);
   const std::string percentStr = getPercentString(bookProgress);
   const std::string chapterTitle = getChapterTitle(currentSpineIndex);
   const std::string batteryPercentStr = getBatteryPercentString();
@@ -366,6 +367,12 @@ void StatusBar::renderSection(int position, int sectionStart, int sectionCenter,
       break;
     }
 
+    case StatusBarItem::BOOK_PAGE_NUMBER: {
+      int xPos = getPositionX(bookPageStr.c_str());
+      m_renderer.text.render(systemFontIdForPointSize(8), xPos, textY, bookPageStr.c_str());
+      break;
+    }
+
     case StatusBarItem::TIME_LEFT_CHAPTER: {
       const std::string timeLeft = m_readingStats ? m_readingStats->chapterTimeLeftString(section) : "-";
       int xPos = getPositionX(timeLeft.c_str());
@@ -472,7 +479,20 @@ StatusBarSectionConfig StatusBar::getConfig(int position) const {
 std::string StatusBar::getPageString(const Section* section) const {
   if (!section) return "0/0";
   char buffer[16];
-  snprintf(buffer, sizeof(buffer), "%d/%d", section->currentPage + 1, section->reportedPageCount());
+  if (section->progressiveActive()) {
+    snprintf(buffer, sizeof(buffer), "%d/~", section->currentPage + 1);
+  } else {
+    snprintf(buffer, sizeof(buffer), "%d/%d", section->currentPage + 1, section->reportedPageCount());
+  }
+  return std::string(buffer);
+}
+
+std::string StatusBar::getBookPageString(const Section* section) const {
+  if (!section) return "-";
+  const int bookPage = section->bookPageNumber();
+  if (bookPage <= 0) return "-";
+  char buffer[16];
+  snprintf(buffer, sizeof(buffer), "%d", bookPage);
   return std::string(buffer);
 }
 

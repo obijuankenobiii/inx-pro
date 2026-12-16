@@ -39,7 +39,7 @@ uint8_t* allocatePagePsram(const size_t bytes) {
   if (auto* psram = static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {
     return psram;
   }
-  return static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_8BIT));
+  return nullptr;
 #else
   return new (std::nothrow) uint8_t[bytes];
 #endif

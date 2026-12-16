@@ -28,9 +28,9 @@ class CssParser {
   using CssProperties = PsramVector<CssProperty>;
 
   struct UsageFilter {
-    std::vector<std::string> tags;
-    std::vector<std::string> classes;
-    std::vector<std::string> ids;
+    PsramVector<std::string> tags;
+    PsramVector<std::string> classes;
+    PsramVector<std::string> ids;
     bool empty() const { return tags.empty() && classes.empty() && ids.empty(); }
   };
 

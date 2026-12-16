@@ -91,7 +91,7 @@ void readerHaptic(const bool enabled) {
 #endif
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
-constexpr int kInitialProgressivePages = 50;
+constexpr int kInitialProgressivePages = 20;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
 constexpr int kWordSelectionActionBarPadding = 20;
@@ -414,7 +414,7 @@ std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const Viewpor
 
   bool prefetchesRequestedSpine = false;
   if (nextChapterPrefetchMutex_) {
-    if (xSemaphoreTake(nextChapterPrefetchMutex_, 0) != pdTRUE) {
+    if (xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY) != pdTRUE) {
       prefetchesRequestedSpine = false;
     } else {
       prefetchesRequestedSpine = nextChapterPrefetch_ && nextChapterPrefetchSpine_ == spineIndex;
@@ -422,8 +422,39 @@ std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const Viewpor
     }
   }
   if (prefetchesRequestedSpine) {
-    stopNextChapterPrefetch();
     nextChapterPrefetchRetryAt_ = 0;
+    const unsigned long firstPageWaitStart = millis();
+    while (nextChapterPrefetch_ && nextChapterPrefetchSpine_ == spineIndex &&
+           nextChapterPrefetch_->pageCount == 0 && nextChapterPrefetch_->progressiveActive() &&
+           millis() - firstPageWaitStart < 500) {
+      vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    stopNextChapterPrefetch(false);
+    if (nextChapterPrefetch_ && nextChapterPrefetchSpine_ == spineIndex && nextChapterPrefetch_->pageCount == 0) {
+      nextChapterPrefetch_.reset();
+      nextChapterPrefetchSpine_ = -1;
+      nextChapterPrefetchRetryAt_ = millis() + 30000;
+    }
+    if (nextChapterPrefetch_ && nextChapterPrefetchSpine_ == spineIndex) {
+      if (nextChapterPrefetch_->pageCount == 0) {
+        stopNextChapterPrefetch();
+      }
+    }
+    if (nextChapterPrefetch_ && nextChapterPrefetchSpine_ == spineIndex && nextChapterPrefetch_->pageCount > 0) {
+      auto prefetchedSection = std::move(nextChapterPrefetch_);
+      nextChapterPrefetchSpine_ = -1;
+      nextChapterPrefetchFinished_ = false;
+      if (prefetchedSection->progressiveActive()) {
+        initialSectionBuildDeferred_ = true;
+        initialSectionBuildTargetPages_ = 0;
+        initialSectionBuildPauseUntil_ = millis() + 50;
+      }
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] adopting next chapter prefetch spine=%d pages=%u active=%d\n", millis(),
+                        spineIndex, static_cast<unsigned>(prefetchedSection->pageCount),
+                        prefetchedSection->progressiveActive() ? 1 : 0);
+      return prefetchedSection;
+    }
+    if (nextChapterPrefetch_) stopNextChapterPrefetch();
   }
 
   std::shared_ptr<Epub> sharedEpub = std::shared_ptr<Epub>(epub.get(), [](Epub*) {});
@@ -485,18 +516,39 @@ void EpubActivity::initialSectionBuildTaskLoop() {
       vTaskDelay(pdMS_TO_TICKS(1));
       continue;
     }
-    // The parser is independent of layout/rendering.  Do not hold the
-    // reader layout mutex while it reads/parses a ZIP chunk: page turns must
-    // be able to render any already-published page while this continues.
     if (!initialSectionBuildStopRequested_ && section && section->progressiveActive()) {
+      bool layoutLocked = false;
+      if (readerLayoutMutex_) {
+        layoutLocked = xSemaphoreTake(readerLayoutMutex_, 0) == pdTRUE;
+      } else {
+        layoutLocked = true;
+      }
+      if (!layoutLocked) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+        continue;
+      }
+      Section* pumpedSection = section.get();
+      if (!pumpedSection) {
+        if (readerLayoutMutex_) xSemaphoreGive(readerLayoutMutex_);
+        break;
+      }
       const unsigned long pumpStart = millis();
-      const uint16_t pagesBefore = section->pageCount;
-      section->pumpProgressive(4);
-      const uint16_t pagesAfter = section->pageCount;
+      const uint16_t pagesBefore = pumpedSection->pageCount;
+      const bool pumpOk = pumpedSection->pumpProgressive(4);
+      // A failed progressive pump can tear down the section on the activity
+      // side. Never dereference the member again without revalidating it.
+      if (section.get() != pumpedSection) {
+        if (readerLayoutMutex_) xSemaphoreGive(readerLayoutMutex_);
+        break;
+      }
+      const uint16_t pagesAfter = pumpedSection->pageCount;
+      if (readerLayoutMutex_) xSemaphoreGive(readerLayoutMutex_);
       if (pagesAfter != pagesBefore || millis() - pumpStart >= 20) {
-        INX_SERIAL.printf("[%lu] [EPA][PROGRESSIVE] background pump pages=%u->%u elapsed=%lu active=%d\n", millis(),
+        INX_SERIAL.printf("[%lu] [EPA][PROGRESSIVE] background pump ok=%d pages=%u->%u elapsed=%lu active=%d stack_free=%u\n", millis(),
+                          pumpOk ? 1 : 0,
                           static_cast<unsigned>(pagesBefore), static_cast<unsigned>(pagesAfter),
-                          static_cast<unsigned long>(millis() - pumpStart), section->progressiveActive() ? 1 : 0);
+                          static_cast<unsigned long>(millis() - pumpStart), pumpedSection->progressiveActive() ? 1 : 0,
+                          static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
       }
     }
     vTaskDelay(pdMS_TO_TICKS(1));
@@ -535,14 +587,17 @@ void EpubActivity::serviceInitialSectionBuild() {
     initialSectionBuildFinished_ = false;
     const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
     const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(
-        &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 16384, this, 1,
+        &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 32768, this, 1,
         &initialSectionBuildTask_, workerCore, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (taskResult != pdPASS) {
       INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter task create failed after first page\n", millis());
-      // Never fall back to parsing on loopTask: that is the stack-overflow
-      // path this worker exists to prevent. Leave the section at its published
-      // frontier and let the normal section loader handle a later retry.
-      if (section) section->closeProgressiveFile();
+      // Keep the section resumable and retry worker creation later. Marking
+      // the handoff complete here leaves progressiveActive stuck forever,
+      // which makes the status bar display "~" permanently.
+      initialSectionBuildPauseUntil_ = millis() + 1000;
+      initialSectionBuildDeferred_ = true;
+      initialSectionBuildTask_ = nullptr;
+      initialSectionBuildFinished_ = false;
     } else {
       INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter background build started after first page core=%d\n",
                         millis(), static_cast<int>(workerCore));
@@ -611,7 +666,7 @@ bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int 
   // the existing PSRAM-backed worker before waiting for the first pages.
   const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
   const BaseType_t taskResult = xTaskCreatePinnedToCoreWithCaps(
-      &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 16384, this, 1,
+      &EpubActivity::initialSectionBuildTaskTrampoline, "EpubInitialSection", 32768, this, 1,
       &initialSectionBuildTask_, workerCore, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (taskResult != pdPASS) {
     initialSectionBuildTask_ = nullptr;
@@ -670,11 +725,10 @@ void EpubActivity::nextChapterPrefetchTaskLoop() {
     const bool shouldRun =
         !nextChapterPrefetchStopRequested_ && nextChapterPrefetch_ && nextChapterPrefetch_->progressiveActive();
 
-    const bool sourceReady = shouldRun && nextChapterPrefetch_->progressiveSourceReady();
     bool layoutLocked = false;
     if (shouldRun &&
-        (!sourceReady || (readerLayoutMutex_ != nullptr && xSemaphoreTake(readerLayoutMutex_, 0) == pdTRUE))) {
-      layoutLocked = sourceReady;
+        (readerLayoutMutex_ == nullptr || xSemaphoreTake(readerLayoutMutex_, 0) == pdTRUE)) {
+      layoutLocked = readerLayoutMutex_ != nullptr;
       // Give the core's idle task a scheduling point before and after the
       // parser/SD step.  The prefetch worker is deliberately cooperative and
       // must never hold CPU0 continuously during a page turn.
@@ -702,15 +756,15 @@ void EpubActivity::nextChapterPrefetchTaskLoop() {
 }
 
 void EpubActivity::pauseNextChapterPrefetchForPageTurn() {
-  nextChapterPrefetchRetryAt_ = millis() + 1000;
+  nextChapterPrefetchRetryAt_ = 0;
   if (!nextChapterPrefetchMutex_) return;
   if (xSemaphoreTake(nextChapterPrefetchMutex_, 0) == pdTRUE) {
-    nextChapterPrefetchStopRequested_ = true;
+    nextChapterPrefetchStopRequested_ = false;
     xSemaphoreGive(nextChapterPrefetchMutex_);
   }
 }
 
-void EpubActivity::stopNextChapterPrefetch() {
+void EpubActivity::stopNextChapterPrefetch(const bool discard) {
   if (nextChapterPrefetchMutex_) {
     xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY);
     nextChapterPrefetchStopRequested_ = true;
@@ -729,24 +783,30 @@ void EpubActivity::stopNextChapterPrefetch() {
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   nextChapterPrefetchTask_ = nullptr;
-  if (nextChapterPrefetchMutex_) {
-    xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY);
-    nextChapterPrefetch_.reset();
-    nextChapterPrefetchSpine_ = -1;
-    nextChapterPrefetchStopRequested_ = false;
-    nextChapterPrefetchFinished_ = false;
-    xSemaphoreGive(nextChapterPrefetchMutex_);
-  } else {
-    nextChapterPrefetch_.reset();
-    nextChapterPrefetchSpine_ = -1;
+  if (discard) {
+    if (nextChapterPrefetchMutex_) {
+      xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY);
+      nextChapterPrefetch_.reset();
+      nextChapterPrefetchSpine_ = -1;
+      nextChapterPrefetchStopRequested_ = false;
+      nextChapterPrefetchFinished_ = false;
+      xSemaphoreGive(nextChapterPrefetchMutex_);
+    } else {
+      nextChapterPrefetch_.reset();
+      nextChapterPrefetchSpine_ = -1;
+      nextChapterPrefetchStopRequested_ = false;
+      nextChapterPrefetchFinished_ = false;
+    }
+  }
+  if (!discard) {
     nextChapterPrefetchStopRequested_ = false;
     nextChapterPrefetchFinished_ = false;
   }
 }
 
-void EpubActivity::generateDeferredCoverAsset() {
+bool EpubActivity::generateDeferredCoverAsset() {
   EpubImagePrefetch::IoLock ioLock;
-  if (!epub || epub->getCoverItemHref().empty()) return;
+  if (!epub || epub->getCoverItemHref().empty()) return true;
 
   const std::string coverBmpPath = epub->getCoverBmpPath(false);
   const std::string coverJpegPath = epub->getCoverJpegPath(false);
@@ -759,13 +819,14 @@ void EpubActivity::generateDeferredCoverAsset() {
   if (hasCover && !staleBitmapCover) {
     INX_SERIAL.printf("[%lu] [THUMB-GEN] deferred cover already cached cache=%s\n", millis(),
                       epub->getCachePath().c_str());
-    return;
+    return true;
   }
 
   if (staleBitmapCover) SdMan.remove(coverBmpPath.c_str());
   const bool generated = epub->generateCoverBmp(false);
   INX_SERIAL.printf("[%lu] [THUMB-GEN] deferred cover complete generated=%d cache=%s\n", millis(), generated ? 1 : 0,
                     epub->getCachePath().c_str());
+  return generated;
 }
 
 void EpubActivity::serviceDeferredCoverGeneration() {
@@ -780,13 +841,13 @@ void EpubActivity::serviceDeferredCoverGeneration() {
     stopInitialSectionBuild();
   }
   if (section && section->progressiveActive()) return;
-  if (nextChapterPrefetchTask_ || nextChapterPrefetch_) return;
+  if (nextChapterPrefetchTask_) return;
 
   deferredCoverRunning_ = true;
   INX_SERIAL.printf("[%lu] [THUMB-GEN] deferred cover started after chapter writers idle\n", millis());
-  generateDeferredCoverAsset();
+  const bool coverReady = generateDeferredCoverAsset();
   deferredCoverRunning_ = false;
-  deferredCoverPending_ = false;
+  deferredCoverPending_ = !coverReady;
 }
 
 void EpubActivity::stopDeferredCoverGeneration() {
@@ -804,16 +865,6 @@ void EpubActivity::serviceNextChapterPrefetch() {
     return;
   }
 
-  // The initial chapter and next-chapter builders both write section files.
-  // Running them on separate cores concurrently can interleave SD writes and
-  // leave the active chapter parser with a short/corrupt XML stream. Wait for
-  // the initial progressive writer to finish before starting prefetch.
-  if (initialSectionBuildTask_) {
-    if (!initialSectionBuildFinished_) return;
-    stopInitialSectionBuild();
-  }
-  if (section && section->progressiveActive()) return;
-
   bool prefetchFinished = false;
   if (nextChapterPrefetchTask_ && nextChapterPrefetchMutex_) {
     if (xSemaphoreTake(nextChapterPrefetchMutex_, 0) != pdTRUE) return;
@@ -829,8 +880,8 @@ void EpubActivity::serviceNextChapterPrefetch() {
       if (finishedPages > 0) {
         INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetched spine=%d pages=%u\n", millis(), finishedSpine,
                           static_cast<unsigned>(finishedPages));
-        nextChapterPrefetch_.reset();
-        nextChapterPrefetchSpine_ = -1;
+        // Keep the completed PSRAM section for direct chapter-boundary handoff.
+        // It is intentionally not written to the SD cache.
         nextChapterCacheValidatedSpine_ = finishedSpine;
       } else {
         nextChapterPrefetch_.reset();
@@ -877,8 +928,7 @@ void EpubActivity::serviceNextChapterPrefetch() {
           info.lineCompression, info.wordSpacing, bookSettings.extraParagraphSpacing, bookSettings.paragraphAlignment,
           info.width, info.height, bookSettings.hyphenationEnabled, bookSettings.paragraphCssIndentEnabled != 0,
           bookSettings.bionicReadingEnabled != 0,
-
-          true)) {
+          false)) {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetch storage start failed spine=%d\n", millis(), nextSpine);
     nextChapterPrefetchRetryAt_ = millis() + 30000;
     return;
@@ -904,13 +954,30 @@ void EpubActivity::serviceNextChapterPrefetch() {
 
   const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
   const BaseType_t taskResult =
-      xTaskCreatePinnedToCoreWithCaps(&EpubActivity::nextChapterPrefetchTaskTrampoline, "EpubNextChapter", 8192, this,
+      xTaskCreatePinnedToCoreWithCaps(&EpubActivity::nextChapterPrefetchTaskTrampoline, "EpubNextChapter", 16384, this,
                                       1, &nextChapterPrefetchTask_, workerCore,
                                       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (taskResult != pdPASS) {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetch task create failed spine=%d core=%d\n", millis(),
                       nextSpine, static_cast<int>(workerCore));
-    stopNextChapterPrefetch();
+    std::unique_ptr<Section> failedPrefetch;
+    if (nextChapterPrefetchMutex_) {
+      xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY);
+      failedPrefetch = std::move(nextChapterPrefetch_);
+      nextChapterPrefetchSpine_ = -1;
+      nextChapterPrefetchStopRequested_ = false;
+      nextChapterPrefetchFinished_ = false;
+      xSemaphoreGive(nextChapterPrefetchMutex_);
+    } else {
+      failedPrefetch = std::move(nextChapterPrefetch_);
+      nextChapterPrefetchSpine_ = -1;
+      nextChapterPrefetchStopRequested_ = false;
+      nextChapterPrefetchFinished_ = false;
+    }
+    // Section destruction takes the shared SD mutex. Never run that
+    // destructor while holding the prefetch state mutex.
+    failedPrefetch.reset();
+    nextChapterPrefetchTask_ = nullptr;
     nextChapterPrefetchRetryAt_ = millis() + 30000;
     return;
   }
@@ -1127,6 +1194,7 @@ bool EpubActivity::displayCoverOrTitle() {
  */
 void EpubActivity::loadCurrentSection(const bool showProgress) {
   const unsigned long chapterStart = millis();
+  stopInitialSectionBuild();
   if (!epub) {
     section.reset();
     return;
@@ -1290,7 +1358,7 @@ bool EpubActivity::slowPath() {
   constexpr unsigned long thumbMs = 0;
   const int initialSpine = epub->getSpineIndexForInitialOpen();
 
-  currentSpineIndex = (initialSpine == 0 && epub->getSpineItemsCount() > 1) ? 1 : initialSpine;
+  currentSpineIndex = initialSpine;
   nextPageNumber = 0;
   if (initialSpineIndex_ >= 0 && initialSpineIndex_ < epub->getSpineItemsCount() && initialPageNumber_ >= 0) {
     currentSpineIndex = initialSpineIndex_;
@@ -2133,7 +2201,7 @@ void EpubActivity::onExit() {
   invalidatePreparedPage();
   const bool clearImagePageOnExit = lastPageHadImages && lastPageHadHighQualityImage;
 
-  stopNextChapterPrefetch();
+  stopNextChapterPrefetch(true);
   stopInitialSectionBuild();
   stopDeferredCoverGeneration();
 
@@ -2166,6 +2234,8 @@ void EpubActivity::onExit() {
                            bookProgressValue, true, false);
 
       saveProgress(currentSpineIndex, section->currentPage, section->pageCount, false);
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] exit progress saved spine=%d page=%d/%d\n", millis(), currentSpineIndex,
+                        section->currentPage + 1, section->pageCount);
     }
   }
 
@@ -2685,7 +2755,7 @@ bool EpubActivity::composePreparedForwardPage() {
   const bool pageHasImages = page->hasImages();
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
-      READER_SETTINGS.getRefreshFrequency() > 0 && renderer.text.supportsAntiAliasing(fontId);
+      renderer.text.supportsAntiAliasing(fontId);
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
@@ -2797,7 +2867,7 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   const bool pageHasImages = page->hasImages();
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
-      READER_SETTINGS.getRefreshFrequency() > 0 && renderer.text.supportsAntiAliasing(fontId);
+      renderer.text.supportsAntiAliasing(fontId);
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
@@ -3468,7 +3538,8 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
     }
     INX_SERIAL.printf("[%lu] [EPA] renderScreen: page deserialize failed spine=%d page=%d count=%u\n", millis(),
                       currentSpineIndex, section->currentPage, static_cast<unsigned>(section->pageCount));
-    section->clearCache();
+    // Keep the existing chapter cache intact. A transient SD/read failure must
+    // not delete a previously valid section and make the book look corrupted.
     stopInitialSectionBuild();
     section.reset();
     handleChapterLoadFailure();
@@ -3593,7 +3664,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
-      READER_SETTINGS.getRefreshFrequency() > 0 && renderer.text.supportsAntiAliasing(fontId);
+      renderer.text.supportsAntiAliasing(fontId);
 
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
@@ -4099,6 +4170,25 @@ void EpubActivity::applyBookSettings() {
   const int totalSpineItems = epub->getSpineItemsCount();
   if (totalSpineItems <= 0 || currentSpine < 0 || currentSpine >= totalSpineItems) {
     return;
+  }
+
+  if (READER_SETTINGS.seamlessChapters) {
+    stopNextChapterPrefetch();
+    stopInitialSectionBuild();
+    section.reset();
+    currentSpineIndex = currentSpine;
+    nextPageNumber = currentPage;
+    if (startInitialSectionBuild(info, currentPage + 1, true)) {
+      bookLayoutAppliedOrientation_ = bookSettings.orientation;
+      statusBarLayout_.markApplied(bookSettings);
+      suppressNextSectionLoadProgress_ = false;
+      hasSettingsDrawerSnapshot_ = false;
+      updateRequired = true;
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] settings rebuilt in PSRAM spine=%d page=%d available=%u\n", millis(),
+                        currentSpine, currentPage, section ? static_cast<unsigned>(section->pageCount) : 0);
+      return;
+    }
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] PSRAM settings rebuild failed; using disk rebuild\n", millis());
   }
 
   bool layoutBuildOk = true;

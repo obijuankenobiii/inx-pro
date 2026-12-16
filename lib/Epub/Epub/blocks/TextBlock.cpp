@@ -130,13 +130,13 @@ void TextBlock::initWordStyles(std::vector<EpdFontFamily::Style>&& values) {
                                     [](EpdFontFamily::Style style) { return style == EpdFontFamily::REGULAR; })) {
     return;
   }
-  ensureExtra().wordStyles = std::move(values);
+  ensureExtra().wordStyles.assign(values.begin(), values.end());
 }
 
-std::vector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::list<std::string>& words,
-                                                          std::list<int16_t>& word_xpos) {
+TextBlock::TextPsramVector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::list<std::string>& words,
+                                                                         std::list<int16_t>& word_xpos) {
   const size_t count = std::min(words.size(), word_xpos.size());
-  std::vector<WordSlot> out;
+  TextPsramVector<WordSlot> out;
   out.reserve(count);
   auto wordIt = words.begin();
   auto xIt = word_xpos.begin();
@@ -146,10 +146,10 @@ std::vector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::list<std::string>
   return out;
 }
 
-std::vector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::vector<std::string>&& words,
-                                                          std::vector<int16_t>&& word_xpos) {
+TextBlock::TextPsramVector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::vector<std::string>&& words,
+                                                                         std::vector<int16_t>&& word_xpos) {
   const size_t count = std::min(words.size(), word_xpos.size());
-  std::vector<WordSlot> out;
+  TextPsramVector<WordSlot> out;
   out.reserve(count);
   for (size_t i = 0; i < count; ++i) {
     out.push_back(WordSlot{std::move(words[i]), word_xpos[i]});
@@ -205,14 +205,14 @@ void TextBlock::initExtra(std::vector<uint8_t> bionic_prefix_bytes, std::vector<
   }
 
   Extra& extraRef = ensureExtra();
-  extraRef.bionicPrefixBytes = std::move(bionic_prefix_bytes);
-  extraRef.wordSmallCaps = std::move(word_small_caps);
-  extraRef.wordUnderline = std::move(word_underline);
-  extraRef.wordVerticalAlign = std::move(word_vertical_align);
-  extraRef.wordImagePaths = std::move(word_image_paths);
-  extraRef.wordImageW = std::move(word_image_w);
-  extraRef.wordImageH = std::move(word_image_h);
-  extraRef.wordFootnoteTargets = std::move(word_footnote_targets);
+  extraRef.bionicPrefixBytes.assign(bionic_prefix_bytes.begin(), bionic_prefix_bytes.end());
+  extraRef.wordSmallCaps.assign(word_small_caps.begin(), word_small_caps.end());
+  extraRef.wordUnderline.assign(word_underline.begin(), word_underline.end());
+  extraRef.wordVerticalAlign.assign(word_vertical_align.begin(), word_vertical_align.end());
+  extraRef.wordImagePaths.assign(word_image_paths.begin(), word_image_paths.end());
+  extraRef.wordImageW.assign(word_image_w.begin(), word_image_w.end());
+  extraRef.wordImageH.assign(word_image_h.begin(), word_image_h.end());
+  extraRef.wordFootnoteTargets.assign(word_footnote_targets.begin(), word_footnote_targets.end());
 }
 
 TextBlock::TextBlock(std::vector<std::string> words, std::vector<int16_t> word_xpos,
@@ -253,14 +253,14 @@ TextBlock::TextBlock(std::vector<std::string> words, std::vector<int16_t> word_x
     return;
   }
   Extra& extraRef = ensureExtra();
-  extraRef.bionicPrefixBytes = std::move(bionic_prefix_bytes);
-  extraRef.wordSmallCaps = std::move(word_small_caps);
-  extraRef.wordUnderline = std::move(word_underline);
-  extraRef.wordVerticalAlign = std::move(word_vertical_align);
-  extraRef.wordImagePaths = std::move(word_image_paths);
-  extraRef.wordImageW = std::move(word_image_w);
-  extraRef.wordImageH = std::move(word_image_h);
-  extraRef.wordFootnoteTargets = std::move(word_footnote_targets);
+  extraRef.bionicPrefixBytes.assign(bionic_prefix_bytes.begin(), bionic_prefix_bytes.end());
+  extraRef.wordSmallCaps.assign(word_small_caps.begin(), word_small_caps.end());
+  extraRef.wordUnderline.assign(word_underline.begin(), word_underline.end());
+  extraRef.wordVerticalAlign.assign(word_vertical_align.begin(), word_vertical_align.end());
+  extraRef.wordImagePaths.assign(word_image_paths.begin(), word_image_paths.end());
+  extraRef.wordImageW.assign(word_image_w.begin(), word_image_w.end());
+  extraRef.wordImageH.assign(word_image_h.begin(), word_image_h.end());
+  extraRef.wordFootnoteTargets.assign(word_footnote_targets.begin(), word_footnote_targets.end());
   initWordStyles(std::move(word_styles));
 }
 
