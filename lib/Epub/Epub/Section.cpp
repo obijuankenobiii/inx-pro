@@ -789,9 +789,9 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
 #if defined(ARDUINO_ARCH_ESP32)
   // Keep each SD/parser slice small enough that a long chapter cannot publish
   // dozens of pages before the reader loop gets scheduled again.
-  const size_t kChunkBytes = budgetMs >= 4 ? 2 * 1024 : 1024;
+  const size_t kChunkBytes = budgetMs >= 16 ? 16 * 1024 : (budgetMs >= 4 ? 2 * 1024 : 1024);
 #else
-  const size_t kChunkBytes = budgetMs >= 4 ? 8 * 1024 : 2 * 1024;
+  const size_t kChunkBytes = budgetMs >= 16 ? 32 * 1024 : (budgetMs >= 4 ? 8 * 1024 : 2 * 1024);
 #endif
 
   const std::string backupPath = filePath + ".bak";

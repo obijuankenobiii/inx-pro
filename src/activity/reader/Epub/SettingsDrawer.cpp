@@ -1147,7 +1147,20 @@ void SettingsDrawer::handleNumberEditorInput(MappedInputManager& input) {
     const int xx = nx * renderer.getScreenWidth(), yy = ny * renderer.getScreenHeight();
     const int top = drawerY + drawerListTop(embedded_), bottom = drawerY + drawerHeight;
     const int row = std::max(1, (bottom - top) / 5);
-    if (xx < drawerX || xx >= drawerX + drawerWidth || yy < top || yy >= bottom) return;
+    const bool insideEditor = xx >= drawerX && xx < drawerX + drawerWidth && yy >= top && yy < bottom;
+    if (!insideEditor) {
+      const bool outsideDrawer = xx < drawerX || xx >= drawerX + drawerWidth || yy < drawerY || yy >= drawerY + drawerHeight;
+      numberEditorTarget_ = -1;
+      numberEditorText_.clear();
+      numberEditorReplace_ = true;
+      input.restoreTouchTapInScreen(renderer, nx, ny);
+      if (outsideDrawer && !embedded_) {
+        hide();
+      } else {
+        renderWithRefresh(HalDisplay::FAST_REFRESH);
+      }
+      return;
+    }
     const int col = std::min(2, (xx - drawerX) * 3 / drawerWidth);
     if (yy < top + row) {
       const int side = std::max(1, std::min(drawerWidth / 3 - 40, row - 16));

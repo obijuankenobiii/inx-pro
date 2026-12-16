@@ -2305,6 +2305,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     }
     self->beginCssBlockBox(tagLower, classAttr, idAttr, styleAttr);
     self->pushBlockClosingScopeIfNeeded();
+    self->currentBlockFontId = -1;
     self->currentBlockFontId =
         hasCssFontSize ? self->blockFontIdForEm(self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr)) : -1;
     if (self->currentBlockFontId >= 0 &&
@@ -2400,6 +2401,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       self->startNewTextBlock(blockStyle);
       self->beginCssBlockBox(tagLower, classAttr, idAttr, styleAttr);
       self->pushBlockClosingScopeIfNeeded();
+      self->currentBlockFontId = -1;
       self->currentBlockFontId = hasCssFontSize
                                      ? self->blockFontIdForEm(
                                            self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr))

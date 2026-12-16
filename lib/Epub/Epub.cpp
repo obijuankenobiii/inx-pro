@@ -102,6 +102,23 @@ class PrefixSink final : public Print {
   size_t size_ = 0;
 };
 
+class TeePrint final : public Print {
+ public:
+  TeePrint(Print& parser, std::string& copy) : parser_(parser), copy_(copy) {}
+
+  size_t write(const uint8_t* data, const size_t size) override {
+    if (!data || parser_.write(data, size) != size) return 0;
+    copy_.append(reinterpret_cast<const char*>(data), size);
+    return size;
+  }
+
+  size_t write(const uint8_t value) override { return write(&value, 1); }
+
+ private:
+  Print& parser_;
+  std::string& copy_;
+};
+
 class FileAndPsramSink final : public Print {
  public:
   FileAndPsramSink(FsFile& file, uint8_t* bytes, const size_t capacity) : file_(file), bytes_(bytes), capacity_(capacity) {}
@@ -1029,25 +1046,13 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata) {
  */
 bool Epub::parseTocNcxFile() const {
   if (tocNcxItem.empty()) return false;
-  const auto tmp = cachePath + "/toc.ncx";
-  FsFile f;
-  if (!SdMan.openFileForWrite("EBP", tmp, f)) return false;
-  readItemContentsToStream(tocNcxItem, f, 1024);
-  f.close();
-  if (!SdMan.openFileForRead("EBP", tmp, f)) return false;
-  TocNcxParser parser(contentBasePath, f.size(), bookMetadataCache.get());
+  size_t xmlSize = 0;
+  if (!getItemSize(tocNcxItem, &xmlSize) || xmlSize == 0) return false;
+  TocNcxParser parser(contentBasePath, xmlSize, bookMetadataCache.get());
   if (!parser.setup()) {
-    f.close();
     return false;
   }
-  uint8_t buf[1024];
-  while (f.available()) {
-    size_t r = f.read(buf, 1024);
-    if (parser.write(buf, r) != r) break;
-  }
-  f.close();
-  SdMan.remove(tmp.c_str());
-  return true;
+  return readItemContentsToStream(tocNcxItem, parser, 16 * 1024);
 }
 
 /**
@@ -1057,26 +1062,14 @@ bool Epub::parseTocNcxFile() const {
  */
 bool Epub::parseTocNavFile() const {
   if (tocNavItem.empty()) return false;
-  const auto tmp = cachePath + "/toc.nav";
-  FsFile f;
-  if (!SdMan.openFileForWrite("EBP", tmp, f)) return false;
-  readItemContentsToStream(tocNavItem, f, 1024);
-  f.close();
-  if (!SdMan.openFileForRead("EBP", tmp, f)) return false;
+  size_t xmlSize = 0;
+  if (!getItemSize(tocNavItem, &xmlSize) || xmlSize == 0) return false;
   const std::string navBase = tocNavItem.substr(0, tocNavItem.find_last_of('/') + 1);
-  TocNavParser parser(navBase, f.size(), bookMetadataCache.get());
+  TocNavParser parser(navBase, xmlSize, bookMetadataCache.get());
   if (!parser.setup()) {
-    f.close();
     return false;
   }
-  uint8_t buf[1024];
-  while (f.available()) {
-    size_t r = f.read(buf, 1024);
-    if (parser.write(buf, r) != r) break;
-  }
-  f.close();
-  SdMan.remove(tmp.c_str());
-  return true;
+  return readItemContentsToStream(tocNavItem, parser, 16 * 1024);
 }
 
 /**
@@ -1117,6 +1110,7 @@ bool Epub::load(const bool buildIfMissing) {
     return false;
   }
 
+
   // A failed cache load means book.bin is not trustworthy. Remove only that
   // derived file before rebuilding; the original EPUB remains untouched.
   SdMan.remove((cachePath + kBookMetadataCacheFile).c_str());
@@ -1156,7 +1150,10 @@ bool Epub::load(const bool buildIfMissing) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: OPF parser setup failed opf=%s\n", millis(), opfPath.c_str());
     return abortBuild();
   }
-  if (!readItemContentsToStream(opfPath, opfParser, 1024)) {
+  std::string opfContent;
+  opfContent.reserve(opfSize);
+  TeePrint opfTee(opfParser, opfContent);
+  if (!readItemContentsToStream(opfPath, opfTee, 16 * 1024)) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: OPF read failed opf=%s book=%s\n", millis(), opfPath.c_str(),
                   filepath.c_str());
     return abortBuild();
@@ -1171,7 +1168,7 @@ bool Epub::load(const bool buildIfMissing) {
   if (!bookMetadataCache->beginCssPass()) return abortBuild();
   bool cssExtracted = false;
   try {
-    cssExtracted = bookMetadataCache->extractAndCacheCssFiles(filepath, &zip());
+    cssExtracted = bookMetadataCache->extractAndCacheCssFiles(filepath, &zip(), &opfPath, &opfContent);
   } catch (const std::bad_alloc&) {
     INX_SERIAL.printf("[EBP] Warning: Skipping CSS extraction due to low heap\n");
   } catch (...) {
@@ -1192,8 +1189,7 @@ bool Epub::load(const bool buildIfMissing) {
   const auto sizeLookup = [this](const std::string& href, size_t* size) { return getItemSize(href, size); };
   if (!bookMetadataCache->buildBookBin(meta, sizeLookup)) return abortBuild();
   bookMetadataCache->cleanupTmpFiles();
-  bookMetadataCache.reset(new BookMetadataCache(cachePath));
-  const bool loaded = bookMetadataCache->load();
+  const bool loaded = bookMetadataCache->activateBuiltCache(meta);
   if (loaded) {
     // Keep first-page open independent of the optional image metadata sidecar.
     imageMetadataLoaded_ = false;

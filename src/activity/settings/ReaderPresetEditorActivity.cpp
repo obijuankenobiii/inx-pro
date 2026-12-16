@@ -618,6 +618,17 @@ void ReaderPresetEditorActivity::loop() {
     return;
   }
 
+  const auto handleDrawerInput = [&]() {
+    const BookSettings before = working_;
+    drawer_->handleInput(mappedInput);
+    if (working_ != before) {
+      previewDirty_ = true;
+      ensurePreviewFontsReady();
+      renderPreview();
+      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    }
+  };
+
   float swipeStartNx = 0.0f;
   float swipeStartNy = 0.0f;
   const bool swipeUp = mappedInput.wasTouchSwipeUpInScreen(renderer, swipeStartNx, swipeStartNy);
@@ -634,7 +645,7 @@ void ReaderPresetEditorActivity::loop() {
       beginExit();
     } else if (drawer_) {
       INX_SERIAL.println("[PRESET_EDITOR][TOUCH] body swipe -> drawer");
-      drawer_->handleInput(mappedInput);
+      handleDrawerInput();
     }
     return;
   }
@@ -642,7 +653,7 @@ void ReaderPresetEditorActivity::loop() {
   const bool swipeDown = mappedInput.wasTouchSwipeDown() || mappedInput.wasTouchSwipeDownForRenderer(renderer);
   if (swipeDown) {
     if (drawer_) {
-      drawer_->handleInput(mappedInput);
+      handleDrawerInput();
     }
     return;
   }
@@ -650,7 +661,7 @@ void ReaderPresetEditorActivity::loop() {
 
 
   if (drawer_ && drawer_->hasSubpageInput()) {
-    drawer_->handleInput(mappedInput);
+    handleDrawerInput();
     return;
   }
 
@@ -675,12 +686,12 @@ void ReaderPresetEditorActivity::loop() {
     }
 
     if (drawer_) {
-      drawer_->handleInput(mappedInput);
+      handleDrawerInput();
     }
     return;
   }
 
   if (drawer_) {
-    drawer_->handleInput(mappedInput);
+    handleDrawerInput();
   }
 }

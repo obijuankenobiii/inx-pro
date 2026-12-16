@@ -184,7 +184,8 @@ class BookMetadataCache {
   void createCssEntry(const std::string& path, const std::string& content);
   bool endCssPass();
 
-  bool extractAndCacheCssFiles(const std::string& epubPath, ZipFile* reusableZip = nullptr);
+  bool extractAndCacheCssFiles(const std::string& epubPath, ZipFile* reusableZip = nullptr,
+                               const std::string* opfPath = nullptr, const std::string* opfContent = nullptr);
 
   bool endWrite();
   void abortWrite();
@@ -197,6 +198,8 @@ class BookMetadataCache {
 
   bool buildBookBin(const BookMetadata& metadata,
                     const std::function<bool(const std::string&, size_t*)>& sizeLookup = {});
+
+  bool activateBuiltCache(const BookMetadata& metadata);
 
   bool load();
   SpineEntry getSpineEntry(int index);

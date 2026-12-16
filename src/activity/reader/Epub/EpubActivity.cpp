@@ -534,7 +534,7 @@ void EpubActivity::initialSectionBuildTaskLoop() {
       }
       const unsigned long pumpStart = millis();
       const uint16_t pagesBefore = pumpedSection->pageCount;
-      const bool pumpOk = pumpedSection->pumpProgressive(4);
+      const bool pumpOk = pumpedSection->pumpProgressive(firstPagePresented_ ? 4 : 16);
       // A failed progressive pump can tear down the section on the activity
       // side. Never dereference the member again without revalidating it.
       if (section.get() != pumpedSection) {
@@ -1371,7 +1371,7 @@ bool EpubActivity::slowPath() {
   BOOK_STATE.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor());
 
   const unsigned long sectionStart = millis();
-  const bool progressiveStarted = startInitialSectionBuild(calculateViewport(), nextPageNumber + 1);
+  const bool progressiveStarted = startInitialSectionBuild(calculateViewport(), nextPageNumber + 1, true);
   if (!progressiveStarted) {
     loadCurrentSection(false);
   }
