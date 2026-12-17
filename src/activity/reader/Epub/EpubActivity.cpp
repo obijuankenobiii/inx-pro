@@ -2794,7 +2794,12 @@ bool EpubActivity::composePreparedForwardPage() {
   // refreshes.  Previously image cleanup bypassed it, so with frequency OFF
   // the third turn after an HQ/large image still unexpectedly used HALF.
   const bool automaticHalfRefreshEnabled = refreshFrequency > 0;
-  const bool smartRefreshAfterQualityImage = automaticHalfRefreshEnabled && lastPageHadHighQualityImage;
+  const bool smartRefreshAfterQualityImage =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      automaticHalfRefreshEnabled && lastPageHadHighQualityImage;
+#else
+      lastPageHadHighQualityImage;
+#endif
   const bool smartRefreshAfterLargeImage = automaticHalfRefreshEnabled && lastPageHadImages && lastPageHadLargeImage;
   const bool periodicHalfRefreshDue = refreshFrequency > 0 && pagesUntilFullRefresh <= 1;
   const bool forceHalfRefresh = smartRefreshAfterQualityImage ||
@@ -2929,7 +2934,7 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
           renderer, /*quality=*/true, /*preserveText=*/true,
           [&] {
             renderer.copyStoredBwToFramebuffer();
-#if !FREEINK_DEVICE_PICCO && !FREEINK_DEVICE_EEGO_A4 && !FREEINK_DEVICE_X4PRO
+#if !FREEINK_DEVICE_PICCO && !FREEINK_DEVICE_EEGO_A4 && !FREEINK_DEVICE_METALIO_EINK4_PLUS
             renderer.invertScreen();
 #endif
             page->fillImageRects(renderer, info.totalMarginLeft, info.totalMarginTop, false, /*onlyGrayscale=*/true);
@@ -3685,7 +3690,12 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
       readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
   const int periodicRefreshPages = READER_SETTINGS.getRefreshFrequency();
   const bool periodicRefreshEnabled = periodicRefreshPages > 0;
-  const bool smartRefreshAfterQualityImage = periodicRefreshEnabled && lastPageHadHighQualityImage;
+  const bool smartRefreshAfterQualityImage =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      periodicRefreshEnabled && lastPageHadHighQualityImage;
+#else
+      lastPageHadHighQualityImage;
+#endif
   const bool smartRefreshAfterLargeImage = periodicRefreshEnabled && lastPageHadImages && lastPageHadLargeImage;
 
   constexpr bool skipImagesInPageRender = false;
@@ -3808,7 +3818,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
           renderer, /*quality=*/true, /*preserveText=*/true,
           [&] {
             renderer.copyStoredBwToFramebuffer();
-#if !FREEINK_DEVICE_PICCO && !FREEINK_DEVICE_EEGO_A4 && !FREEINK_DEVICE_X4PRO
+#if !FREEINK_DEVICE_PICCO && !FREEINK_DEVICE_EEGO_A4 && !FREEINK_DEVICE_METALIO_EINK4_PLUS
             renderer.invertScreen();
 #endif
             page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, false, /*onlyGrayscale=*/true);

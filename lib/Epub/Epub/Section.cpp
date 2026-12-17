@@ -775,6 +775,11 @@ bool Section::closeProgressiveFile() {
 bool Section::pumpProgressive(const uint32_t budgetMs) {
   if (!progressiveActive_ || !progressiveParser_ || progressiveSourcePath_.empty()) return false;
 
+  // Parser callbacks perform filesystem work too (for example image metadata
+  // probing), so locking only the individual file operations is insufficient.
+  // Keep the complete parser slice on one SD/SPI ownership boundary.
+  EpubImagePrefetch::IoLock pumpIoLock;
+
   // Limit how many complete pages one parser slice can publish. A large XML
   // chunk can otherwise run many page layouts back-to-back and starve display
   // and input work on the other core.

@@ -43,6 +43,10 @@ int contentBottomInset(const ThumbLayout& layout) {
   return SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT : navigation::Menu::bottomInset();
 }
 
+bool thumbnailStackEnabled(const ThumbLayout& layout) {
+  return layout.thumbnailTitleOverlay && !(layout.columns == 2 && layout.rows == 2);
+}
+
 bool isAudio(const std::string& path) {
   std::string value = path;
   std::transform(value.begin(), value.end(), value.begin(), [](const unsigned char c) {
@@ -160,6 +164,16 @@ int bookImageWidthForLayout(const ThumbLayout& layout, const int cellWidth, cons
 
 int imageTopForLayout(const ThumbLayout& layout, const int cellY, const int padding) {
   return layout.thumbnailTitleOverlay ? cellY + kThumbnailVerticalInset : cellY + padding;
+}
+
+int imageXForLayout(const ThumbLayout& layout, const int cellX, const int cellWidth, const int imageWidth) {
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (layout.columns == 2 && layout.rows == 2) {
+    return cellX + (cellWidth - imageWidth) / 2;
+  }
+#endif
+  return layout.thumbnailTitleOverlay ? cellX + cellWidth - imageWidth
+                                      : cellX + (cellWidth - imageWidth) / 2;
 }
 
 void adjustStackedImageGeometry(const bool stacked, int& imageX) {
@@ -715,7 +729,8 @@ void drawFolderPlaceholder(GfxRenderer& renderer, const LibraryIndex::Book& item
                            const int folderCount = 0, const std::string& titleOverride = {},
                            const bool inlineCount = false, const int fixedImageHeight = 0,
                            const int thumbnailLabelGap = 2, const int imageWidthReduction = 0,
-                           const bool thumbnailTitleOverlay = false) {
+                           const bool thumbnailTitleOverlay = false, const bool thumbnailStack = true,
+                           const bool centerOverlayImage = false) {
   INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-PLACEHOLDER] type=folder item=%s\n", millis(), item.path.c_str());
   constexpr int padding = 3;
   const int lineHeight = renderer.text.getLineHeight(systemFontId());
@@ -731,12 +746,15 @@ void drawFolderPlaceholder(GfxRenderer& renderer, const LibraryIndex::Book& item
   const int emptyWidth = imageWidthReduction > 0
                              ? std::max(8, width - padding * 2 - imageWidthReduction)
                              : std::max(8, width - padding * 2);
-  int emptyX = thumbnailTitleOverlay ? x + width - emptyWidth : x + (width - emptyWidth) / 2;
+  int emptyX = thumbnailTitleOverlay && !centerOverlayImage ? x + width - emptyWidth
+                                                            : x + (width - emptyWidth) / 2;
   int adjustedEmptyWidth = emptyWidth;
-  adjustStackedImageGeometry(thumbnailTitleOverlay, emptyX);
+  adjustStackedImageGeometry(thumbnailTitleOverlay && thumbnailStack, emptyX);
   const int labelWidth = std::max(8, width - padding * 2);
   const std::string title = titleOverride.empty() ? folderTitle(item) : titleOverride;
-  if (thumbnailTitleOverlay) drawThumbnailStack(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight);
+  if (thumbnailTitleOverlay && thumbnailStack) {
+    drawThumbnailStack(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight);
+  }
   placeholder(renderer, emptyX, imageY, adjustedEmptyWidth, imageHeight, "");
   if (thumbnailTitleOverlay) {
     drawThumbnailTitleOverlay(renderer, title, emptyX, imageY, adjustedEmptyWidth, imageHeight);
@@ -1079,7 +1097,11 @@ void Thumb::calculate() {
   // Non-Metalio panels have different heights and may use negative layout
   // gaps. Clamp the content rectangle so cells never start above the header
   // or extend below the reserved bottom controls.
-  const int contentTop = top() + gridMargin + std::max(0, layout.topGap);
+  int headerGridGapReduction = 0;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (layout.rows == 2 && (layout.columns == 2 || layout.columns == 3)) headerGridGapReduction = 15;
+#endif
+  const int contentTop = top() + gridMargin + std::max(0, layout.topGap) - headerGridGapReduction;
   const int contentBottom = renderer.getScreenHeight() - contentBottomInset(layout) - gridMargin -
                             std::max(0, layout.bottomGap);
   const int availableHeight = std::max(40, contentBottom - contentTop);
@@ -1152,8 +1174,8 @@ void Thumb::preloadFolderCache(const Thumbnail& thumbnail, const int x, const in
   const int imageY = imageTopForLayout(layout, y, padding);
   const int imageHeight = imageHeightForLayout(layout, height, titleHeight, padding);
   int imageWidth = std::max(12, imageWidthForLayout(layout, width, padding));
-  int imageX = layout.thumbnailTitleOverlay ? x + width - imageWidth : x + (width - imageWidth) / 2;
-  adjustStackedImageGeometry(layout.thumbnailTitleOverlay, imageX);
+  int imageX = imageXForLayout(layout, x, width, imageWidth);
+  adjustStackedImageGeometry(thumbnailStackEnabled(layout), imageX);
   preloadImageCache(frontPath, imageX, imageY, imageWidth, imageHeight, true, 0.5f);
 }
 
@@ -1190,10 +1212,10 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     bool needsDecode = false;
     if (thumbnail && thumbnail->loaded && !thumbnail->first.empty()) {
       int imageWidth = std::max(12, imageWidthForLayout(layout, width, padding));
-      int imageX = layout.thumbnailTitleOverlay ? x + width - imageWidth : x + (width - imageWidth) / 2;
-      adjustStackedImageGeometry(layout.thumbnailTitleOverlay, imageX);
+      int imageX = imageXForLayout(layout, x, width, imageWidth);
+      adjustStackedImageGeometry(thumbnailStackEnabled(layout), imageX);
       const int labelWidth = std::max(12, width - padding * 2);
-      if (layout.thumbnailTitleOverlay) drawThumbnailStack(renderer, imageX, imageY, imageWidth, imageHeight);
+      if (thumbnailStackEnabled(layout)) drawThumbnailStack(renderer, imageX, imageY, imageWidth, imageHeight);
       if (coverWithFallback(renderer, thumbnail->first, imageX, imageY, imageWidth, imageHeight, roundedOutside, true,
                             true, layout.thumbnailTitleOverlay ? 2 : 0, true)) {
         if (layout.thumbnailTitleOverlay) {
@@ -1218,10 +1240,10 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     const bool singleBook = thumbnail && thumbnail->bookCount == 1;
     if (!liveFolderImage.empty()) {
       int imageWidth = std::max(12, imageWidthForLayout(layout, width, padding));
-      int imageX = layout.thumbnailTitleOverlay ? x + width - imageWidth : x + (width - imageWidth) / 2;
-      adjustStackedImageGeometry(layout.thumbnailTitleOverlay, imageX);
+      int imageX = imageXForLayout(layout, x, width, imageWidth);
+      adjustStackedImageGeometry(thumbnailStackEnabled(layout), imageX);
       const int labelWidth = std::max(12, width - padding * 2);
-      if (layout.thumbnailTitleOverlay) drawThumbnailStack(renderer, imageX, imageY, imageWidth, imageHeight);
+      if (thumbnailStackEnabled(layout)) drawThumbnailStack(renderer, imageX, imageY, imageWidth, imageHeight);
       if (coverWithFallback(renderer, liveFolderImage, imageX, imageY, imageWidth, imageHeight, roundedOutside, true,
                             true, layout.thumbnailTitleOverlay ? 2 : 0, true)) {
         const std::string title = folderTitle(item);
@@ -1248,7 +1270,8 @@ bool Thumb::drawItem(const LibraryIndex::Book& item, const int x, const int y, c
     const int folderCount = thumbnail ? thumbnail->folderCount : folderChildCount(itemPath, books);
     drawFolderPlaceholder(renderer, item, x, y, width, height, favorite, count, folderCount, {}, inlineCount,
                           layout.fixedImageHeight, layout.thumbnailLabelGap, layout.imageWidthReduction,
-                          layout.thumbnailTitleOverlay);
+                          layout.thumbnailTitleOverlay, thumbnailStackEnabled(layout),
+                          layout.columns == 2 && layout.rows == 2);
     return needsDecode;
   }
 

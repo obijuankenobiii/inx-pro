@@ -15,17 +15,10 @@ int SearchText::top() {
 }
 
 void SearchText::render(const GfxRenderer& renderer, const std::string& value, const char* placeholder) {
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr int margin = 30;
-  constexpr int gap = 30;
-#else
-  constexpr int margin = 20;
-  constexpr int gap = 10;
-#endif
-  constexpr int button = UiLayout::ICON_SIZE;
+  constexpr int margin = UiLayout::PAGE_INSET;
   const int x = margin;
   const int y = top();
-  const int width = renderer.getScreenWidth() - margin * 2 - button - gap;
+  const int width = renderer.getScreenWidth() - margin * 2;
 
   renderer.rectangle.fill(x, y, width, height, false, true);
   renderer.rectangle.render(x, y, width, height, true, true);

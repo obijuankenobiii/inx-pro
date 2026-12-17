@@ -451,7 +451,7 @@ void Menu::popup() const {
       if (active) {
         menuRenderer.rectangle.fill(0, itemY, drawerWidth, Sidebar::rowHeight, true);
       }
-      const int iconX = 24;
+      const int iconX = UiLayout::PAGE_INSET;
       const int iconY = itemY + (Sidebar::rowHeight - hiddenSidebarIconSize) / 2;
       const int labelX = iconX + hiddenSidebarIconSize + hiddenSidebarIconLabelGap;
       const int labelY = itemY + (Sidebar::rowHeight - lineHeight) / 2;

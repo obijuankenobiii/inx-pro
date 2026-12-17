@@ -150,12 +150,13 @@ bool isMostCompactRow(const HomeTheme::Layout layout, const int slot) {
          (isFourStackLayout(layout) ? fourStackRowPercent(layout, slot) : halfStackRowPercent(layout, slot)) <= 25;
 }
 
-// EEGO 25% and 30% widgets use 20pt vertical padding, keeping the global horizontal inset.
+// EEGO compact widgets use reduced vertical padding, keeping the global horizontal inset.
 int compactWidgetVerticalInset(const HomeTheme::Layout layout, const int slot) {
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   if (isHalfStackLayout(layout) || isFourStackLayout(layout)) {
     const int percent = isFourStackLayout(layout) ? fourStackRowPercent(layout, slot) : halfStackRowPercent(layout, slot);
-    if (percent == 25 || percent == 30) return 20;
+    if (percent == 25) return 10;
+    if (percent == 30) return 10;
   }
 #endif
   return -1;

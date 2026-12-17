@@ -10,6 +10,12 @@
 
 namespace {
 
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kPopupInset = 20;
+#else
+constexpr int kPopupInset = UiLayout::PAGE_INSET;
+#endif
+
 void drawLightGraySelection(const GfxRenderer& renderer, const int x, const int y, const int width,
                             const int height) {
 
@@ -30,14 +36,14 @@ void drawLightGraySelection(const GfxRenderer& renderer, const int x, const int 
 PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const int /*contentTop*/,
                           const int rowHeightOverride) {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  constexpr int width = 420;
+  constexpr int width = 450;
 #else
-  constexpr int width = 300;
+  constexpr int width = 330;
 #endif
   // Keep the popup's horizontal and vertical breathing room tied to the
   // device-wide page inset. This keeps popups centered consistently on every
   // panel size, including EEGO's wider 40 px page margins.
-  constexpr int margin = UiLayout::PAGE_INSET;
+  constexpr int margin = kPopupInset;
   const int row = rowHeightOverride > 0
                       ? rowHeightOverride
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -68,7 +74,7 @@ void PopUp::background(GfxRenderer& renderer, const PopUpBounds& box) {
 
 void PopUp::title(GfxRenderer& renderer, const PopUpBounds& box, const std::string& value) {
   const int font = systemFontId();
-  const int horizontalInset = UiLayout::PAGE_INSET;
+  constexpr int horizontalInset = kPopupInset;
   const std::string shown = renderer.text.truncate(font, value.c_str(), box.width - horizontalInset * 2,
                                                    EpdFontFamily::BOLD);
   const int y = box.y + (box.header - renderer.text.getLineHeight(font)) / 2;
@@ -77,8 +83,8 @@ void PopUp::title(GfxRenderer& renderer, const PopUpBounds& box, const std::stri
 
 void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vector<std::string>& values,
                  const int selected, const int scroll) {
-  constexpr int dividerInset = UiLayout::PAGE_INSET;
-  constexpr int textInset = UiLayout::PAGE_INSET;
+  constexpr int dividerInset = kPopupInset;
+  constexpr int textInset = kPopupInset;
   const int font = systemFontId();
   const int maxScroll = std::max(0, static_cast<int>(values.size()) - box.rows);
   const int start = std::max(0, std::min(scroll, maxScroll));
@@ -109,7 +115,7 @@ void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vecto
 }
 
 void PopUp::border(GfxRenderer& renderer, const PopUpBounds& box) {
-  constexpr int dividerInset = UiLayout::PAGE_INSET;
+  constexpr int dividerInset = kPopupInset;
   const int dividerY = box.y + box.header;
   renderer.line.render(box.x + dividerInset, dividerY, box.x + box.width - dividerInset, dividerY, true,
                        LineRender::Style::Dotted);

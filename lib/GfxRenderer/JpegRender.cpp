@@ -55,7 +55,6 @@ static void stbiTransientFree(void* pointer) { heap_caps_free(pointer); }
 #include "BitmapUtil.h"
 #include "StbImageDecode.h"
 #include "GfxRenderer.h"
-#include "EegoImageWorkBudget.h"
 #include "../../src/system/EpubPerf.h"
 
 #pragma GCC optimize("O2")
@@ -900,9 +899,7 @@ bool renderGrayscaleBuffer(uint8_t* decoded, const int sourceWidth, const int so
   };
 
   bool ok = true;
-  EegoImageWorkBudget idleBudget;
   for (int outputY = 0; outputY < outputHeight && ok; ++outputY) {
-    idleBudget.service();
     if (yieldDuringRender && (outputY & 15) == 0) {
       esp_task_wdt_reset();
       yield();
@@ -962,9 +959,6 @@ struct JpegDecRenderContext {
   uint8_t* pixels = nullptr;
   int width = 0;
   int height = 0;
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  EegoImageWorkBudget idleBudget{};
-#endif
 };
 
 int32_t jpegDecRead(JPEGFILE* jpegFile, uint8_t* buffer, const int32_t length) {
@@ -987,9 +981,6 @@ int32_t jpegDecSeek(JPEGFILE* jpegFile, int32_t position) {
 int jpegDecDraw(JPEGDRAW* draw) {
   if (!draw || !draw->pUser || !draw->pPixels) return 0;
   auto* context = static_cast<JpegDecRenderContext*>(draw->pUser);
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  context->idleBudget.service();
-#endif
   const int width = std::max(0, std::min(draw->iWidthUsed, context->width - draw->x));
   const int height = std::max(0, std::min(draw->iHeight, context->height - draw->y));
   if (!context->pixels || draw->x < 0 || draw->y < 0 || width <= 0 || height <= 0) return 0;
@@ -1008,8 +999,8 @@ bool renderWithJpegDec(FsFile& file, GfxRenderer& renderer, const int x, const i
   constexpr size_t kMaxJpegDecPixels = 4000000u;
   constexpr size_t kMaxJpegDecRamSourceBytes = 4000000u;
   const uint32_t openStart = millis();
-  EegoImageWorkBudget idleBudget;
   const size_t fileSize = static_cast<size_t>(file.size());
+  ImageServiceBudget imageService;
   std::unique_ptr<uint8_t, decltype(&heap_caps_free)> compressedSource(
       fileSize > 0 && fileSize <= kMaxJpegDecRamSourceBytes
           ? static_cast<uint8_t*>(heap_caps_malloc(fileSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))
@@ -1026,7 +1017,7 @@ bool renderWithJpegDec(FsFile& file, GfxRenderer& renderer, const int x, const i
       const size_t bytesRead = file.read(compressedSource.get() + loaded, requested);
       if (bytesRead == 0) break;
       loaded += bytesRead;
-      idleBudget.service();
+      imageService.service();
     }
     if (loaded != fileSize) compressedSource.reset();
   }

@@ -63,5 +63,6 @@ class HalDisplay {
 
  private:
   EInkDisplay display;
+  unsigned long asyncRefreshStartedAt = 0;
 };
 

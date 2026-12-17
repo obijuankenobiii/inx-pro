@@ -179,13 +179,17 @@ std::string durationText(const uint32_t timeMs) {
 }
 
 void renderRow(GfxRenderer& renderer, const int x, const int y, const int width, const int height,
-               const DaySummary& summary, const bool sample) {
+               const DaySummary& summary, const bool sample, const bool smallerValue) {
   const int leftWidth = std::max(1, width * 20 / 100);
   const int chartStart = x + leftWidth;
   const int chartWidth = std::max(8, width * 60 / 100);
   const int valueX = chartStart + chartWidth;
   const int valueWidth = std::max(1, width - leftWidth - chartWidth);
-  const int valueFont = systemFontIdForPointSize(20);
+  int valuePointSize = 20;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (smallerValue) valuePointSize = 18;
+#endif
+  const int valueFont = systemFontIdForPointSize(valuePointSize);
   const int labelFont = systemFontIdForPointSize(8);
   const std::string duration = durationText(summary.readingTimeMs);
   const int durationWidth = renderer.text.getWidth(valueFont, duration.c_str());
@@ -214,18 +218,22 @@ void renderRow(GfxRenderer& renderer, const int x, const int y, const int width,
 
 void renderGoalMetric(GfxRenderer& renderer, const int cardX, const int cardY, const int cardWidth,
                       const int cardHeight, const char* value, const char* label, const bool clock,
-                      const bool compact) {
+                      const bool compact, const int cardInset, const bool smallerValue) {
   renderer.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false, true);
   renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, true, true);
 
   const int iconSize = std::min(compact ? 30 : 40, std::max(18, cardHeight - 4));
-  const int iconX = cardX + UiLayout::PAGE_INSET;
-  const int valueFont = systemFontIdForPointSize(compact ? 18 : 26);
+  const int iconX = cardX + cardInset;
+  int valuePointSize = compact ? 18 : 26;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (smallerValue) valuePointSize = compact ? 16 : 24;
+#endif
+  const int valueFont = systemFontIdForPointSize(valuePointSize);
   const int labelFont = systemFontIdForPointSize(compact ? 7 : 9);
   const int valueLine = renderer.text.getLineHeight(valueFont);
   const int labelLine = renderer.text.getLineHeight(labelFont);
   const int valueX = iconX + iconSize + (compact ? 8 : 12);
-  const int availableWidth = std::max(1, cardX + cardWidth - valueX - UiLayout::PAGE_INSET);
+  const int availableWidth = std::max(1, cardX + cardWidth - valueX - cardInset);
   const std::string valueDisplay = renderer.text.truncate(valueFont, value, availableWidth);
   const char* translatedLabel = LanguageManager::translateText(label);
   const std::string labelText(translatedLabel);
@@ -261,8 +269,6 @@ void renderGoalSummary(GfxRenderer& renderer, const int x, const int y, const in
                        const DaySummary& summary, const bool sample, const bool compact,
                        const bool compact20, const bool compact30) {
   if (width <= 0 || height <= 0) return;
-  (void)compact20;
-  (void)compact30;
 
   ReadingGoal::Status goal = ReadingGoal::status();
   if (sample) goal.goalMinutes = 60;
@@ -276,13 +282,19 @@ void renderGoalSummary(GfxRenderer& renderer, const int x, const int y, const in
   const int barHeight = compact ? 8 : 12;
   const int barY = y + std::max(0, height - barHeight);
   const int cardHeight = std::max(1, barY - y - progressGap);
+  int cardInset = UiLayout::PAGE_INSET;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (compact20 || compact30) cardInset = 20;
+#endif
 
   const std::string timeText = durationText(summary.readingTimeMs);
   char pagesText[24];
   std::snprintf(pagesText, sizeof(pagesText), "%u", static_cast<unsigned>(summary.pagesRead));
-  renderGoalMetric(renderer, x, y, cardWidth, cardHeight, timeText.c_str(), "TODAY'S TIME", true, compact);
+  const bool smallerValue = compact20 || compact30;
+  renderGoalMetric(renderer, x, y, cardWidth, cardHeight, timeText.c_str(), "TODAY'S TIME", true, compact, cardInset,
+                   smallerValue);
   renderGoalMetric(renderer, x + cardWidth + cardGap, y, cardWidth, cardHeight, pagesText, "PAGES READ", false,
-                   compact);
+                   compact, cardInset, smallerValue);
 
   const int percentFont = systemFontIdForPointSize(compact ? 8 : 10);
   const std::string percentText = std::to_string(static_cast<int>(progress * 100.0f + 0.5f)) + "%";
@@ -328,11 +340,19 @@ void TodaysStat::renderContent(int x, int y, int width, int height, const bool s
   if (width <= 0 || height <= 0) return;
   renderer_.rectangle.fill(x, y, width, height, false);
   constexpr int kContentInset = UiLayout::PAGE_INSET;
-  if (width <= kContentInset * 2 || height <= kContentInset * 2) return;
+  int verticalInset = kContentInset;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (compact30) {
+    verticalInset = 20;
+  } else if (compact20) {
+    verticalInset = 10;
+  }
+#endif
+  if (width <= kContentInset * 2 || height <= verticalInset * 2) return;
   x += kContentInset;
-  y += kContentInset;
+  y += verticalInset;
   width -= kContentInset * 2;
-  height -= kContentInset * 2;
+  height -= verticalInset * 2;
   const uint32_t today = sample ? 20261130U : todayKey();
   const DaySummary todaySummary = summaryForDate(today, sample);
   const DaySummary yesterdaySummary = summaryForDate(today == 0 ? 0 : readingDayToDate(readingDateToDay(today) - 1),
@@ -344,10 +364,8 @@ void TodaysStat::renderContent(int x, int y, int width, int height, const bool s
                    static_cast<unsigned long long>(todaySummary.readingTimeMs / 60000U) * 10ULL + goalMinutes;
     return;
   }
-  (void)compact20;
-  (void)compact30;
   if (compact) {
-    renderRow(renderer_, x, y, width, height, todaySummary, sample);
+    renderRow(renderer_, x, y, width, height, todaySummary, sample, compact20 || compact30);
     renderedKey_ = static_cast<unsigned long long>(today) * 1000000ULL +
                    static_cast<unsigned long long>(todaySummary.readingTimeMs / 60000U) * 10ULL + goalMinutes;
     return;
@@ -355,9 +373,10 @@ void TodaysStat::renderContent(int x, int y, int width, int height, const bool s
 
   const int rowTop = y + 6;
   const int rowHeight = std::max(40, (height - 16) / 2);
-  renderRow(renderer_, x, rowTop, width, rowHeight, todaySummary, sample);
+  renderRow(renderer_, x, rowTop, width, rowHeight, todaySummary, sample, compact20 || compact30);
   const int secondY = rowTop + rowHeight + 4;
-  renderRow(renderer_, x, secondY, width, std::max(30, y + height - secondY - 4), yesterdaySummary, sample);
+  renderRow(renderer_, x, secondY, width, std::max(30, y + height - secondY - 4), yesterdaySummary, sample,
+            compact20 || compact30);
   renderedKey_ = static_cast<unsigned long long>(today) * 1000000ULL +
                  static_cast<unsigned long long>(todaySummary.readingTimeMs / 60000U) * 10ULL + goalMinutes;
 }

@@ -145,8 +145,10 @@ void ThumbnailList::setPage(const int value) { page = std::max(0, std::min(value
 int ThumbnailList::top() const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   return navigation::Menu::height - 20 + metalioTopInset;
+#elif defined(FREEINK_DEVICE_EEGO_A4)
+  return navigation::Menu::height - 15;
 #else
-  return navigation::Menu::height - 10;
+  return navigation::Menu::height - 5;
 #endif
 }
 
@@ -426,7 +428,11 @@ bool ThumbnailList::render() const {
   for (int index = start; index < end; ++index) {
     const int row = index - start;
     const int rowY = top() + row * currentRowHeight;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
     const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90) / 100);
+#else
+    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90 * 95) / 10000);
+#endif
     const LibraryIndex::Book& book = items[static_cast<size_t>(index)];
     const bool favorite = isFavorite && isFavorite(book);
     needsDecode = renderThumbnail(book, sideMargin, rowY + (currentRowHeight - currentThumbnailHeight) / 2,

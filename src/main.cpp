@@ -754,6 +754,8 @@ void loop() {
     lastActivityTime = millis();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     bluetooth_audio::poll();
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
     display.serviceIdle();
 #endif
     delay(10);
@@ -915,7 +917,7 @@ void loop() {
 #endif
   DeviceRuntime::poll(gpio, display, renderer, enterDeepSleep);
 
-#if FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS
+#if FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
   display.serviceIdle();
 #endif
 

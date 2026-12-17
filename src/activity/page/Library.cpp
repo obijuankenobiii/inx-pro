@@ -30,6 +30,9 @@
 #include "images/Hamburger.h"
 #include "images/LibraryFilterLeft.h"
 #include "images/LibraryFilterRight.h"
+#define Library LibraryEmptyIcon
+#include "images/Library.h"
+#undef Library
 #include "images/LibraryViewGrid.h"
 #include "images/LibraryViewList.h"
 #include "images/LibraryViewThumb.h"
@@ -94,8 +97,17 @@ ButtonBounds buildLibraryButtonBounds(const GfxRenderer& renderer) {
   const int font = systemFontId();
   const int width = std::min(renderer.getScreenWidth() - UiLayout::PAGE_INSET * 2,
                              Button::width(renderer, "Build Library", font));
-  return {(renderer.getScreenWidth() - width) / 2, (renderer.getScreenHeight() - Button::height) / 2, width,
-          Button::height};
+  constexpr int illustrationSize = 96;
+  constexpr int titleGap = 18;
+  constexpr int subtitleGap = 10;
+  constexpr int buttonGap = 28;
+  const int lineHeight = renderer.text.getLineHeight(font);
+  const int groupHeight = illustrationSize + titleGap + lineHeight + subtitleGap + lineHeight * 2 + buttonGap +
+                          Button::height;
+  const int groupTop = navigation::Menu::height +
+                       std::max(12, (renderer.getScreenHeight() - navigation::Menu::height - groupHeight) / 2);
+  const int buttonY = groupTop + illustrationSize + titleGap + lineHeight + subtitleGap + lineHeight * 2 + buttonGap;
+  return {(renderer.getScreenWidth() - width) / 2, buttonY, width, Button::height};
 }
 
 int controlTabFontId() {
@@ -1138,6 +1150,28 @@ void Library::content() {
                                                                                    : "Build the library index first")));
     const int font = systemFontId();
     if (needsBuild) {
+      constexpr int illustrationSize = 96;
+      constexpr int titleGap = 18;
+      constexpr int subtitleGap = 10;
+      constexpr int buttonGap = 28;
+      const int lineHeight = renderer.text.getLineHeight(font);
+      const int groupHeight = illustrationSize + titleGap + lineHeight + subtitleGap + lineHeight * 2 + buttonGap +
+                              Button::height;
+      const int groupTop = navigation::Menu::height +
+                           std::max(12, (renderer.getScreenHeight() - navigation::Menu::height - groupHeight) / 2);
+      const int centerX = renderer.getScreenWidth() / 2;
+      const int titleY = groupTop + illustrationSize + titleGap;
+      const int subtitleY = titleY + lineHeight + subtitleGap;
+      const char* emptyTitle = LanguageManager::translateText("Your library is empty");
+      const char* emptySubtitle = LanguageManager::translateText("Add books to your library");
+      const char* emptySubtitleContinuation = LanguageManager::translateText("to get started");
+      renderer.bitmap.iconScaled(LibraryEmptyIcon, centerX - illustrationSize / 2, groupTop, 40, 40, illustrationSize,
+                                 illustrationSize);
+      renderer.text.centered(font, titleY, emptyTitle ? emptyTitle : "Your library is empty", true,
+                            EpdFontFamily::BOLD);
+      renderer.text.centered(font, subtitleY, emptySubtitle ? emptySubtitle : "Add books to your library");
+      renderer.text.centered(font, subtitleY + lineHeight,
+                            emptySubtitleContinuation ? emptySubtitleContinuation : "to get started");
       Button::render(renderer, buildLibraryButtonBounds(renderer), "Build Library", false, font);
     } else {
       const char* translated = LanguageManager::translateText(message);

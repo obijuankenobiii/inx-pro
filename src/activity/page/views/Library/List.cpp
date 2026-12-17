@@ -93,9 +93,15 @@ int List::availableHeight() const {
 }
 
 int List::itemsPerPage() const {
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  // Eego's shorter panel gets nine taller rows while the row geometry remains
+  // evenly distributed across the available content area.
+  return 9;
+#else
   // Keep pagination predictable: the list has ten slots per page and the
   // available content height is distributed across those slots below.
   return 10;
+#endif
 }
 
 int List::rowTop(const int row) const {

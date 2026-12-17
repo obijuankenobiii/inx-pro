@@ -1711,8 +1711,24 @@ int Epub::getSpineIndexForTextReference() const {
 }
 
 int Epub::getSpineIndexForInitialOpen() const {
-  // EPUB reading order starts at the first spine item. Do not replace it
-  // with a text-reference or TOC target during initial open.
+  const int textReferenceSpine = getSpineIndexForTextReference();
+  if (textReferenceSpine >= 0 && textReferenceSpine < getSpineItemsCount() &&
+      spineHrefLooksLikeRenderableHtml(getSpineItem(textReferenceSpine).href)) {
+    return textReferenceSpine;
+  }
+
+  for (int tocIndex = 0; tocIndex < getTocItemsCount(); ++tocIndex) {
+    const int tocSpine = getTocItem(tocIndex).spineIndex;
+    if (tocSpine >= 0 && tocSpine < getSpineItemsCount() &&
+        spineHrefLooksLikeRenderableHtml(getSpineItem(tocSpine).href)) {
+      return tocSpine;
+    }
+  }
+
+  for (int i = 0; i < getSpineItemsCount(); ++i) {
+    if (spineHrefLooksLikeRenderableHtml(getSpineItem(i).href)) return i;
+  }
+
   return 0;
 }
 

@@ -333,9 +333,13 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
     const int centerY = contentY + contentHeight / 2;
     drawReadingGauge(renderer_, centerX, centerY, outerRadius, std::max(8, outerRadius / 8), progress, true);
 
-    // The 25% row is especially tight on the smaller non-Metalio panels. Keep
-    // Metalio's existing typography, but use the compact scale elsewhere so
-    // the gauge/details do not collide.
+    // The 25% row is especially tight on EEGO. Keep the smaller value inside
+    // the gauge while leaving the title and goal text unchanged.
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+    constexpr bool eegoCompactFont = true;
+#else
+    constexpr bool eegoCompactFont = false;
+#endif
 #if defined(FREEINK_DEVICE_METALIO_EINK4) && FREEINK_DEVICE_METALIO_EINK4
     constexpr bool keepMetalioCompactFont = true;
 #elif defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -343,7 +347,8 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
 #else
     constexpr bool keepMetalioCompactFont = false;
 #endif
-    const int compactTimeFont = systemFontIdForPointSize(keepMetalioCompactFont ? 18 : 16);
+    const int compactTimeFont = systemFontIdForPointSize(eegoCompactFont && compact20 ? 14
+                                                                                       : (keepMetalioCompactFont ? 18 : 16));
     const int compactTimeLine = renderer_.text.getLineHeight(compactTimeFont);
     renderReadingDuration(renderer_, compactTimeFont, centerX, centerY - compactTimeLine / 2, elapsedSeconds);
 

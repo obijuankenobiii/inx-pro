@@ -130,14 +130,18 @@ void restoreDitheredCarouselCorners(GfxRenderer& renderer, const int x, const in
 
 void restoreDitheredCarouselShadowCorners(GfxRenderer& renderer, const int x, const int y, const int width,
                                           const int height, const bool shadowEnabled) {
-  // Shadow geometry is now fully handled by BaseCarousel::renderShadow. Do
-  // not repaint this corner afterward or the dither would square it off.
-  (void)renderer;
-  (void)x;
-  (void)y;
-  (void)width;
-  (void)height;
-  (void)shadowEnabled;
+  if (!shadowEnabled || width < 3 || height < 3 || SETTINGS.bitmapRoundedCorners == 0) return;
+  const int minimumDimension = std::min(width, height);
+  int radius = minimumDimension < 5 ? 1 : minimumDimension / 14;
+  if (SETTINGS.bitmapRoundedCorners == 2) radius = minimumDimension < 5 ? 1 : minimumDimension / 25;
+  if (radius < 2) radius = 2;
+  if (2 * radius > minimumDimension) radius = minimumDimension / 2;
+  for (int cy = 0; cy < radius; ++cy) {
+    const int span = static_cast<int>(std::sqrt(radius * radius - (radius - cy) * (radius - cy)));
+    for (int px = x + width - radius + span; px < x + width; ++px) {
+      renderer.drawPixel(px, y + height - 1 - cy, ((px + y + height - 1 - cy) & 1) == 0);
+    }
+  }
 }
 
 CoverBounds fittedCoverBounds(const RecentBook& book, int x, int y, int width, int height) {
@@ -168,9 +172,7 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
   const bool subtleRounded = SETTINGS.bitmapRoundedCorners == 2;
   BaseCarousel::renderShadow(renderer, backgroundX + 6, backgroundY + 6, backgroundWidth, backgroundHeight,
                              shadowStyle);
-  // Keep the dithered widget background visible through rounded corners. A
-  // square white underlay here was producing sharp white corner pixels after
-  // the thumbnail's rounded mask was applied.
+
   renderer.rectangle.fill(backgroundX, backgroundY, backgroundWidth, backgroundHeight, false, rounded,
                           subtleRounded);
   if (!path.empty()) {
@@ -215,16 +217,14 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
     if (renderedWithFallback) {
       renderer.rectangle.render(backgroundX, backgroundY, backgroundWidth, backgroundHeight, true,
                                 SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
-      // Apply this last. The frame border is drawn after the image/cache path;
-      // masking before it lets the border restore paper pixels in the outside
-      // corner. Reapplying the backdrop-aware mask makes the corners inherit
-      // the widget's dither instead of showing sharp white pixels.
-      if (ditherCorners && rounded) {
+      if (rounded && (ditherCorners || shadowStyle == HomeTheme::CarouselShadowStyle::Gray)) {
+        if (ditherCorners) {
         renderer.bitmap.maskRoundedOutside(
             image.x, image.y, image.width, image.height,
             subtleRounded ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
                           : BitmapRender::RoundedOutside::SparseInkAlignedOutside);
         restoreDitheredCarouselCorners(renderer, image.x, image.y, image.width, image.height);
+        }
         restoreDitheredCarouselShadowCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight,
                                              shadowStyle != HomeTheme::CarouselShadowStyle::None);
       }
@@ -234,8 +234,10 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
 
   renderer.rectangle.fill(backgroundX, backgroundY, backgroundWidth, backgroundHeight, false, rounded, subtleRounded);
   renderer.rectangle.render(backgroundX, backgroundY, backgroundWidth, backgroundHeight, true, rounded, subtleRounded);
-  if (ditherCorners && rounded) {
-    restoreDitheredCarouselCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight);
+  if (rounded && (ditherCorners || shadowStyle == HomeTheme::CarouselShadowStyle::Gray)) {
+    if (ditherCorners) {
+      restoreDitheredCarouselCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight);
+    }
     restoreDitheredCarouselShadowCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight,
                                          shadowStyle != HomeTheme::CarouselShadowStyle::None);
   }
@@ -416,8 +418,6 @@ struct LargeCenterCarouselBounds {
 LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                                             const bool fullHeight) {
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  // EEGO keeps its 40pt page inset horizontally, but its short display needs
-  // only 20pt of vertical allowance in the 50% carousel row.
   const int verticalPadding = fullHeight ? 2 : 20;
 #else
   const int verticalPadding = fullHeight ? 2 : UiLayout::PAGE_INSET;

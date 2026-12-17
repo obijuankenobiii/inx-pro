@@ -21,7 +21,6 @@
 #include <esp_heap_caps.h>
 
 #include "GfxRenderer.h"
-#include "EegoImageWorkBudget.h"
 #include "../../src/util/SdIoMutex.h"
 #include "../../src/system/EpubPerf.h"
 
@@ -1424,7 +1423,6 @@ bool ImageDisplayCache::renderCombinedTwoBit(GfxRenderer& renderer, const std::s
                                              const bool fastQuality, const std::function<void()>& overlay,
                                              const bool allowWindowedQualityWithOverlay) {
   SdIoMutex::Lock ioLock;
-  EegoImageWorkBudget idleBudget;
   const unsigned long hqStartedAt = millis();
   unsigned long hqFileReadMs = 0;
   unsigned long hqPrepareMs = 0;
@@ -1485,7 +1483,6 @@ bool ImageDisplayCache::renderCombinedTwoBit(GfxRenderer& renderer, const std::s
         return false;
       }
       offset += chunk;
-      idleBudget.service();
     }
     return true;
   };
@@ -1518,7 +1515,6 @@ bool ImageDisplayCache::renderCombinedTwoBit(GfxRenderer& renderer, const std::s
   for (int row = 0; row < visible.height; ++row) {
     renderer.drawPackedRow1bpp(visible.x, visible.y + row, visible.width,
                                lsbRows.get() + static_cast<size_t>(row) * header.rowBytes);
-    idleBudget.service();
   }
   if (overlay) overlay();
   hqLsbDrawMs = millis() - hqStartedAt - hqFileReadMs - hqPrepareMs;
@@ -1531,7 +1527,6 @@ bool ImageDisplayCache::renderCombinedTwoBit(GfxRenderer& renderer, const std::s
   for (int row = 0; row < visible.height; ++row) {
     renderer.drawPackedRow1bpp(visible.x, visible.y + row, visible.width,
                                msbRows.get() + static_cast<size_t>(row) * header.rowBytes);
-    idleBudget.service();
   }
   if (overlay) overlay();
   hqMsbDrawMs = millis() - hqStartedAt - hqFileReadMs - hqPrepareMs - hqLsbDrawMs - hqLsbCopyMs;
@@ -1575,7 +1570,6 @@ bool ImageDisplayCache::captureTwoBitPlane(GfxRenderer& renderer, const int x, c
   }
 
   const int rowBytes = (visible.width + 7) / 8;
-  EegoImageWorkBudget idleBudget;
   const size_t planeBytes = static_cast<size_t>(rowBytes) * visible.height;
   uint8_t*& target = isMsbPlane ? gCombinedCapture.msbRows : gCombinedCapture.lsbRows;
   if (!target) {
@@ -1587,7 +1581,6 @@ bool ImageDisplayCache::captureTwoBitPlane(GfxRenderer& renderer, const int x, c
 
   for (int row = 0; row < visible.height; ++row) {
     renderer.readPackedRow1bpp(visible.x, visible.y + row, visible.width, target + static_cast<size_t>(row) * rowBytes);
-    idleBudget.service();
   }
 
   gCombinedCapture.width = visible.width;

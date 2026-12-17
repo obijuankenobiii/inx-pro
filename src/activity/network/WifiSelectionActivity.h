@@ -106,6 +106,7 @@ class WifiSelectionActivity final : public ActivityWithSubactivity {
   TaskHandle_t scanTaskHandle = nullptr;
   SemaphoreHandle_t renderingMutex = nullptr;
   bool updateRequired = false;
+  mutable bool cleanLandingRefreshPending = true;
   WifiSelectionState state = WifiSelectionState::SCANNING;
   int selectedNetworkIndex = 0;
   bool selectedNetworkVisible = false;

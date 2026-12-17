@@ -151,6 +151,7 @@ void WifiSelectionActivity::onEnter() {
 
   state = WifiSelectionState::SAVED_NETWORKS;
   updateRequired = true;
+  cleanLandingRefreshPending = true;
 
   selectedNetworkIndex = 0;
   networkPage = 0;
@@ -906,7 +907,9 @@ void WifiSelectionActivity::render() const {
       break;
   }
 
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  const bool cleanLandingRefresh = usesLandingLayout() && cleanLandingRefreshPending;
+  renderer.displayBuffer(cleanLandingRefresh ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
+  if (cleanLandingRefresh) cleanLandingRefreshPending = false;
 }
 
 void WifiSelectionActivity::renderSavedNetworks(const int screenWidth, const int screenHeight,

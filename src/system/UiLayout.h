@@ -27,13 +27,13 @@ constexpr int PAGE_INSET = 20;
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr int ICON_SIZE = 40;
 #else
-constexpr int ICON_SIZE = 30;
+constexpr int ICON_SIZE = 40;
 #endif
 
 // EEGO's taller panel needs more breathing room below the shared header while
 // keeping the title and header controls at their existing positions.
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-constexpr int HEADER_EXTRA_HEIGHT = 20;
+constexpr int HEADER_EXTRA_HEIGHT = 10;
 #else
 constexpr int HEADER_EXTRA_HEIGHT = 0;
 #endif

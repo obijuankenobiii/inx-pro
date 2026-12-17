@@ -984,7 +984,10 @@ int HomeSubPage::listTop() const {
   if ((section == Section::Bookmarks || section == Section::Highlights) && !selectedBookPath_.empty()) {
     return contentTop;
   }
-  return selectedBookPath_.empty() ? contentTop : contentTop + bookGroupHeaderHeight;
+  if (selectedBookPath_.empty()) {
+    return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, systemFontId());
+  }
+  return contentTop + bookGroupHeaderHeight;
 }
 
 void HomeSubPage::makePages() {

@@ -14,6 +14,20 @@ int standardCellHeight(const int cellWidth, const int) {
 #endif
   return std::max(40, (cellWidth * 3) / 2 + kMetalioHeightExtra);
 }
+
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+// Eego's short, wide panel benefits from using the full centered cell width
+// and leaving less unused space between the two rows.
+constexpr int kEegoThumbnailWidthReduction = 10;
+constexpr int kEegoRowGap = 10;
+constexpr int kEegoBottomGap = 0;
+constexpr int kEegoThumbnailHeightExpansion = -10;
+#else
+constexpr int kEegoThumbnailWidthReduction = 0;
+constexpr int kEegoRowGap = 25;
+constexpr int kEegoBottomGap = 15;
+constexpr int kEegoThumbnailHeightExpansion = 0;
+#endif
 }
 
 ThumbLayout standardThumbLayout() {
@@ -23,7 +37,9 @@ ThumbLayout standardThumbLayout() {
 #else
   constexpr int topGap = -5;
 #endif
-  return {2, 2, standardCellHeight, 25, false, false, 1, 0, 20, topGap, 0, 2, 0, 10, 0, true, 15};
+  return {2, 2, standardCellHeight, kEegoRowGap, false, false, 1, 0, 20, topGap, 0, 2,
+          kEegoThumbnailHeightExpansion,
+          kEegoThumbnailWidthReduction, kEegoThumbnailWidthReduction, true, kEegoBottomGap};
 }
 
 }

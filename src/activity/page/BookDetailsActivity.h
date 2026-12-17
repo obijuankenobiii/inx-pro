@@ -8,6 +8,7 @@
 
 #include "dictionary/DictionaryDefinitionLayout.h"
 #include "SubPage.h"
+#include "activity/settings/SettingsListLayout.h"
 
 class BookDetailsActivity final : public SubPage {
  public:
@@ -37,8 +38,7 @@ class BookDetailsActivity final : public SubPage {
 
   static constexpr int kMetadataPage = 0;
   static constexpr int kDescriptionPage = 1;
-  static constexpr int kRowHeight = 100;
-  static constexpr int kListTop = 80;
+  static constexpr int kRowHeight = SettingsListLayout::kPageRowHeight;
   static constexpr int kBottomMargin = 20;
 
   std::string bookPath_;
@@ -54,7 +54,7 @@ class BookDetailsActivity final : public SubPage {
   int page_ = kMetadataPage;
   int descriptionPage_ = 0;
   int metadataScroll_ = 0;
-  int descriptionBodyTop_ = kListTop;
+  int descriptionBodyTop_ = 0;
   int descriptionBottom_ = 0;
   int selectedDescriptionWord_ = -1;
   int lookupButtonX_ = -1;

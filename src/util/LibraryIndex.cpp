@@ -42,7 +42,7 @@ bool readText(FsFile& file, const size_t length, StringT& value) {
   value.clear();
   if (length == 0) return true;
 
-  std::vector<char> buffer(length + 1, '\0');
+  std::vector<char, EpubPsramAllocator<char>> buffer(length + 1, '\0');
   if (file.read(buffer.data(), length) != length) return false;
   value.assign(buffer.data(), length);
   return true;

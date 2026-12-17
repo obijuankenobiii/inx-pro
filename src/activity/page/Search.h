@@ -31,8 +31,6 @@ class Search final : public SubPage {
   int keyboardControlHeight() const;
   int keyboardBottom() const;
   int keyboardTop() const;
-  int refreshX() const;
-  int refreshY() const;
   int resultsTop() const;
   int maxScroll() const;
   void updateResults();

@@ -45,6 +45,13 @@ bool isBookThumbnailPath(const std::string& path) {
          name == "cover.png" || name == "cover.bmp";
 }
 
+bool isGeneratedBookThumbnailPath(const std::string& path) {
+  const size_t slash = path.find_last_of('/');
+  if (slash == std::string::npos) return false;
+  const std::string name = path.substr(slash + 1);
+  return name == "thumb.jpg" || name == "thumb.png" || name == "thumb.bmp";
+}
+
 bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, const int x, const int y,
                               const int width, const int height, const ImageDisplayCacheOptions& targetOptions) {
   // Library and home widgets both display the same generated book thumbnails.
@@ -66,6 +73,13 @@ bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, co
   if (renderer.shouldDeferImageDecode()) {
     return false;
   }
+
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  // EEGO's generated thumbnail is already bounded to the thumbnail size. Do
+  // not resize it through the larger Book cache on a widget-cache miss; that
+  // causes a second full SD decode before the normal thumbnail decode.
+  if (isGeneratedBookThumbnailPath(path)) return false;
+#endif
 
   ImageDisplayCacheOptions sourceOptions = targetOptions;
   sourceOptions.cropToFill = true;

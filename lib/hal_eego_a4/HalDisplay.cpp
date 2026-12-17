@@ -52,7 +52,10 @@ void HalDisplay::begin() {
   }
 }
 
-void HalDisplay::serviceIdle() { display.controllerIdle(); }
+void HalDisplay::serviceIdle() {
+  if (!display.isRefreshPending() || millis() - asyncRefreshStartedAt < 30 || display.refreshBusy()) return;
+  display.waitRefreshComplete();
+}
 
 void HalDisplay::clearScreen(const uint8_t color) const { display.clearScreen(color); }
 
@@ -79,6 +82,7 @@ void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_
 
 void HalDisplay::displayBufferAsync(const RefreshMode mode) {
   display.displayBufferAsync(convertRefreshMode(mode));
+  asyncRefreshStartedAt = millis();
 }
 
 bool HalDisplay::refreshBusy() { return display.refreshBusy(); }

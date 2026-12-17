@@ -43,8 +43,6 @@ constexpr int kBottomMargin = 44;
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kActionIconSize = UiLayout::ICON_SIZE;
 constexpr int kScrollCaretSize = 40;
-constexpr int kCategoryFilterWidth = 220;
-constexpr int kCategoryFilterRowHeight = UiLayout::LIST_ITEM_HEIGHT;
 constexpr int kTransferImageWidth = 400;
 constexpr int kTransferImageHeight = 200;
 constexpr int kTransferImageGap = 15;
@@ -52,6 +50,16 @@ constexpr int kTransferCardPadding = 20;
 constexpr int kTransferCardGap = 12;
 constexpr int kTransferPanelButtonGap = 20;
 constexpr int kTransferTextGap = 20;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kVisibleFontRows = 7;
+constexpr uint8_t kFontListTextScale = 100;
+#elif defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kVisibleFontRows = 8;
+constexpr uint8_t kFontListTextScale = 130;
+#else
+constexpr int kVisibleFontRows = 7;
+constexpr uint8_t kFontListTextScale = 100;
+#endif
 
 
 constexpr float kBottomEdgeSwipeStartNy = 0.95f;
@@ -102,6 +110,24 @@ const uint8_t* const kTransferImage = WifiTransferSetup;
 
 bool contains(const ButtonBounds& bounds, const int x, const int y) {
   return x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height;
+}
+
+void renderFontListText(GfxRenderer& renderer, const int font, const int x, const int y, const char* text,
+                        const bool black, const EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
+  if (kFontListTextScale == 100) {
+    renderer.text.render(font, x, y, text, black, style);
+  } else {
+    renderer.text.renderScaled(font, x, y, text, kFontListTextScale, black, style);
+  }
+}
+
+void renderFontListTextGray(GfxRenderer& renderer, const int font, const int x, const int y, const char* text,
+                            const bool black, const EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
+  if (kFontListTextScale == 100) {
+    renderer.text.renderGray(font, x, y, text, black, style);
+  } else {
+    renderer.text.renderScaledGray(font, x, y, text, kFontListTextScale, black, style);
+  }
 }
 
 std::string displayFontName(const std::string& name) {
@@ -183,7 +209,6 @@ void FontManagerActivity::onEnter() {
   scrollOffset_ = 0;
   paginatorPage_ = 0;
   selectedVisible_ = false;
-  categoryFilterOpen_ = false;
   categoryFilter_ = CategoryFilter::All;
   packages_.clear();
   installingPackageIndex_ = -1;
@@ -240,8 +265,7 @@ void FontManagerActivity::loadPackages() {
 }
 
 int FontManagerActivity::visibleRowCount(const int bodyTop) const {
-
-  return std::max(1, (renderer.getScreenHeight() - kBottomMargin - bodyTop) / kRowHeight + 1);
+  return std::min(kVisibleFontRows, std::max(1, (renderer.getScreenHeight() - kBottomMargin - bodyTop) / kRowHeight + 1));
 }
 
 int FontManagerActivity::visiblePackageCount() const {
@@ -285,42 +309,42 @@ bool FontManagerActivity::matchesCategory(const FontPackageManager::Package& pac
   return package.category == category;
 }
 
-ButtonBounds FontManagerActivity::categoryFilterBounds() const {
-  return {renderer.getScreenWidth() - kSideMargin - kCategoryFilterWidth, pageBodyTop(), kCategoryFilterWidth,
-          kFilterHeight};
-}
-
-void FontManagerActivity::categoryFilterDropdown() const {
-  const int x = renderer.getScreenWidth() - kSideMargin - kCategoryFilterWidth;
-  const int y = pageBodyTop() + kFilterHeight;
-  const int height = categoryFilterCount() * kCategoryFilterRowHeight + 1;
+void FontManagerActivity::renderCategoryTabs() const {
+  const int y = pageBodyTop();
+  const int height = SettingsListLayout::kPanelTabHeight;
+  const int width = renderer.getScreenWidth();
   const char* labels[] = {"All", "Sans Serif", "Serif"};
   const int font = systemFontId();
-
-  renderer.rectangle.fill(x, y, kCategoryFilterWidth, height, false);
   for (int index = 0; index < categoryFilterCount(); ++index) {
-    const int rowY = y + index * kCategoryFilterRowHeight;
-    const int textY = rowY + (kCategoryFilterRowHeight - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, x + SettingsListLayout::kListTextInset, textY, labels[index], true,
-                         EpdFontFamily::REGULAR);
-    if (index + 1 < categoryFilterCount()) {
-      renderer.line.render(x + 10, rowY + kCategoryFilterRowHeight, x + kCategoryFilterWidth - 10,
-                           rowY + kCategoryFilterRowHeight, true, LineRender::Style::Dotted);
+    const int tabX = (width * index) / categoryFilterCount();
+    const int tabWidth = (width * (index + 1)) / categoryFilterCount() - tabX;
+    const int textWidth = renderer.text.getWidth(font, labels[index], EpdFontFamily::REGULAR);
+    const int textX = index == 0
+                          ? tabX + UiLayout::PAGE_INSET
+                          : index == categoryFilterCount() - 1
+                                ? tabX + tabWidth - UiLayout::PAGE_INSET - textWidth
+                                : tabX + std::max(0, (tabWidth - textWidth) / 2);
+    const int textY = y + (height - renderer.text.getLineHeight(font)) / 2;
+    const bool selected = static_cast<int>(categoryFilter_) == index;
+    if (selected) {
+      renderer.text.render(font, textX, textY, labels[index], true, EpdFontFamily::BOLD);
+    } else {
+      renderer.text.renderGray(font, textX, textY, labels[index], true, EpdFontFamily::REGULAR);
+    }
+    if (selected) {
+      renderer.line.render(textX, y + height - 2, textX + textWidth, y + height - 2, true,
+                           LineRender::Style::Solid);
     }
   }
-  renderer.rectangle.render(x, y, kCategoryFilterWidth, height, true);
+  renderer.line.render(0, y + height, width, y + height, true, LineRender::Style::Dotted);
 }
 
 void FontManagerActivity::handleCategoryFilterTap(const int tapX, const int tapY) {
-  const int x = renderer.getScreenWidth() - kSideMargin - kCategoryFilterWidth;
-  const int y = pageBodyTop() + kFilterHeight;
-  const int height = categoryFilterCount() * kCategoryFilterRowHeight + 1;
-  if (tapX >= x && tapX < x + kCategoryFilterWidth && tapY >= y && tapY < y + height) {
-    applyCategoryFilter((tapY - y) / kCategoryFilterRowHeight);
-  } else {
-    categoryFilterOpen_ = false;
-    updateDisplay();
-  }
+  const int tabY = pageBodyTop();
+  const int tabHeight = SettingsListLayout::kPanelTabHeight;
+  if (tapY < tabY || tapY >= tabY + tabHeight || tapX < 0 || tapX >= renderer.getScreenWidth()) return;
+  applyCategoryFilter(std::min(categoryFilterCount() - 1,
+                               tapX * categoryFilterCount() / renderer.getScreenWidth()));
 }
 
 void FontManagerActivity::applyCategoryFilter(const int index) {
@@ -330,7 +354,6 @@ void FontManagerActivity::applyCategoryFilter(const int index) {
   scrollOffset_ = 0;
   paginatorPage_ = 0;
   selectedVisible_ = false;
-  categoryFilterOpen_ = false;
   updateDisplay();
 }
 
@@ -663,7 +686,7 @@ void FontManagerActivity::render() {
       paginatorPage_ = std::max(0, std::min(pageCount - 1, (scrollOffset_ + pageStep / 2) / pageStep));
     }
 
-    Button::render(renderer, categoryFilterBounds(), categoryFilterLabel(), categoryFilterOpen_, font);
+    renderCategoryTabs();
 
     const int end = std::min(total, scrollOffset_ + visibleRows);
     for (int index = scrollOffset_; index < end; ++index) {
@@ -688,14 +711,20 @@ void FontManagerActivity::render() {
       const int previewFont =
           FontPreviews::fontIdForFamily(packages_[static_cast<size_t>(packageIndex)].installFamily);
       const int nameFont = previewFont >= 0 ? previewFont : font;
+      // renderScaled keeps the font's original ascender as its baseline
+      // anchor, so center using the unscaled line box rather than the enlarged
+      // box; otherwise Metalio labels sit slightly above the row center.
       const int textY = y + (kRowHeight - renderer.text.getLineHeight(nameFont)) / 2;
-      const std::string packageName = renderer.text.truncate(nameFont, displayName.c_str(), maxNameWidth,
+      const std::string packageName = renderer.text.truncate(nameFont, displayName.c_str(),
+                                                              maxNameWidth * 100 / kFontListTextScale,
                                                               EpdFontFamily::REGULAR);
       const bool installed = FontPackageManager::isInstalled(packages_[static_cast<size_t>(packageIndex)]);
       if (installed && !selected) {
-        renderer.text.renderGray(nameFont, kSideMargin, textY, packageName.c_str(), true, EpdFontFamily::REGULAR);
+        renderFontListTextGray(renderer, nameFont, kSideMargin, textY, packageName.c_str(), true,
+                               EpdFontFamily::REGULAR);
       } else {
-        renderer.text.render(nameFont, kSideMargin, textY, packageName.c_str(), !selected, EpdFontFamily::REGULAR);
+        renderFontListText(renderer, nameFont, kSideMargin, textY, packageName.c_str(), !selected,
+                           EpdFontFamily::REGULAR);
       }
       const int iconY = y + (kRowHeight - kActionIconSize) / 2;
       if (downloadingCurrent) {
@@ -722,7 +751,6 @@ void FontManagerActivity::render() {
                                kScrollCaretSize, caretOrientation);
     mappedInput.mapLabels("\xC2\xAB Back", state_ == State::Downloading ? "" : "Download",
                           state_ == State::Downloading ? "" : "Up", state_ == State::Downloading ? "" : "Down");
-    if (categoryFilterOpen_ && state_ != State::Downloading) categoryFilterDropdown();
   } else {
     const int centerY = bodyTop + (screenH - bodyTop - 80) / 2;
     renderer.text.centered(font, centerY - 26, status_.c_str(), true, EpdFontFamily::BOLD);
@@ -787,12 +815,8 @@ void FontManagerActivity::loop() {
       if (state_ == State::Ready && !packages_.empty()) {
         const int bodyTop = pageBodyTop();
         const int fontListTop = listTop(bodyTop);
-        if (categoryFilterOpen_) {
+        if (y >= pageBodyTop() && y < pageBodyTop() + SettingsListLayout::kPanelTabHeight) {
           handleCategoryFilterTap(x, y);
-          return;
-        }
-        if (contains(categoryFilterBounds(), x, y)) {
-          categoryFilterOpen_ = true;
           updateDisplay();
           return;
         }
