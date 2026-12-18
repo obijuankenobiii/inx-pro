@@ -10,7 +10,6 @@
 #include <cstdio>
 #include <functional>
 
-#include "system/CrashLog.h"
 #include "util/AudioFolderCover.h"
 #include "util/SdIoMutex.h"
 
@@ -40,7 +39,6 @@ void audioLog(const char* format, ...) {
   std::vsnprintf(message, sizeof(message), format, args);
   va_end(args);
   INX_SERIAL.printf("[%lu] %s\n", static_cast<unsigned long>(millis()), message);
-  CrashLog::trace("%s", message);
 }
 #endif
 

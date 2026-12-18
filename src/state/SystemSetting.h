@@ -394,7 +394,7 @@ class SystemSetting {
   /** Show the ambient clock (ScreenComponents::drawMenuClock) in the tab-bar chrome. */
   uint8_t showMenuClock = 1;
   /** Hide the ambient clock from the page header. */
-  uint8_t hideMenuClock = 0;
+  uint8_t hideMenuClock = 1;
   /** Hide the bottom navigation bar and expose it through a bottom-edge swipe grid. */
   uint8_t hiddenMenu = 1;
   /** Show the curved/dithered visual when a swipe exits an activity. */
@@ -479,7 +479,7 @@ class SystemSetting {
   };
   /** When set, hub thumbnails use rounded clip on `GfxRenderer::drawBitmap` (Recent: sparse ink outside arc; stats:
    * paper). */
-  uint8_t bitmapRoundedCorners = 0;
+  uint8_t bitmapRoundedCorners = 2;
   /** Flick page-turn direction: 0=off, 1=normal direction, 2=inverted direction. */
   uint8_t shakePageTurn = 0;
   /** Motion gesture threshold: 0=low, 1=normal, 2=high sensitivity. */

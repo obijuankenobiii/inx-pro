@@ -23,6 +23,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <unordered_map>
 
 #include "../../src/system/EpubPerf.h"
 #include "../../src/util/StringUtils.h"
@@ -33,6 +34,69 @@
 #include "Epub/ImagePrefetch.h"
 
 namespace {
+
+struct EpubSourceSignature {
+  uint64_t size = 0;
+  uint64_t hash = 0;
+};
+
+uint64_t updateEpubSignatureHash(uint64_t hash, const uint8_t* data, const size_t length) {
+  for (size_t i = 0; i < length; ++i) {
+    hash ^= data[i];
+    hash *= 1099511628211ull;
+  }
+  return hash;
+}
+
+bool computeEpubSourceSignature(const std::string& path, EpubSourceSignature* signature) {
+  if (!signature) return false;
+  FsFile file;
+  if (!SdMan.openFileForRead("EBP", path, file)) return false;
+  const uint64_t size = file.size();
+  constexpr size_t kSampleBytes = 4096;
+  const size_t sampleSize = static_cast<size_t>(std::min<uint64_t>(size, kSampleBytes));
+  std::vector<uint8_t> sample(sampleSize);
+  uint64_t hash = 14695981039346656037ull ^ size;
+  if (sampleSize > 0) {
+    if (file.read(sample.data(), sampleSize) != sampleSize) {
+      file.close();
+      return false;
+    }
+    hash = updateEpubSignatureHash(hash, sample.data(), sampleSize);
+    if (size > sampleSize) {
+      if (!file.seek(size - sampleSize) || file.read(sample.data(), sampleSize) != sampleSize) {
+        file.close();
+        return false;
+      }
+      hash = updateEpubSignatureHash(hash, sample.data(), sampleSize);
+    }
+  }
+  file.close();
+  signature->size = size;
+  signature->hash = hash;
+  return true;
+}
+
+bool loadEpubSourceSignature(const std::string& path, EpubSourceSignature* signature) {
+  if (!signature) return false;
+  FsFile file;
+  if (!SdMan.openFileForRead("EBP", path, file)) return false;
+  const bool ok = file.read(reinterpret_cast<uint8_t*>(signature), sizeof(*signature)) == sizeof(*signature);
+  file.close();
+  return ok;
+}
+
+bool saveEpubSourceSignature(const std::string& path, const EpubSourceSignature& signature) {
+  const std::string tempPath = path + ".tmp";
+  FsFile file;
+  if (!SdMan.openFileForWrite("EBP", tempPath, file)) return false;
+  const bool written = file.write(reinterpret_cast<const uint8_t*>(&signature), sizeof(signature)) == sizeof(signature);
+  file.flush();
+  file.close();
+  if (!written) return false;
+  if (SdMan.exists(path.c_str())) SdMan.remove(path.c_str());
+  return SdMan.rename(tempPath.c_str(), path.c_str());
+}
 
 bool spineHrefLooksLikeRenderableHtml(const std::string& href) {
   if (href.empty()) {
@@ -1099,10 +1163,24 @@ bool Epub::load(const bool buildIfMissing) {
   parsedCssLoaded_ = false;
   bookMetadataCache.reset(new BookMetadataCache(cachePath));
 
-  if (bookMetadataCache->load()) {
+  const unsigned long metadataStart = millis();
+  EpubSourceSignature sourceSignature;
+  const bool sourceSignatureReady = computeEpubSourceSignature(filepath, &sourceSignature);
+  const std::string sourceSignaturePath = cachePath + "/source.sig";
+  EpubSourceSignature cachedSignature;
+  const bool sourceMatches = sourceSignatureReady && loadEpubSourceSignature(sourceSignaturePath, &cachedSignature) &&
+                             sourceSignature.size == cachedSignature.size && sourceSignature.hash == cachedSignature.hash;
+  if (sourceSignatureReady && !sourceMatches && SdMan.exists((cachePath + kBookMetadataCacheFile).c_str())) {
+    INX_SERIAL.printf("[%lu] [BMC] source changed; rebuilding metadata cache size=%lu hash=%llu\n", millis(),
+                      static_cast<unsigned long>(sourceSignature.size),
+                      static_cast<unsigned long long>(sourceSignature.hash));
+  }
+
+  if (sourceMatches && bookMetadataCache->load()) {
     // Image dimensions are loaded lazily on first image layout. Reading the
     // whole sidecar here needlessly delays the first text page of image-free
     // EPUBs.
+    INX_SERIAL.printf("[%lu] [BMC-TIMING] validated cache load elapsed=%lu ms\n", millis(), millis() - metadataStart);
     return true;
   }
 
@@ -1164,6 +1242,7 @@ bool Epub::load(const bool buildIfMissing) {
   meta = opfParser.takeMetadata();
 
   if (!bookMetadataCache->endContentOpfPass()) return abortBuild();
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] OPF pass elapsed=%lu ms\n", millis(), millis() - metadataStart);
 
   if (!bookMetadataCache->beginCssPass()) return abortBuild();
   bool cssExtracted = false;
@@ -1178,21 +1257,55 @@ bool Epub::load(const bool buildIfMissing) {
     INX_SERIAL.printf("[EBP] Warning: Failed to extract CSS files\n");
   }
   if (!bookMetadataCache->endCssPass()) return abortBuild();
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] CSS pass elapsed=%lu ms\n", millis(), millis() - metadataStart);
 
   if (!bookMetadataCache->beginTocPass()) return abortBuild();
   bool tocParsed = (!tocNavItem.empty()) ? parseTocNavFile() : false;
   if (!tocParsed && !tocNcxItem.empty()) tocParsed = parseTocNcxFile();
   bookMetadataCache->appendSyntheticTocFromSpineIfEmpty();
   if (!bookMetadataCache->endTocPass()) return abortBuild();
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] TOC pass elapsed=%lu ms\n", millis(), millis() - metadataStart);
 
   if (!bookMetadataCache->endWrite()) return abortBuild();
-  const auto sizeLookup = [this](const std::string& href, size_t* size) { return getItemSize(href, size); };
+  const unsigned long sizeStart = millis();
+  const std::vector<std::string> spineHrefs = bookMetadataCache->spineHrefsForBuild();
+  std::vector<ZipFile::SizeTarget> sizeTargets;
+  std::vector<uint32_t> spineSizes(spineHrefs.size(), 0);
+  std::unordered_map<std::string, size_t> spineSizeIndex;
+  sizeTargets.reserve(spineHrefs.size());
+  spineSizeIndex.reserve(spineHrefs.size());
+  for (size_t index = 0; index < spineHrefs.size(); ++index) {
+    const std::string href = FsHelpers::normalisePath(spineHrefs[index]);
+    spineSizeIndex.emplace(href, index);
+    sizeTargets.push_back({ZipFile::fnvHash64(href.c_str(), href.size()),
+                           static_cast<uint16_t>(std::min<size_t>(href.size(), UINT16_MAX)),
+                           static_cast<uint16_t>(index)});
+  }
+  std::sort(sizeTargets.begin(), sizeTargets.end(), [](const ZipFile::SizeTarget& left,
+                                                       const ZipFile::SizeTarget& right) {
+    return left.hash < right.hash || (left.hash == right.hash && left.len < right.len);
+  });
+  const int matchedSizes = zip().fillUncompressedSizes(sizeTargets, spineSizes);
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] spine sizes matched=%d/%u elapsed=%lu ms\n", millis(), matchedSizes,
+                    static_cast<unsigned>(spineHrefs.size()), millis() - sizeStart);
+  const auto sizeLookup = [this, &spineSizeIndex, &spineSizes](const std::string& href, size_t* size) {
+    const auto it = spineSizeIndex.find(FsHelpers::normalisePath(href));
+    if (it != spineSizeIndex.end() && it->second < spineSizes.size() && spineSizes[it->second] != 0) {
+      *size = spineSizes[it->second];
+      return true;
+    }
+    return getItemSize(href, size);
+  };
   if (!bookMetadataCache->buildBookBin(meta, sizeLookup)) return abortBuild();
   bookMetadataCache->cleanupTmpFiles();
   const bool loaded = bookMetadataCache->activateBuiltCache(meta);
   if (loaded) {
     // Keep first-page open independent of the optional image metadata sidecar.
     imageMetadataLoaded_ = false;
+    if (sourceSignatureReady && !saveEpubSourceSignature(sourceSignaturePath, sourceSignature)) {
+      INX_SERIAL.printf("[%lu] [BMC] source signature save failed path=%s\n", millis(), sourceSignaturePath.c_str());
+    }
+    INX_SERIAL.printf("[%lu] [BMC-TIMING] metadata rebuild elapsed=%lu ms\n", millis(), millis() - metadataStart);
   }
   if (!loaded) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: rebuilt metadata cache could not be reopened cache=%s book=%s\n",

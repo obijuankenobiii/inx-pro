@@ -25,7 +25,6 @@
 #include "system/MetalioBluetoothAudio.h"
 #include "system/MappedInputManager.h"
 #include "system/ScreenComponents.h"
-#include "system/CrashLog.h"
 #include "system/Frontlight.h"
 #include "state/ReaderSetting.h"
 #include "state/RecentBooks.h"
@@ -1219,7 +1218,6 @@ void Mp3ReaderActivity::onEnter() {
   const uint8_t previousVolume = volumePercent_;
   continuingSoftLocked_ = false;
   replacementOpen_ = false;
-  CrashLog::stage("mp3:enter");
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   const uint32_t openStartMs = millis();
   INX_SERIAL.printf("[%lu] [AUDIO][OPEN] activity start path=%s\n", static_cast<unsigned long>(openStartMs), path_.c_str());
@@ -1256,7 +1254,6 @@ void Mp3ReaderActivity::onEnter() {
                       path_.c_str());
   }
 #endif
-  CrashLog::stage("mp3:decode-first-frame");
   audio_ = createAudioClass(path_);
   const uint32_t factoryDoneMs = millis();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -1291,8 +1288,6 @@ void Mp3ReaderActivity::onEnter() {
                     static_cast<unsigned long>(decodeDoneMs - openStartMs));
 #endif
   if (!audio_ || !opened || !decoded) {
-    CrashLog::trace("audio open/decode failed format=%s object=%d opened=%d decoded=%d path=%s",
-                    audio_ ? audio_->formatName() : "none", audio_ != nullptr, opened, decoded, path_.c_str());
     if (audio_) audio_->close();
     audio_.reset();
     failAndReturn("Could not open audiobook");
@@ -1328,10 +1323,6 @@ void Mp3ReaderActivity::onEnter() {
                                    ? static_cast<float>(playbackPositionMs_.load()) / static_cast<float>(durationMs_)
                                    : -1.0f;
   RECENT_BOOKS.addAudio(path_, coverPath_, audioTitle, audioAuthor, recentProgress);
-  CrashLog::trace("mp3 opened path=%s frame=%luHz/%uch samples=%lu duration=%lums cover=%s",
-                  path_.c_str(), static_cast<unsigned long>(firstFrame_.sampleRate), firstFrame_.channels,
-                  static_cast<unsigned long>(firstFrame_.sampleCount), static_cast<unsigned long>(durationMs_),
-                  coverPath_.empty() ? "none" : coverPath_.c_str());
 
 #if !FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
   audio_->close();
@@ -1339,18 +1330,14 @@ void Mp3ReaderActivity::onEnter() {
   failAndReturn("Speaker unavailable");
   return;
 #elif FREEINK_DEVICE_METALIO_EINK4_PLUS
-  CrashLog::stage("mp3:route-output");
   if (!bluetooth_audio::preparePlaybackOutput()) {
     audio_->close();
     audio_.reset();
     failAndReturn("Audio output unavailable");
     return;
   }
-  CrashLog::stage("mp3:speaker-begin");
   if (!speaker_.begin()) {
     bluetooth_audio::finishPlayback();
-    CrashLog::trace("mp3 speaker begin failed source=%luHz/%uch", static_cast<unsigned long>(firstFrame_.sampleRate),
-                    firstFrame_.channels);
     audio_->close();
     audio_.reset();
     failAndReturn("Speaker unavailable");
@@ -1386,8 +1373,6 @@ void Mp3ReaderActivity::onEnter() {
   INX_SERIAL.printf("[%lu] [AUDIO][OPEN] playback screen rendered total=%lu\n", static_cast<unsigned long>(millis()),
                     static_cast<unsigned long>(millis() - openStartMs));
 #endif
-  CrashLog::stage("mp3:playing");
-  CrashLog::trace("mp3 playback task started");
 }
 
 void Mp3ReaderActivity::onExit() {
@@ -1502,7 +1487,6 @@ void Mp3ReaderActivity::playbackLoop() {
     auto* block = pcmBuffer_.producerSlot();
     if (!block || pcmEof_.load()) { delay(2); continue; }
     AudioClass::Frame frame{};
-    CrashLog::stage("mp3:decode");
     if (pendingFirstFrame) { frame = firstFrame_; pendingFirstFrame = false; }
     else if (!audio_ || !audio_->decode(frame)) {
       pcmEof_.store(true); pcmReady_.store(true);
@@ -1569,7 +1553,6 @@ void Mp3ReaderActivity::outputLoop() {
     bool pacedBySpeaker = false;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     if (speaker_.present()) {
-      CrashLog::stage("mp3:write");
       pacedBySpeaker = speaker_.writePcm(block->samples, block->count, block->channels, rate, 1000);
     }
 #endif

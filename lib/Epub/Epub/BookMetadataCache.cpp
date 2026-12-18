@@ -471,6 +471,24 @@ bool BookMetadataCache::buildBookBin(const BookMetadata& metadata,
   return true;
 }
 
+std::vector<std::string> BookMetadataCache::spineHrefsForBuild() const {
+  std::vector<std::string> hrefs;
+  if (spineCount == 0) return hrefs;
+  FsFile file;
+  if (!SdMan.openFileForRead("BMC", cachePath + tmpSpineBinFile, file)) return hrefs;
+  hrefs.reserve(spineCount);
+  for (uint16_t i = 0; i < spineCount; ++i) {
+    const SpineEntry entry = readSpineEntry(file);
+    if (entry.href.empty()) {
+      hrefs.clear();
+      break;
+    }
+    hrefs.push_back(entry.href);
+  }
+  file.close();
+  return hrefs;
+}
+
 bool BookMetadataCache::activateBuiltCache(const BookMetadata& metadata) {
   const std::string path = cachePath + bookBinFile;
   if (!SdMan.openFileForRead("BMC", path, bookFile)) {

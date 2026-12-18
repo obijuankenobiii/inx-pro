@@ -380,6 +380,25 @@ int ZipFile::fillUncompressedSizes(std::vector<SizeTarget>& targets, std::vector
     return 0;
   }
 
+  if (loadAllFileStatSlims()) {
+    int matched = 0;
+    for (const IndexedFileStat& entry : fileStatSlimCache) {
+      const uint64_t hash = fnvHash64(entry.name.c_str(), entry.name.size());
+      SizeTarget key = {hash, static_cast<uint16_t>(std::min<size_t>(entry.name.size(), UINT16_MAX)), 0};
+      auto it = std::lower_bound(targets.begin(), targets.end(), key, [](const SizeTarget& a, const SizeTarget& b) {
+        return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
+      });
+      while (it != targets.end() && it->hash == hash && it->len == key.len) {
+        if (it->index < sizes.size()) {
+          sizes[it->index] = entry.stat.uncompressedSize;
+          matched++;
+        }
+        ++it;
+      }
+    }
+    return matched;
+  }
+
   const bool wasOpen = isOpen();
   if (!wasOpen && !open()) {
     return 0;

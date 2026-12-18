@@ -198,6 +198,7 @@ class BookMetadataCache {
 
   bool buildBookBin(const BookMetadata& metadata,
                     const std::function<bool(const std::string&, size_t*)>& sizeLookup = {});
+  std::vector<std::string> spineHrefsForBuild() const;
 
   bool activateBuiltCache(const BookMetadata& metadata);
 

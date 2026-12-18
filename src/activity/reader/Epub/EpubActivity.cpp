@@ -1381,7 +1381,11 @@ bool EpubActivity::slowPath() {
   nextPageNumber = 0;
   if (initialSpineIndex_ >= 0 && initialSpineIndex_ < epub->getSpineItemsCount() && initialPageNumber_ >= 0) {
     currentSpineIndex = initialSpineIndex_;
-    nextPageNumber = initialPageNumber_;
+    // A slow-path book has no usable section cache yet. Present the first
+    // generated page immediately; waiting for a saved page deep in the
+    // chapter defeats progressive opening. The background parser continues
+    // from page one after presentation.
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] slow path first-page override requested=%d\n", millis(), initialPageNumber_);
   }
 
   const unsigned long fontStart = millis();
@@ -1390,7 +1394,19 @@ bool EpubActivity::slowPath() {
   BOOK_STATE.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor());
 
   const unsigned long sectionStart = millis();
-  const bool progressiveStarted = startInitialSectionBuild(calculateViewport(), nextPageNumber + 1, true);
+  bool progressiveStarted = false;
+  const int firstProgressiveSpine = currentSpineIndex;
+  while (!progressiveStarted && currentSpineIndex < epub->getSpineItemsCount()) {
+    progressiveStarted = startInitialSectionBuild(calculateViewport(), 1, true);
+    if (progressiveStarted) break;
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] slow path progressive skipped spine=%d; trying spine=%d\n", millis(),
+                      currentSpineIndex, currentSpineIndex + 1);
+    ++currentSpineIndex;
+    nextPageNumber = 0;
+  }
+  if (currentSpineIndex != firstProgressiveSpine) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] slow path first readable progressive spine=%d\n", millis(), currentSpineIndex);
+  }
   if (!progressiveStarted) {
     loadCurrentSection(false);
   }
@@ -2190,7 +2206,7 @@ bool EpubActivity::handleWordSelection() {
     if (!highlightChanged) {
       readerPopup(actionLabel == "Remove highlight" ? "Could not remove highlight" : "Could not save highlight");
     }
-  } else if (actionLabel == "Add note") {
+  } else if (actionLabel == "Page note") {
     startVoiceNoteForPage();
   } else if (actionLabel == "Add note") {
     startVoiceNoteForSelection(selectedText, static_cast<uint16_t>(wordLo), static_cast<uint16_t>(wordHi), true);

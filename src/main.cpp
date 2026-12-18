@@ -54,7 +54,6 @@
 #include "system/BackgroundAudio.h"
 #include "system/ScreenComponents.h"
 #include "system/GlobalGestureHandler.h"
-#include "system/CrashLog.h"
 #include "system/MappedInputManager.h"
 #if FREEINK_CAP_BLE_HID_HOST
 #include "system/BleMapping.h"
@@ -96,9 +95,6 @@ bool isBookReaderActivity(const Activity* activity) {
   return activity && std::strcmp(activity->getName(), "Reader") == 0;
 }
 
-bool isSettingsActivity(const Activity* activity) {
-  return activity && std::strcmp(activity->getName(), "Settings") == 0;
-}
 }
 
 unsigned long t1 = 0;
@@ -705,7 +701,6 @@ void setup() {
   DeviceRuntime::initialize(gpio);
 
   sdCardAvailable = SdMan.begin();
-  CrashLog::begin();
 
   setupDisplayAndFonts();
 #if FREEINK_DEVICE_MURPHY_M4
@@ -886,8 +881,7 @@ void loop() {
 
 
 
-  const bool allowGlobalExitGesture = !isHomeActivity(currentActivity) && !isBookReaderActivity(currentActivity) &&
-                                      !isSettingsActivity(currentActivity);
+  const bool allowGlobalExitGesture = !isHomeActivity(currentActivity) && !isBookReaderActivity(currentActivity);
 
 
   if (!inputSoftLocked && globalGestureHandler.handleInput(input, allowGlobalExitGesture, !isBookReaderActivity(currentActivity),

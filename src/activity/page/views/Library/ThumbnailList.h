@@ -39,12 +39,12 @@ class ThumbnailList final {
   static constexpr int metalioTopInset = 0;
   static constexpr int metalioBottomInset = 30;
   static constexpr int thumbnailHeight = 172;
-  static constexpr int thumbnailWidth = 125;
+  static constexpr int thumbnailWidth = 130;
   static constexpr int metalioItemVerticalPadding = 30;
   static constexpr int normalRowHeight = thumbnailHeight + metalioItemVerticalPadding * 2;
 #else
   static constexpr int normalRowHeight = 130;
-  static constexpr int thumbnailWidth = 74;
+  static constexpr int thumbnailWidth = 79;
   static constexpr int thumbnailHeight = 104;
 #endif
   static constexpr int sideMargin = UiLayout::PAGE_INSET;

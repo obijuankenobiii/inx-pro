@@ -59,17 +59,13 @@ class ReaderSetting {
   uint8_t orientation = 0;
 
   uint8_t fontFamily = SystemSetting::LIBRON;
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
   uint8_t fontSize = SystemSetting::EXTRA_LARGE;
-#else
-  uint8_t fontSize = SystemSetting::LARGE;
-#endif
   uint8_t fontWeight = 10; // tenths: 10=1.0 through 30=3.0
   uint8_t lineHeight = 100;
   uint8_t textSpace = 100;
   uint8_t paragraphAlignment = 4;
   /** When set, EPUB/CSS `text-indent` is applied (reader "Indent"; passed to Section as respectCssParagraphIndent). */
-  uint8_t paragraphCssIndentEnabled = 0;
+  uint8_t paragraphCssIndentEnabled = 1;
 
   uint8_t refreshFrequency = SystemSetting::REFRESH_OFF;
   uint8_t hyphenationEnabled = 1;

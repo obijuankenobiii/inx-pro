@@ -440,6 +440,10 @@ bool audioDirectoryContainsFile(const std::string& directory) {
     FsFile entry = folder.openNextFile();
     if (!entry) break;
     entry.getName(name, sizeof(name));
+    if (std::strncmp(name, "._", 2) == 0) {
+      entry.close();
+      continue;
+    }
     const std::string child = audioChildPath(directory, name);
     const bool found = entry.isDirectory() ? audioDirectoryContainsFile(child) : isAudioPath(child);
     entry.close();
@@ -463,6 +467,10 @@ void loadAudioDirectory(const std::string& directory, LibraryIndex::BookVector& 
     FsFile entry = folder.openNextFile();
     if (!entry) break;
     entry.getName(name, sizeof(name));
+    if (std::strncmp(name, "._", 2) == 0) {
+      entry.close();
+      continue;
+    }
     const std::string child = audioChildPath(directory, name);
     if (entry.isDirectory()) {
       if (audioDirectoryContainsFile(child)) {
@@ -913,7 +921,7 @@ void Library::load() {
   if (typeFilters_.any()) {
     items.erase(std::remove_if(items.begin(), items.end(), [this](const LibraryIndex::Book& item) {
                   if (item.type != LibraryIndex::Book::Type::BOOK) return false;
-                  for (int index = 0; index < 4; ++index) {
+                  for (int index = 0; index < 6; ++index) {
                     if (typeFilters_.test(index) &&
                         matchesTypeFilter(LibraryIndex::toStdString(item.path), typeFilterCategory(index))) {
                       return false;

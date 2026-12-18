@@ -1742,7 +1742,7 @@ bool SettingsDrawer::isDropdownItem(const MenuItem item) const {
     case MenuItem::FontFamily:
       return true;
     case MenuItem::FontSize:
-      return FontManager::isOutlineFontFamilySlot(settings.fontFamily);
+      return true;
     case MenuItem::PresetPicker:
     case MenuItem::ReadingOrientation:
     case MenuItem::PageAutoTurn:
@@ -1776,11 +1776,16 @@ void SettingsDrawer::openSelector(const int menuIndex) {
     selectorOptions_ = FontManager::readerFontFamilyEnumLabels();
     current = settings.fontFamily;
   } else if (item == MenuItem::FontSize) {
-    for (int pointSize = FontManager::OUTLINE_FONT_MIN_POINT_SIZE;
-         pointSize <= FontManager::OUTLINE_FONT_MAX_POINT_SIZE; ++pointSize) {
-      selectorOptions_.emplace_back(std::to_string(pointSize) + " pt");
+    if (FontManager::isOutlineFontFamilySlot(settings.fontFamily)) {
+      for (int pointSize = FontManager::OUTLINE_FONT_MIN_POINT_SIZE;
+           pointSize <= FontManager::OUTLINE_FONT_MAX_POINT_SIZE; ++pointSize) {
+        selectorOptions_.emplace_back(std::to_string(pointSize) + " pt");
+      }
+      current = static_cast<int>(settings.fontSize) - FontManager::OUTLINE_FONT_MIN_POINT_SIZE;
+    } else {
+      selectorOptions_ = {"Extra Small", "Small", "Medium", "Large", "X Large"};
+      current = settings.fontSize < SystemSetting::FONT_SIZE_COUNT ? settings.fontSize : SystemSetting::SMALL;
     }
-    current = static_cast<int>(settings.fontSize) - FontManager::OUTLINE_FONT_MIN_POINT_SIZE;
   } else if (item == MenuItem::PresetPicker) {
     const int count = READER_PRESETS.count();
     selectorOptions_.reserve(static_cast<size_t>(count));
@@ -1886,7 +1891,11 @@ void SettingsDrawer::commitSelectorSelection() {
     settings.markCustomSettings();
     settingsUpdated = true;
   } else if (item == MenuItem::FontSize) {
-    settings.fontSize = static_cast<uint8_t>(FontManager::OUTLINE_FONT_MIN_POINT_SIZE + selectorSelected_);
+    if (FontManager::isOutlineFontFamilySlot(settings.fontFamily)) {
+      settings.fontSize = static_cast<uint8_t>(FontManager::OUTLINE_FONT_MIN_POINT_SIZE + selectorSelected_);
+    } else {
+      settings.fontSize = static_cast<uint8_t>(selectorSelected_);
+    }
     settings.markCustomSettings();
     settingsUpdated = true;
   } else if (item == MenuItem::PresetPicker) {
