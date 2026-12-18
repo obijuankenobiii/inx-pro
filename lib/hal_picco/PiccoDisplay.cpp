@@ -87,10 +87,10 @@ void PiccoDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint1
 
 void PiccoDisplay::displayBufferAsync(const RefreshMode mode) {
   if (display.isRefreshPending()) {
-    deferredDisplay_ = true;
-    deferredDisplayMode_ = mode;
-    INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-coalesced mode=%d\n", millis(), static_cast<int>(mode));
-    return;
+    const unsigned long waitStartedAt = millis();
+    display.waitRefreshComplete();
+    INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-wait-before-submit elapsed=%lu ms\n", millis(),
+                      static_cast<unsigned long>(millis() - waitStartedAt));
   }
   const unsigned long requestedAt = millis();
   display.displayBufferAsync(convertRefreshMode(mode));
@@ -104,29 +104,39 @@ void PiccoDisplay::displayBufferAsync(const RefreshMode mode) {
 }
 
 void PiccoDisplay::serviceIdle() {
+  const auto submitDeferred = [this]() {
+    if (!deferredDisplay_) return false;
+    const RefreshMode mode = deferredDisplayMode_;
+    deferredDisplay_ = false;
+    const unsigned long requestedAt = millis();
+    display.displayBufferAsync(convertRefreshMode(mode));
+    const unsigned long submittedAt = millis();
+    lastDisplayMs_ = submittedAt;
+    asyncRefreshStartedAt_ = submittedAt;
+    writeBufferDirty_ = false;
+    INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-submit-coalesced mode=%d pending=%d prior-wait=%lu ms\n",
+                      submittedAt, static_cast<int>(mode), display.isRefreshPending() ? 1 : 0,
+                      static_cast<unsigned long>(submittedAt - requestedAt));
+    return true;
+  };
+
   if (display.isRefreshPending()) {
     const unsigned long age = millis() - asyncRefreshStartedAt_;
-    if (age >= 30 && !display.refreshBusy()) {
+    if (age >= 30) {
       const unsigned long finishStartedAt = millis();
       display.waitRefreshComplete();
       INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-complete age=%lu ms finish=%lu ms total=%lu ms\n", millis(),
                         age, static_cast<unsigned long>(millis() - finishStartedAt),
                         static_cast<unsigned long>(millis() - asyncRefreshStartedAt_));
-      if (deferredDisplay_) {
-        const RefreshMode mode = deferredDisplayMode_;
-        deferredDisplay_ = false;
-        const unsigned long requestedAt = millis();
-        display.displayBufferAsync(convertRefreshMode(mode));
-        const unsigned long submittedAt = millis();
-        lastDisplayMs_ = submittedAt;
-        asyncRefreshStartedAt_ = submittedAt;
-        INX_SERIAL.printf("[%lu] [PICCO][DISPLAY-TIMING] async-submit-coalesced mode=%d pending=%d prior-wait=%lu ms\n",
-                          submittedAt, static_cast<int>(mode), display.isRefreshPending() ? 1 : 0,
-                          static_cast<unsigned long>(submittedAt - requestedAt));
-      }
+      submitDeferred();
     } else {
       return;
     }
+  } else {
+    // The underlying display can clear its pending flag while the facade is
+    // between loop iterations. Do not leave a coalesced page waiting for the
+    // next touch event in that case.
+    submitDeferred();
   }
   if (lastDisplayMs_ == 0 || millis() - lastDisplayMs_ < kDisplayIdlePowerOffMs) return;
   display.powerOffBetweenFrames();

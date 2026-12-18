@@ -107,8 +107,6 @@ std::vector<SettingInfo> buildSystemSettings() {
   settings.push_back(SettingInfo::Action("Language", GroupType::DEVICE_ADVANCED));
   settings.push_back(SettingInfo::Toggle("Turn off statistics", &SystemSetting::disableStatistics,
                                          GroupType::DEVICE_ADVANCED));
-  settings.push_back(SettingInfo::Toggle("Slow SD card", &SystemSetting::slowSdCard,
-                                         GroupType::DEVICE_ADVANCED));
 
   settings.push_back(SettingInfo::Separator("Buttons", GroupType::BUTTONS));
 #if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_EEGO_A4

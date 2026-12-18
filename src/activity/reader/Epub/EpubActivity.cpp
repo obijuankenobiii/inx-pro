@@ -3310,7 +3310,7 @@ bool EpubActivity::handleSearchNavigationTap() {
     return true;
   }
   if (ScreenComponents::readerSearchBackButtonHit(renderer, x, y)) {
-    restoreSearchOrigin();
+    previousSearchResult();
     return true;
   }
   if (ScreenComponents::readerSearchNextButtonHit(renderer, x, y)) {
@@ -3319,6 +3319,18 @@ bool EpubActivity::handleSearchNavigationTap() {
   }
   mappedInput.restoreTouchTapInScreen(renderer, nx, ny);
   return false;
+}
+
+void EpubActivity::previousSearchResult() {
+  if (!searchNavigationActive_ || searchResultIndex_ == 0) return;
+  --searchResultIndex_;
+  currentSpineIndex = searchResults_[searchResultIndex_].first;
+  nextPageNumber = searchResults_[searchResultIndex_].second;
+  stopInitialSectionBuild();
+  section.reset();
+  annUi_.clearWordIndexCache();
+  updateRequired = true;
+  startPageTimer();
 }
 
 void EpubActivity::nextSearchResult() {

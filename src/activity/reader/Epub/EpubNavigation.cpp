@@ -50,8 +50,8 @@ void EpubNavigation::openTableOfContents() {
   if (!tocSidebar_) {
     tocSidebar_ = std::make_unique<TocSidebar>(
         activity_.renderer, [this](const int spineIndex, const int pageNumber) {
-          onTocChapterSelected(spineIndex);
           activity_.nextPageNumber = pageNumber;
+          onTocChapterSelected(spineIndex);
         },
         [this]() { onDrawerDismissed(); }, [this]() { onKoreaderSyncRequested(); },
         [this](const std::string& query, std::vector<TocSidebar::SearchResult>& results) {
@@ -109,7 +109,7 @@ void EpubNavigation::openTableOfContents() {
             // before reopening the Search tab so it becomes the search message, not
             // a second popup layered over the sidebar.
             activity_.renderScreen(true);
-            if (tocSidebar_) tocSidebar_->showSearchMessage(query, "No matches. Try another word.");
+            if (tocSidebar_) tocSidebar_->showSearchMessage(query, "No search results");
             return;
           }
           activity_.beginSearchNavigation(query, pages);
@@ -224,9 +224,17 @@ void EpubNavigation::onTocChapterSelected(const int spineIndex) {
 
   activity_.stopInitialSectionBuild();
   activity_.currentSpineIndex = spineIndex;
-  activity_.nextPageNumber = 0;
   activity_.section.reset();
   activity_.invalidatePreparedPage();
+
+  // Build only the first page synchronously so the selected chapter can be
+  // shown immediately. serviceInitialSectionBuild() continues the remaining
+  // pagination after that page has been submitted.
+  const bool started = READER_SETTINGS.seamlessChapters &&
+                       activity_.startInitialSectionBuild(activity_.calculateViewport(), 1, true);
+  if (started) {
+    INX_SERIAL.printf("[%lu] [EPUB-TOC] first page ready spine=%d; background pump deferred\n", millis(), spineIndex);
+  }
   activity_.updateRequired = true;
   activity_.startPageTimer();
   INX_SERIAL.printf("[%lu] [EPUB-TOC] navigate spine=%d page=0\n", millis(), spineIndex);

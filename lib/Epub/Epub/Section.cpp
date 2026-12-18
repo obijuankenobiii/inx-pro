@@ -421,8 +421,6 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
     return false;
   }
 
-
-
   if (SdMan.exists(backupPath.c_str())) SdMan.remove(backupPath.c_str());
 
   return true;
@@ -668,7 +666,6 @@ bool Section::createSectionFile(const int fontId, const int headerFontId, const 
     for (const uint32_t& pos : lut) {
       serialization::writePod(file, pos);
     }
-
     file.seek(HEADER_SIZE - sizeof(uint32_t) - sizeof(pageCount));
     serialization::writePod(file, pageCount);
     serialization::writePod(file, lutOffset);
@@ -697,7 +694,6 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   pageOffsets.clear();
   progressivePageOffsets_.clear();
   progressivePageFiles_.clear();
-  progressiveBookPageNumbers_.clear();
   progressivePages_.clear();
   progressiveSegmentIndex_ = 0;
   progressiveSegmentTargetBytes_ = 0;
@@ -724,7 +720,6 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
         const uint16_t pagesBefore = pageCount;
         onPageComplete(std::move(page), nullptr);
         if (pageCount > pagesBefore && progressiveParser_) {
-          progressiveBookPageNumbers_.push_back(progressiveParser_->currentBookPageNumber());
         }
       }, false,
       ImageRenderMode::OneBit, false, 0, nullptr));

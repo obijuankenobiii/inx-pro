@@ -327,6 +327,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool openInternalLink(const std::string& target);
   bool handleInternalLinkBackTap();
   bool handleSearchNavigationTap();
+  void previousSearchResult();
   void nextSearchResult();
   void restoreSearchOrigin();
   void noteInternalLinkPagePresented();

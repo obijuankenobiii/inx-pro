@@ -46,9 +46,9 @@ void readAndValidate(FsFile& file, uint8_t& member, const uint8_t maxValue) {
 namespace {
 constexpr uint8_t SETTINGS_FILE_VERSION = 1;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t SETTINGS_COUNT = 53;
-#else
 constexpr uint8_t SETTINGS_COUNT = 52;
+#else
+constexpr uint8_t SETTINGS_COUNT = 51;
 #endif
 constexpr uint8_t RESERVED_THUMBNAIL_TITLE_SETTING = 0;
 constexpr uint8_t RESERVED_SLEEP_COVER_FILTER_SETTING = 0;
@@ -238,7 +238,6 @@ uint32_t settingsHash(const SystemSetting& settings) {
   hashPod(hash, settings.piccoToggleMode);
   hashPod(hash, settings.hideMenuClock);
   hashPod(hash, settings.disableStatistics);
-  hashPod(hash, settings.slowSdCard);
   hashPod(hash, settings.powerOffMode);
   hashPod(hash, settings.systemFontFamily);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -385,16 +384,9 @@ bool SystemSetting::saveToFile() const {
 #endif
   serialization::writePod(outputFile, x4proHomeDoubleTap);
   serialization::writePod(outputFile, metalioHapticFeedback);
-  serialization::writePod(outputFile, slowSdCard);
   serialization::writePod(outputFile, powerOffMode);
 
   outputFile.close();
-
-  // Apply SPI-card speed changes immediately; SDMMC applies the same choice
-  // on its next mount (the boot path remounts after loading this setting).
-#if !defined(SIMULATOR)
-  SdMan.setSlowWriteMode(slowSdCard != 0);
-#endif
 
   INX_SERIAL.printf("[%lu] [CPS] Settings saved to file (version %u)\n", millis(), SETTINGS_FILE_VERSION);
   return true;
@@ -427,7 +419,8 @@ bool SystemSetting::loadFromFile() {
   uint8_t fileSettingsCount = 0;
   serialization::readPod(inputFile, fileSettingsCount);
 
-  if (fileSettingsCount > SETTINGS_COUNT) {
+  const bool hasLegacySlowSdCard = fileSettingsCount == SETTINGS_COUNT + 1;
+  if (fileSettingsCount > SETTINGS_COUNT && !hasLegacySlowSdCard) {
     INX_SERIAL.printf("[%lu] [CPS] Deserialization failed: Expected %u settings, found %u\n", millis(),
                       SETTINGS_COUNT, fileSettingsCount);
     inputFile.close();
@@ -682,9 +675,9 @@ bool SystemSetting::loadFromFile() {
       if (metalioHapticFeedback > 1) metalioHapticFeedback = 1;
       ++settingsRead;
     }
-    if (settingsRead < fileSettingsCount) {
-      serialization::readPod(inputFile, slowSdCard);
-      if (slowSdCard > 1) slowSdCard = 0;
+    if (hasLegacySlowSdCard && settingsRead < fileSettingsCount) {
+      uint8_t ignoredSlowSdCard = 0;
+      serialization::readPod(inputFile, ignoredSlowSdCard);
       ++settingsRead;
     }
     if (settingsRead < fileSettingsCount) {

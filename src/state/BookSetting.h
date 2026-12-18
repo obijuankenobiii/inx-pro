@@ -38,7 +38,6 @@ enum class StatusBarItem {
   TIME_LEFT_CHAPTER,
   TIME_LEFT_BOOK,
   CLOCK,
-  BOOK_PAGE_NUMBER,
   STATUS_BAR_ITEM_COUNT
 };
 

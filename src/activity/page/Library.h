@@ -203,4 +203,5 @@ class Library final : public UiPage {
   bool handleSidebarTap();
   void drawSidebar() const;
   std::vector<std::string> groupCovers(const LibraryIndex::Book& group, int limit) const;
+  bool audioFiltersHidden() const;
 };

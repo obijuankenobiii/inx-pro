@@ -47,7 +47,6 @@ class Section {
   size_t progressiveXmlOffset_ = 0;
   std::vector<uint32_t> progressivePageOffsets_;
   std::vector<std::string> progressivePageFiles_;
-  std::vector<int, EpubPsramAllocator<int>> progressiveBookPageNumbers_;
   std::vector<std::unique_ptr<Page>, EpubPsramAllocator<std::unique_ptr<Page>>> progressivePages_;
   uint8_t progressiveSegmentIndex_ = 0;
   size_t progressiveSegmentTargetBytes_ = 0;
@@ -179,10 +178,6 @@ class Section {
   bool progressiveActive() const { return progressiveActive_; }
   bool progressivePartial() const { return progressivePartial_; }
   bool progressiveSourceReady() const { return progressiveXml_ != nullptr; }
-  int bookPageNumber() const {
-    if (currentPage < 0 || currentPage >= static_cast<int>(progressiveBookPageNumbers_.size())) return -1;
-    return progressiveBookPageNumbers_[currentPage];
-  }
 
   /**
    * Loads a specific page from the section file.

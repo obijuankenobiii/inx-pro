@@ -245,12 +245,13 @@ FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterD
 }
 
 void renderControlTab(const GfxRenderer& renderer, const ControlModalLayout& modal, const int index,
+                      const int tabCount,
                       const char* label, const uint8_t* icon, const bool selected) {
   const int font = controlTabFontId();
   const EpdFontFamily::Style tabFont = EpdFontFamily::REGULAR;
   const char* translatedLabel = LanguageManager::translateText(label ? label : "");
-  const int x = modal.x + modal.width * index / 3;
-  const int nextX = modal.x + modal.width * (index + 1) / 3;
+  const int x = modal.x + modal.width * index / tabCount;
+  const int nextX = modal.x + modal.width * (index + 1) / tabCount;
   const int width = nextX - x;
   const int textWidth = renderer.text.getWidth(font, translatedLabel ? translatedLabel : "", tabFont);
   constexpr int iconSize = 24;
@@ -413,7 +414,76 @@ bool matchesTypeFilter(const std::string& path, const std::string& category) {
 
 bool isAudioPath(const std::string& path) {
   const std::string value = lower(path);
-  return endsWith(value, ".mp3") || endsWith(value, ".m4b");
+  return endsWith(value, ".mp3") || endsWith(value, ".m4a") || endsWith(value, ".m4b");
+}
+
+std::string audioFileTitle(const std::string& path) {
+  const size_t slash = path.find_last_of('/');
+  const size_t start = slash == std::string::npos ? 0 : slash + 1;
+  const size_t dot = path.find_last_of('.');
+  const size_t end = dot == std::string::npos || dot < start ? path.size() : dot;
+  return path.substr(start, end - start);
+}
+
+std::string audioChildPath(const std::string& directory, const char* name) {
+  return directory == "/" ? "/" + std::string(name) : directory + "/" + name;
+}
+
+bool audioDirectoryContainsFile(const std::string& directory) {
+  FsFile folder = SdMan.open(directory.c_str());
+  if (!folder || !folder.isDirectory()) {
+    if (folder) folder.close();
+    return false;
+  }
+  char name[128] = {};
+  while (true) {
+    FsFile entry = folder.openNextFile();
+    if (!entry) break;
+    entry.getName(name, sizeof(name));
+    const std::string child = audioChildPath(directory, name);
+    const bool found = entry.isDirectory() ? audioDirectoryContainsFile(child) : isAudioPath(child);
+    entry.close();
+    if (found) {
+      folder.close();
+      return true;
+    }
+  }
+  folder.close();
+  return false;
+}
+
+void loadAudioDirectory(const std::string& directory, LibraryIndex::BookVector& results) {
+  FsFile folder = SdMan.open(directory.c_str());
+  if (!folder || !folder.isDirectory()) {
+    if (folder) folder.close();
+    return;
+  }
+  char name[128] = {};
+  while (true) {
+    FsFile entry = folder.openNextFile();
+    if (!entry) break;
+    entry.getName(name, sizeof(name));
+    const std::string child = audioChildPath(directory, name);
+    if (entry.isDirectory()) {
+      if (audioDirectoryContainsFile(child)) {
+        LibraryIndex::Book book;
+        book.type = LibraryIndex::Book::Type::FOLDER;
+        book.path = child;
+        book.title = audioFileTitle(child);
+        book.folder = directory;
+        results.push_back(std::move(book));
+      }
+    } else if (isAudioPath(child)) {
+      LibraryIndex::Book book;
+      book.type = LibraryIndex::Book::Type::BOOK;
+      book.path = child;
+      book.title = audioFileTitle(child);
+      book.folder = directory;
+      results.push_back(std::move(book));
+    }
+    entry.close();
+  }
+  folder.close();
 }
 
 float ratingValue(const std::string& value) {
@@ -749,23 +819,9 @@ void Library::load() {
     }
     books.clear();
   } else if (stateFilter == StateFilter::Audio) {
-    // Audiobooks have no separate index: derive a folder-preserving view from
-    // the flat index while keeping only MP3/M4B files and their parent folders.
-    if (!LibraryIndex::search("", books, LibraryIndex::all)) return;
-    for (const LibraryIndex::Book& item : books) {
-      const std::string itemPath = cleanPath(LibraryIndex::toStdString(item.path));
-      if (item.type == LibraryIndex::Book::Type::BOOK) {
-        if (isAudioPath(itemPath) && parent(itemPath) == path) items.push_back(item);
-      } else if (item.type == LibraryIndex::Book::Type::FOLDER && isChild(itemPath, path)) {
-        const bool containsAudio = std::any_of(
-            books.begin(), books.end(), [&itemPath](const LibraryIndex::Book& candidate) {
-              const std::string candidatePath = cleanPath(LibraryIndex::toStdString(candidate.path));
-              return candidate.type == LibraryIndex::Book::Type::BOOK && isAudioPath(candidatePath) &&
-                     isDescendant(candidatePath, itemPath);
-            });
-        if (containsAudio) items.push_back(item);
-      }
-    }
+    SdIoMutex::Lock lock;
+    loadAudioDirectory(path, items);
+    books.clear();
   } else if (stateFilter != StateFilter::None) {
     if (!LibraryIndex::search("", items, LibraryIndex::all)) return;
 
@@ -1671,12 +1727,14 @@ void Library::center() const {
       }
     };
 
-    renderer.circle.render(searchCenterX, caretCenterY, circleRadius, true);
-    renderer.circle.render(searchCenterX, caretCenterY, circleRadius - 2, false);
-    renderer.icon.render(LibraryFilterRight, searchCenterX - kCaretIconSize / 2,
-                         caretCenterY - kCaretIconSize / 2, kCaretSourceWidth, kCaretSourceHeight,
-                         IconRender::Orientation::Rotate180, true);
-    drawCircleOutline(searchCenterX, caretCenterY);
+    if (!audioFiltersHidden()) {
+      renderer.circle.render(searchCenterX, caretCenterY, circleRadius, true);
+      renderer.circle.render(searchCenterX, caretCenterY, circleRadius - 2, false);
+      renderer.icon.render(LibraryFilterRight, searchCenterX - kCaretIconSize / 2,
+                           caretCenterY - kCaretIconSize / 2, kCaretSourceWidth, kCaretSourceHeight,
+                           IconRender::Orientation::Rotate180, true);
+      drawCircleOutline(searchCenterX, caretCenterY);
+    }
 
     renderer.circle.render(searchCenterX, refreshCenterY, circleRadius, true);
     renderer.circle.render(searchCenterX, refreshCenterY, circleRadius - 2, false);
@@ -1725,10 +1783,12 @@ void Library::center() const {
                          pagination.c_str(), true, EpdFontFamily::REGULAR);
   }
   if (bottomBar) {
-    const int caretX = x + (bottomBarCellWidth - kCaretIconSize) / 2;
-    const int caretY = y + (containerHeight - kCaretIconSize) / 2;
-    renderer.bitmap.iconScaled(LibraryFilterRight, caretX, caretY, kCaretSourceWidth, kCaretSourceHeight,
-                               kCaretIconSize, kCaretIconSize, BitmapRender::Orientation::Rotate270CW);
+    if (!audioFiltersHidden()) {
+      const int caretX = x + (bottomBarCellWidth - kCaretIconSize) / 2;
+      const int caretY = y + (containerHeight - kCaretIconSize) / 2;
+      renderer.bitmap.iconScaled(LibraryFilterRight, caretX, caretY, kCaretSourceWidth, kCaretSourceHeight,
+                                 kCaretIconSize, kCaretIconSize, BitmapRender::Orientation::Rotate270CW);
+    }
     renderer.bitmap.iconScaled(Search, x + bottomBarCellWidth + (bottomBarCellWidth - kRefreshIconSize) / 2,
                                y + (containerHeight - kRefreshIconSize) / 2, 40, 40,
                                kRefreshIconSize, kRefreshIconSize);
@@ -1769,12 +1829,7 @@ bool Library::handleSidebarInput() {
   }
   PluginManager::LibraryMenuLink pluginMenu;
   const bool hasPluginMenu = PluginManager::findLibraryMenuPlugin(pluginMenu);
-  const size_t sidebarItemCount = hasPluginMenu ?
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-      10 : 9;
-#else
-      9 : 8;
-#endif
+  const size_t sidebarItemCount = hasPluginMenu ? 10 : 9;
   if (mappedInput.hasTouch() && (mappedInput.wasTouchSwipeUp() || mappedInput.wasTouchSwipeDown())) {
     const int maxOffset = std::max(0, static_cast<int>(sidebarItemCount) - Sidebar::visibleRows(renderer));
     const int step = std::max(1, Sidebar::visibleRows(renderer) - 1);
@@ -1809,7 +1864,6 @@ bool Library::handleSidebarInput() {
   }
 
   const int item = Sidebar::hitTest(renderer, tapX, tapY, sidebarItemCount, sidebarScrollOffset_);
- #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (item == 2) {
     discardOverlayFrame();
     stateFilter = StateFilter::Audio;
@@ -1826,7 +1880,6 @@ bool Library::handleSidebarInput() {
     load();
     updateRequired = true;
   } else
- #endif
   if (item == 0 || item == 1) {
     discardOverlayFrame();
     stateFilter = StateFilter::None;
@@ -1851,25 +1904,13 @@ bool Library::handleSidebarInput() {
     }
     updateRequired = true;
   } else if (item >=
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
              3
-#else
-             2
-#endif
              && item <=
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
              5
-#else
-             4
-#endif
   ) {
     discardOverlayFrame();
     const int offset =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
         item - 3;
-#else
-        item - 2;
-#endif
     stateFilter = offset == 0 ? StateFilter::Favorites
                               : (offset == 1 ? StateFilter::Reading : StateFilter::Finished);
     SETTINGS.libraryViewMode = offset == 0 ? SystemSetting::LIBRARY_VIEW_FAVORITES
@@ -1887,25 +1928,13 @@ bool Library::handleSidebarInput() {
     load();
     updateRequired = true;
   } else if (item >=
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
              6
-#else
-             5
-#endif
              && item <=
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
              8
-#else
-             7
-#endif
   ) {
     discardOverlayFrame();
     const int offset =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
         item - 6;
-#else
-        item - 5;
-#endif
     metadataKind_ = offset == 0 ? MetadataIndex::Kind::Authors
                                 : (offset == 1 ? MetadataIndex::Kind::Tags : MetadataIndex::Kind::Series);
     SETTINGS.libraryViewMode = offset == 0 ? SystemSetting::LIBRARY_VIEW_AUTHORS
@@ -1964,22 +1993,9 @@ void Library::drawSidebar() const {
   const char* seriesLabel = LanguageManager::translateText("Series");
   const char* labels[11] = {"All books", "Folders", nullptr, "Favorites", "Reading", "Finished",
                             "Authors", "Tags", seriesLabel, nullptr, nullptr};
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
   labels[2] = "Audiobooks";
   const size_t baseCount = 9;
   const size_t pluginIndex = 9;
-#else
-  // Non-audiobook devices must compact the menu after Folders.  Keeping the
-  // audio placeholder here leaves a blank row and pushes Series off-screen.
-  labels[2] = "Favorites";
-  labels[3] = "Reading";
-  labels[4] = "Finished";
-  labels[5] = "Authors";
-  labels[6] = "Tags";
-  labels[7] = seriesLabel;
-  const size_t baseCount = 8;
-  const size_t pluginIndex = 8;
-#endif
   if (hasPluginMenu) labels[pluginIndex] = pluginMenu.label.c_str();
   Sidebar::renderFrame(renderer, "Library");
   Sidebar::renderTextList(renderer, labels, hasPluginMenu ? baseCount + 1 : baseCount, sidebarScrollOffset_);
@@ -1993,7 +2009,7 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
     const int buttonWidth = bottomButtonSize;
     if (tapY >= y - touchPadding && tapY < y + bottomBarHeight + touchPadding) {
       if (tapX >= x - touchPadding && tapX < x + buttonWidth + touchPadding) {
-        return navigation::Menu::Action::Filter;
+        return audioFiltersHidden() ? navigation::Menu::Action::None : navigation::Menu::Action::Filter;
       }
       if (tapX >= x + buttonWidth - touchPadding && tapX < x + buttonWidth * 2 + touchPadding) {
         return navigation::Menu::Action::Search;
@@ -2019,7 +2035,7 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
     return dx * dx + dy * dy <= hitRadius * hitRadius;
   };
   if (circleHit(caretCenterY)) {
-    return navigation::Menu::Action::Filter;
+    return audioFiltersHidden() ? navigation::Menu::Action::None : navigation::Menu::Action::Filter;
   }
   if (circleHit(refreshCenterY)) {
     return navigation::Menu::Action::Refresh;
@@ -2027,9 +2043,18 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
   return navigation::Menu::Action::None;
 }
 
+bool Library::audioFiltersHidden() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return false;
+#else
+  return stateFilter == StateFilter::Audio;
+#endif
+}
+
 bool Library::menuAction(const navigation::Menu::Action action) {
   if (action == navigation::Menu::Action::View || action == navigation::Menu::Action::Sort ||
       action == navigation::Menu::Action::Filter) {
+    if (action == navigation::Menu::Action::Filter && audioFiltersHidden()) return true;
 
 
     storeOverlayFrame();
@@ -2075,9 +2100,12 @@ void Library::controlModal() const {
                                      sort == Sort::RatingHighLow
                                  ? SortDesc
                                  : SortAsc;
-  renderControlTab(renderer, modal, 0, "View", viewIcon(), controlTab == ControlTab::View);
-  renderControlTab(renderer, modal, 1, "Sort", sortIcon, controlTab == ControlTab::Sort);
-  renderControlTab(renderer, modal, 2, "Filter", Filter, controlTab == ControlTab::Filter);
+  const int tabCount = audioFiltersHidden() ? 2 : 3;
+  renderControlTab(renderer, modal, 0, tabCount, "View", viewIcon(), controlTab == ControlTab::View);
+  renderControlTab(renderer, modal, 1, tabCount, "Sort", sortIcon, controlTab == ControlTab::Sort);
+  if (!audioFiltersHidden()) {
+    renderControlTab(renderer, modal, 2, tabCount, "Filter", Filter, controlTab == ControlTab::Filter);
+  }
 
   switch (controlTab) {
     case ControlTab::View:
@@ -2158,7 +2186,8 @@ bool Library::controlModalInput() {
         return true;
       }
       if (tapY >= modal.tabY && tapY < modal.tabY + modal.tabHeight) {
-        const int tab = std::min(2, std::max(0, (tapX - modal.x) * 3 / modal.width));
+        const int tabCount = audioFiltersHidden() ? 2 : 3;
+        const int tab = std::min(tabCount - 1, std::max(0, (tapX - modal.x) * tabCount / modal.width));
         controlTab = tab == 0 ? ControlTab::View : (tab == 1 ? ControlTab::Sort : ControlTab::Filter);
         if (controlTab == ControlTab::Sort) {
           const int maxScroll = std::max(0, sortCount() - kSortVisibleRows);

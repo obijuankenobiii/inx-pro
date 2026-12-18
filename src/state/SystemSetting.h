@@ -466,11 +466,6 @@ class SystemSetting {
 #endif
   /** Metalio Plus button vibration feedback; enabled by default. */
   uint8_t metalioHapticFeedback = 1;
-  /** Use a conservative SD write clock for cards that stall at high speed. */
-  uint8_t slowSdCard = 0;
-
-
-
   /** Book image quality (READER_IMAGE_QUALITY): 0=Low(1-bit), 1=Medium(fast 2-bit grayscale),
    *  2=High(quality 2-bit grayscale with text preserved), 3=Metalio Ultra (quality waveform). */
   enum READER_IMAGE_QUALITY {

@@ -18,6 +18,7 @@
 #include "EpubBookmarks.h"
 #include "activity/page/components/global/Button.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
 #include "system/ScreenComponents.h"
 #include "system/UiLayout.h"
@@ -86,7 +87,7 @@ int TocSidebar::visibleRows() const {
 }
 
 int TocSidebar::searchVisibleRows() const {
-  const int keyboardBottom = top() + height() - footerHeight();
+  const int keyboardBottom = top() + height();
   const int keyboardTop = std::max(top() + headerHeight(), keyboardBottom - searchKeyboard.height(renderer));
   const int resultTop = top() + headerHeight() + 12 + SearchText::height + 8;
   return std::max(1, (keyboardTop - 8 - resultTop) / 54);
@@ -272,6 +273,15 @@ void TocSidebar::renderNotes(const bool bookmarksTab) {
   const int rows = std::max(1, (height() - headerHeight() - footerHeight()) / rowHeight());
   const int total = bookmarksTab && bookmarks ? static_cast<int>(bookmarks->entries().size())
                                                : annotations ? static_cast<int>(annotations->records().size()) : 0;
+  if (total == 0) {
+    const int contentTop = top() + headerHeight();
+    const int contentBottom = top() + height() - footerHeight();
+    const int centerY = contentTop + (contentBottom - contentTop) / 2;
+    renderer.text.centered(font, centerY,
+                           LanguageManager::translateText(bookmarksTab ? "No bookmarks yet" : "No highlights yet"),
+                           true);
+    return;
+  }
   noteScroll = std::max(0, std::min(noteScroll, std::max(0, total - rows)));
   for (int row = 0; row < rows; ++row) {
     const int index = noteScroll + row;
@@ -310,7 +320,7 @@ void TocSidebar::renderSearch() {
   const int x = 40;
   const int y = top() + headerHeight() + 12;
   const int boxWidth = width() - 40;
-  const int keyboardBottom = top() + height() - footerHeight();
+  const int keyboardBottom = top() + height();
   const int keyboardTop = std::max(top() + headerHeight(), keyboardBottom - searchKeyboard.height(renderer));
   renderer.rectangle.fill(x, y, boxWidth, SearchText::height, false);
   renderer.rectangle.render(x, y, boxWidth, SearchText::height, true);
@@ -323,8 +333,8 @@ void TocSidebar::renderSearch() {
   const int resultBottom = keyboardTop - 8;
   const int visible = std::max(0, (resultBottom - resultTop) / resultRowHeight);
   if (!searchMessage.empty()) {
-    renderer.text.render(font, x, resultTop + (resultRowHeight - renderer.text.getLineHeight(font)) / 2,
-                         searchMessage.c_str(), true);
+    const int messageCenterY = resultTop + std::max(0, resultBottom - resultTop) / 2;
+    renderer.text.centered(font, messageCenterY, LanguageManager::translateText(searchMessage.c_str()), true);
   }
   searchScroll = std::max(0, std::min(searchScroll, std::max(0, static_cast<int>(searchResults.size()) - visible)));
   for (int row = 0; row < visible; ++row) {
@@ -343,37 +353,9 @@ void TocSidebar::renderSearch() {
 }
 
 void TocSidebar::renderSearchIncremental() {
-  if (!frameStored) {
-    render();
-    return;
-  }
-  const int font = systemFontId();
-  const int panelX = 20;
-  const int panelY = top();
-  const int panelWidth = width();
-  const int panelHeight = height();
-  const int x = 40;
-  const int y = panelY + headerHeight() + 12;
-  const int boxWidth = panelWidth - 40;
-  const int keyboardBottom = panelY + panelHeight - footerHeight();
-  const int keyboardTop = std::max(panelY + headerHeight(), keyboardBottom - searchKeyboard.height(renderer));
-
-  if (frameStoredIsSearch && !renderer.copyStoredBwToFramebuffer()) {
-    render();
-    return;
-  }
-  renderer.rectangle.fill(x + 1, y + 1, std::max(1, boxWidth - 2), std::max(1, SearchText::height - 2), false);
-  renderer.rectangle.render(x, y, boxWidth, SearchText::height, true);
-  const std::string shown = searchQuery.empty() ? "Search this book" : searchQuery;
-  renderer.text.render(font, x + 14, y + (SearchText::height - renderer.text.getLineHeight(font)) / 2,
-                       shown.c_str(), !searchQuery.empty());
-
-  renderer.rectangle.fill(panelX + 1, keyboardTop, std::max(1, panelWidth - 2),
-                          std::max(1, keyboardBottom - keyboardTop), false);
-  searchKeyboard.render(renderer, keyboardTop, keyboardBottom);
-  renderer.line.render(panelX, panelY, panelX, panelY + panelHeight, true);
-  renderer.line.render(panelX + panelWidth - 1, panelY, panelX + panelWidth - 1, panelY + panelHeight, true);
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  // Rebuild the complete sidebar from its stored base frame. Partial keyboard
+  // redraws could expose the reader page or another tab after a tab transition.
+  render();
 }
 
 void TocSidebar::render() {
@@ -461,9 +443,11 @@ void TocSidebar::render() {
     renderer.bitmap.icon(Koreader, syncButton.x + syncButton.width - padding - syncIconSize, syncIconY, syncIconSize,
                          syncIconSize);
   }
-  renderer.line.render(panelX, panelY + panelHeight - footerHeight(), panelX + panelWidth,
-                       panelY + panelHeight - footerHeight(), true,
-                       LineRender::Style::Dotted);
+  if (tab != Tab::Search) {
+    renderer.line.render(panelX, panelY + panelHeight - footerHeight(), panelX + panelWidth,
+                         panelY + panelHeight - footerHeight(), true,
+                         LineRender::Style::Dotted);
+  }
 
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   if (tab == Tab::Search && !frameStoredIsSearch && searchQuery.empty() && searchResults.empty()) {
@@ -574,7 +558,7 @@ void TocSidebar::handleInput(MappedInputManager& input) {
   }
 
   if (tab == Tab::Search) {
-    const int keyboardBottom = panelY + panelHeight - footerHeight();
+    const int keyboardBottom = panelY + panelHeight;
     const int keyboardTop = keyboardBottom - searchKeyboard.height(renderer);
     const int searchX = 40;
     const int resultTop = panelY + headerHeight() + 12 + SearchText::height + 8;

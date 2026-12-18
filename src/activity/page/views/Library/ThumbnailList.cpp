@@ -164,9 +164,6 @@ int ThumbnailList::bottomInset() const {
 int ThumbnailList::rowHeight() const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
-  // Keep the larger covers, but use the available portrait height so five rows
-  // remain on the page when they fit. The 30pt spacing is the preferred size;
-  // it is reduced only when needed to avoid unnecessarily spilling the fifth row.
   const int fiveRowHeight = available / 5;
   return std::max(thumbnailHeight + 10, std::min(normalRowHeight, fiveRowHeight));
 #else
@@ -181,8 +178,6 @@ int ThumbnailList::visibleRows() const {
   return std::max(1, available / rowHeight());
 #else
   const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
-  // Keep the cover and text block intact, then let the actual remaining
-  // height decide how many rows fit on the current device.
   constexpr int minimumRowHeight = thumbnailHeight + 20;
   return std::max(1, available / minimumRowHeight);
 #endif
@@ -431,7 +426,7 @@ bool ThumbnailList::render() const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
     const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90) / 100);
 #else
-    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90 * 95) / 10000);
+    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90 * 90) / 10000);
 #endif
     const LibraryIndex::Book& book = items[static_cast<size_t>(index)];
     const bool favorite = isFavorite && isFavorite(book);
