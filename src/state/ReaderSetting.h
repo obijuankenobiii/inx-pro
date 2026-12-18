@@ -149,7 +149,7 @@ class ReaderSetting {
   /** Storage remains 12 entries so settings files written by the previous 3x4 editor stay readable. */
   static constexpr uint8_t TAP_ZONE_STORAGE_COUNT = 12;
   uint8_t tapZoneActions[TAP_ZONE_STORAGE_COUNT] = {
-      SystemSetting::BTN_ACTION_PAGE_PREVIOUS, SystemSetting::BTN_ACTION_PAGE_NEXT,
+      SystemSetting::BTN_ACTION_PAGE_PREVIOUS, SystemSetting::BTN_ACTION_TABLE_OF_CONTENTS,
       SystemSetting::BTN_ACTION_PAGE_NEXT,     SystemSetting::BTN_ACTION_PAGE_PREVIOUS,
       SystemSetting::BTN_ACTION_PAGE_NEXT,     SystemSetting::BTN_ACTION_PAGE_NEXT,
       SystemSetting::BTN_ACTION_PAGE_PREVIOUS, SystemSetting::BTN_ACTION_PAGE_NEXT,

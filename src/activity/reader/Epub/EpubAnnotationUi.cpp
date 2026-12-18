@@ -4,6 +4,7 @@
 #include <HalGPIO.h>
 
 #include <algorithm>
+#include <cctype>
 #include <climits>
 #include <ctime>
 
@@ -363,6 +364,23 @@ void EpubAnnotationUi::updateStoredRangesForPage(const EpubActivity& act) {
   }
   EpubAnnotations::mergeStoredRangesForPage(annotations_.records(), act.currentSpineIndex, act.section->currentPage,
                                             words_, storedRanges_);
+}
+
+void EpubAnnotationUi::setSearchMatch(const std::string& query) {
+  storedRanges_.clear();
+  if (query.empty() || words_.empty()) return;
+  std::string needle = query;
+  std::transform(needle.begin(), needle.end(), needle.begin(),
+                 [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  for (size_t index = 0; index < words_.size(); ++index) {
+    std::string word = words_[index].text;
+    std::transform(word.begin(), word.end(), word.begin(),
+                   [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (word.find(needle) != std::string::npos) {
+      storedRanges_.push_back({index, index});
+      return;
+    }
+  }
 }
 
 void EpubAnnotationUi::clampSelectionToValidWords() {

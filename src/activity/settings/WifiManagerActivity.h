@@ -17,6 +17,7 @@ class WifiManagerActivity final : public ActivityWithSubactivity {
  private:
   std::function<void()> onBack_;
   int scrollOffset_ = 0;
+  bool wifiSelectionCompleted_ = false;
 
   void render();
   void startAddNetwork();

@@ -1671,13 +1671,19 @@ bool emitProgressiveThumbnailRow(void* context, const uint16_t row, const uint8_
 
 Print* gProgressiveThumbnailOut = nullptr;
 Print* gJpegDecThumbnailOut = nullptr;
+uint32_t gJpegDecThumbnailBytesSinceService = 0;
 
 void writeProgressiveThumbnailByte(unsigned char byte) {
   if (gProgressiveThumbnailOut) gProgressiveThumbnailOut->write(static_cast<uint8_t>(byte));
 }
 
 void writeJpegDecThumbnailByte(unsigned char byte) {
-  if (gJpegDecThumbnailOut) gJpegDecThumbnailOut->write(static_cast<uint8_t>(byte));
+  if (!gJpegDecThumbnailOut) return;
+  gJpegDecThumbnailOut->write(static_cast<uint8_t>(byte));
+  if ((++gJpegDecThumbnailBytesSinceService & 0x1FFu) == 0) {
+    esp_task_wdt_reset();
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
 }
 
 }
@@ -1829,6 +1835,7 @@ bool JpegRender::writeJpegDecThumbnailJpeg(const uint8_t* jpegBytes, const size_
 
   const uint32_t encodeStart = millis();
   quality = std::max<uint8_t>(1, std::min<uint8_t>(100, quality));
+  gJpegDecThumbnailBytesSinceService = 0;
   gJpegDecThumbnailOut = &jpegOut;
   const bool encoded = TooJpeg::writeJpeg(writeJpegDecThumbnailByte, output, static_cast<unsigned short>(outputWidth),
                                           static_cast<unsigned short>(outputHeight), false, quality, false);

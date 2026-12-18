@@ -70,6 +70,12 @@ constexpr int kRefreshIconSize = UiLayout::ICON_SIZE;
 constexpr int kCaretSourceWidth = 32;
 constexpr int kCaretSourceHeight = 30;
 constexpr int kCaretIconSize = 30;
+constexpr int kLibraryControlInset = UiLayout::PAGE_INSET;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kLibraryControlListInset = 20;
+#else
+constexpr int kLibraryControlListInset = UiLayout::PAGE_INSET;
+#endif
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 // Metalio's View/Sort/Filter rows must use the exact same height as their tab
 // header, including the header's font-dependent line height.
@@ -173,7 +179,7 @@ struct ControlModalLayout {
 };
 
 ControlModalLayout controlModalLayout(const GfxRenderer& renderer) {
-  constexpr int horizontalScreenMargin = UiLayout::PAGE_INSET;
+  constexpr int horizontalScreenMargin = kLibraryControlInset;
   constexpr int bottomMargin = UiLayout::PAGE_INSET;
   const int screenHeight = renderer.getScreenHeight();
   const int screenWidth = renderer.getScreenWidth();
@@ -220,7 +226,7 @@ void renderFilterScrollbar(const GfxRenderer& renderer, const FilterDrawerLayout
 
 FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterDrawerLayout& drawer,
                                       const bool hasBack, const int font) {
-  constexpr int backLeftMargin = UiLayout::PAGE_INSET;
+  constexpr int backLeftMargin = kLibraryControlInset;
   constexpr int backButtonGap = 8;
   constexpr int backTouchWidth = 48;
   const int caretSize = 28;
@@ -2264,8 +2270,8 @@ void Library::resetViews() {
 
 void Library::sortDropdown() const {
   const ControlModalLayout modal = controlModalLayout(renderer);
-  constexpr int leftPadding = UiLayout::PAGE_INSET;
-  constexpr int rightPadding = UiLayout::PAGE_INSET;
+  constexpr int leftPadding = kLibraryControlListInset;
+  constexpr int rightPadding = kLibraryControlListInset;
   constexpr int radioRadius = kControlRadioRadius;
   const int font = systemFontId();
   const int x = modal.x;
@@ -2292,8 +2298,8 @@ void Library::sortDropdown() const {
     renderer.circle.render(radioX, radioY, kControlRadioInnerRadius, false);
     if (selected) renderer.circle.render(radioX, radioY, kControlRadioSelectedRadius, true);
     if (row + 1 < kSortVisibleRows && index + 1 < sortCount()) {
-      renderer.line.render(x + UiLayout::PAGE_INSET, rowY + rowHeight,
-                           x + width - UiLayout::PAGE_INSET, rowY + rowHeight, true,
+      renderer.line.render(x + kLibraryControlListInset, rowY + rowHeight,
+                           x + width - kLibraryControlListInset, rowY + rowHeight, true,
                            LineRender::Style::Dotted);
     }
   }
@@ -2327,19 +2333,19 @@ void Library::viewDropdown() const {
     const uint8_t* icon = index == 0 ? LibraryViewList
                                      : (index == 1 ? LibraryViewGrid
                                      : (index == 2 || index == 4 ? LibraryViewThumb : LibraryViewList));
-    renderer.bitmap.iconScaled(icon, x + UiLayout::PAGE_INSET, rowY + (rowHeight - iconSize) / 2,
+    renderer.bitmap.iconScaled(icon, x + kLibraryControlListInset, rowY + (rowHeight - iconSize) / 2,
                                40, 40, iconSize, iconSize);
     const int textY = rowY + (rowHeight - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, x + UiLayout::PAGE_INSET + iconSize + 18, textY, labels[index], true,
+    renderer.text.render(font, x + kLibraryControlListInset + iconSize + 18, textY, labels[index], true,
                          EpdFontFamily::REGULAR);
-    const int radioX = x + width - UiLayout::PAGE_INSET - kControlRadioRadius;
+    const int radioX = x + width - kLibraryControlListInset - kControlRadioRadius;
     const int radioY = rowY + rowHeight / 2;
     renderer.circle.render(radioX, radioY, kControlRadioRadius, true);
     renderer.circle.render(radioX, radioY, kControlRadioInnerRadius, false);
     if (selected) renderer.circle.render(radioX, radioY, kControlRadioSelectedRadius, true);
     if (index < 4) {
-      renderer.line.render(x + UiLayout::PAGE_INSET, rowY + rowHeight,
-                           x + width - UiLayout::PAGE_INSET, rowY + rowHeight, true,
+      renderer.line.render(x + kLibraryControlListInset, rowY + rowHeight,
+                           x + width - kLibraryControlListInset, rowY + rowHeight, true,
                            LineRender::Style::Dotted);
     }
   }
@@ -2569,7 +2575,7 @@ void Library::filterPopup() const {
   const FilterDrawerLayout drawer = filterDrawerLayout(renderer, rowCount);
   const int maxScroll = std::max(0, rowCount - drawer.visibleRows);
   const int scroll = std::clamp(filterScrollOffset_, 0, maxScroll);
-  constexpr int horizontalPadding = UiLayout::PAGE_INSET;
+  constexpr int horizontalPadding = kLibraryControlListInset;
   const int font = systemFontId();
 
   const int lineHeight = renderer.text.getLineHeight(font);

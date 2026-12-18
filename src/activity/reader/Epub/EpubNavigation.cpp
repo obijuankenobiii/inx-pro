@@ -5,6 +5,9 @@
 #include <Epub/Section.h>
 #include <esp_task_wdt.h>
 
+#include <algorithm>
+#include <cctype>
+
 #include "EpubActivity.h"
 #include "KOReaderSyncActivity.h"
 #include "ProgressMapper.h"
@@ -46,14 +49,78 @@ void EpubNavigation::openTableOfContents() {
 
   if (!tocSidebar_) {
     tocSidebar_ = std::make_unique<TocSidebar>(
-        activity_.renderer, [this](const int spineIndex) { onTocChapterSelected(spineIndex); },
-        [this]() { onDrawerDismissed(); }, [this]() { onKoreaderSyncRequested(); });
+        activity_.renderer, [this](const int spineIndex, const int pageNumber) {
+          onTocChapterSelected(spineIndex);
+          activity_.nextPageNumber = pageNumber;
+        },
+        [this]() { onDrawerDismissed(); }, [this]() { onKoreaderSyncRequested(); },
+        [this](const std::string& query, std::vector<TocSidebar::SearchResult>& results) {
+          if (!activity_.epub) return;
+          std::string needle = query;
+          std::transform(needle.begin(), needle.end(), needle.begin(),
+                         [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+          for (int spine = 0; spine < activity_.epub->getSpineItemsCount(); ++spine) {
+            if (spine == activity_.currentSpineIndex && activity_.section) {
+              const int savedPage = activity_.section->currentPage;
+              const int pages = activity_.section->reportedPageCount();
+              for (int page = 0; page < pages; ++page) {
+                activity_.section->currentPage = page;
+                Page* activePage = activity_.section->loadPageFromSectionFile();
+                if (!activePage) continue;
+                std::string text = activePage->extractPlainText(8192);
+                std::transform(text.begin(), text.end(), text.begin(),
+                               [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (text.find(needle) == std::string::npos) continue;
+                TocSidebar::SearchResult result;
+                result.spineIndex = spine;
+                result.pageNumber = page;
+                result.label = "Page " + std::to_string(page + 1);
+                results.push_back(std::move(result));
+              }
+              activity_.section->currentPage = savedPage;
+              continue;
+            }
+            Section cachedSection(activity_.epub->getCachePath(), spine, activity_.renderer);
+            if (!cachedSection.loadSectionFileForPreview()) continue;
+            const int pages = cachedSection.reportedPageCount();
+            for (int page = 0; page < pages; ++page) {
+              std::unique_ptr<Page> cached = Section::loadCachedPage(activity_.epub->getCachePath(), spine, page);
+              if (!cached) continue;
+              std::string text = cached->extractPlainText(8192);
+              std::string folded = text;
+              std::transform(folded.begin(), folded.end(), folded.begin(),
+                             [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+              if (folded.find(needle) == std::string::npos) continue;
+              TocSidebar::SearchResult result;
+              result.spineIndex = spine;
+              result.pageNumber = page;
+          result.label = "Page " + std::to_string(page + 1);
+              results.push_back(std::move(result));
+            }
+          }
+        },
+        [this]() { activity_.readerLoadingPopup(); },
+        [this](const std::string& query, const std::vector<TocSidebar::SearchResult>& results) {
+          std::vector<std::pair<int, int>> pages;
+          pages.reserve(results.size());
+          for (const auto& result : results) pages.emplace_back(result.spineIndex, result.pageNumber);
+          if (pages.empty()) {
+            // The loading overlay is drawn after the TOC has been dismissed. Clear it
+            // before reopening the Search tab so it becomes the search message, not
+            // a second popup layered over the sidebar.
+            activity_.renderScreen(true);
+            if (tocSidebar_) tocSidebar_->showSearchMessage(query, "No matches. Try another word.");
+            return;
+          }
+          activity_.beginSearchNavigation(query, pages);
+        });
   }
 
   activity_.invalidatePreparedPage();
   activity_.pauseReadingStats();
   activity_.saveBookStats();
-  tocSidebar_->show(activity_.epub.get(), activity_.currentSpineIndex);
+  tocSidebar_->show(activity_.epub.get(), activity_.currentSpineIndex, &activity_.bookmarks_,
+                    &activity_.annUi_.annotations());
 }
 
 void EpubNavigation::onKoreaderSyncRequested() {

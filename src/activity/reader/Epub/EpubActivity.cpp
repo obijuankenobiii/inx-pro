@@ -96,7 +96,6 @@ constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
 constexpr int kWordSelectionActionBarPadding = 20;
 constexpr bool kWordSelectionActionBarVertical = true;
-constexpr float kTocSwipeStartNx = 0.12f;
 constexpr float kSettingsSwipeStartMaxNy = 0.15f;
 
 bool readerImageUsesHighQuality(const uint8_t quality) {
@@ -307,6 +306,26 @@ void EpubActivity::readerLoadingPopup() {
   readerPopupExpiresAt_ = 0;
   renderer.syncWriteBufferFromActive();
   ScreenComponents::drawLoadingPopup(renderer);
+}
+
+void EpubActivity::beginSearchNavigation(const std::string& query,
+                                         const std::vector<std::pair<int, int>>& results) {
+  if (!epub || results.empty()) return;
+  searchQuery_ = query;
+  searchResults_ = results;
+  searchResultIndex_ = 0;
+  searchOriginSpineIndex_ = currentSpineIndex;
+  searchOriginPageNumber_ = section ? section->currentPage : nextPageNumber;
+  searchNavigationActive_ = true;
+  currentSpineIndex = results.front().first;
+  nextPageNumber = results.front().second;
+  stopInitialSectionBuild();
+  section.reset();
+  annUi_.clearWordIndexCache();
+  annUi_.storedRanges().clear();
+  updateRequired = false;
+  renderScreen(true);
+  startPageTimer();
 }
 
 void EpubActivity::handleChapterLoadFailure() {
@@ -2191,6 +2210,10 @@ bool EpubActivity::handleWordSelection() {
  * @brief Called when exiting the activity
  */
 void EpubActivity::onExit() {
+  searchNavigationActive_ = false;
+  searchQuery_.clear();
+  searchResults_.clear();
+  ScreenComponents::resetReaderSearchButtons();
   internalLinkBackActive_ = false;
   internalLinkBackSpineIndex_ = -1;
   internalLinkBackPageNumber_ = -1;
@@ -2290,6 +2313,8 @@ void EpubActivity::loop() {
     restoreInternalLink();
     return;
   }
+
+  if (handleSearchNavigationTap()) return;
 
   if (handleInternalLinkBackTap()) {
     return;
@@ -2500,15 +2525,6 @@ void EpubActivity::loop() {
   }
 
   if (readerTouchEnabled) {
-    float backGestureStartX = 0.0f;
-    float backGestureStartY = 0.0f;
-    if (mappedInput.wasTouchSwipeRightInScreen(renderer, backGestureStartX, backGestureStartY) &&
-        backGestureStartX <= kTocSwipeStartNx && !settingsDrawerVisible) {
-      pauseReadingStats();
-      openTableOfContents();
-      return;
-    }
-
     if (annUi_.handlePreEntryTouchGesture(*this)) {
       return;
     }
@@ -3268,6 +3284,74 @@ bool EpubActivity::handleInternalLinkBackTap() {
   return false;
 }
 
+bool EpubActivity::handleSearchNavigationTap() {
+  if (!searchNavigationActive_ || !mappedInput.hasTouch()) return false;
+  float nx = 0.0f;
+  float ny = 0.0f;
+  if (!mappedInput.wasTouchTapInScreen(renderer, nx, ny)) return false;
+  const int x = static_cast<int>(nx * renderer.getScreenWidth());
+  const int y = static_cast<int>(ny * renderer.getScreenHeight());
+  if (ScreenComponents::readerSearchAcceptButtonHit(renderer, x, y)) {
+    searchNavigationActive_ = false;
+    searchQuery_.clear();
+    searchResults_.clear();
+    searchResultIndex_ = 0;
+    searchOriginSpineIndex_ = -1;
+    searchOriginPageNumber_ = -1;
+    annUi_.storedRanges().clear();
+    annUi_.clearWordIndexCache();
+    ScreenComponents::resetReaderSearchButtons();
+    updateRequired = true;
+    startPageTimer();
+    return true;
+  }
+  if (ScreenComponents::readerSearchOriginalPageButtonHit(renderer, x, y)) {
+    restoreSearchOrigin();
+    return true;
+  }
+  if (ScreenComponents::readerSearchBackButtonHit(renderer, x, y)) {
+    restoreSearchOrigin();
+    return true;
+  }
+  if (ScreenComponents::readerSearchNextButtonHit(renderer, x, y)) {
+    nextSearchResult();
+    return true;
+  }
+  mappedInput.restoreTouchTapInScreen(renderer, nx, ny);
+  return false;
+}
+
+void EpubActivity::nextSearchResult() {
+  if (!searchNavigationActive_ || searchResultIndex_ + 1 >= searchResults_.size()) return;
+  ++searchResultIndex_;
+  currentSpineIndex = searchResults_[searchResultIndex_].first;
+  nextPageNumber = searchResults_[searchResultIndex_].second;
+  stopInitialSectionBuild();
+  section.reset();
+  annUi_.clearWordIndexCache();
+  updateRequired = true;
+  startPageTimer();
+}
+
+void EpubActivity::restoreSearchOrigin() {
+  if (!searchNavigationActive_) return;
+  currentSpineIndex = searchOriginSpineIndex_;
+  nextPageNumber = searchOriginPageNumber_;
+  searchNavigationActive_ = false;
+  searchQuery_.clear();
+  searchResults_.clear();
+  searchResultIndex_ = 0;
+  searchOriginSpineIndex_ = -1;
+  searchOriginPageNumber_ = -1;
+  stopInitialSectionBuild();
+  section.reset();
+  annUi_.clearWordIndexCache();
+  annUi_.storedRanges().clear();
+  ScreenComponents::resetReaderSearchButtons();
+  updateRequired = true;
+  startPageTimer();
+}
+
 /**
  * @brief Handles page turning logic
  * @param forward True for forward page turn, false for backward
@@ -3607,8 +3691,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 
   annUi_.ensureDiskListLoaded(*this);
 
-  bool needAnnotationGeometry = annUi_.isActive();
-  if (!annUi_.isActive() && !annUi_.annotations().records().empty()) {
+  bool needAnnotationGeometry = annUi_.isActive() || searchNavigationActive_;
+  if (!searchNavigationActive_ && !annUi_.isActive() && !annUi_.annotations().records().empty()) {
     needAnnotationGeometry = std::any_of(annUi_.annotations().records().begin(), annUi_.annotations().records().end(),
                                          [this](const EpubAnnotationRecord& rec) {
                                            return section && EpubAnnotations::recordTouchesPage(rec, currentSpineIndex,
@@ -3617,7 +3701,9 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   }
 
   bool omitStoredWordStrings = false;
-  if (needAnnotationGeometry && !annUi_.isActive()) {
+  if (searchNavigationActive_) {
+    omitStoredWordStrings = false;
+  } else if (needAnnotationGeometry && !annUi_.isActive()) {
     omitStoredWordStrings = true;
     for (const EpubAnnotationRecord& rec : annUi_.annotations().records()) {
       if (!section || !EpubAnnotations::recordTouchesPage(rec, currentSpineIndex, section->currentPage)) {
@@ -3665,6 +3751,10 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
     } else {
       annUi_.storedRanges().clear();
     }
+  }
+
+  if (searchNavigationActive_) {
+    annUi_.setSearchMatch(searchQuery_);
   }
 
   const bool textAa =
@@ -3907,8 +3997,16 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
     if (!annUi_.storedRanges().empty()) {
       renderer.syncWriteBufferFromActive();
       annUi_.drawStoredOverlay(*this);
-      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     }
+  }
+
+  if (searchNavigationActive_) {
+    ScreenComponents::drawReaderSearchButtons(renderer);
+  } else {
+    ScreenComponents::resetReaderSearchButtons();
+  }
+  if (searchNavigationActive_ || !annUi_.storedRanges().empty()) {
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   }
 
 }

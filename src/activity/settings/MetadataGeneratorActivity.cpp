@@ -26,6 +26,11 @@ constexpr int kRowHeight = SettingsListLayout::kRowHeight;
 constexpr int kButtonSideMargin = UiLayout::PAGE_INSET;
 constexpr int kButtonBottomMargin = 20;
 constexpr int kCardPadding = UiLayout::PAGE_INSET;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kBookCardPadding = 20;
+#else
+constexpr int kBookCardPadding = kCardPadding;
+#endif
 constexpr const char* kOptionLabels[kOptionCount] = {
     "Thumbnails", "Authors", "Series", "Tags", "Publisher", "Language", "Rating", "Publication date",
     "Identifiers", "Title sort", "Author sort", "Description, dates, UUID + custom fields"};
@@ -201,9 +206,9 @@ void MetadataGeneratorActivity::render() {
   const int lineHeight = renderer.text.getLineHeight(font);
   constexpr int rowGap = 12;
   constexpr int barHeight = 8;
-  const int cardHeight = lineHeight + 2 * kCardPadding;
-  const int cardX = kCardPadding;
-  const int cardWidth = screenWidth - 2 * kCardPadding;
+  const int cardHeight = lineHeight + 2 * kBookCardPadding;
+  const int cardX = kBookCardPadding;
+  const int cardWidth = screenWidth - 2 * kBookCardPadding;
   const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
 
   auto renderBookCards = [&](const int listTop, const int listBottom) {
@@ -218,15 +223,15 @@ void MetadataGeneratorActivity::render() {
       renderer.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false, rounded);
       renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, rounded);
       constexpr int statusWidth = 30;
-      const int maxBookWidth = std::max(1, cardWidth - 2 * kCardPadding - (book.failed ? statusWidth : 0));
+      const int maxBookWidth = std::max(1, cardWidth - 2 * kBookCardPadding - (book.failed ? statusWidth : 0));
       const std::string bookText = renderer.text.truncateUntranslated(font, book.path.c_str(), maxBookWidth,
                                                                        EpdFontFamily::REGULAR);
       const int bookTextY = cardY + (cardHeight - lineHeight) / 2;
-      renderer.text.renderUntranslated(font, cardX + kCardPadding, bookTextY, bookText.c_str(), true,
+      renderer.text.renderUntranslated(font, cardX + kBookCardPadding, bookTextY, bookText.c_str(), true,
                                        EpdFontFamily::REGULAR);
       if (book.failed) {
         renderer.text.renderUntranslated(font,
-                                         cardX + cardWidth - kCardPadding - renderer.text.getUntranslatedWidth(font, "X"),
+                                         cardX + cardWidth - kBookCardPadding - renderer.text.getUntranslatedWidth(font, "X"),
                                          bookTextY, "X", true, EpdFontFamily::BOLD);
       }
       ++cardRow;

@@ -58,13 +58,18 @@ constexpr uint8_t READER_SETTINGS_VERSION_14 = 14;
 constexpr uint8_t READER_SETTINGS_VERSION_14_COUNT = 83;
 constexpr uint8_t READER_SETTINGS_VERSION_13 = 13;
 constexpr uint8_t READER_SETTINGS_VERSION_13_COUNT = 80;
+constexpr uint8_t READER_SETTINGS_VERSION_15 = 15;
+constexpr uint8_t READER_SETTINGS_VERSION_15_COUNT = 83;
+#else
+constexpr uint8_t READER_SETTINGS_VERSION_12 = 12;
+constexpr uint8_t READER_SETTINGS_VERSION_12_COUNT = 78;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_14;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_14_COUNT;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_15;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_15_COUNT;
 #else
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_11;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_11_COUNT;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_12;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_12_COUNT;
 #endif
 constexpr uint8_t READER_SETTINGS_LEGACY_COUNT = 35;
 constexpr char READER_SETTINGS_FILE[] = "/.system/reader_settings.bin";
@@ -363,6 +368,9 @@ bool ReaderSetting::loadFromFile() {
   else if (version == READER_SETTINGS_VERSION_12) expectedSettingsCount = READER_SETTINGS_VERSION_12_COUNT;
   else if (version == READER_SETTINGS_VERSION_13) expectedSettingsCount = READER_SETTINGS_VERSION_13_COUNT;
   else if (version == READER_SETTINGS_VERSION_14) expectedSettingsCount = READER_SETTINGS_VERSION_14_COUNT;
+  else if (version == READER_SETTINGS_VERSION_15) expectedSettingsCount = READER_SETTINGS_VERSION_15_COUNT;
+#else
+  else if (version == READER_SETTINGS_VERSION_12) expectedSettingsCount = READER_SETTINGS_VERSION_12_COUNT;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // Metalio v11/v12 had the two bezel-button fields; v13 appends fontWeight.
@@ -779,6 +787,11 @@ bool ReaderSetting::loadFromFile() {
   marginLeft = std::min<uint8_t>(marginLeft, 80);
   marginRight = std::min<uint8_t>(marginRight, 80);
   marginBottom = std::min<uint8_t>(marginBottom, 80);
+
+  if (version < READER_SETTINGS_FILE_VERSION) {
+    tapZoneActions[1] = SystemSetting::BTN_ACTION_TABLE_OF_CONTENTS;
+    saveToFile();
+  }
 
   INX_SERIAL.printf("[%lu] [CPR] Reader settings loaded (version %u, %u items)\n", millis(), version, settingsRead);
 

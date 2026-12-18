@@ -15,7 +15,7 @@
 namespace SearchKeyboardLayout::Qwerty {
 namespace {
 
-constexpr int margin = 6;
+constexpr int margin = 20;
 constexpr int gap = 6;
 constexpr int rows = 4;
 constexpr int columns = 10;

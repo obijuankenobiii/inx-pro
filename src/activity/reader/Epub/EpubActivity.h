@@ -150,6 +150,12 @@ class EpubActivity final : public ActivityWithSubactivity {
   uint8_t internalLinkBackPagesRemaining_ = 0;
   int internalLinkBackLastSpineIndex_ = -1;
   int internalLinkBackLastPageNumber_ = -1;
+  bool searchNavigationActive_ = false;
+  std::string searchQuery_;
+  std::vector<std::pair<int, int>> searchResults_;
+  size_t searchResultIndex_ = 0;
+  int searchOriginSpineIndex_ = -1;
+  int searchOriginPageNumber_ = -1;
   int cachedSpineIndex = 0;
   int cachedChapterTotalPageCount = 0;
   bool updateRequired = false;
@@ -320,6 +326,9 @@ class EpubActivity final : public ActivityWithSubactivity {
   void jumpToPercent(int percent);
   bool openInternalLink(const std::string& target);
   bool handleInternalLinkBackTap();
+  bool handleSearchNavigationTap();
+  void nextSearchResult();
+  void restoreSearchOrigin();
   void noteInternalLinkPagePresented();
   bool restoreInternalLink();
 
@@ -332,6 +341,7 @@ class EpubActivity final : public ActivityWithSubactivity {
 
   /** Close drawers (if open), then show the reusable three-dot loading popup. */
   void readerLoadingPopup();
+  void beginSearchNavigation(const std::string& query, const std::vector<std::pair<int, int>>& results);
 
   /** After a failed chapter load: popup, revert once to last good chapter, then clear cache and exit if still broken.
    */

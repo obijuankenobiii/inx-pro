@@ -75,11 +75,9 @@ void WifiManagerActivity::onExit() {
 }
 
 void WifiManagerActivity::startAddNetwork() {
+  wifiSelectionCompleted_ = false;
   enterNewActivity(new WifiSelectionActivity(renderer, mappedInput, [this](const bool) {
-    exitActivity();
-    WIFI_STORE.loadFromFile();
-    scrollOffset_ = 0;
-    render();
+    wifiSelectionCompleted_ = true;
   }, "Wifi", "", false));
 }
 
@@ -104,6 +102,13 @@ void WifiManagerActivity::removeNetwork(const int index) {
 void WifiManagerActivity::loop() {
   if (subActivity) {
     subActivity->loop();
+    if (wifiSelectionCompleted_) {
+      wifiSelectionCompleted_ = false;
+      exitActivity();
+      WIFI_STORE.loadFromFile();
+      scrollOffset_ = 0;
+      render();
+    }
     return;
   }
 

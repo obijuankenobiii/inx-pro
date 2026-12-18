@@ -1155,6 +1155,9 @@ void WifiSelectionActivity::renderScanning(const int screenWidth, const int scre
  */
 void WifiSelectionActivity::renderNetworkList(int screenWidth, int screenHeight, int startY) const {
   const int dividerY = SubPage::header(renderer, "WiFi Networks");
+  const int contentLeft = UiLayout::PAGE_INSET;
+  const int contentRight = screenWidth - UiLayout::PAGE_INSET;
+  const int contentWidth = std::max(1, contentRight - contentLeft);
 
   const int listStartY = dividerY;
   const int visibleAreaHeight = screenHeight - listStartY - 80;
@@ -1178,13 +1181,14 @@ void WifiSelectionActivity::renderNetworkList(int screenWidth, int screenHeight,
       const bool isSelected = selectedNetworkVisible && (static_cast<int>(i) == selectedNetworkIndex);
 
       if (isSelected) {
-        renderer.rectangle.fill(0, itemY, screenWidth, LIST_ITEM_HEIGHT, static_cast<int>(GfxRenderer::FillTone::Ink));
+        renderer.rectangle.fill(contentLeft, itemY, contentWidth, LIST_ITEM_HEIGHT,
+                               static_cast<int>(GfxRenderer::FillTone::Ink));
       }
 
-      const int textX = 20;
+      const int textX = contentLeft;
       const int titleY = itemY + (LIST_ITEM_HEIGHT - renderer.text.getLineHeight(systemFontId())) / 2;
 
-      const int signalIconX = screenWidth - 60;
+      const int signalIconX = contentRight - 35;
       const int lockIconSize = 24;
       const int lockIconGap = 12;
       const int lockIconX = signalIconX - lockIconGap - lockIconSize;
@@ -1208,7 +1212,8 @@ void WifiSelectionActivity::renderNetworkList(int screenWidth, int screenHeight,
       }
 
       if (i < networks.size() - 1) {
-        renderer.line.render(LIST_DIVIDER_INSET, itemY + LIST_ITEM_HEIGHT - 1, screenWidth - LIST_DIVIDER_INSET,
+        renderer.line.render(contentLeft + LIST_DIVIDER_INSET, itemY + LIST_ITEM_HEIGHT - 1,
+                             contentRight - LIST_DIVIDER_INSET,
                              itemY + LIST_ITEM_HEIGHT - 1, true, LineRender::Style::Dotted);
       }
     }
