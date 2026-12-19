@@ -19,9 +19,10 @@ class Sidebar final {
   static int width(const GfxRenderer& renderer);
   static int listTop();
   static int visibleRows(const GfxRenderer& renderer);
-  static void renderFrame(const GfxRenderer& renderer, const char* title);
+  static void renderFrame(const GfxRenderer& renderer, const char* title, bool rightAligned = false);
   static void renderTextList(const GfxRenderer& renderer, const char* const* labels, size_t count,
-                             int scrollOffset = 0);
-  static bool closeHitTest(const GfxRenderer& renderer, int tapX, int tapY);
-  static int hitTest(const GfxRenderer& renderer, int tapX, int tapY, size_t count, int scrollOffset = 0);
+                             int scrollOffset = 0, bool rightAligned = false);
+  static bool closeHitTest(const GfxRenderer& renderer, int tapX, int tapY, bool rightAligned = false);
+  static int hitTest(const GfxRenderer& renderer, int tapX, int tapY, size_t count, int scrollOffset = 0,
+                     bool rightAligned = false);
 };

@@ -144,7 +144,7 @@ void ThumbnailList::setPage(const int value) { page = std::max(0, std::min(value
 
 int ThumbnailList::top() const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return navigation::Menu::height - 20 + metalioTopInset;
+  return navigation::Menu::height - 10;
 #elif defined(FREEINK_DEVICE_EEGO_A4)
   return navigation::Menu::height - 15;
 #else
@@ -423,11 +423,7 @@ bool ThumbnailList::render() const {
   for (int index = start; index < end; ++index) {
     const int row = index - start;
     const int rowY = top() + row * currentRowHeight;
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90) / 100);
-#else
-    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90 * 90) / 10000);
-#endif
+    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 93 * 93) / 10000);
     const LibraryIndex::Book& book = items[static_cast<size_t>(index)];
     const bool favorite = isFavorite && isFavorite(book);
     needsDecode = renderThumbnail(book, sideMargin, rowY + (currentRowHeight - currentThumbnailHeight) / 2,
@@ -458,6 +454,18 @@ bool ThumbnailList::render() const {
                            rowY + currentRowHeight - 1, true,
                            LineRender::Style::Dotted);
     }
+  }
+
+  const int totalPages = pageCount();
+  if (totalPages > 1) {
+    const int trackTop = top() + 4;
+    const int trackHeight = std::max(1, rows * currentRowHeight - 8);
+    const int thumbHeight = std::max(18, trackHeight / totalPages);
+    const int thumbRange = std::max(0, trackHeight - thumbHeight);
+    const int thumbY = trackTop + thumbRange * page / (totalPages - 1);
+    renderer.rectangle.fill(width - 7, trackTop, 3, trackHeight,
+                            static_cast<int>(GfxRenderer::FillTone::Gray), false);
+    renderer.rectangle.fill(width - 7, thumbY, 3, thumbHeight, true);
   }
   return needsDecode;
 }

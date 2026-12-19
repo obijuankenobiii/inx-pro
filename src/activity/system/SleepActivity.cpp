@@ -58,11 +58,7 @@ bool sleepImageQualityEnabled() {
 }
 
 HalDisplay::RefreshMode sleepScreenRefreshMode() {
-#if FREEINK_DEVICE_MURPHY_M4
-  return HalDisplay::FAST_REFRESH;
-#else
   return HalDisplay::HALF_REFRESH;
-#endif
 }
 
 ImageRenderMode sleepImageRenderMode() {
@@ -115,7 +111,7 @@ void submitSleepBitmapBase(GfxRenderer& renderer, const bool hasTwoBit) {
 #else
   (void)hasTwoBit;
 #endif
-  renderer.displayBuffer();
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
 
 void runSleepImageTwoBitPasses(GfxRenderer& renderer, const std::string& imagePath,
@@ -503,7 +499,7 @@ void SleepActivity::renderCustomSleepScreen() const {
       if (ImageRender::create(renderer, imagePath)
               .render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
         if (!sleepImageQualityEnabled()) {
-          renderer.displayBuffer();
+          renderer.displayBuffer(HalDisplay::HALF_REFRESH);
         }
         runSleepImageTwoBitPasses(renderer, imagePath, options);
         return;

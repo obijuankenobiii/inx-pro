@@ -30,9 +30,6 @@
 #include "images/Hamburger.h"
 #include "images/LibraryFilterLeft.h"
 #include "images/LibraryFilterRight.h"
-#define Library LibraryEmptyIcon
-#include "images/Library.h"
-#undef Library
 #include "images/LibraryViewGrid.h"
 #include "images/LibraryViewList.h"
 #include "images/LibraryViewThumb.h"
@@ -87,6 +84,14 @@ constexpr int kLibraryPopupRowHeight = 100;
 // Keep the library control lists in lockstep with settings lists elsewhere.
 constexpr int kLibraryPopupRowHeight = 0;
 #endif
+
+constexpr bool audioLibrarySupported() {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return true;
+#else
+  return false;
+#endif
+}
 constexpr int kSortVisibleRows = 6;
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr int kControlRadioRadius = 15;
@@ -99,20 +104,24 @@ constexpr int kControlRadioSelectedRadius = 4;
 #endif
 bool gLibraryInitialLoadPending = true;
 
+bool libraryHamburgerHit(const GfxRenderer& renderer, const int x, const int y) {
+  constexpr int touchPadding = 10;
+  const int iconX = renderer.getScreenWidth() - UiLayout::PAGE_INSET - navigation::Menu::iconSize;
+  return x >= iconX - touchPadding && x < iconX + navigation::Menu::iconSize + touchPadding &&
+         y >= navigation::Menu::headerContentTop - touchPadding &&
+         y < navigation::Menu::headerContentTop + navigation::Menu::iconSize + touchPadding;
+}
+
 ButtonBounds buildLibraryButtonBounds(const GfxRenderer& renderer) {
   const int font = systemFontId();
   const int width = std::min(renderer.getScreenWidth() - UiLayout::PAGE_INSET * 2,
                              Button::width(renderer, "Build Library", font));
-  constexpr int illustrationSize = 96;
-  constexpr int titleGap = 18;
-  constexpr int subtitleGap = 10;
   constexpr int buttonGap = 28;
   const int lineHeight = renderer.text.getLineHeight(font);
-  const int groupHeight = illustrationSize + titleGap + lineHeight + subtitleGap + lineHeight * 2 + buttonGap +
-                          Button::height;
+  const int groupHeight = lineHeight * 2 + buttonGap + Button::height;
   const int groupTop = navigation::Menu::height +
                        std::max(12, (renderer.getScreenHeight() - navigation::Menu::height - groupHeight) / 2);
-  const int buttonY = groupTop + illustrationSize + titleGap + lineHeight + subtitleGap + lineHeight * 2 + buttonGap;
+  const int buttonY = groupTop + lineHeight * 2 + buttonGap;
   return {(renderer.getScreenWidth() - width) / 2, buttonY, width, Button::height};
 }
 
@@ -425,73 +434,42 @@ std::string audioFileTitle(const std::string& path) {
   return path.substr(start, end - start);
 }
 
-std::string audioChildPath(const std::string& directory, const char* name) {
-  return directory == "/" ? "/" + std::string(name) : directory + "/" + name;
-}
+bool loadAudioFromIndex(const std::string& directory, LibraryIndex::BookVector& results) {
+  const unsigned long startedAt = micros();
+  LibraryIndex::BookVector indexed;
+  if (!LibraryIndex::search("", indexed, LibraryIndex::all)) return false;
 
-bool audioDirectoryContainsFile(const std::string& directory) {
-  FsFile folder = SdMan.open(directory.c_str());
-  if (!folder || !folder.isDirectory()) {
-    if (folder) folder.close();
-    return false;
-  }
-  char name[128] = {};
-  while (true) {
-    FsFile entry = folder.openNextFile();
-    if (!entry) break;
-    entry.getName(name, sizeof(name));
-    if (std::strncmp(name, "._", 2) == 0) {
-      entry.close();
-      continue;
-    }
-    const std::string child = audioChildPath(directory, name);
-    const bool found = entry.isDirectory() ? audioDirectoryContainsFile(child) : isAudioPath(child);
-    entry.close();
-    if (found) {
-      folder.close();
-      return true;
-    }
-  }
-  folder.close();
-  return false;
-}
+  std::map<std::string, bool> audioFolders;
+  for (const LibraryIndex::Book& item : indexed) {
+    if (item.type != LibraryIndex::Book::Type::BOOK) continue;
+    const std::string itemPath = LibraryIndex::toStdString(item.path);
+    if (!isAudioPath(itemPath)) continue;
 
-void loadAudioDirectory(const std::string& directory, LibraryIndex::BookVector& results) {
-  FsFile folder = SdMan.open(directory.c_str());
-  if (!folder || !folder.isDirectory()) {
-    if (folder) folder.close();
-    return;
-  }
-  char name[128] = {};
-  while (true) {
-    FsFile entry = folder.openNextFile();
-    if (!entry) break;
-    entry.getName(name, sizeof(name));
-    if (std::strncmp(name, "._", 2) == 0) {
-      entry.close();
-      continue;
+    if (parent(itemPath) == directory) {
+      LibraryIndex::Book audio = item;
+      audio.title = audioFileTitle(itemPath).c_str();
+      audio.folder = directory.c_str();
+      results.push_back(std::move(audio));
     }
-    const std::string child = audioChildPath(directory, name);
-    if (entry.isDirectory()) {
-      if (audioDirectoryContainsFile(child)) {
-        LibraryIndex::Book book;
-        book.type = LibraryIndex::Book::Type::FOLDER;
-        book.path = child;
-        book.title = audioFileTitle(child);
-        book.folder = directory;
-        results.push_back(std::move(book));
-      }
-    } else if (isAudioPath(child)) {
-      LibraryIndex::Book book;
-      book.type = LibraryIndex::Book::Type::BOOK;
-      book.path = child;
-      book.title = audioFileTitle(child);
-      book.folder = directory;
-      results.push_back(std::move(book));
+
+    std::string folder = parent(itemPath);
+    while (folder != directory && folder != "/") {
+      audioFolders[folder] = true;
+      folder = parent(folder);
     }
-    entry.close();
   }
-  folder.close();
+
+  for (const LibraryIndex::Book& item : indexed) {
+    if (item.type != LibraryIndex::Book::Type::FOLDER) continue;
+    const std::string folderPath = LibraryIndex::toStdString(item.path);
+    if (parent(folderPath) != directory || audioFolders.find(folderPath) == audioFolders.end()) continue;
+    results.push_back(item);
+  }
+
+  INX_SERIAL.printf("[%lu] [LIBRARY-INDEX] audio path=%s items=%d indexed=%d elapsed=%luus\n", millis(),
+                    directory.c_str(), static_cast<int>(results.size()), static_cast<int>(indexed.size()),
+                    micros() - startedAt);
+  return true;
 }
 
 float ratingValue(const std::string& value) {
@@ -654,11 +632,13 @@ void Library::onEnter() {
     }
   } else if (path != "/") {
     if (SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_FOLDERS &&
-        SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_AUDIO) {
+        (!audioLibrarySupported() || SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_AUDIO)) {
       SETTINGS.libraryViewMode = SystemSetting::LIBRARY_VIEW_FOLDERS;
       SETTINGS.saveToFile();
     }
-    if (SETTINGS.libraryViewMode == SystemSetting::LIBRARY_VIEW_AUDIO) stateFilter = StateFilter::Audio;
+    if (audioLibrarySupported() && SETTINGS.libraryViewMode == SystemSetting::LIBRARY_VIEW_AUDIO) {
+      stateFilter = StateFilter::Audio;
+    }
   } else {
     switch (SETTINGS.libraryViewMode) {
       case SystemSetting::LIBRARY_VIEW_BOOKS:
@@ -686,7 +666,12 @@ void Library::onEnter() {
         metadataKind_ = MetadataIndex::Kind::Series;
         break;
       case SystemSetting::LIBRARY_VIEW_AUDIO:
-        stateFilter = StateFilter::Audio;
+        if (audioLibrarySupported()) {
+          stateFilter = StateFilter::Audio;
+        } else {
+          SETTINGS.libraryViewMode = SystemSetting::LIBRARY_VIEW_FOLDERS;
+          SETTINGS.saveToFile();
+        }
         break;
       default:
         if (SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_FOLDERS) {
@@ -827,8 +812,7 @@ void Library::load() {
     }
     books.clear();
   } else if (stateFilter == StateFilter::Audio) {
-    SdIoMutex::Lock lock;
-    loadAudioDirectory(path, items);
+    if (!loadAudioFromIndex(path, items)) return;
     books.clear();
   } else if (stateFilter != StateFilter::None) {
     if (!LibraryIndex::search("", items, LibraryIndex::all)) return;
@@ -921,7 +905,7 @@ void Library::load() {
   if (typeFilters_.any()) {
     items.erase(std::remove_if(items.begin(), items.end(), [this](const LibraryIndex::Book& item) {
                   if (item.type != LibraryIndex::Book::Type::BOOK) return false;
-                  for (int index = 0; index < 6; ++index) {
+                  for (int index = 0; index < (audioLibrarySupported() ? 6 : 4); ++index) {
                     if (typeFilters_.test(index) &&
                         matchesTypeFilter(LibraryIndex::toStdString(item.path), typeFilterCategory(index))) {
                       return false;
@@ -1220,25 +1204,14 @@ void Library::content() {
                                                                                    : "Build the library index first")));
     const int font = systemFontId();
     if (needsBuild) {
-      constexpr int illustrationSize = 96;
-      constexpr int titleGap = 18;
-      constexpr int subtitleGap = 10;
       constexpr int buttonGap = 28;
       const int lineHeight = renderer.text.getLineHeight(font);
-      const int groupHeight = illustrationSize + titleGap + lineHeight + subtitleGap + lineHeight * 2 + buttonGap +
-                              Button::height;
+      const int groupHeight = lineHeight * 2 + buttonGap + Button::height;
       const int groupTop = navigation::Menu::height +
                            std::max(12, (renderer.getScreenHeight() - navigation::Menu::height - groupHeight) / 2);
-      const int centerX = renderer.getScreenWidth() / 2;
-      const int titleY = groupTop + illustrationSize + titleGap;
-      const int subtitleY = titleY + lineHeight + subtitleGap;
-      const char* emptyTitle = LanguageManager::translateText("Your library is empty");
+      const int subtitleY = groupTop;
       const char* emptySubtitle = LanguageManager::translateText("Add books to your library");
       const char* emptySubtitleContinuation = LanguageManager::translateText("to get started");
-      renderer.bitmap.iconScaled(LibraryEmptyIcon, centerX - illustrationSize / 2, groupTop, 40, 40, illustrationSize,
-                                 illustrationSize);
-      renderer.text.centered(font, titleY, emptyTitle ? emptyTitle : "Your library is empty", true,
-                            EpdFontFamily::BOLD);
       renderer.text.centered(font, subtitleY, emptySubtitle ? emptySubtitle : "Add books to your library");
       renderer.text.centered(font, subtitleY + lineHeight,
                             emptySubtitleContinuation ? emptySubtitleContinuation : "to get started");
@@ -1347,7 +1320,8 @@ std::vector<std::string> Library::groupCovers(const LibraryIndex::Book& group, c
 }
 
 void Library::title() const {
-  renderer.bitmap.iconScaled(Hamburger, navigation::Menu::leftMargin, navigation::Menu::headerContentTop,
+  const int hamburgerX = renderer.getScreenWidth() - UiLayout::PAGE_INSET - navigation::Menu::iconSize;
+  renderer.bitmap.iconScaled(Hamburger, hamburgerX, navigation::Menu::headerContentTop,
                              40, 40, navigation::Menu::iconSize, navigation::Menu::iconSize);
 
   const char* seriesLabel = LanguageManager::translateText("Series");
@@ -1386,7 +1360,7 @@ void Library::title() const {
 #endif
   const int textY = navigation::Menu::headerContentTop +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
-  const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
+  const int textX = navigation::Menu::leftMargin;
   const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);
   const char* translatedHeading = LanguageManager::translateText(heading);
   const std::string shown = renderer.text.truncate(font, translatedHeading ? translatedHeading : "", maxTextWidth,
@@ -1815,7 +1789,7 @@ bool Library::handleSidebarTap() {
 
   const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
   const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-  if (navigation::Menu::hamburgerHit(tapX, tapY)) {
+  if (libraryHamburgerHit(renderer, tapX, tapY)) {
     storeOverlayFrame();
     sidebarOpen = true;
     sidebarScrollOffset_ = 0;
@@ -1829,7 +1803,7 @@ bool Library::handleSidebarTap() {
 }
 
 bool Library::handleSidebarInput() {
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasTouchSwipeRight()) {
+  if (mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasTouchSwipeLeft()) {
     restoreOverlayFrameOnClose();
     sidebarOpen = false;
     updateRequired = true;
@@ -1837,7 +1811,8 @@ bool Library::handleSidebarInput() {
   }
   PluginManager::LibraryMenuLink pluginMenu;
   const bool hasPluginMenu = PluginManager::findLibraryMenuPlugin(pluginMenu);
-  const size_t sidebarItemCount = hasPluginMenu ? 10 : 9;
+  const size_t sidebarItemCount = hasPluginMenu ? (audioLibrarySupported() ? 10 : 9)
+                                                : (audioLibrarySupported() ? 9 : 8);
   if (mappedInput.hasTouch() && (mappedInput.wasTouchSwipeUp() || mappedInput.wasTouchSwipeDown())) {
     const int maxOffset = std::max(0, static_cast<int>(sidebarItemCount) - Sidebar::visibleRows(renderer));
     const int step = std::max(1, Sidebar::visibleRows(renderer) - 1);
@@ -1858,21 +1833,22 @@ bool Library::handleSidebarInput() {
   const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
   const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
   const int drawerWidth = Sidebar::width(renderer);
-  if (Sidebar::closeHitTest(renderer, tapX, tapY)) {
+  const int drawerLeft = renderer.getScreenWidth() - drawerWidth;
+  if (Sidebar::closeHitTest(renderer, tapX, tapY, true)) {
     restoreOverlayFrameOnClose();
     sidebarOpen = false;
     updateRequired = true;
     return true;
   }
-  if (tapX >= drawerWidth) {
+  if (tapX < drawerLeft) {
     restoreOverlayFrameOnClose();
     sidebarOpen = false;
     updateRequired = true;
     return true;
   }
 
-  const int item = Sidebar::hitTest(renderer, tapX, tapY, sidebarItemCount, sidebarScrollOffset_);
-  if (item == 2) {
+  const int item = Sidebar::hitTest(renderer, tapX, tapY, sidebarItemCount, sidebarScrollOffset_, true);
+  if (audioLibrarySupported() && item == 2) {
     discardOverlayFrame();
     stateFilter = StateFilter::Audio;
     SETTINGS.libraryViewMode = SystemSetting::LIBRARY_VIEW_AUDIO;
@@ -1911,14 +1887,10 @@ bool Library::handleSidebarInput() {
       load();
     }
     updateRequired = true;
-  } else if (item >=
-             3
-             && item <=
-             5
-  ) {
+  } else if (item >= (audioLibrarySupported() ? 3 : 2) &&
+             item <= (audioLibrarySupported() ? 5 : 4)) {
     discardOverlayFrame();
-    const int offset =
-        item - 3;
+    const int offset = item - (audioLibrarySupported() ? 3 : 2);
     stateFilter = offset == 0 ? StateFilter::Favorites
                               : (offset == 1 ? StateFilter::Reading : StateFilter::Finished);
     SETTINGS.libraryViewMode = offset == 0 ? SystemSetting::LIBRARY_VIEW_FAVORITES
@@ -1935,14 +1907,10 @@ bool Library::handleSidebarInput() {
     sidebarOpen = false;
     load();
     updateRequired = true;
-  } else if (item >=
-             6
-             && item <=
-             8
-  ) {
+  } else if (item >= (audioLibrarySupported() ? 6 : 5) &&
+             item <= (audioLibrarySupported() ? 8 : 7)) {
     discardOverlayFrame();
-    const int offset =
-        item - 6;
+    const int offset = item - (audioLibrarySupported() ? 6 : 5);
     metadataKind_ = offset == 0 ? MetadataIndex::Kind::Authors
                                 : (offset == 1 ? MetadataIndex::Kind::Tags : MetadataIndex::Kind::Series);
     SETTINGS.libraryViewMode = offset == 0 ? SystemSetting::LIBRARY_VIEW_AUTHORS
@@ -1967,13 +1935,7 @@ bool Library::handleSidebarInput() {
     sidebarScrollOffset_ = 0;
     load();
     updateRequired = true;
-  } else if (hasPluginMenu && item ==
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-             9
-#else
-             8
-#endif
-  ) {
+  } else if (hasPluginMenu && item == (audioLibrarySupported() ? 9 : 8)) {
     discardOverlayFrame();
     pluginMenu_ = pluginMenu;
     pluginMode_ = true;
@@ -2001,12 +1963,21 @@ void Library::drawSidebar() const {
   const char* seriesLabel = LanguageManager::translateText("Series");
   const char* labels[11] = {"All books", "Folders", nullptr, "Favorites", "Reading", "Finished",
                             "Authors", "Tags", seriesLabel, nullptr, nullptr};
-  labels[2] = "Audiobooks";
-  const size_t baseCount = 9;
-  const size_t pluginIndex = 9;
+  if (audioLibrarySupported()) {
+    labels[2] = "Audiobooks";
+  } else {
+    labels[2] = labels[3];
+    labels[3] = labels[4];
+    labels[4] = labels[5];
+    labels[5] = labels[6];
+    labels[6] = labels[7];
+    labels[7] = labels[8];
+  }
+  const size_t baseCount = audioLibrarySupported() ? 9 : 8;
+  const size_t pluginIndex = baseCount;
   if (hasPluginMenu) labels[pluginIndex] = pluginMenu.label.c_str();
-  Sidebar::renderFrame(renderer, "Library");
-  Sidebar::renderTextList(renderer, labels, hasPluginMenu ? baseCount + 1 : baseCount, sidebarScrollOffset_);
+  Sidebar::renderFrame(renderer, "View", true);
+  Sidebar::renderTextList(renderer, labels, hasPluginMenu ? baseCount + 1 : baseCount, sidebarScrollOffset_, true);
 }
 
 navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) const {
@@ -2487,7 +2458,7 @@ const char* Library::filterCategoryLabel(const FilterCategory category) {
 }
 
 void Library::applyTypeFilter(const int index) {
-  if (index < 0 || index >= 6) return;
+  if (index < 0 || index >= (audioLibrarySupported() ? 6 : 4)) return;
   typeFilters_.flip(index);
   discardOverlayFrame();
   load();
@@ -2507,7 +2478,7 @@ int Library::filterRowCount() const {
   switch (filterCategory_) {
     case FilterCategory::Categories: return kFilterMenuRowCount;
     case FilterCategory::Title: return 26;
-    case FilterCategory::Type: return 6;
+    case FilterCategory::Type: return audioLibrarySupported() ? 6 : 4;
     case FilterCategory::Options: return 1;
     case FilterCategory::Author:
     case FilterCategory::Series:

@@ -16,14 +16,20 @@
 #include "LiangHyphenation.h"
 #include "LanguageRegistry.h"
 
-#if defined(ARDUINO_ARCH_ESP32)
+#if defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
 #include <Arduino.h>
+#endif
+
+#if defined(ARDUINO_ARCH_ESP32)
 #include <HardwareSerial.h>
-#include <SDCardManager.h>
 #include <esp_heap_caps.h>
 #include <esp_task_wdt.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#endif
+
+#if defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
+#include <SDCardManager.h>
 
 #include "../../../../src/util/SdIoMutex.h"
 #endif
@@ -39,6 +45,14 @@ std::string customHyphenationLanguage;
 uint16_t customHyphenationModifiedDate = 0;
 uint16_t customHyphenationModifiedTime = 0;
 uint32_t customHyphenationHash = 0;
+
+void releaseCustomBuffer(void* buffer) {
+#if defined(ARDUINO_ARCH_ESP32)
+  heap_caps_free(buffer);
+#else
+  free(buffer);
+#endif
+}
 
 const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {
   if (langTag.empty()) return nullptr;
@@ -67,11 +81,7 @@ std::string primaryLanguage(const std::string& langTag) {
 }
 
 void freeCustomHyphenation() {
-#if defined(ARDUINO_ARCH_ESP32)
-  heap_caps_free(customHyphenationData);
-#else
-  free(customHyphenationData);
-#endif
+  releaseCustomBuffer(customHyphenationData);
   customHyphenationData = nullptr;
   customHyphenationSize = 0;
   customHyphenationIsFibh = false;
@@ -82,12 +92,16 @@ void freeCustomHyphenation() {
   customHyphenationHash = 0;
 }
 
-#if defined(ARDUINO_ARCH_ESP32)
+#if defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
 uint8_t* allocateCustomHyphenation(const size_t size) {
+#if defined(ARDUINO_ARCH_ESP32)
   if (auto* psram = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {
     return psram;
   }
   return static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_8BIT));
+#else
+  return static_cast<uint8_t*>(malloc(size));
+#endif
 }
 
 bool safeLanguagePathPart(const std::string& value) {
@@ -110,7 +124,12 @@ bool loadCustomHyphenation(const std::string& langTag) {
   std::transform(lowercase.begin(), lowercase.end(), lowercase.begin(),
                  [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
   addCode(lowercase);
-  addCode(primaryLanguage(langTag));
+  const std::string primary = primaryLanguage(langTag);
+  addCode(primary);
+  std::string uppercasePrimary = primary;
+  std::transform(uppercasePrimary.begin(), uppercasePrimary.end(), uppercasePrimary.begin(),
+                 [](const unsigned char c) { return static_cast<char>(std::toupper(c)); });
+  addCode(uppercasePrimary);
 
   SdIoMutex::Lock ioLock;
   for (const std::string& code : languageCodes) {
@@ -122,7 +141,9 @@ bool loadCustomHyphenation(const std::string& langTag) {
     const size_t fileSize = file.size();
     uint16_t modifiedDate = 0;
     uint16_t modifiedTime = 0;
+#if defined(ARDUINO_ARCH_ESP32)
     file.getModifyDateTime(&modifiedDate, &modifiedTime);
+#endif
     if (path == customHyphenationPath && fileSize == customHyphenationSize &&
         modifiedDate == customHyphenationModifiedDate && modifiedTime == customHyphenationModifiedTime &&
         customHyphenationData) {
@@ -141,11 +162,15 @@ bool loadCustomHyphenation(const std::string& langTag) {
     }
 
     uint8_t* data = allocateCustomHyphenation(fileSize);
+#if defined(ARDUINO_ARCH_ESP32)
     uint8_t* ioBuffer = static_cast<uint8_t*>(heap_caps_malloc(2048, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     if (!ioBuffer) ioBuffer = static_cast<uint8_t*>(heap_caps_malloc(2048, MALLOC_CAP_8BIT));
+#else
+    uint8_t* ioBuffer = static_cast<uint8_t*>(malloc(2048));
+#endif
     if (!data || !ioBuffer) {
-      heap_caps_free(data);
-      heap_caps_free(ioBuffer);
+      releaseCustomBuffer(data);
+      releaseCustomBuffer(ioBuffer);
       file.close();
       continue;
     }
@@ -158,14 +183,16 @@ bool loadCustomHyphenation(const std::string& langTag) {
       memcpy(data + loaded, ioBuffer, got);
       loaded += got;
       if ((loaded & 0xFFFFu) == 0) {
+#if defined(ARDUINO_ARCH_ESP32)
         esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(1));
+#endif
       }
     }
     file.close();
-    heap_caps_free(ioBuffer);
+    releaseCustomBuffer(ioBuffer);
     if (loaded != fileSize) {
-      heap_caps_free(data);
+      releaseCustomBuffer(data);
       continue;
     }
 
@@ -175,7 +202,7 @@ bool loadCustomHyphenation(const std::string& langTag) {
                             (static_cast<uint32_t>(data[2]) << 8) | data[3];
       if (root >= fileSize) {
         INX_SERIAL.printf("[%lu] [HYPH] ignored unsupported custom trie path=%s\n", millis(), path.c_str());
-        heap_caps_free(data);
+        releaseCustomBuffer(data);
         continue;
       }
     }
@@ -274,7 +301,7 @@ std::vector<Hyphenator::BreakInfo> Hyphenator::breakOffsets(const std::string& w
 
 void Hyphenator::setPreferredLanguage(const std::string& lang) {
   cachedHyphenator_ = hyphenatorForLanguage(lang);
-#if defined(ARDUINO_ARCH_ESP32)
+#if defined(ARDUINO_ARCH_ESP32) || defined(SIMULATOR)
   loadCustomHyphenation(lang);
 #else
   if (customHyphenationLanguage != lang) freeCustomHyphenation();

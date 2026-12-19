@@ -5,6 +5,7 @@
 #include <HalDisplay.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <string>
 #include <utility>
 
@@ -12,6 +13,8 @@
 #include "images/BookmarkIcon.h"
 #include "images/HighlightIcon.h"
 #include "images/LibraryViewList.h"
+#include "images/LibraryFilterLeft.h"
+#include "images/LibraryFilterRight.h"
 #include "images/Search.h"
 #include "activity/page/components/search/SearchText.h"
 #include "EpubAnnotations.h"
@@ -74,7 +77,7 @@ int TocSidebar::height() const { return renderer.getScreenHeight() * 80 / 100; }
 
 int TocSidebar::headerHeight() const { return rowHeight() + 8; }
 
-int TocSidebar::footerHeight() const { return Button::height + footerPadding * 2; }
+int TocSidebar::footerHeight() const { return rowHeight() + footerPadding * 2; }
 
 int TocSidebar::rowHeight() const {
 
@@ -95,7 +98,7 @@ int TocSidebar::searchVisibleRows() const {
 
 ButtonBounds TocSidebar::syncButtonBounds() const {
   const int footerY = top() + height() - footerHeight();
-  return {20, footerY + footerPadding, width(), Button::height};
+  return {20, footerY + footerPadding, width(), rowHeight()};
 }
 
 int TocSidebar::maxScroll() const {
@@ -187,7 +190,7 @@ void TocSidebar::show(Epub* book, const int spineIndex, EpubBookmarks* bookMarks
         std::find(visibleItems.begin(), visibleItems.end(), currentTocIndex);
     if (currentVisible != visibleItems.end()) {
       const int currentRow = static_cast<int>(currentVisible - visibleItems.begin());
-      scroll = std::max(0, currentRow - visibleRows() / 2);
+      scroll = std::max(0, currentRow);
       rows();
     }
   }
@@ -294,16 +297,13 @@ void TocSidebar::renderNotes(const bool bookmarksTab) {
       const auto& item = bookmarks->entries()[static_cast<size_t>(index)];
       spine = item.spineIndex;
       page = item.pageNumber;
-      label = item.chapterTitle;
-      if (label.empty()) label = "Bookmark";
+      label = std::string(LanguageManager::translateText("Page")) + " " + std::to_string(page + 1);
     } else {
       const auto& item = annotations->records()[static_cast<size_t>(index)];
       spine = item.startSpine == EpubAnnotations::kWildcard ? 0 : item.startSpine;
       page = item.startPage;
       label = item.text.empty() ? "Highlight" : item.text;
     }
-    const bool selected = spine == currentTocIndex;
-    if (selected) drawLightGraySelection(renderer, 20, y, width(), rowHeight());
     const int textY = y + (rowHeight() - renderer.text.getLineHeight(font)) / 2;
     const std::string shown = renderer.text.truncateUntranslated(font, label.c_str(), width() - 40);
     renderer.text.renderUntranslated(font, 40, textY, shown.c_str(), true);
@@ -313,6 +313,29 @@ void TocSidebar::renderNotes(const bool bookmarksTab) {
     }
     (void)page;
   }
+}
+
+void renderNotesPaginator(const GfxRenderer& renderer, const int panelX, const int panelY, const int panelWidth,
+                          const int panelHeight, const int headerHeight, const int footerHeight, const int rowHeight,
+                          const int total, const int offset) {
+  const int footerY = panelY + panelHeight - footerHeight;
+  const int font = systemFontId();
+  const int visibleRows = std::max(1, (panelHeight - headerHeight - footerHeight) / rowHeight);
+  const int totalPages = total > 0 ? (total + visibleRows - 1) / visibleRows : 0;
+  const int currentPage = total > 0 ? std::min(totalPages, offset / visibleRows + 1) : 1;
+  char pageText[32];
+  std::snprintf(pageText, sizeof(pageText), "%d - %d", currentPage, totalPages);
+  const int textY = footerY + (footerHeight - renderer.text.getLineHeight(font)) / 2;
+  renderer.text.render(font, panelX + padding, textY, pageText, true, EpdFontFamily::REGULAR);
+
+  constexpr int caretSize = 30;
+  constexpr int caretGap = 12;
+  const int right = panelX + panelWidth - padding;
+  const int rightCaretX = right - caretSize;
+  const int leftCaretX = rightCaretX - caretGap - caretSize;
+  const int caretY = footerY + (footerHeight - caretSize) / 2;
+  renderer.bitmap.icon(LibraryFilterLeft, leftCaretX, caretY, caretSize, caretSize);
+  renderer.bitmap.icon(LibraryFilterRight, rightCaretX, caretY, caretSize, caretSize);
 }
 
 void TocSidebar::renderSearch() {
@@ -436,18 +459,30 @@ void TocSidebar::render() {
 
   const ButtonBounds syncButton = syncButtonBounds();
   const int syncIconY = syncButton.y + (syncButton.height - syncIconSize) / 2;
-  if (tab == Tab::Toc) Button::render(renderer, syncButton, "", false, font);
+  if (tab == Tab::Toc) {
+    renderer.rectangle.fill(syncButton.x, syncButton.y, syncButton.width, syncButton.height, false);
+    renderer.line.render(syncButton.x, syncButton.y, syncButton.x + syncButton.width - 1, syncButton.y, true);
+    renderer.line.render(syncButton.x, syncButton.y, syncButton.x, syncButton.y + syncButton.height - 1, true);
+    renderer.line.render(syncButton.x + syncButton.width - 1, syncButton.y,
+                         syncButton.x + syncButton.width - 1, syncButton.y + syncButton.height - 1, true);
+  }
   const int textY = syncButton.y + (syncButton.height - renderer.text.getLineHeight(font)) / 2;
   if (tab == Tab::Toc) {
     renderer.text.render(font, syncButton.x + padding, textY, "KOReader", true, EpdFontFamily::REGULAR);
     renderer.bitmap.icon(Koreader, syncButton.x + syncButton.width - padding - syncIconSize, syncIconY, syncIconSize,
                          syncIconSize);
+  } else if (tab == Tab::Highlights || tab == Tab::Bookmarks) {
+    const int total = tab == Tab::Bookmarks && bookmarks ? static_cast<int>(bookmarks->entries().size())
+                                                         : annotations ? static_cast<int>(annotations->records().size()) : 0;
+    renderNotesPaginator(renderer, panelX, panelY, panelWidth, panelHeight, headerHeight(), footerHeight(), rowHeight(),
+                         total, noteScroll);
   }
-  if (tab != Tab::Search) {
+  if (tab != Tab::Search && tab != Tab::Toc) {
     renderer.line.render(panelX, panelY + panelHeight - footerHeight(), panelX + panelWidth,
                          panelY + panelHeight - footerHeight(), true,
                          LineRender::Style::Dotted);
   }
+  renderer.line.render(panelX, panelY + panelHeight - 1, panelX + panelWidth - 1, panelY + panelHeight - 1, true);
 
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   if (tab == Tab::Search && !frameStoredIsSearch && searchQuery.empty() && searchResults.empty()) {
@@ -497,6 +532,22 @@ void TocSidebar::handleInput(MappedInputManager& input) {
   if (input.wasReleased(MappedInputManager::Button::Back)) {
     hide();
     return;
+  }
+  if (tab == Tab::Highlights || tab == Tab::Bookmarks) {
+    const int total = tab == Tab::Bookmarks && bookmarks ? static_cast<int>(bookmarks->entries().size())
+                                                         : annotations ? static_cast<int>(annotations->records().size()) : 0;
+    const int rows = visibleRows();
+    const int maxOffset = std::max(0, total - rows);
+    if (input.wasPressed(MappedInputManager::Button::Left)) {
+      noteScroll = std::max(0, noteScroll - rows);
+      render();
+      return;
+    }
+    if (input.wasPressed(MappedInputManager::Button::Right)) {
+      noteScroll = std::min(maxOffset, noteScroll + rows);
+      render();
+      return;
+    }
   }
   if (input.wasPressed(MappedInputManager::Button::Up)) {
     if (tab == Tab::Toc) scrollBy(-1);
@@ -554,6 +605,30 @@ void TocSidebar::handleInput(MappedInputManager& input) {
       x >= syncButton.x && x < syncButton.x + syncButton.width) {
     hide();
     if (onSync) onSync();
+    return;
+  }
+
+  if ((tab == Tab::Highlights || tab == Tab::Bookmarks) && y >= syncFooterY && y < panelY + panelHeight) {
+    const int total = tab == Tab::Bookmarks && bookmarks ? static_cast<int>(bookmarks->entries().size())
+                                                         : annotations ? static_cast<int>(annotations->records().size()) : 0;
+    const int rows = visibleRows();
+    const int pageCount = std::max(1, (total + rows - 1) / rows);
+    const int currentPage = std::min(pageCount, noteScroll / rows + 1);
+    constexpr int caretSize = 30;
+    constexpr int caretGap = 12;
+    const int rightCaretX = panelX + panelWidth - padding - caretSize;
+    const int leftCaretX = rightCaretX - caretGap - caretSize;
+    constexpr int caretTouchPadding = 12;
+    if (x >= leftCaretX - caretTouchPadding && x < leftCaretX + caretSize + caretTouchPadding) {
+      noteScroll = std::max(0, (currentPage - 2) * rows);
+      render();
+      return;
+    }
+    if (x >= rightCaretX - caretTouchPadding && x < rightCaretX + caretSize + caretTouchPadding) {
+      noteScroll = std::min(std::max(0, total - rows), currentPage * rows);
+      render();
+      return;
+    }
     return;
   }
 
