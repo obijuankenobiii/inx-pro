@@ -84,7 +84,7 @@ void WeeklyStatistics::renderContent(const int x, const int y, const int width, 
 
   constexpr const char* kWeekdays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
   constexpr int kHorizontalPadding = UiLayout::PAGE_INSET;
-  const int verticalPadding = compact ? 5 : UiLayout::PAGE_INSET;
+  const int verticalPadding = compact ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
   const int left = x + kHorizontalPadding;
   const int right = x + width - kHorizontalPadding;
   const int headerFont = systemFontIdForPointSize(10);

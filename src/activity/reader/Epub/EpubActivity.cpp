@@ -256,17 +256,6 @@ ViewportInfo EpubActivity::calculateViewport() {
   return info;
 }
 
-void EpubActivity::drawPreparingBookScreen() {
-  invalidatePreparedPage();
-  renderer.clearScreen(0xff);
-  const int centerX = renderer.getScreenWidth() / 2;
-  const int centerY = renderer.getScreenHeight() / 2;
-  ScreenComponents::drawThreeToneLoadingIndicator(renderer, centerX, centerY - 32);
-  renderer.text.centered(systemFontIdForPointSize(12), centerY, LanguageManager::translateText("Preparing book..."),
-                         true);
-  renderer.displayBufferAsync();
-}
-
 void EpubActivity::readerPopup(const char* message, const uint32_t autoDismissMs) {
   invalidatePreparedPage();
   pauseReadingStats();
@@ -528,7 +517,7 @@ void EpubActivity::initialSectionBuildTaskLoop() {
       }
       const unsigned long pumpStart = millis();
       const uint16_t pagesBefore = pumpedSection->pageCount;
-      const bool pumpOk = pumpedSection->pumpProgressive(firstPagePresented_ ? 4 : 16);
+      const bool pumpOk = pumpedSection->pumpProgressive(firstPagePresented_ ? 4 : 1);
 
 
       if (section.get() != pumpedSection) {
@@ -543,15 +532,6 @@ void EpubActivity::initialSectionBuildTaskLoop() {
                           static_cast<unsigned>(pagesBefore), static_cast<unsigned>(pagesAfter),
                           static_cast<unsigned long>(millis() - pumpStart), pumpedSection->progressiveActive() ? 1 : 0,
                           static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
-      }
-      if (pendingInitialResumePage_ >= 0 &&
-          pagesAfter > static_cast<uint16_t>(pendingInitialResumePage_)) {
-        pumpedSection->currentPage = pendingInitialResumePage_;
-        nextPageNumber = pendingInitialResumePage_;
-        pendingInitialResumePage_ = -1;
-        updateRequired = true;
-        INX_SERIAL.printf("[%lu] [OPEN-TIME] resumed saved page after first-page handoff page=%d\n", millis(),
-                          pumpedSection->currentPage + 1);
       }
     }
     vTaskDelay(pdMS_TO_TICKS(1));
@@ -630,15 +610,17 @@ void EpubActivity::serviceInitialSectionBuild() {
 void EpubActivity::stopInitialSectionBuild() {
   initialSectionBuildDeferred_ = false;
   initialSectionBuildTargetPages_ = 0;
-  if (!initialSectionBuildTask_) return;
-  initialSectionBuildStopRequested_ = true;
-  while (!initialSectionBuildFinished_) {
-    vTaskDelay(pdMS_TO_TICKS(1));
+  if (initialSectionBuildTask_) {
+    initialSectionBuildStopRequested_ = true;
+    while (!initialSectionBuildFinished_) {
+      vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    initialSectionBuildTask_ = nullptr;
+    initialSectionBuildFinished_ = false;
+    initialSectionBuildStopRequested_ = false;
+    initialSectionBuildPauseUntil_ = 0;
   }
-  initialSectionBuildTask_ = nullptr;
-  initialSectionBuildFinished_ = false;
-  initialSectionBuildStopRequested_ = false;
-  initialSectionBuildPauseUntil_ = 0;
+  if (section) section->persistProgressivePages();
 }
 
 bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int minimumPages,
@@ -1224,12 +1206,8 @@ void EpubActivity::fastPath() {
       epub->getCachePath() + "/sections/" + std::to_string(currentSpineIndex) + ".bin";
   const bool hasSectionCache = SdMan.exists(sectionCachePath.c_str());
   const int savedPage = nextPageNumber;
-  if (!hasSectionCache && startInitialSectionBuild(calculateViewport(), 1, true)) {
-    if (savedPage > 0) {
-      pendingInitialResumePage_ = savedPage;
-      nextPageNumber = 0;
-    }
-    INX_SERIAL.printf("[%lu] [OPEN-TIME] fast path cache miss first-page handoff spine=%d saved_page=%d saved_frontier=%d\n",
+  if (!hasSectionCache && startInitialSectionBuild(calculateViewport(), std::max(1, savedPage + 1), true)) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] fast path cache miss restored saved page spine=%d page=%d saved_frontier=%d\n",
                       millis(), currentSpineIndex, savedPage, cachedChapterTotalPageCount);
   } else {
     loadCurrentSection();
@@ -1336,10 +1314,6 @@ void EpubActivity::onEnter() {
   const bool isTracked = !openingFeedbackDisplayed_;
   bool hasProgress = bookProgress->exists();
   const bool useFastPath = (epub->isLoaded() || epub->hasMetadataCache()) && isTracked && hasProgress;
-
-  if (!useFastPath && !openingFeedbackDisplayed_) {
-    drawPreparingBookScreen();
-  }
 
   if (useFastPath) {
     fastPath();
@@ -2806,7 +2780,9 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   }
 
   const bool combinedTextAaBase =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_PICCO
+      !prepared.highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias;
+#elif FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
       !prepared.highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias &&
       prepared.refreshMode == HalDisplay::FAST_REFRESH;
 #else
@@ -3745,7 +3721,9 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const uint32_t traceId = pageTurnTraceId_;
   const unsigned long traceStart = pageTurnTraceStartedAt_;
   const bool combineTextAaBase =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_PICCO
+      needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale;
+#elif FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
       needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale &&
       !smartRefreshThisPageAfterLargeImage && !smartRefreshAfterQualityImage &&
       !(periodicRefreshEnabled && pagesUntilFullRefresh <= 1);
@@ -4174,7 +4152,6 @@ void EpubActivity::applyBookSettings() {
   section.reset();
   currentSpineIndex = currentSpine;
   nextPageNumber = currentPage;
-  pendingInitialResumePage_ = -1;
   if (startInitialSectionBuild(info, currentPage + 1, true)) {
     bookLayoutAppliedOrientation_ = bookSettings.orientation;
     statusBarLayout_.markApplied(bookSettings);

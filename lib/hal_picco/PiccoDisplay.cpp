@@ -215,6 +215,7 @@ void PiccoDisplay::displayGrayscaleBase(const RefreshMode mode, const bool turnO
   lastDisplayMs_ = millis();
 }
 
+
 void PiccoDisplay::prepareQualityGrayscale() {
   const unsigned long startedAt = millis();
   unsigned long bwCommitMs = 0;

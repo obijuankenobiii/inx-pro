@@ -93,7 +93,7 @@ uint32_t Heatmap::hitTestDateKey(const int px, const int py, const int x, const 
   const int smallFont = systemFontIdForPointSize(8);
   const int titleLine = renderer_.text.getLineHeight(titleFont);
   constexpr int paddingX = UiLayout::PAGE_INSET;
-  constexpr int paddingY = UiLayout::PAGE_INSET;
+  constexpr int paddingY = UiLayout::WIDGET_VERTICAL_INSET;
   const int titleY = y + paddingY;
   const int headerLine = showLabel ? titleLine : 0;
   const int gridTop = titleY + headerLine + 2;
@@ -195,7 +195,7 @@ void Heatmap::renderContent(const int x, const int y, const int width, const int
   const int titleLine = renderer_.text.getLineHeight(titleFont);
   const int smallLine = renderer_.text.getLineHeight(smallFont);
   const int paddingX = UiLayout::PAGE_INSET;
-  const int paddingY = verticalInset >= 0 ? verticalInset : (oneByThreeLayout ? 10 : UiLayout::PAGE_INSET);
+  const int paddingY = verticalInset >= 0 ? verticalInset : UiLayout::WIDGET_VERTICAL_INSET;
   const int titleY = y + paddingY;
   if (showLabel) {
     if (labelColor == HomeTheme::CarouselLabelColor::Gray) {

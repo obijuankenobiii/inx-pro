@@ -19,8 +19,8 @@
 
 namespace {
 constexpr int kHorizontalPadding = UiLayout::PAGE_INSET;
-constexpr int kTopPadding = UiLayout::PAGE_INSET;
-constexpr int kBottomPadding = UiLayout::PAGE_INSET;
+constexpr int kTopPadding = UiLayout::WIDGET_VERTICAL_INSET;
+constexpr int kBottomPadding = UiLayout::WIDGET_VERTICAL_INSET;
 constexpr int kCardGap = 20;
 constexpr int kFallbackSourceWidth = 2;
 constexpr int kFallbackSourceHeight = 3;

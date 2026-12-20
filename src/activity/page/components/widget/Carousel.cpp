@@ -318,8 +318,8 @@ size_t visibleBookIndex(const RecentBookVector& books, const int index, const bo
 LeftCardBounds leftCardBounds(const RecentBook& book, const int cardX, const int y, const int width, const int height,
                               const bool fullHeight, const int alignedBottom = -1) {
   constexpr int horizontalPadding = kLeftCardMargin;
-  const int topPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
-  const int bottomPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
+  const int topPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
+  const int bottomPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
   constexpr int gap = kLeftCardGap;
   const int contentHeight = std::max(24, height - topPadding - bottomPadding);
   const int sourceWidth = book.thumbnailWidth > 0 ? book.thumbnailWidth : 2;
@@ -338,8 +338,8 @@ LeftCardBounds leftCardBounds(const RecentBook& book, const int cardX, const int
 int leftCardAlignedBottom(const RecentBookVector& books, const int current, const int visible,
                           const bool hideFirst, const int y, const int width, const int height,
                           const bool fullHeight, const bool centerNoMenu) {
-  const int topPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
-  const int bottomPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
+  const int topPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
+  const int bottomPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
   const int defaultBottom = y + height - bottomPadding;
   if (!centerNoMenu || visible <= 0) return defaultBottom;
 
@@ -357,7 +357,7 @@ CarouselBounds bounds(const int areaX, const int areaY, const int areaW, const i
                       const bool sparse) {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (sparse) {
-    const int inset = fullHeight ? 5 : UiLayout::PAGE_INSET;
+    const int inset = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
     const int targetHeight = std::max(50, areaH - inset * 2);
     return centeredCarouselBounds(areaX, areaY, areaW, areaH, fullHeight,
                                   std::max(40, areaW - inset * 2), targetHeight + kCarouselCenterReduction,
@@ -375,7 +375,7 @@ CarouselBounds twoBookBounds(const int areaX, const int areaY, const int areaW, 
   constexpr int leftMargin = UiLayout::PAGE_INSET;
   const int gap = 20;
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  const int inset = fullHeight ? 5 : UiLayout::PAGE_INSET;
+  const int inset = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
   const int targetHeight = std::max(50, areaH - inset * 2);
   const int centerWidthLimit = sparse
                                    ? std::max(40, (areaW - inset * 2 - gap) * 10 / 19)
@@ -420,7 +420,7 @@ LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, co
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   const int verticalPadding = fullHeight ? 2 : 20;
 #else
-  const int verticalPadding = fullHeight ? 2 : UiLayout::PAGE_INSET;
+  const int verticalPadding = fullHeight ? 2 : UiLayout::WIDGET_VERTICAL_INSET;
 #endif
   const int maxHeight = std::max(40, areaH - verticalPadding * 2);
 
@@ -439,11 +439,7 @@ LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, co
   const int sideWidth = std::max(24, (areaW - center.width - baseGap * 2) / 2);
 
 
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  const int sideHeight = center.height;
-#else
   const int sideHeight = std::max(24, center.height * 4 / 5);
-#endif
   const int centerX = areaX + (areaW - center.width) / 2;
   const int centerY = areaY + (areaH - center.height) / 2;
   const int edgeOffset = gap - baseGap;
@@ -835,8 +831,8 @@ void Carousel::previewLeft(const int x, const int y, const int width, const int 
                            const HomeTheme::CarouselShadowStyle shadowStyle, const bool showProgress,
                            const bool fullHeight, const bool ditherCorners) const {
   constexpr int horizontalPadding = kLeftCardMargin;
-  const int topPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
-  const int bottomPadding = fullHeight ? 5 : UiLayout::PAGE_INSET;
+  const int topPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
+  const int bottomPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
   constexpr int gap = kLeftCardGap;
   const int cardHeight = std::max(24, height - topPadding - bottomPadding);
   const int naturalWidth = std::max(24, cardHeight * 2 / 3);

@@ -340,7 +340,7 @@ void TodaysStat::renderContent(int x, int y, int width, int height, const bool s
   if (width <= 0 || height <= 0) return;
   renderer_.rectangle.fill(x, y, width, height, false);
   constexpr int kContentInset = UiLayout::PAGE_INSET;
-  int verticalInset = kContentInset;
+  int verticalInset = UiLayout::WIDGET_VERTICAL_INSET;
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   if (compact30) {
     verticalInset = 20;

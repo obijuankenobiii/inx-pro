@@ -413,11 +413,13 @@ HomeWidgetLayout::Bounds HomeWidgetLayout::slotBounds(const Grid& layout, const 
 
 void HomeWidgetLayout::renderClassic(const int carouselIndex) const {
   carousel_.render(carouselIndex, 0, navigation::Menu::height, renderer_.getScreenWidth(), Carousel::kHeight);
-  const int inset = UiLayout::PAGE_INSET;
+  const int horizontalInset = UiLayout::PAGE_INSET;
+  const int verticalInset = UiLayout::WIDGET_VERTICAL_INSET;
   shortcut_.render(
-      inset, navigation::Menu::height + Carousel::kHeight + inset, renderer_.getScreenWidth() - inset * 2,
+      horizontalInset, navigation::Menu::height + Carousel::kHeight + verticalInset,
+      renderer_.getScreenWidth() - horizontalInset * 2,
       renderer_.getScreenHeight() - navigation::Menu::height - Carousel::kHeight - navigation::Menu::bottomInset() -
-          inset * 2);
+          verticalInset * 2);
 }
 
 void HomeWidgetLayout::renderGrid(const HomeTheme::Theme& theme, const int carouselIndex, const int favoriteIndex,
@@ -593,7 +595,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
             (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30);
         const int heatmapVerticalInset =
             theme.layout == HomeTheme::Layout::OneByThree || heatmapThirtyPercent
-                ? (UiLayout::PAGE_INSET/2)
+                ? UiLayout::WIDGET_VERTICAL_INSET
                 : compactWidgetVerticalInset(theme.layout, slot);
       heatmap_.render(bounds.x, bounds.y, bounds.width, bounds.height, HomeTheme::HeatmapView::Monthly, false,
                       theme.carouselLabelColors[slot], heatmapCompact,
@@ -983,11 +985,13 @@ const char* HomeWidgetLayout::libraryFolder(const HomeTheme::Theme& theme, const
 
 int HomeWidgetLayout::shortcutAt(const HomeTheme::Theme& theme, const int x, const int y) const {
   if (theme.layout == HomeTheme::Layout::Classic) {
-    const int inset = UiLayout::PAGE_INSET;
-    const int visible = shortcut_.hitTest(x, y, inset, navigation::Menu::height + Carousel::kHeight + inset,
-                                          renderer_.getScreenWidth() - inset * 2,
+    const int horizontalInset = UiLayout::PAGE_INSET;
+    const int verticalInset = UiLayout::WIDGET_VERTICAL_INSET;
+    const int visible = shortcut_.hitTest(x, y, horizontalInset,
+                                          navigation::Menu::height + Carousel::kHeight + verticalInset,
+                                          renderer_.getScreenWidth() - horizontalInset * 2,
                                           renderer_.getScreenHeight() - navigation::Menu::height - Carousel::kHeight -
-                                              navigation::Menu::bottomInset() - inset * 2, false);
+                                              navigation::Menu::bottomInset() - verticalInset * 2, false);
     return shortcut_.itemForVisibleIndex(visible);
   }
   if (theme.layout == HomeTheme::Layout::OneByOne) return -1;

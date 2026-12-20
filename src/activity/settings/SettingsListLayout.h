@@ -14,6 +14,9 @@ namespace SettingsListLayout {
 
 constexpr int kMetalioRowExtra = 40;
 constexpr int kHeaderFontSize = 20;
+#elif defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kMetalioRowExtra = 0;
+constexpr int kHeaderFontSize = 14;
 #else
 constexpr int kMetalioRowExtra = 0;
 constexpr int kHeaderFontSize = 16;

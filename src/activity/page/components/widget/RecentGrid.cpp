@@ -22,7 +22,7 @@ constexpr int kRows = 2;
 constexpr int kPageSize = RecentGrid::kPageSize;
 constexpr int kGapY = 25;
 constexpr int kMarginX = UiLayout::PAGE_INSET;
-constexpr int kMarginY = 15;
+constexpr int kMarginY = UiLayout::WIDGET_VERTICAL_INSET;
 int gridFont() { return systemFontIdForPointSize(12); }
 constexpr int kGridThumbnailWidth = 118;
 constexpr int kGridThumbnailHeight = 180;

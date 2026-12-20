@@ -28,11 +28,6 @@
 
 namespace {
 
-
-
-
-
-
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr uint8_t SECTION_FILE_VERSION = 112;
 #else
@@ -689,6 +684,7 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   EpubImagePrefetch::IoLock ioLock;
   if (file) file.close();
   progressiveFilePath_.clear();
+  SdMan.mkdir((epub->getCachePath() + "/sections").c_str());
 
   clearPageCache();
   pageOffsets.clear();
@@ -707,6 +703,16 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   progressiveFileDirty_ = false;
   progressiveWriteFailed_ = false;
   progressivePsramMode_ = true;
+  progressiveFontId_ = fontId;
+  progressiveLineCompression_ = lineCompression;
+  progressiveWordSpacing_ = wordSpacing;
+  progressiveExtraParagraphSpacing_ = extraParagraphSpacing;
+  progressiveParagraphAlignment_ = paragraphAlignment;
+  progressiveViewportWidth_ = viewportWidth;
+  progressiveViewportHeight_ = viewportHeight;
+  progressiveHyphenationEnabled_ = hyphenationEnabled;
+  progressiveRespectCssIndent_ = respectCssParagraphIndent;
+  progressiveBionicReadingEnabled_ = bionicReadingEnabled;
 
   std::string contentBasePath;
   const size_t lastSlash = localPath.find_last_of('/');
@@ -764,6 +770,75 @@ bool Section::closeProgressiveFile() {
   progressiveFileDirty_ = false;
   INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] handoff keeps writer open path=%s\n", millis(),
                     progressiveFilePath_.c_str());
+  return true;
+}
+
+bool Section::persistProgressivePages() {
+  if (!progressivePsramMode_ || progressivePages_.empty() || progressiveWriteFailed_) return false;
+
+  EpubImagePrefetch::IoLock ioLock;
+  const std::string tempPath = filePath + ".resume.tmp";
+  const std::string backupPath = filePath + ".bak";
+  if (SdMan.exists(tempPath.c_str()) && !SdMan.remove(tempPath.c_str())) return false;
+
+  FsFile output;
+  if (!SdMan.openFileForWrite("SCT", tempPath, output)) return false;
+  file = std::move(output);
+  pageCount = static_cast<uint16_t>(std::min<size_t>(progressivePages_.size(), UINT16_MAX));
+  writeSectionFileHeader(progressiveFontId_, progressiveLineCompression_, progressiveWordSpacing_,
+                         progressiveExtraParagraphSpacing_, progressiveParagraphAlignment_, progressiveViewportWidth_,
+                         progressiveViewportHeight_, progressiveHyphenationEnabled_, progressiveRespectCssIndent_,
+                         progressiveBionicReadingEnabled_);
+  progressivePageOffsets_.clear();
+  progressivePageOffsets_.reserve(pageCount);
+  bool ok = true;
+  for (uint16_t index = 0; index < pageCount; ++index) {
+    progressivePageOffsets_.push_back(file.position());
+    if (!progressivePages_[index] || !progressivePages_[index]->serialize(file)) {
+      ok = false;
+      break;
+    }
+  }
+  if (ok) {
+    const uint32_t lutOffset = file.position();
+    for (const uint32_t position : progressivePageOffsets_) serialization::writePod(file, position);
+    file.sync();
+    file.close();
+    FsFile finalized = SdMan.open(tempPath.c_str(), O_RDWR);
+    ok = finalized && finalized.seek(HEADER_SIZE - sizeof(uint32_t) - sizeof(pageCount)) &&
+         finalized.write(reinterpret_cast<const uint8_t*>(&pageCount), sizeof(pageCount)) == sizeof(pageCount) &&
+         finalized.write(reinterpret_cast<const uint8_t*>(&lutOffset), sizeof(lutOffset)) == sizeof(lutOffset);
+    if (finalized) {
+      finalized.sync();
+      finalized.close();
+    }
+  } else {
+    file.close();
+  }
+  if (!ok) {
+    SdMan.remove(tempPath.c_str());
+    return false;
+  }
+
+  const bool hadOld = SdMan.exists(filePath.c_str());
+  if (hadOld) {
+    if (SdMan.exists(backupPath.c_str()) && !SdMan.remove(backupPath.c_str())) {
+      SdMan.remove(tempPath.c_str());
+      return false;
+    }
+    if (!SdMan.rename(filePath.c_str(), backupPath.c_str())) {
+      SdMan.remove(tempPath.c_str());
+      return false;
+    }
+  }
+  if (!SdMan.rename(tempPath.c_str(), filePath.c_str())) {
+    if (hadOld && !SdMan.exists(filePath.c_str())) SdMan.rename(backupPath.c_str(), filePath.c_str());
+    SdMan.remove(tempPath.c_str());
+    return false;
+  }
+  if (hadOld && SdMan.exists(backupPath.c_str())) SdMan.remove(backupPath.c_str());
+  INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] persisted resume cache spine=%d pages=%u\n", millis(), spineIndex,
+                    static_cast<unsigned>(pageCount));
   return true;
 }
 

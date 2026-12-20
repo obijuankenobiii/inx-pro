@@ -10,7 +10,7 @@
 extern HalGPIO gpio;
 
 namespace {
-constexpr int kCompactClockPadding = UiLayout::PAGE_INSET;
+constexpr int kCompactClockPadding = UiLayout::WIDGET_VERTICAL_INSET;
 }
 
 bool Clock::readDateTime(uint64_t& key) const {

@@ -244,7 +244,7 @@ bool TodaysReading::buttonHitTest(const int tapX, const int tapY, const int area
   if (compact) {
     constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, areaWidth / 2);
-    const int contentInsetY = std::min(verticalInset >= 0 ? verticalInset : inset, areaHeight / 2);
+    const int contentInsetY = std::min(verticalInset >= 0 ? verticalInset : UiLayout::WIDGET_VERTICAL_INSET, areaHeight / 2);
     const int contentX = areaX + horizontalInset;
     const int contentY = areaY + contentInsetY;
     const int contentWidth = std::max(1, areaWidth - horizontalInset * 2);
@@ -315,7 +315,7 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
   if (compact) {
     constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, width / 2);
-    const int contentInsetY = std::min(verticalInset >= 0 ? verticalInset : (compact20 ? 10 : inset), height / 2);
+    const int contentInsetY = std::min(verticalInset >= 0 ? verticalInset : UiLayout::WIDGET_VERTICAL_INSET, height / 2);
     const int contentX = x + horizontalInset;
     const int contentY = y + contentInsetY;
     const int contentWidth = std::max(1, width - horizontalInset * 2);

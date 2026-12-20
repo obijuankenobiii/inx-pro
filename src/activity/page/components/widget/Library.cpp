@@ -295,11 +295,12 @@ void LibraryWidget::renderFolder(const int x, const int y, const int width, cons
 
 void LibraryWidget::renderFolders(const int x, const int y, const int width, const int height,
                                   const char (*folders)[128], const bool showLabel, const bool oneByThree) const {
-  constexpr int padding = UiLayout::PAGE_INSET;
-  const int contentX = x + padding;
-  const int contentY = y + padding;
-  const int contentWidth = std::max(8, width - padding * 2);
-  const int contentHeight = std::max(8, height - padding * 2);
+  constexpr int horizontalPadding = UiLayout::PAGE_INSET;
+  constexpr int verticalPadding = UiLayout::WIDGET_VERTICAL_INSET;
+  const int contentX = x + horizontalPadding;
+  const int contentY = y + verticalPadding;
+  const int contentWidth = std::max(8, width - horizontalPadding * 2);
+  const int contentHeight = std::max(8, height - verticalPadding * 2);
   constexpr int columnGap = 10;
   const int folderWidth = std::max(8, (contentWidth - columnGap) / kVisibleFolderCount);
   for (int index = 0; index < kVisibleFolderCount; ++index) {

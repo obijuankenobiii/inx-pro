@@ -71,17 +71,21 @@ int TocSidebar::width() const {
   return std::max(240, renderer.getScreenWidth() - 40);
 }
 
-int TocSidebar::top() const { return renderer.getScreenHeight() - UiLayout::PAGE_INSET - height(); }
+int TocSidebar::top() const { return std::max(0, renderer.getScreenHeight() - UiLayout::PAGE_INSET - height()); }
 
-int TocSidebar::height() const { return renderer.getScreenHeight() * 80 / 100; }
+int TocSidebar::height() const {
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  return renderer.getScreenHeight() * 84 / 100;
+#else
+  return renderer.getScreenHeight() * 80 / 100;
+#endif
+}
 
 int TocSidebar::headerHeight() const { return rowHeight() + 8; }
 
 int TocSidebar::footerHeight() const { return rowHeight() + footerPadding * 2; }
 
 int TocSidebar::rowHeight() const {
-
-
   return std::max(66, renderer.text.getLineHeight(systemFontId()) + 40);
 }
 

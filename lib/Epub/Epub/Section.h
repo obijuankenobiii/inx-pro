@@ -60,6 +60,16 @@ class Section {
   bool progressivePartial_ = false;
   bool progressivePsramMode_ = false;
   bool progressiveWriteFailed_ = false;
+  int progressiveFontId_ = 0;
+  float progressiveLineCompression_ = 1.0f;
+  float progressiveWordSpacing_ = 1.0f;
+  bool progressiveExtraParagraphSpacing_ = false;
+  uint8_t progressiveParagraphAlignment_ = 0;
+  uint16_t progressiveViewportWidth_ = 0;
+  uint16_t progressiveViewportHeight_ = 0;
+  bool progressiveHyphenationEnabled_ = false;
+  bool progressiveRespectCssIndent_ = false;
+  bool progressiveBionicReadingEnabled_ = false;
 
   struct CachedPage {
     int pageIndex = -1;
@@ -173,6 +183,7 @@ class Section {
                                    bool respectCssParagraphIndent, bool bionicReadingEnabled, bool skipImages = false);
   /** Flushes and closes the active progressive file for the first-page handoff. */
   bool closeProgressiveFile();
+  bool persistProgressivePages();
   /** Advances the background build for at most budgetMs. */
   bool pumpProgressive(uint32_t budgetMs = 1);
   bool progressiveActive() const { return progressiveActive_; }

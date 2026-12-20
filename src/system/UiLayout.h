@@ -24,6 +24,12 @@ constexpr int PAGE_INSET = 30;
 constexpr int PAGE_INSET = 20;
 #endif
 
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int WIDGET_VERTICAL_INSET = 10;
+#else
+constexpr int WIDGET_VERTICAL_INSET = PAGE_INSET;
+#endif
+
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr int ICON_SIZE = 40;
 #else
@@ -33,7 +39,7 @@ constexpr int ICON_SIZE = 40;
 
 
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-constexpr int HEADER_EXTRA_HEIGHT = 10;
+constexpr int HEADER_EXTRA_HEIGHT = 0;
 #else
 constexpr int HEADER_EXTRA_HEIGHT = 0;
 #endif

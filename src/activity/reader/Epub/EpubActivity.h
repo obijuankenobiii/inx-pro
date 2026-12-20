@@ -109,7 +109,6 @@ class EpubActivity final : public ActivityWithSubactivity {
   volatile bool initialSectionBuildFinished_ = false;
   bool initialSectionBuildDeferred_ = false;
   int initialSectionBuildTargetPages_ = 0;
-  int pendingInitialResumePage_ = -1;
   unsigned long initialSectionBuildNextPumpAt_ = 0;
   volatile unsigned long initialSectionBuildPauseUntil_ = 0;
   unsigned long lastLayoutBusyLogAt_ = 0;
@@ -333,7 +332,6 @@ class EpubActivity final : public ActivityWithSubactivity {
   void noteInternalLinkPagePresented();
   bool restoreInternalLink();
 
-  void drawPreparingBookScreen();
 
   /** Close drawers (if open), then show a centered popup message. */
   void readerPopup(const char* message, uint32_t autoDismissMs = 0);
