@@ -190,6 +190,19 @@ void List::render() const {
                            LineRender::Style::Dotted);
     }
   }
+
+  const int totalPages = pageCount();
+  if (totalPages > 1) {
+    const int trackTop = top() + 4;
+    const int trackHeight = std::max(1, availableHeight() - 8);
+    const int thumbHeight = std::max(18, trackHeight / totalPages);
+    const int thumbRange = std::max(0, trackHeight - thumbHeight);
+    const int thumbY = trackTop + thumbRange * page / (totalPages - 1);
+    const int x = width - 7;
+    renderer.rectangle.fill(x, trackTop, 3, trackHeight,
+                            static_cast<int>(GfxRenderer::FillTone::Gray), false);
+    renderer.rectangle.fill(x, thumbY, 3, thumbHeight, true);
+  }
 }
 
 }

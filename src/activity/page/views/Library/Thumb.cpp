@@ -1423,6 +1423,19 @@ bool Thumb::render() const {
     const bool favorite = isFavorite && isFavorite(item);
     needsDecode = drawItem(item, x, y, width, height, favorite) || needsDecode;
   }
+
+  const int totalPages = pageCount();
+  if (totalPages > 1) {
+    const int trackTop = top() + 4;
+    const int trackHeight = std::max(1, renderer.getScreenHeight() - contentBottomInset(layout) - trackTop - 4);
+    const int thumbHeight = std::max(18, trackHeight / totalPages);
+    const int thumbRange = std::max(0, trackHeight - thumbHeight);
+    const int thumbY = trackTop + thumbRange * page / (totalPages - 1);
+    const int x = renderer.getScreenWidth() - 7;
+    renderer.rectangle.fill(x, trackTop, 3, trackHeight,
+                            static_cast<int>(GfxRenderer::FillTone::Gray), false);
+    renderer.rectangle.fill(x, thumbY, 3, thumbHeight, true);
+  }
   return needsDecode;
 }
 

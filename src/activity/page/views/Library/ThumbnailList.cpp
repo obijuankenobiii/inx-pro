@@ -148,7 +148,7 @@ int ThumbnailList::top() const {
 #elif defined(FREEINK_DEVICE_EEGO_A4)
   return navigation::Menu::height - 15;
 #else
-  return navigation::Menu::height - 5;
+  return navigation::Menu::height;
 #endif
 }
 

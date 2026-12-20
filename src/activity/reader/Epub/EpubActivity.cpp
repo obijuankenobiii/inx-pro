@@ -569,6 +569,15 @@ void EpubActivity::initialSectionBuildTaskLoop() {
                           static_cast<unsigned long>(millis() - pumpStart), pumpedSection->progressiveActive() ? 1 : 0,
                           static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
       }
+      if (pendingInitialResumePage_ >= 0 &&
+          pagesAfter > static_cast<uint16_t>(pendingInitialResumePage_)) {
+        pumpedSection->currentPage = pendingInitialResumePage_;
+        nextPageNumber = pendingInitialResumePage_;
+        pendingInitialResumePage_ = -1;
+        updateRequired = true;
+        INX_SERIAL.printf("[%lu] [OPEN-TIME] resumed saved page after first-page handoff page=%d\n", millis(),
+                          pumpedSection->currentPage + 1);
+      }
     }
     vTaskDelay(pdMS_TO_TICKS(1));
   }
@@ -1334,11 +1343,15 @@ void EpubActivity::fastPath() {
   const std::string sectionCachePath =
       epub->getCachePath() + "/sections/" + std::to_string(currentSpineIndex) + ".bin";
   const bool hasSectionCache = SdMan.exists(sectionCachePath.c_str());
-  const int resumeTargetPages = nextPageNumber + 1;
+  const int savedPage = nextPageNumber;
   if (!hasSectionCache && READER_SETTINGS.seamlessChapters &&
-      startInitialSectionBuild(calculateViewport(), resumeTargetPages, true)) {
-    INX_SERIAL.printf("[%lu] [OPEN-TIME] fast path cache miss resumed progressive spine=%d target_page=%d saved_frontier=%d\n",
-                      millis(), currentSpineIndex, resumeTargetPages, cachedChapterTotalPageCount);
+      startInitialSectionBuild(calculateViewport(), 1, true)) {
+    if (savedPage > 0) {
+      pendingInitialResumePage_ = savedPage;
+      nextPageNumber = 0;
+    }
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] fast path cache miss first-page handoff spine=%d saved_page=%d saved_frontier=%d\n",
+                      millis(), currentSpineIndex, savedPage, cachedChapterTotalPageCount);
   } else {
     loadCurrentSection();
   }
