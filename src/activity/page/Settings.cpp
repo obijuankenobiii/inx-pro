@@ -121,7 +121,7 @@ std::vector<SettingInfo> buildSystemSettings() {
                                         SystemSetting::X4PRO_HOME_DOUBLE_TAP_TOGGLE_LIGHT},
                                        GroupType::BUTTONS));
 #endif
-#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS
   settings.push_back(SettingInfo::Enum("Flick page turn", &SystemSetting::shakePageTurn,
                                        {"Off", "Normal", "Inverted"}, GroupType::BUTTONS));
   settings.push_back(SettingInfo::Enum("Flick sensitivity", &SystemSetting::shakePageTurnSensitivity,

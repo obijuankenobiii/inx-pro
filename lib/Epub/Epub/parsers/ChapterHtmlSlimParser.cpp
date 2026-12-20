@@ -644,6 +644,7 @@ void ChapterHtmlSlimParser::resetStructuralStateForParsePass() {
   dropCapLineCount = 3;
   partWordBufferIndex = 0;
   nextWordJoinsPrevious = false;
+  whitespaceSinceLastWord = true;
   currentTextBlock.reset();
   currentPage.reset();
   currentPageNextY = 0;
@@ -1220,13 +1221,15 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
     startNewTextBlock(fallbackStyle);
   }
 
-  currentTextBlock->addWord(partWordBuffer, fontStyle, smallCapsActive, underlineActive, nextWordJoinsPrevious,
+  const bool wordJoinsPrevious = nextWordJoinsPrevious && !whitespaceSinceLastWord;
+  currentTextBlock->addWord(partWordBuffer, fontStyle, smallCapsActive, underlineActive, wordJoinsPrevious,
                             verticalAlign,
                             static_cast<int16_t>(std::max<int>(
                                 std::numeric_limits<int16_t>::min(),
                                 std::min<int>(std::numeric_limits<int16_t>::max(), currentInlineXOffsetPx))),
                             footnoteActive ? currentFootnoteTarget : std::string());
   nextWordJoinsPrevious = false;
+  whitespaceSinceLastWord = false;
   partWordBufferIndex = 0;
 }
 
@@ -1746,6 +1749,7 @@ void ChapterHtmlSlimParser::captureCurrentTextBlockBox() {
 
 void ChapterHtmlSlimParser::startNewTextBlock(TextBlock::Style style) {
   nextWordJoinsPrevious = false;
+  whitespaceSinceLastWord = true;
   if (currentTextBlock) {
     if (currentTextBlock->isEmpty()) {
       currentTextBlock->resetParagraphLayoutHints();
@@ -2539,6 +2543,7 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
         self->flushPartWordBuffer();
         self->nextWordJoinsPrevious = false;
       }
+      self->whitespaceSinceLastWord = true;
       i += whitespaceLength - 1;
       continue;
     }

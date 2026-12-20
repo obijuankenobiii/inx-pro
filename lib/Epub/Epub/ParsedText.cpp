@@ -279,8 +279,12 @@ void ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fo
   const int spaceWidth =
       std::max(1, static_cast<int>(std::lround(renderer.text.getSpaceWidth(fontId) * wordSpacingFactor_)));
   auto wordWidths = calculateWordWidths(renderer, fontId);
-  const std::vector<uint8_t> joinPreviousSnapshot =
-      hasJoinedWords_ ? std::vector<uint8_t>(wordJoinPrevious.begin(), wordJoinPrevious.end()) : std::vector<uint8_t>();
+  // Keep this vector aligned with wordWidths. Hyphenation can split one word
+  // into two, so its join metadata must be split at the same time.
+  std::vector<uint8_t> joinPreviousSnapshot(wordJoinPrevious.begin(), wordJoinPrevious.end());
+  if (joinPreviousSnapshot.size() < words.size()) {
+    joinPreviousSnapshot.resize(words.size(), 0);
+  }
   std::vector<size_t> lineBreakIndices;
   const int dropW = static_cast<int>(leftIndentWidth);
   const int dropL = static_cast<int>(leftIndentLineCount);
@@ -344,7 +348,7 @@ std::vector<uint16_t> ParsedText::calculateWordWidths(const GfxRenderer& rendere
 
 std::vector<size_t> ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId, const int pageWidth,
                                                   const int spaceWidth, std::vector<uint16_t>& wordWidths,
-                                                  const std::vector<uint8_t>& joinPrevious, const int dropIndentW,
+                                                  std::vector<uint8_t>& joinPrevious, const int dropIndentW,
                                                   const int dropIndentLines) {
   if (words.empty()) {
     return {};
@@ -354,7 +358,7 @@ std::vector<size_t> ParsedText::computeLineBreaks(const GfxRenderer& renderer, c
   const int narrowColumn = (dropIndentW > 0 && dropIndentLines > 0) ? std::max(1, pageWidth - dropIndentW) : pageWidth;
   for (size_t i = 0; i < wordWidths.size(); ++i) {
     while (static_cast<int>(wordWidths[i]) > narrowColumn) {
-      if (!hyphenateWordAtIndex(i, narrowColumn, renderer, fontId, wordWidths, true)) {
+      if (!hyphenateWordAtIndex(i, narrowColumn, renderer, fontId, wordWidths, joinPrevious, true)) {
         break;
       }
     }
@@ -549,7 +553,7 @@ void ParsedText::applyParagraphIndent(const GfxRenderer& renderer, const int fon
 std::vector<size_t> ParsedText::computeHyphenatedLineBreaks(const GfxRenderer& renderer, const int fontId,
                                                             const int pageWidth, const int spaceWidth,
                                                             std::vector<uint16_t>& wordWidths,
-                                                            const std::vector<uint8_t>& joinPrevious,
+                                                            std::vector<uint8_t>& joinPrevious,
                                                             const int dropIndentW, const int dropIndentLines) {
   std::vector<size_t> lineBreakIndices;
   size_t currentIndex = 0;
@@ -583,7 +587,8 @@ std::vector<size_t> ParsedText::computeHyphenatedLineBreaks(const GfxRenderer& r
       const bool allowFallbackBreaks = isFirstWord;
 
       if (availableWidth > 0 &&
-          hyphenateWordAtIndex(currentIndex, availableWidth, renderer, fontId, wordWidths, allowFallbackBreaks)) {
+          hyphenateWordAtIndex(currentIndex, availableWidth, renderer, fontId, wordWidths, joinPrevious,
+                               allowFallbackBreaks)) {
         lineWidth += spacing + wordWidths[currentIndex];
         ++currentIndex;
         break;
@@ -605,7 +610,7 @@ std::vector<size_t> ParsedText::computeHyphenatedLineBreaks(const GfxRenderer& r
 
 bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availableWidth, const GfxRenderer& renderer,
                                       const int fontId, std::vector<uint16_t>& wordWidths,
-                                      const bool allowFallbackBreaks) {
+                                      std::vector<uint8_t>& joinPrevious, const bool allowFallbackBreaks) {
   if (availableWidth <= 0 || wordIndex >= words.size()) {
     return false;
   }
@@ -710,6 +715,10 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   wordVerticalAlign.insert(insertVerticalAlignIt, verticalAlign);
   wordXOffset.insert(insertXOffsetIt, 0);
   wordJoinPrevious.insert(insertJoinPreviousIt, 0);
+  if (joinPrevious.size() < wordIndex + 1) {
+    joinPrevious.resize(wordIndex + 1, 0);
+  }
+  joinPrevious.insert(joinPrevious.begin() + static_cast<std::ptrdiff_t>(wordIndex + 1), 0);
   if (blockHasImages) {
     wordImagePaths.insert(std::next(imgPathIt), std::string());
     wordImageW.insert(std::next(imgWIt), 0);

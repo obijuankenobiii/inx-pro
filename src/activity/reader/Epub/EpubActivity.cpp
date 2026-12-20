@@ -667,8 +667,9 @@ void EpubActivity::stopInitialSectionBuild() {
 }
 
 bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int minimumPages,
-                                            const bool openImmediately) {
-  if (!epub || !READER_SETTINGS.seamlessChapters || section || epub->getSpineItemsCount() <= 0) return false;
+                                            const bool openImmediately, const bool forceProgressive) {
+  if (!epub || (!READER_SETTINGS.seamlessChapters && !forceProgressive) || section ||
+      epub->getSpineItemsCount() <= 0) return false;
 
   const int targetPages = openImmediately ? std::max(1, minimumPages) : std::max(kInitialProgressivePages, minimumPages);
   const int spineIndex = currentSpineIndex;
@@ -2350,7 +2351,6 @@ void EpubActivity::loop() {
   }
 
   serviceInitialSectionBuild();
-
   if (bookFinished_) {
     if (handleFinishedBookInput()) return;
     return;
@@ -4327,6 +4327,7 @@ void EpubActivity::applyBookSettings() {
     section.reset();
     currentSpineIndex = currentSpine;
     nextPageNumber = currentPage;
+    pendingInitialResumePage_ = -1;
     if (startInitialSectionBuild(info, currentPage + 1, true)) {
       bookLayoutAppliedOrientation_ = bookSettings.orientation;
       statusBarLayout_.markApplied(bookSettings);

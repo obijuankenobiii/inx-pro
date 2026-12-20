@@ -2154,7 +2154,7 @@ void LocalServer::handleSettingsGet() const {
 
   doc["clockAvailable"] = clockAvailable;
   doc["flickPageTurnAvailable"] =
-#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS
       true;
 #else
       false;

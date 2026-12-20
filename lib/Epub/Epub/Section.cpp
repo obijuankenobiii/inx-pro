@@ -30,13 +30,13 @@ namespace {
 
 
 
-// 110: heading margin must not push a first-child chapter banner down.
+// 112: invalidate serialized pages after tightening whitespace/join tracking.
 // Metalio uses a larger EPUB body-image extraction profile; invalidate its
 // serialized pages so they do not retain paths and dimensions from 500x820.
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t SECTION_FILE_VERSION = 111;
+constexpr uint8_t SECTION_FILE_VERSION = 112;
 #else
-constexpr uint8_t SECTION_FILE_VERSION = 110;
+constexpr uint8_t SECTION_FILE_VERSION = 112;
 #endif
 
 

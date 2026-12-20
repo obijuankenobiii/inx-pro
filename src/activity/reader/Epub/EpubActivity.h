@@ -224,7 +224,8 @@ class EpubActivity final : public ActivityWithSubactivity {
   void initialSectionBuildTaskLoop();
   void serviceInitialSectionBuild();
   void stopInitialSectionBuild();
-  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false);
+  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false,
+                                bool forceProgressive = false);
   static void nextChapterPrefetchTaskTrampoline(void* param);
   void nextChapterPrefetchTaskLoop();
   void stopNextChapterPrefetch(bool discard = true);

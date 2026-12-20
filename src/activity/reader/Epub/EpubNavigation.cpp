@@ -230,8 +230,7 @@ void EpubNavigation::onTocChapterSelected(const int spineIndex) {
   // Build only the first page synchronously so the selected chapter can be
   // shown immediately. serviceInitialSectionBuild() continues the remaining
   // pagination after that page has been submitted.
-  const bool started = READER_SETTINGS.seamlessChapters &&
-                       activity_.startInitialSectionBuild(activity_.calculateViewport(), 1, true);
+  const bool started = activity_.startInitialSectionBuild(activity_.calculateViewport(), 1, true, true);
   if (started) {
     INX_SERIAL.printf("[%lu] [EPUB-TOC] first page ready spine=%d; background pump deferred\n", millis(), spineIndex);
   }

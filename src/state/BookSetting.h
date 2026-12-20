@@ -183,6 +183,7 @@ struct BookSettings {
   static constexpr size_t kSerializedSizeV8 = kSerializedSizeV6V7 + sizeof(languageCode);
   static constexpr size_t kSerializedSizeV9 = kSerializedSizeV6V7 + 3 + sizeof(languageCode);
   static constexpr size_t kSerializedSizeV10 = kSerializedSizeV9 + 1;
+  static constexpr size_t kSerializedSizeV11Legacy = kSerializedSizeV10 + 1;
   static constexpr size_t kSerializedSize = kSerializedSizeV10;
 
   void markCustomSettings() {

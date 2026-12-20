@@ -423,7 +423,7 @@ bool ThumbnailList::render() const {
   for (int index = start; index < end; ++index) {
     const int row = index - start;
     const int rowY = top() + row * currentRowHeight;
-    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 93 * 93) / 10000);
+    const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90 * 93) / 10000);
     const LibraryIndex::Book& book = items[static_cast<size_t>(index)];
     const bool favorite = isFavorite && isFavorite(book);
     needsDecode = renderThumbnail(book, sideMargin, rowY + (currentRowHeight - currentThumbnailHeight) / 2,

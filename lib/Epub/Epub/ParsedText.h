@@ -61,14 +61,15 @@ class ParsedText {
   uint16_t leftIndentLineCount = 0;
   void applyParagraphIndent(const GfxRenderer& renderer, int fontId);
   std::vector<size_t> computeLineBreaks(const GfxRenderer& renderer, int fontId, int pageWidth, int spaceWidth,
-                                        std::vector<uint16_t>& wordWidths, const std::vector<uint8_t>& joinPrevious,
+                                        std::vector<uint16_t>& wordWidths, std::vector<uint8_t>& joinPrevious,
                                         int dropIndentW, int dropIndentLines);
   std::vector<size_t> computeHyphenatedLineBreaks(const GfxRenderer& renderer, int fontId, int pageWidth,
                                                   int spaceWidth, std::vector<uint16_t>& wordWidths,
-                                                  const std::vector<uint8_t>& joinPrevious, int dropIndentW,
+                                                  std::vector<uint8_t>& joinPrevious, int dropIndentW,
                                                   int dropIndentLines);
   bool hyphenateWordAtIndex(size_t wordIndex, int availableWidth, const GfxRenderer& renderer, int fontId,
-                            std::vector<uint16_t>& wordWidths, bool allowFallbackBreaks);
+                            std::vector<uint16_t>& wordWidths, std::vector<uint8_t>& joinPrevious,
+                            bool allowFallbackBreaks);
   void extractLine(size_t breakIndex, int pageWidth, int spaceWidth, const std::vector<uint16_t>& wordWidths,
                    const std::vector<size_t>& lineBreakIndices, const std::vector<uint8_t>& joinPreviousSnapshot,
                    const std::function<void(TextBlock&&)>& processLine);
