@@ -3342,7 +3342,7 @@ bool EpubActivity::pageTurn(bool forward) {
       section->currentPage--;
     } else if (currentSpineIndex > 0) {
       newSpineIndex = currentSpineIndex - 1;
-      newNextPageNumber = 0;
+      newNextPageNumber = static_cast<int>(UINT16_MAX);
       needSectionReset = true;
     }
   }
@@ -3352,8 +3352,12 @@ bool EpubActivity::pageTurn(bool forward) {
     nextPageNumber = newNextPageNumber;
     stopInitialSectionBuild();
     section.reset();
+    const bool loadingPreviousChapter = !forward && nextPageNumber == static_cast<int>(UINT16_MAX);
+    if (loadingPreviousChapter) {
+      loadCurrentSection(false);
+    }
     const bool hasMatchingPrefetch = nextChapterPrefetch_ && nextChapterPrefetchSpine_ == currentSpineIndex;
-    if (!hasMatchingPrefetch && startInitialSectionBuild(calculateViewport(), 1, true)) {
+    if (!loadingPreviousChapter && !hasMatchingPrefetch && startInitialSectionBuild(calculateViewport(), 1, true)) {
       INX_SERIAL.printf("[%lu] [OPEN-TIME] chapter boundary first page ready spine=%d; background pump started\n",
                         millis(), currentSpineIndex);
     }

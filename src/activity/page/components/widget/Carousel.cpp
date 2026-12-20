@@ -418,7 +418,7 @@ struct LargeCenterCarouselBounds {
 LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                                             const bool fullHeight) {
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  const int verticalPadding = fullHeight ? 2 : 20;
+  const int verticalPadding = fullHeight ? 2 : 10;
 #else
   const int verticalPadding = fullHeight ? 2 : UiLayout::WIDGET_VERTICAL_INSET;
 #endif
@@ -439,7 +439,11 @@ LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, co
   const int sideWidth = std::max(24, (areaW - center.width - baseGap * 2) / 2);
 
 
-  const int sideHeight = std::max(24, center.height * 4 / 5);
+  const int sideHeight = std::max(24, center.height * 4 / 5
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+                                  + 10
+#endif
+  );
   const int centerX = areaX + (areaW - center.width) / 2;
   const int centerY = areaY + (areaH - center.height) / 2;
   const int edgeOffset = gap - baseGap;
