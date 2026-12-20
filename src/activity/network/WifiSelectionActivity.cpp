@@ -858,6 +858,7 @@ void WifiSelectionActivity::displayTaskLoop() {
  * @brief Renders the current screen content
  */
 void WifiSelectionActivity::render() const {
+  renderer.syncWriteBufferFromActive();
   renderer.clearScreen();
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();

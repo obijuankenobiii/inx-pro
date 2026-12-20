@@ -90,10 +90,21 @@ int TocSidebar::visibleRows() const {
 }
 
 int TocSidebar::searchVisibleRows() const {
-  const int keyboardBottom = top() + height();
-  const int keyboardTop = std::max(top() + headerHeight(), keyboardBottom - searchKeyboard.height(renderer));
+  const int keyboardTop = searchKeyboardTop();
   const int resultTop = top() + headerHeight() + 12 + SearchText::height + 8;
   return std::max(1, (keyboardTop - 8 - resultTop) / 54);
+}
+
+int TocSidebar::searchKeyboardTop() const {
+  const int keyboardBottom = top() + height();
+  int keyboardTop = std::max(top() + headerHeight(), keyboardBottom - searchKeyboard.height(renderer));
+
+  if (renderer.getScreenWidth() > renderer.getScreenHeight()) {
+    constexpr int resultRowHeight = 54;
+    const int resultTop = top() + headerHeight() + 12 + SearchText::height + 8;
+    keyboardTop = std::max(keyboardTop, resultTop + resultRowHeight + 8);
+  }
+  return keyboardTop;
 }
 
 ButtonBounds TocSidebar::syncButtonBounds() const {
@@ -344,7 +355,7 @@ void TocSidebar::renderSearch() {
   const int y = top() + headerHeight() + 12;
   const int boxWidth = width() - 40;
   const int keyboardBottom = top() + height();
-  const int keyboardTop = std::max(top() + headerHeight(), keyboardBottom - searchKeyboard.height(renderer));
+  const int keyboardTop = searchKeyboardTop();
   renderer.rectangle.fill(x, y, boxWidth, SearchText::height, false);
   renderer.rectangle.render(x, y, boxWidth, SearchText::height, true);
   const std::string shown = searchQuery.empty() ? "Search this book" : searchQuery;
@@ -634,7 +645,7 @@ void TocSidebar::handleInput(MappedInputManager& input) {
 
   if (tab == Tab::Search) {
     const int keyboardBottom = panelY + panelHeight;
-    const int keyboardTop = keyboardBottom - searchKeyboard.height(renderer);
+    const int keyboardTop = searchKeyboardTop();
     const int searchX = 40;
     const int resultTop = panelY + headerHeight() + 12 + SearchText::height + 8;
     if (y >= keyboardTop && y < keyboardBottom && searchKeyboard.tap(renderer, keyboardTop, keyboardBottom, x, y,

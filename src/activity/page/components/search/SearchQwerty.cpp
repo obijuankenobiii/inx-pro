@@ -38,12 +38,29 @@ struct Geometry {
   int keyWidth = 0;
 };
 
+int keyHeight(const GfxRenderer& renderer, const int availableHeight = -1) {
+  const int width = renderer.getScreenWidth() - margin * 2;
+  const int widthBased = std::max(1, (width - gap * (columns - 1)) / columns + 12);
+
+  // In landscape the width-based keys make the four-row keyboard consume the
+  // entire search panel. Keep the keys compact enough to leave room for the
+  // search field and results while preserving the existing portrait layout.
+  if (renderer.getScreenWidth() <= renderer.getScreenHeight()) return widthBased;
+
+  const int maxKeyboardHeight = renderer.getScreenHeight() * 55 / 100;
+  const int heightBased = std::max(1, (maxKeyboardHeight - gap * (rows - 1)) / rows);
+  const int availableBased = availableHeight > 0
+                                 ? std::max(1, (availableHeight - gap * (rows - 1)) / rows)
+                                 : heightBased;
+  return std::min({widthBased, heightBased, availableBased});
+}
+
 Geometry geometry(const GfxRenderer& renderer, const int top, const int bottom) {
   Geometry value;
   value.left = margin;
   value.width = renderer.getScreenWidth() - margin * 2;
   value.keyWidth = std::max(1, (value.width - gap * (columns - 1)) / columns);
-  value.keyHeight = value.keyWidth + 12;
+  value.keyHeight = keyHeight(renderer, bottom - top);
   const int keyboardHeight = value.keyHeight * rows + gap * (rows - 1);
   value.top = std::max(top, bottom - keyboardHeight);
   return value;
@@ -132,9 +149,7 @@ void append(std::string& value, const char character) { value.push_back(characte
 }
 
 int height(const GfxRenderer& renderer) {
-  const int width = renderer.getScreenWidth() - margin * 2;
-  const int keyWidth = std::max(1, (width - gap * (columns - 1)) / columns);
-  return (keyWidth + 12) * rows + gap * (rows - 1);
+  return keyHeight(renderer) * rows + gap * (rows - 1);
 }
 
 void render(const GfxRenderer& renderer, const int top, const int bottom, const State& state) {

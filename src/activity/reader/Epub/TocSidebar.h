@@ -50,6 +50,7 @@ class TocSidebar {
   int rowHeight() const;
   int visibleRows() const;
   int searchVisibleRows() const;
+  int searchKeyboardTop() const;
   int maxScroll() const;
   bool hasChildren(int tocIndex);
   uint8_t levelAt(int tocIndex);
