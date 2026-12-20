@@ -132,9 +132,6 @@ class ReaderSetting {
   /** When set, touch swiping cannot enter or extend EPUB text highlighting. */
   uint8_t disableSwipeHighlight = 0;
 
-  /** When set, build the next chapter incrementally in the background while reading. */
-  uint8_t seamlessChapters = 1;
-
   /** Reader double-tap action. BTN_ACTION_NONE disables the gesture. */
   uint8_t doubleTapAction = SystemSetting::BTN_ACTION_NONE;
 

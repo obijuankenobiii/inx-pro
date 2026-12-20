@@ -63,6 +63,7 @@ void PiccoDisplay::drawImage(const uint8_t* imageData, const uint16_t x, const u
 
 void PiccoDisplay::displayBuffer(const RefreshMode mode) {
   deferredDisplay_ = false;
+  if (mode == EInkDisplay::FULL_REFRESH) display.requestResync();
   display.displayBuffer(convertRefreshMode(mode));
   lastDisplayMs_ = millis();
   writeBufferDirty_ = false;

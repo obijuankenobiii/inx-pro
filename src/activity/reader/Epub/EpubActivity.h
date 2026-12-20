@@ -160,7 +160,6 @@ class EpubActivity final : public ActivityWithSubactivity {
   int cachedSpineIndex = 0;
   int cachedChapterTotalPageCount = 0;
   bool updateRequired = false;
-  int loadingProgress = 0;
   uint32_t pageTurnTraceId_ = 0;
   uint32_t pageTurnTraceStartedAt_ = 0;
   volatile bool pageTurnTracePending_ = false;
@@ -224,8 +223,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   void initialSectionBuildTaskLoop();
   void serviceInitialSectionBuild();
   void stopInitialSectionBuild();
-  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false,
-                                bool forceProgressive = false);
+  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false);
   static void nextChapterPrefetchTaskTrampoline(void* param);
   void nextChapterPrefetchTaskLoop();
   void stopNextChapterPrefetch(bool discard = true);
@@ -335,9 +333,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   void noteInternalLinkPagePresented();
   bool restoreInternalLink();
 
-  void displayBookTitle();
   void drawPreparingBookScreen();
-  void drawLoadingScreen();
 
   /** Close drawers (if open), then show a centered popup message. */
   void readerPopup(const char* message, uint32_t autoDismissMs = 0);
@@ -385,11 +381,6 @@ class EpubActivity final : public ActivityWithSubactivity {
   std::string pageNoteVoicePath_;
   uint32_t readerPopupExpiresAt_ = 0;
   bool bookFinished_ = false;
-  bool readerSuggestionAvailable_ = false;
-  std::string readerSuggestionPath_;
-  std::string readerSuggestionTitle_;
-  std::string readerSuggestionGroup_;
-  std::string readerSuggestionLabel_;
   OrientationPickerUi orientationPicker_;
   PresetPickerUi presetPicker_;
   QuickActionsMenuUi quickActionsUi_;
@@ -446,12 +437,6 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool syncSettingsFromGlobalIfNeeded();
   /** Settings drawer callback: keep renderer, drawer, and menu layout in sync while editing. */
   void onBookSettingsLiveLayoutSync();
-  /** @param coverAvailable Whether displayCoverOrTitle() already confirmed a real cover exists (cached or
-   *  freshly extracted) - false skips retrying a thumbnail extraction from the same cover entry that just
-   *  failed (or was never there), while the packaged META-INF/thumbnail.jpg path is still tried either way. */
-  void ensureThumbnailExists(bool coverAvailable);
-  /** @return true if a real cover image (not just the title fallback) is now cached on disk. */
-  bool displayCoverOrTitle();
   void loadCurrentSection(bool showProgress = true);
   void scheduleIdlePreparedPage();
   void runIdlePreparedPage();
@@ -466,7 +451,4 @@ class EpubActivity final : public ActivityWithSubactivity {
   void fastPath();
   bool slowPath();
   void displayBookStats();
-  void loadReaderSuggestion();
-  void renderReaderSuggestion();
-  bool handleFinishedBookInput();
 };

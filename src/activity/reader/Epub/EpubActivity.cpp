@@ -5,7 +5,6 @@
 
 #include "EpubActivity.h"
 
-#include <ArduinoJson.h>
 #include <Bitmap.h>
 #include <Epub/ImagePrefetch.h>
 #include <Epub/Page.h>
@@ -13,7 +12,6 @@
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalDisplay.h>
-#include <ImageDisplayCache.h>
 #include <ImageRender.h>
 #include <SDCardManager.h>
 #include <esp_heap_caps.h>
@@ -218,7 +216,6 @@ EpubActivity::EpubActivity(GfxRenderer& renderer, MappedInputManager& mappedInpu
       cachedSpineIndex(0),
       cachedChapterTotalPageCount(0),
       updateRequired(false),
-      loadingProgress(0),
       showBookmarkIndicator(false),
       lastPageHadImages(false),
       lastPageHadLargeImage(false),
@@ -257,28 +254,6 @@ ViewportInfo EpubActivity::calculateViewport() {
   info.wordSpacing = bookSettings.getReaderWordSpacingFactor();
 
   return info;
-}
-
-void EpubActivity::drawLoadingScreen() {
-  invalidatePreparedPage();
-  renderer.syncWriteBufferFromActive();
-  const int barWidth = renderer.getScreenWidth();
-  const int barHeight = 8;
-  const int barX = 0;
-  const int barY = renderer.getScreenHeight() - barHeight;
-
-  renderer.rectangle.fill(barX, barY, barWidth, barHeight, false);
-  renderer.rectangle.render(barX, barY, barWidth, barHeight, true);
-
-  if (loadingProgress > 0) {
-    int fillWidth = barWidth * loadingProgress / 100;
-    if (fillWidth > 0) {
-      fillWidth = std::max(1, fillWidth);
-      renderer.rectangle.fill(barX + 1, barY + 1, std::max(1, fillWidth - 2), barHeight - 2, true);
-    }
-  }
-
-  renderer.displayBuffer();
 }
 
 void EpubActivity::drawPreparingBookScreen() {
@@ -667,9 +642,8 @@ void EpubActivity::stopInitialSectionBuild() {
 }
 
 bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int minimumPages,
-                                            const bool openImmediately, const bool forceProgressive) {
-  if (!epub || (!READER_SETTINGS.seamlessChapters && !forceProgressive) || section ||
-      epub->getSpineItemsCount() <= 0) return false;
+                                            const bool openImmediately) {
+  if (!epub || section || epub->getSpineItemsCount() <= 0) return false;
 
   const int targetPages = openImmediately ? std::max(1, minimumPages) : std::max(kInitialProgressivePages, minimumPages);
   const int spineIndex = currentSpineIndex;
@@ -860,7 +834,7 @@ bool EpubActivity::generateDeferredCoverAsset() {
 
 void EpubActivity::serviceDeferredCoverGeneration() {
   if (!deferredCoverPending_ || deferredCoverRunning_ || !firstPagePresented_ || !epub ||
-      !READER_SETTINGS.seamlessChapters || updateRequired || pageTurnTracePending_ || subActivity ||
+      updateRequired || pageTurnTracePending_ || subActivity ||
       settingsDrawerVisible) {
     return;
   }
@@ -886,14 +860,6 @@ void EpubActivity::stopDeferredCoverGeneration() {
 
 void EpubActivity::serviceNextChapterPrefetch() {
   if (!epub || !section || bookFinished_ || subActivity || settingsDrawerVisible || updateRequired) return;
-  if (!READER_SETTINGS.seamlessChapters) {
-    if (nextChapterPrefetchTask_ || nextChapterPrefetch_) {
-      stopNextChapterPrefetch();
-      nextChapterPrefetchRetryAt_ = 0;
-    }
-    return;
-  }
-
   bool prefetchFinished = false;
   if (nextChapterPrefetchTask_ && nextChapterPrefetchMutex_) {
     if (xSemaphoreTake(nextChapterPrefetchMutex_, 0) != pdTRUE) return;
@@ -1132,93 +1098,6 @@ void EpubActivity::saveProgress(int spineIndex, int currentPage, int pageCount, 
 }
 
 /**
- * @brief Ensures thumbnail exists, generates if needed
- */
-void EpubActivity::ensureThumbnailExists(const bool coverAvailable) {
-  (void)coverAvailable;
-  const bool generated = epub->generateThumbBmp(false);
-  INX_SERIAL.printf("[%lu] [THUMB-GEN] result=%d jpg=%d png=%d bmp=%d cache=%s\n", millis(), generated ? 1 : 0,
-                    SdMan.exists(epub->getThumbJpegPath().c_str()) ? 1 : 0,
-                    SdMan.exists(epub->getThumbPngPath().c_str()) ? 1 : 0,
-                    SdMan.exists(epub->getThumbBmpPath().c_str()) ? 1 : 0, epub->getCachePath().c_str());
-}
-
-/**
- * @brief Displays cover if it exists, otherwise shows title
- */
-bool EpubActivity::displayCoverOrTitle() {
-  const std::string coverJpegPath = epub->getCoverJpegPath(false);
-  const std::string coverPngPath = epub->getCoverPngPath(false);
-  std::string coverPath = epub->getCoverBmpPath(false);
-  const int pageWidth = renderer.getScreenWidth();
-  const int pageHeight = renderer.getScreenHeight();
-  const std::string coverCachePath = epub->getCachePath() + "/cover.idrc";
-  const auto finishSlowCover = [&](const int coverX, const int coverY, const int coverWidth, const int coverHeight) {
-    INX_SERIAL.printf("[%lu] [OPEN-COVER] ratio-cache path=%s rect=%d,%d %dx%d cache=%s\n", millis(),
-                      coverCachePath.c_str(), coverX, coverY, coverWidth, coverHeight, coverCachePath.c_str());
-    renderer.displayBufferAsync();
-  };
-  const auto renderSlowCover = [&](const std::string& path) {
-    if (!SdMan.exists(path.c_str())) return false;
-    int sourceWidth = 0;
-    int sourceHeight = 0;
-    const bool haveDimensions =
-        ImageRender::getDimensions(path, &sourceWidth, &sourceHeight) && sourceWidth > 0 && sourceHeight > 0;
-    const float scale = haveDimensions ? std::min(static_cast<float>(pageWidth) / static_cast<float>(sourceWidth),
-                                                  static_cast<float>(pageHeight) / static_cast<float>(sourceHeight))
-                                       : 1.0f;
-    const int coverWidth = haveDimensions ? std::max(1, static_cast<int>(std::lround(sourceWidth * scale))) : pageWidth;
-    const int coverHeight =
-        haveDimensions ? std::max(1, static_cast<int>(std::lround(sourceHeight * scale))) : pageHeight;
-    const int coverX = (pageWidth - coverWidth) / 2;
-    const int coverY = (pageHeight - coverHeight) / 2;
-    renderer.clearScreen();
-    if (ImageDisplayCache::renderNamedIfAvailable(renderer, coverCachePath, coverX, coverY, coverWidth, coverHeight)) {
-      finishSlowCover(coverX, coverY, coverWidth, coverHeight);
-      return true;
-    }
-    ImageRender::Options options;
-    options.cropToFill = false;
-    options.useDisplayCache = false;
-    if (!ImageRender::create(renderer, path).render(coverX, coverY, coverWidth, coverHeight, options)) return false;
-    ImageDisplayCache::storeNamed(renderer, coverCachePath, coverX, coverY, coverWidth, coverHeight);
-    finishSlowCover(coverX, coverY, coverWidth, coverHeight);
-    return true;
-  };
-  const bool sourceIsPng = StringUtils::checkFileExtension(epub->getCoverItemHref(), ".png");
-  const bool staleBitmapCover = SdMan.exists(coverPath.c_str()) && !epub->hasDetailedCoverBmp(false);
-  if ((sourceIsPng && !SdMan.exists(coverPngPath.c_str())) ||
-      (!sourceIsPng && !SdMan.exists(coverPath.c_str()) && !SdMan.exists(coverJpegPath.c_str()) &&
-       !SdMan.exists(coverPngPath.c_str())) ||
-      staleBitmapCover) {
-    if (staleBitmapCover || sourceIsPng) {
-      INX_SERIAL.printf("[%lu] [THUMB-GEN] replacing low-detail cover cache: %s\n", millis(), coverPath.c_str());
-      SdMan.remove(coverPath.c_str());
-    }
-    epub->generateCoverBmp(false);
-  }
-
-  if (!sourceIsPng && SdMan.exists(coverJpegPath.c_str())) {
-    if (renderSlowCover(coverJpegPath)) return true;
-  }
-
-  if (SdMan.exists(coverPngPath.c_str())) {
-    if (renderSlowCover(coverPngPath)) return true;
-  }
-
-  if (SdMan.exists(coverJpegPath.c_str())) {
-    if (renderSlowCover(coverJpegPath)) return true;
-  }
-
-  if (SdMan.exists(coverPath.c_str())) {
-    if (renderSlowCover(coverPath)) return true;
-  } else {
-    displayBookTitle();
-  }
-  return false;
-}
-
-/**
  * @brief Loads and sets up the current section
  */
 void EpubActivity::loadCurrentSection(const bool showProgress) {
@@ -1345,8 +1224,7 @@ void EpubActivity::fastPath() {
       epub->getCachePath() + "/sections/" + std::to_string(currentSpineIndex) + ".bin";
   const bool hasSectionCache = SdMan.exists(sectionCachePath.c_str());
   const int savedPage = nextPageNumber;
-  if (!hasSectionCache && READER_SETTINGS.seamlessChapters &&
-      startInitialSectionBuild(calculateViewport(), 1, true)) {
+  if (!hasSectionCache && startInitialSectionBuild(calculateViewport(), 1, true)) {
     if (savedPage > 0) {
       pendingInitialResumePage_ = savedPage;
       nextPageNumber = 0;
@@ -1379,14 +1257,8 @@ bool EpubActivity::slowPath() {
   const unsigned long epubLoadMs = millis() - epubLoadStart;
 
   unsigned long coverMs = 0;
-  if (READER_SETTINGS.seamlessChapters) {
-    deferredCoverPending_ = true;
-    INX_SERIAL.printf("[%lu] [THUMB-GEN] cover deferred for seamless chapter opening\n", millis());
-  } else {
-    const unsigned long coverStart = millis();
-    displayCoverOrTitle();
-    coverMs = millis() - coverStart;
-  }
+  deferredCoverPending_ = true;
+  INX_SERIAL.printf("[%lu] [THUMB-GEN] cover deferred until after first page\n", millis());
 
   constexpr unsigned long thumbMs = 0;
   const int initialSpine = epub->getSpineIndexForInitialOpen();
@@ -1448,11 +1320,6 @@ void EpubActivity::onEnter() {
   firstPagePresented_ = false;
   postOpenStatePending_ = false;
   deferredGlyphPrewarmPending_ = true;
-  readerSuggestionAvailable_ = false;
-  readerSuggestionPath_.clear();
-  readerSuggestionTitle_.clear();
-  readerSuggestionGroup_.clear();
-  readerSuggestionLabel_.clear();
   btnBindings_.reset();
   epub->setupCacheDir();
   // Load the per-book touch state after the cache directory is initialized.
@@ -2352,7 +2219,10 @@ void EpubActivity::loop() {
 
   serviceInitialSectionBuild();
   if (bookFinished_) {
-    if (handleFinishedBookInput()) return;
+    if (mappedInput.wasTouchSwipeUpForRenderer(renderer) ||
+        mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+      onGoBack();
+    }
     return;
   }
 
@@ -2936,7 +2806,7 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   }
 
   const bool combinedTextAaBase =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
       !prepared.highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias &&
       prepared.refreshMode == HalDisplay::FAST_REFRESH;
 #else
@@ -3065,7 +2935,7 @@ bool EpubActivity::presentPreparedForwardPage() {
   // The Plus EPDiy driver can stage the B/W base and the text AA planes in
   // one activation. Do not submit a separate B/W refresh first.
   const bool combineTextAaBase =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
       !presented.highQuality && !presented.mediumImageGrayscale && presented.textAntiAlias &&
       turnRefresh == HalDisplay::FAST_REFRESH;
 #else
@@ -3496,7 +3366,7 @@ bool EpubActivity::pageTurn(bool forward) {
       section->currentPage--;
     } else if (currentSpineIndex > 0) {
       newSpineIndex = currentSpineIndex - 1;
-      newNextPageNumber = UINT16_MAX;
+      newNextPageNumber = 0;
       needSectionReset = true;
     }
   }
@@ -3506,6 +3376,11 @@ bool EpubActivity::pageTurn(bool forward) {
     nextPageNumber = newNextPageNumber;
     stopInitialSectionBuild();
     section.reset();
+    const bool hasMatchingPrefetch = nextChapterPrefetch_ && nextChapterPrefetchSpine_ == currentSpineIndex;
+    if (!hasMatchingPrefetch && startInitialSectionBuild(calculateViewport(), 1, true)) {
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] chapter boundary first page ready spine=%d; background pump started\n",
+                        millis(), currentSpineIndex);
+    }
   }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -3558,11 +3433,9 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
     renderer.clearScreen(0xFF);
     if (!bookFinished_) {
       bookFinished_ = true;
-      loadReaderSuggestion();
     }
     displayBookStats();
     BOOK_STATE.setFinished(epub->getPath(), true);
-    renderReaderSuggestion();
     return;
   }
 
@@ -3591,11 +3464,9 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
         renderer.clearScreen(0xFF);
         if (!bookFinished_) {
           bookFinished_ = true;
-          loadReaderSuggestion();
         }
         displayBookStats();
         BOOK_STATE.setFinished(epub->getPath(), true);
-        renderReaderSuggestion();
         return;
       }
       if (wasLayoutReload) {
@@ -3874,7 +3745,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const uint32_t traceId = pageTurnTraceId_;
   const unsigned long traceStart = pageTurnTraceStartedAt_;
   const bool combineTextAaBase =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
       needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale &&
       !smartRefreshThisPageAfterLargeImage && !smartRefreshAfterQualityImage &&
       !(periodicRefreshEnabled && pagesUntilFullRefresh <= 1);
@@ -4063,29 +3934,6 @@ void EpubActivity::renderStatusBar(const int orientedMarginRight, const int orie
   if (statusBar && section) {
     statusBar->render(section.get(), currentSpineIndex, orientedMarginRight, orientedMarginBottom, orientedMarginLeft);
   }
-}
-
-/**
- * @brief Displays the book title on screen when cover is not available
- */
-void EpubActivity::displayBookTitle() {
-  renderer.clearScreen();
-
-  std::string bookTitle = epub->getTitle();
-
-  int maxWidth = renderer.getScreenWidth() * 0.6;
-
-  const int titleFont = systemFontIdForPointSize(12);
-  int titleWidth = renderer.text.getUntranslatedWidth(titleFont, bookTitle.c_str());
-
-  if (titleWidth > maxWidth) {
-    bookTitle = renderer.text.truncateUntranslated(titleFont, bookTitle.c_str(), maxWidth);
-    titleWidth = renderer.text.getUntranslatedWidth(titleFont, bookTitle.c_str());
-  }
-
-  renderer.text.renderUntranslated(titleFont, (renderer.getScreenWidth() - titleWidth) / 2,
-                                   renderer.getScreenHeight() / 2, bookTitle.c_str(), true, EpdFontFamily::BOLD);
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
 
 /**
@@ -4321,25 +4169,23 @@ void EpubActivity::applyBookSettings() {
     return;
   }
 
-  if (READER_SETTINGS.seamlessChapters) {
-    stopNextChapterPrefetch();
-    stopInitialSectionBuild();
-    section.reset();
-    currentSpineIndex = currentSpine;
-    nextPageNumber = currentPage;
-    pendingInitialResumePage_ = -1;
-    if (startInitialSectionBuild(info, currentPage + 1, true)) {
-      bookLayoutAppliedOrientation_ = bookSettings.orientation;
-      statusBarLayout_.markApplied(bookSettings);
-      suppressNextSectionLoadProgress_ = false;
-      hasSettingsDrawerSnapshot_ = false;
-      updateRequired = true;
-      INX_SERIAL.printf("[%lu] [OPEN-TIME] settings rebuilt in PSRAM spine=%d page=%d available=%u\n", millis(),
-                        currentSpine, currentPage, section ? static_cast<unsigned>(section->pageCount) : 0);
-      return;
-    }
-    INX_SERIAL.printf("[%lu] [OPEN-TIME] PSRAM settings rebuild failed; using disk rebuild\n", millis());
+  stopNextChapterPrefetch();
+  stopInitialSectionBuild();
+  section.reset();
+  currentSpineIndex = currentSpine;
+  nextPageNumber = currentPage;
+  pendingInitialResumePage_ = -1;
+  if (startInitialSectionBuild(info, currentPage + 1, true)) {
+    bookLayoutAppliedOrientation_ = bookSettings.orientation;
+    statusBarLayout_.markApplied(bookSettings);
+    suppressNextSectionLoadProgress_ = false;
+    hasSettingsDrawerSnapshot_ = false;
+    updateRequired = true;
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] settings rebuilt in PSRAM spine=%d page=%d available=%u\n", millis(),
+                      currentSpine, currentPage, section ? static_cast<unsigned>(section->pageCount) : 0);
+    return;
   }
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] PSRAM settings rebuild failed; using disk rebuild\n", millis());
 
   bool layoutBuildOk = true;
   auto layout = loadingProgressShow(LanguageManager::translateText("Updating"), 20);
@@ -4429,89 +4275,6 @@ void EpubActivity::displayBookStats() {
   if (SETTINGS.disableStatistics == 0 && epub) {
     readingStats_.display(renderer, *epub);
   }
-}
-
-void EpubActivity::loadReaderSuggestion() {
-  readerSuggestionAvailable_ = false;
-  readerSuggestionPath_.clear();
-  readerSuggestionTitle_.clear();
-  readerSuggestionGroup_.clear();
-  readerSuggestionLabel_.clear();
-  if (!epub) return;
-
-  PluginManager::ReaderSuggestionLink link;
-  if (!PluginManager::findReaderSuggestionPlugin(link)) return;
-
-  JsonDocument arguments;
-  arguments["path"] = epub->getPath();
-  arguments["title"] = epub->getTitle();
-  arguments["author"] = epub->getAuthor();
-  std::string argumentJson;
-  serializeJson(arguments, argumentJson);
-
-  std::string output;
-  std::string error;
-  if (!PluginManager::invokeStringJson(link.id.c_str(), link.function.c_str(), argumentJson, output, error)) return;
-
-  JsonDocument next;
-  if (deserializeJson(next, output) != DeserializationError::Ok || !next.is<JsonObject>()) return;
-  const char* path = next["path"] | "";
-  if (!path || !path[0]) return;
-  readerSuggestionPath_ = path;
-  readerSuggestionTitle_ = next["title"] | readerSuggestionPath_.c_str();
-  readerSuggestionGroup_ = next[link.groupField.c_str()] | "";
-  readerSuggestionLabel_ = link.label.empty() ? "Open suggested book" : link.label;
-  readerSuggestionAvailable_ = true;
-  INX_SERIAL.printf("[%lu] [PLUGIN] reader-suggestion plugin=%s path=%s\n", millis(), link.id.c_str(), path);
-}
-
-void EpubActivity::renderReaderSuggestion() {
-  if (!readerSuggestionAvailable_) return;
-  const int font = systemFontId();
-  const int width = renderer.getScreenWidth();
-  const int height = renderer.getScreenHeight();
-  if (!readerSuggestionGroup_.empty()) {
-    renderer.text.centered(systemFontIdForPointSize(10), height - Button::height - 58, readerSuggestionGroup_.c_str(),
-                           true);
-  }
-  const int buttonWidth = Button::width(renderer, readerSuggestionLabel_.c_str(), font);
-  const ButtonBounds button{(width - buttonWidth) / 2, height - Button::height - 20, buttonWidth, Button::height};
-  Button::render(renderer, button, readerSuggestionLabel_.c_str(), true, font);
-  renderer.text.centered(systemFontIdForPointSize(8), height - 8, readerSuggestionTitle_.c_str(), true);
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-}
-
-bool EpubActivity::handleFinishedBookInput() {
-  if (mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
-    onGoBack();
-    return true;
-  }
-
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    onGoBack();
-    return true;
-  }
-
-  const int font = systemFontId();
-  const int buttonWidth = Button::width(renderer, readerSuggestionLabel_.c_str(), font);
-  const ButtonBounds button{(renderer.getScreenWidth() - buttonWidth) / 2,
-                            renderer.getScreenHeight() - Button::height - 20, buttonWidth, Button::height};
-  bool open = mappedInput.wasReleased(MappedInputManager::Button::Confirm);
-  if (mappedInput.hasTouch()) {
-    float nx = 0.0f;
-    float ny = 0.0f;
-    if (mappedInput.wasTouchTapInScreen(renderer, nx, ny)) {
-      const int x = static_cast<int>(nx * renderer.getScreenWidth());
-      const int y = static_cast<int>(ny * renderer.getScreenHeight());
-      open = x >= button.x && x < button.x + button.width && y >= button.y && y < button.y + button.height;
-    }
-  }
-  if (open && readerSuggestionAvailable_) {
-    const std::string path = readerSuggestionPath_;
-    openReaderFromCallback(path, onGoBack);
-    return true;
-  }
-  return false;
 }
 
 void EpubActivity::onContentViewportChanged() {

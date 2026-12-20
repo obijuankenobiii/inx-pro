@@ -60,16 +60,20 @@ constexpr uint8_t READER_SETTINGS_VERSION_13 = 13;
 constexpr uint8_t READER_SETTINGS_VERSION_13_COUNT = 80;
 constexpr uint8_t READER_SETTINGS_VERSION_15 = 15;
 constexpr uint8_t READER_SETTINGS_VERSION_15_COUNT = 83;
+constexpr uint8_t READER_SETTINGS_VERSION_16 = 16;
+constexpr uint8_t READER_SETTINGS_VERSION_16_COUNT = 82;
 #else
 constexpr uint8_t READER_SETTINGS_VERSION_12 = 12;
 constexpr uint8_t READER_SETTINGS_VERSION_12_COUNT = 78;
+constexpr uint8_t READER_SETTINGS_VERSION_13 = 13;
+constexpr uint8_t READER_SETTINGS_VERSION_13_COUNT = 77;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_15;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_15_COUNT;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_16;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_16_COUNT;
 #else
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_12;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_12_COUNT;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_13;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_13_COUNT;
 #endif
 constexpr uint8_t READER_SETTINGS_LEGACY_COUNT = 35;
 constexpr char READER_SETTINGS_FILE[] = "/.system/reader_settings.bin";
@@ -204,7 +208,6 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
   for (int i = 0; i < ReaderSetting::SWIPE_ZONE_COUNT; ++i) hashPod(hash, settings.swipeRightZoneActions[i]);
   hashPod(hash, settings.disableHighlight);
   hashPod(hash, settings.disableSwipeHighlight);
-  hashPod(hash, settings.seamlessChapters);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   hashPod(hash, settings.btnAiAction);
   hashPod(hash, settings.btnSideAction);
@@ -310,7 +313,6 @@ bool ReaderSetting::saveToFile() const {
   }
   serialization::writePod(outputFile, disableHighlight);
   serialization::writePod(outputFile, disableSwipeHighlight);
-  serialization::writePod(outputFile, seamlessChapters);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   serialization::writePod(outputFile, btnAiAction);
   serialization::writePod(outputFile, btnSideAction);
@@ -369,8 +371,10 @@ bool ReaderSetting::loadFromFile() {
   else if (version == READER_SETTINGS_VERSION_13) expectedSettingsCount = READER_SETTINGS_VERSION_13_COUNT;
   else if (version == READER_SETTINGS_VERSION_14) expectedSettingsCount = READER_SETTINGS_VERSION_14_COUNT;
   else if (version == READER_SETTINGS_VERSION_15) expectedSettingsCount = READER_SETTINGS_VERSION_15_COUNT;
+  else if (version == READER_SETTINGS_VERSION_16) expectedSettingsCount = READER_SETTINGS_VERSION_16_COUNT;
 #else
   else if (version == READER_SETTINGS_VERSION_12) expectedSettingsCount = READER_SETTINGS_VERSION_12_COUNT;
+  else if (version == READER_SETTINGS_VERSION_13) expectedSettingsCount = READER_SETTINGS_VERSION_13_COUNT;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // Metalio v11/v12 had the two bezel-button fields; v13 appends fontWeight.
@@ -387,7 +391,6 @@ bool ReaderSetting::loadFromFile() {
 
   disableHighlight = 0;
   disableSwipeHighlight = 0;
-  seamlessChapters = 1;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   btnAiAction = SystemSetting::BTN_ACTION_NONE;
   btnSideAction = SystemSetting::BTN_ACTION_NONE;
@@ -654,9 +657,9 @@ bool ReaderSetting::loadFromFile() {
       if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
       ++settingsRead;
     }
-    if (settingsRead < fileSettingsCount) {
-      serialization::readPod(inputFile, seamlessChapters);
-      if (seamlessChapters > 1) seamlessChapters = 1;
+    if (version < READER_SETTINGS_FILE_VERSION && settingsRead < fileSettingsCount) {
+      uint8_t removedSetting = 0;
+      serialization::readPod(inputFile, removedSetting);
       ++settingsRead;
     }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -720,7 +723,6 @@ bool ReaderSetting::loadFromFile() {
   if (disableLightControl > 1) disableLightControl = 0;
   if (disableHighlight > 1) disableHighlight = 0;
   if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
-  if (seamlessChapters > 1) seamlessChapters = 1;
   if (fontWeight < 10 || fontWeight > 30) fontWeight = 10;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (btnAiAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {

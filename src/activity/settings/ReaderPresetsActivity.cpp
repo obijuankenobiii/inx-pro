@@ -176,7 +176,7 @@ void ReaderPresetsActivity::onEnter() {
 
 void ReaderPresetsActivity::onExit() { exitActivity(); }
 
-constexpr int kSystemFixedRowCount = 5;
+constexpr int kSystemFixedRowCount = 4;
 
 bool ReaderPresetsActivity::isSystemSettingRow(const int row) const {
   if (presetsOnly_) return false;
@@ -194,8 +194,6 @@ void ReaderPresetsActivity::changeSystemSetting(const int row, const int delta) 
   const int systemLocalRow = systemSettingLocalRow(row - systemHeaderRow());
   if (systemLocalRow == 1) {
     READER_SETTINGS.textAntiAliasing = !READER_SETTINGS.textAntiAliasing;
-  } else if (systemLocalRow == 5) {
-    READER_SETTINGS.seamlessChapters = !READER_SETTINGS.seamlessChapters;
   }
   READER_SETTINGS.saveToFile();
 }
@@ -299,9 +297,6 @@ void ReaderPresetsActivity::render() {
         label = "Daily Reading Goal";
         value = dailyReadingGoalLabel();
         isToggle = false;
-      } else if (systemLocalRow == 5) {
-        label = "Seamless chapters";
-        toggleChecked = READER_SETTINGS.seamlessChapters != 0;
       }
       const char* translatedLabel = LanguageManager::translateText(label);
       const int valueRight = screenW - kRowValueRightInset;

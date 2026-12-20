@@ -775,24 +775,6 @@ bool PluginManager::findReaderSelectionPlugin(std::string& id, std::string& labe
   });
 }
 
-bool PluginManager::findReaderSuggestionPlugin(ReaderSuggestionLink& link) {
-  link = {};
-  if (!SdMan.ready()) return false;
-  SdIoMutex::Lock ioLock;
-  return forEachInstalledPlugin([&](const char* candidate) {
-    JsonDocument document;
-    if (!readInstalledManifest(candidate, document)) return false;
-    const JsonObject hook = document["reader_suggestion"].as<JsonObject>();
-    const std::string candidateFunction = hook["function"] | "";
-    if (candidateFunction.empty()) return false;
-    link.id = candidate;
-    link.label = hook["label"] | "Open suggested book";
-    link.function = candidateFunction;
-    link.groupField = hook["group_field"] | "group";
-    return true;
-  });
-}
-
 bool PluginManager::findLibraryMenuPlugin(LibraryMenuLink& link) {
   link = {};
   if (!SdMan.ready()) return false;

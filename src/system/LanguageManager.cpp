@@ -63,7 +63,6 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Language", "menu.language_manager"},
     {"System font", "settings.system_font"},
     {"Sidebar Menu", "settings.sidebar_menu"},
-    {"Seamless chapters", "reader_setting.seamless_chapters"},
     {"Description", "home.description"},
     {"No description available", "home.no_description"},
     {"Preparing book...", "reader.preparing_book"},

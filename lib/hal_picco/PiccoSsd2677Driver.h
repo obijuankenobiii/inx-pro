@@ -25,6 +25,7 @@
 #include <BoardConfig.h>
 
 #include "../../freeink-sdk/libs/display/FreeInkDisplay/src/driver/PanelDriver.h"
+#include "../../freeink-sdk/libs/display/FreeInkDisplay/src/driver/X4ProTextAa.h"
 
 namespace freeink {
 
@@ -45,27 +46,36 @@ class PiccoSsd2677Driver : public PanelDriver {
   bool displayStart(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) override;
   void displayFinish(EpdBus& bus, const uint8_t* fb) override;
   bool supportsAsyncDisplay() const override { return BoardConfig::ACTIVE.board == BoardConfig::Board::Picco; }
+  void setReaderRefresh(bool reading) override { _readerRefresh = reading; }
 
   // Overlay AA with the Picco's uploaded gray LUT on both boards. Sticky also
   // uses its OTP image waveform. Picco uploads its own slot-4 waveform.
   // Both take a complete image in one activation.
   GrayscaleCapabilities grayscaleCapabilities(GrayscaleMode mode = GrayscaleMode::Overlay) const override {
+    if (mode == GrayscaleMode::Overlay && _readerRefresh && _textAa.ready())
+      return {GrayscaleEncoding::OverlayMasks, GrayscaleBase::Combined, false, false, false};
     if (mode == GrayscaleMode::Overlay)
       return {GrayscaleEncoding::OverlayMasks, GrayscaleBase::Separate, false, false, false};
     if (mode == GrayscaleMode::Absolute)
       return {GrayscaleEncoding::AbsolutePlanes, GrayscaleBase::Combined, false, false, false};
     return {};
   }
-  void requestResync(uint8_t) override { _absoluteGray = false; }
+  void requestResync(uint8_t) override {
+    _textAa.invalidate();
+    _absoluteGray = false;
+    _grayPending = false;
+    _needsInitialFull = true;
+  }
   void beginGrayscale(EpdBus& bus, const uint8_t* fb, GrayscaleMode mode, RefreshMode fallback, bool turnOff) override;
   void copyGrayscaleLsb(EpdBus& bus, const uint8_t* lsb) override;
   void copyGrayscaleMsb(EpdBus& bus, const uint8_t* msb) override;
   void displayGray(EpdBus& bus, const uint8_t* fb, bool turnOff, const unsigned char* lut, bool factoryMode) override;
+  void cleanupGrayscaleBuffers(EpdBus& bus, const uint8_t* bw) override;
 
  private:
   void initPanel(EpdBus& bus);
   void latchOtpWaveform(EpdBus& bus, uint8_t code);
-  void sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo);
+  void sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo, bool exclusive = false);
   bool ensureLsb();
   void powerOn(EpdBus& bus);
   void powerAndRefresh(EpdBus& bus, bool turnOff);
@@ -77,6 +87,11 @@ class PiccoSsd2677Driver : public PanelDriver {
   bool _needsInitialFull = true;
   uint8_t _latchedWaveform = 0;  // Sticky: OTP waveform code currently latched (0 = none)
   bool _absoluteGray = false;  // the current gray pass began as a complete image
+  bool _readerRefresh = false;
+  bool _afterReader = false;
+  bool _grayPending = false;
+  bool _grayMaskReady = false;
+  X4ProTextAa _textAa;
   uint8_t* _lsb = nullptr;  // retained LSB mask: the renderer reuses its buffer for the MSB pass
   uint8_t* _old = nullptr;  // retained old plane (last displayed frame); host is single-buffer
                             // so `prev` is always null — mirror stock's obj+0x1020, seeded white

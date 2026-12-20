@@ -91,6 +91,31 @@ inline void packPixels(uint8_t oldByte, uint8_t newByte, uint8_t* out) {
   out[1] = static_cast<uint8_t>(v);
 }
 
+inline int lutCount(uint8_t v) {
+  static constexpr uint8_t bits[6] = {4, 7, 6, 1, 0, 3};
+  int n = 0;
+  for (int i = 0; i < 6; ++i) n |= ((~v >> bits[i]) & 1) << i;
+  return n;
+}
+
+int piccoLutDose(const unsigned char* lut, unsigned table) {
+  static constexpr uint8_t white[3] = {5, 3, 1}, black[3] = {2, 0, 6};
+  int dose = 0;
+  for (unsigned group = 0; group < 8; ++group) {
+    const unsigned char* g = lut + 7 + table * 88 + group * 11;
+    int net = 0;
+    for (unsigned phase = 0; phase < 8; ++phase) {
+      if (phase % 4 == 3) continue;
+      const uint8_t levels = pgm_read_byte(&g[1 + phase / 4]);
+      const int frames = lutCount(pgm_read_byte(&g[3 + phase]));
+      if (!((levels >> black[phase % 4]) & 1)) net += frames;
+      if (!((levels >> white[phase % 4]) & 1)) net -= frames;
+    }
+    dose += net * lutCount(pgm_read_byte(&g[0]));
+  }
+  return dose;
+}
+
 }  // namespace
 
 uint32_t PiccoSsd2677Driver::spiHz() const {
@@ -149,6 +174,9 @@ void PiccoSsd2677Driver::latchOtpWaveform(EpdBus& bus, uint8_t code) {
 void PiccoSsd2677Driver::begin(EpdBus& bus) {
   initPanel(bus);
 
+  const PanelGeometry g = geometry();
+  _textAa.allocate(true, g.widthBytes, g.height);
+  _grayPending = _grayMaskReady = false;
   _needsInitialFull = true;
   // Retained old-plane: this panel takes old+new as one 2bpp burst, so the old
   // plane must exactly equal what is physically on the glass. The host can't
@@ -163,6 +191,14 @@ void PiccoSsd2677Driver::begin(EpdBus& bus) {
 
 void PiccoSsd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
   (void)prev;  // unused: single-buffer host passes null; we track our own old plane
+  _textAa.invalidate();
+  if (_grayPending && _old && _lsb) {
+    const uint32_t size = geometry().bufferSize;
+    for (uint32_t i = 0; i < size; ++i)
+      _old[i] = (_old[i] & ~_lsb[i]) | (static_cast<uint8_t>(~fb[i]) & _lsb[i]);
+  }
+  _grayPending = false;
+  _afterReader = _readerRefresh;
   if (_pendingRefresh) finishRefresh(bus, fb);
   // First paint after init clears the panel with the full waveform (stock forces
   // mode 0 on the first frame).
@@ -212,7 +248,7 @@ bool PiccoSsd2677Driver::displayStart(EpdBus& bus, const uint8_t* fb, const uint
 
 void PiccoSsd2677Driver::displayFinish(EpdBus& bus, const uint8_t* fb) { finishRefresh(bus, fb); }
 
-void PiccoSsd2677Driver::sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo) {
+void PiccoSsd2677Driver::sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo, bool exclusive) {
   const PanelGeometry g = geometry();
   static uint8_t chunk[1024];
   // The Sticky panel scans rows bottom-to-top relative to the framebuffer
@@ -225,7 +261,9 @@ void PiccoSsd2677Driver::sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_
     const uint32_t row = static_cast<uint32_t>(reversed ? g.height - 1 - r : r) * g.widthBytes;
     for (uint16_t xb = 0; xb < g.widthBytes; ++xb) {
       // hi == nullptr → an all-white (0xFF) old plane (stock's begin-time seed).
-      packPixels(hi ? hi[row + xb] : 0xFF, lo[row + xb], &chunk[n]);
+      const uint8_t low = lo ? lo[row + xb] : 0xFF;
+      const uint8_t high = hi ? hi[row + xb] : 0xFF;
+      packPixels(exclusive ? static_cast<uint8_t>(high & ~low) : high, low, &chunk[n]);
       n += 2;
       if (n == sizeof(chunk)) {
         txn.writeBytes(chunk, n);
@@ -295,14 +333,27 @@ bool PiccoSsd2677Driver::ensureLsb() {
 
 void PiccoSsd2677Driver::copyGrayscaleLsb(EpdBus& bus, const uint8_t* lsb) {
   (void)bus;
+  if (_textAa.active()) {
+    _textAa.stage(0, lsb, 0, geometry().height);
+    return;
+  }
   if (!lsb) return;
   if (!_absoluteGray) ensureLsb();
+  _grayMaskReady = false;
   if (_lsb) memcpy(_lsb, lsb, geometry().bufferSize);
 }
 
 void PiccoSsd2677Driver::beginGrayscale(EpdBus& bus, const uint8_t* fb, GrayscaleMode mode, RefreshMode fallback,
                                    bool turnOff) {
+  if (mode == GrayscaleMode::Overlay && _readerRefresh && _textAa.ready()) {
+    if (fallback != RefreshMode::Fast || _needsInitialFull) display(bus, fb, nullptr, fallback, false);
+    _absoluteGray = false;
+    _textAa.begin(fb);
+    return;
+  }
+  _textAa.invalidate();
   _absoluteGray = mode == GrayscaleMode::Absolute;
+  _grayPending = false;
   if (_absoluteGray) {
     // The caller still has the B/W base here. On allocation failure display it
     // before the renderer reuses its framebuffer for the two image planes.
@@ -321,6 +372,10 @@ void PiccoSsd2677Driver::beginGrayscale(EpdBus& bus, const uint8_t* fb, Grayscal
 }
 
 void PiccoSsd2677Driver::copyGrayscaleMsb(EpdBus& bus, const uint8_t* msb) {
+  if (_textAa.active()) {
+    _textAa.stage(1, msb, 0, geometry().height);
+    return;
+  }
   if (!msb || !_lsb) return;
   if (_absoluteGray) {
     if (isSticky()) {
@@ -347,6 +402,30 @@ void PiccoSsd2677Driver::copyGrayscaleMsb(EpdBus& bus, const uint8_t* msb) {
 void PiccoSsd2677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOff, const unsigned char* lut,
                                 bool factoryMode) {
   (void)lut;
+  (void)factoryMode;
+  if (_textAa.active()) {
+    if (!_textAa.compose()) {
+      _textAa.invalidate();
+      _needsInitialFull = true;
+      return;
+    }
+    powerOn(bus);
+    sendPacked(bus, _textAa.high(), _textAa.low());
+    refreshWith(bus, lut_picco_se0400_text, true);
+    const auto* text = lut_picco_se0400_text;
+    _textAa.finish(piccoLutDose(text, 1), piccoLutDose(text, 2), piccoLutDose(text, 3), piccoLutDose(text, 4));
+    const uint32_t size = geometry().bufferSize;
+    if (_old) memcpy(_old, _textAa.base(), size);
+    if (_old && ensureLsb()) {
+      _textAa.writeGrayMask(_lsb);
+      _grayPending = true;
+    } else {
+      _needsInitialFull = true;
+    }
+    _grayMaskReady = false;
+    _afterReader = true;
+    return;
+  }
   if (_absoluteGray) {
     _absoluteGray = false;
     if (!_lsb || (!isSticky() && !_old)) return;  // beginGrayscale presented the B/W fallback.
@@ -385,7 +464,12 @@ void PiccoSsd2677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOf
   // AA-edge residual (stock does the same — its gray present sets no full flag).
 }
 
+void PiccoSsd2677Driver::cleanupGrayscaleBuffers(EpdBus& bus, const uint8_t* bw) {
+  if (_textAa.active()) display(bus, bw ? bw : _textAa.base(), nullptr, RefreshMode::Fast, true);
+}
+
 void PiccoSsd2677Driver::deepSleep(EpdBus& bus) {
+  _textAa.invalidate();
   powerOffBetweenFrames(bus);
   // Stock (FUN_4200b608): 0x07 with the 0xA5 check code.
   bus.cmd(CMD_DEEP_SLEEP);
