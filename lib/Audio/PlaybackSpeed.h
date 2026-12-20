@@ -3,7 +3,7 @@
 #include <cstdint>
 
 namespace PlaybackSpeed {
-// Fifth-speed units keep each 0.2x step exact without floating-point state.
+
 constexpr uint8_t kDefault = 5;
 constexpr uint8_t kMaximum = 10;
 inline uint8_t next(uint8_t current) {

@@ -1,15 +1,15 @@
-//
-// Example sketch showing how to host a web server on your CYD
-// and display JPEG images uploaded to it
-// The code will scale incoming images by 1/2, 1/4 or 1/8 to
-// make them fit on the LCD. Images larger than 64K (arbitrary)
-// or larger than 8x either LCD dimension will not display.
-//
-//
+
+
+
+
+
+
+
+
 #include <bb_spi_lcd.h>
 #include <JPEGDEC.h>
 #include <WiFi.h>
-#include <ESPAsyncWebSrv.h> // Install ESPAsyncWebSrv by dvarrel
+#include <ESPAsyncWebSrv.h>
 
 BB_SPI_LCD lcd;
 JPEGDEC jpg;
@@ -19,11 +19,11 @@ const String default_ssid = "your_ssid";
 const String default_wifipassword = "your_password";
 uint8_t *pBuffer;
 int iWidth, iHeight, iFileSize;
-//
-// The HTML is a static string with a simple form to upload the file
-// This form contains a single submit button which initiates a multi-part
-// file upload.
-//
+
+
+
+
+
 const char index_html[] PROGMEM = R"rawliteral(
 <!DOCTYPE HTML>
 <html lang="en">
@@ -44,22 +44,22 @@ const char index_html[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
-// configuration structure
+
 struct Config {
-  String ssid;               // wifi ssid
-  String wifipassword;       // wifi password
-  int webserverporthttp;     // http port number for web admin
+  String ssid;
+  String wifipassword;
+  int webserverporthttp;
 };
 
-// variables
-Config config;                        // configuration
-AsyncWebServer *server;               // initialise webserver
 
-//
-// This callback function draws the pixels as they're decoded
-// Each block of pixels is 1 MCU tall (8 or 16 pixels) and a variable
-// number of MCUs wide.
-//
+Config config;
+AsyncWebServer *server;
+
+
+
+
+
+
 int JPEGDraw(JPEGDRAW *pDraw)
 {
   lcd.setAddrWindow(pDraw->x, pDraw->y, pDraw->iWidth, pDraw->iHeight);
@@ -67,16 +67,16 @@ int JPEGDraw(JPEGDRAW *pDraw)
   return 1;
 } /* JPEGDraw() */
 
-// Read the file info and decode it to the LCD
+
 void DisplayFile(void)
 {
   int options = 0, xoff, yoff, w, h;
-  if (jpg.openRAM(pBuffer, iFileSize, JPEGDraw)) { // pass the data and its size
-      jpg.setPixelType(RGB565_BIG_ENDIAN); // bb_spi_lcd uses big-endian RGB565 pixels
-      // if the image is smaller than the LCD dimensions, center it
+  if (jpg.openRAM(pBuffer, iFileSize, JPEGDraw)) {
+      jpg.setPixelType(RGB565_BIG_ENDIAN);
+
       w = iWidth = jpg.getWidth();
       h = iHeight = jpg.getHeight();
-      if (w > lcd.width() || h > lcd.height()) { // try to scale it to fit the LCD
+      if (w > lcd.width() || h > lcd.height()) {
          if (w > lcd.width() * 4 || h > lcd.height() * 4) {
             options = JPEG_SCALE_EIGHTH;
             w = iWidth/8; h = iHeight/8;
@@ -93,7 +93,7 @@ void DisplayFile(void)
       if (xoff < 0) xoff = 0;
       if (yoff < 0) yoff = 0;
       lcd.fillScreen(TFT_BLACK);
-      jpg.decode(xoff,yoff, options); // center the image and no extra options (e.g. scaling)
+      jpg.decode(xoff,yoff, options);
   } else {
     lcd.println("Error opening JPEG!");
   }
@@ -101,18 +101,18 @@ void DisplayFile(void)
 
 void configureWebServer() {
   server->on("/", HTTP_GET, [](AsyncWebServerRequest * request) {
-//    String logmessage = "Client:" + request->client()->remoteIP().toString() + + " " + request->url();
-//    lcd.println(logmessage);
+
+
     request->send_P(200, "text/html", index_html, processor);
   });
 
-  // run handleUpload function when any file is uploaded
+
   server->on("/upload", HTTP_POST, [](AsyncWebServerRequest *request) {
         request->send(200);
       }, handleUpload);
 } /* configureWebServer() */
 
-// handles jpeg file uploads
+
 void handleUpload(AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final) {
   if (len) {
     if (index+len <= MAX_FILE_SIZE) {
@@ -120,19 +120,19 @@ void handleUpload(AsyncWebServerRequest *request, String filename, size_t index,
     }
     iFileSize = index+len;
   }
-  if (final) { // last chunk
-   // lcd.print("Upload complete\n");
-    if (iFileSize <= MAX_FILE_SIZE) { // we were able to hold the complete file in memory
+  if (final) {
+
+    if (iFileSize <= MAX_FILE_SIZE) {
       DisplayFile();
       request->redirect("/");
-    } else { // we had to abandon the upload, after exceeding our buffer size
+    } else {
       lcd.setCursor(0,0);
       lcd.println("File too large!");
     }
   }
 } /* handleUpload() */
 
-// Process info requests from our one variable element
+
 String processor(const String& var) {
   char szTemp[128];
 
@@ -144,13 +144,13 @@ String processor(const String& var) {
 } /* processor() */
 
 void setup() {
-  lcd.begin(DISPLAY_WS_AMOLED_18); //DISPLAY_CYD_2USB); // Set this to your display type
+  lcd.begin(DISPLAY_WS_AMOLED_18);
   lcd.fillScreen(TFT_BLACK);
   lcd.setTextColor(TFT_GREEN);
   lcd.setFont(FONT_12x16);
-  iFileSize = 0; // no image loaded
+  iFileSize = 0;
   lcd.println("Booting ...");
-  pBuffer = (uint8_t *)malloc(MAX_FILE_SIZE); // allow up to 64k JPEG
+  pBuffer = (uint8_t *)malloc(MAX_FILE_SIZE);
   if (!pBuffer) {
     lcd.println("malloc failed!");
     while (1) {};
@@ -168,16 +168,16 @@ void setup() {
   lcd.print("\nServer IP: ");
   lcd.println(WiFi.localIP());
 
-  // configure web server
+
   server = new AsyncWebServer(config.webserverporthttp);
   configureWebServer();
 
-  // startup web server
+
   lcd.println("Starting Webserver");
   server->begin();
 } /* setup() */
 
-// once the server starts, there's nothing to do here
+
 void loop() {
 }
 

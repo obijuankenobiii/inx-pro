@@ -1,7 +1,7 @@
-//
-// Public domain photographs by Dorothea Lange for the U.S. Farm Security Administration
-// see: https://www.loc.gov/rr/print/res/071_fsab.html
-//
+
+
+
+
 
 const uint8_t demo_001_jpg[] = {
   0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,

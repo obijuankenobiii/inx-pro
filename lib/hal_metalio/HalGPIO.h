@@ -1,9 +1,9 @@
 #pragma once
 
-// Metalio E-Ink4 Plus input/power HAL.  The Plus has FT6336U touch, TCA9555
-// bezel/power keys, SC7A20H motion sensing, BQ27220/PCF8563 and S31 power
-// switching.  Board-specific electrical setup remains in the FreeInk SDK;
-// this class only adapts it to the application HAL.
+
+
+
+
 
 #include <Arduino.h>
 #include <InputManager.h>

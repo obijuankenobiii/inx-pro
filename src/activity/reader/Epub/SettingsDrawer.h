@@ -229,7 +229,7 @@ class SettingsDrawer {
   bool selectorFrameRestored_ = false;
   GroupType selectorGroup_ = GroupType::FONT;
 
-  int numberEditorTarget_ = -1; // Top, left, right, bottom, line height, word spacing.
+  int numberEditorTarget_ = -1;
   std::string numberEditorText_;
   bool numberEditorReplace_ = true;
   void openNumberEditor(int target);

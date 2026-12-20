@@ -38,9 +38,9 @@ enum class SwipeDirection : uint8_t { Up, Down, Left, Right };
 }
 
 bool ReaderButtonBindings::handleTouchSwipe(EpubActivity& act) {
-  // The drawer is transient, while the activity value is restored from the
-  // book's settings when the reader opens. Use both so touch stays disabled
-  // after reopening the same book, without affecting physical buttons.
+
+
+
   const bool touchEnabled = act.readerTouchEnabled_ &&
                             (!act.settingsDrawer || act.settingsDrawer->isTouchEnabled());
   if (!touchEnabled || !act.mappedInput.hasTouch()) return false;
@@ -105,8 +105,8 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
     return true;
   }
 
-  // Do not use the drawer alone as the source of truth: it may not exist
-  // while the restored per-book touch setting is already disabled.
+
+
   const bool touchEnabled = act.readerTouchEnabled_ &&
                             (!act.settingsDrawer || act.settingsDrawer->isTouchEnabled());
   if (touchEnabled && act.mappedInput.hasTouch()) {

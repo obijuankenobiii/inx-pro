@@ -34,8 +34,8 @@
 namespace {
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-// Metalio Plus is a 1216-pixel-wide panel. The old 500x820 EPUB profile was
-// sized for the smaller readers and permanently downsampled body images.
+
+
 constexpr int kEpubBodyImageMaxWidth = 1216;
 constexpr int kEpubBodyImageMaxHeight = 1216;
 #else

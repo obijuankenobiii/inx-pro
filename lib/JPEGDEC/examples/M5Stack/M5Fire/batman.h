@@ -1,10 +1,10 @@
-//
-// batman-5
-// Data size = 13342 bytes
-//
-// JFIF, Compression=JPEG, Size: 240 x 240, 24-Bpp
-//
-// for non-Arduino builds...
+
+
+
+
+
+
+
 #ifndef PROGMEM
 #define PROGMEM
 #endif

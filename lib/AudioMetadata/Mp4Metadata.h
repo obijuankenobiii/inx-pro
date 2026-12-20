@@ -22,7 +22,7 @@ struct Result {
   Cover cover;
   Timing timing;
 };
-// Walk declared atom boundaries. Media payloads and sample tables are skipped,
-// and cover bytes stay on disk until streamed into the artwork cache.
+
+
 bool read(Read reader, void* context, uint64_t fileBytes, Result& result);
 }

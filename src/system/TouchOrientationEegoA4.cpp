@@ -1,7 +1,7 @@
-// EEGO A4 uses the same native-panel-to-portrait transform as the X4 Pro
-// family: the panel/touch frame is landscape while the reader UI is portrait.
-// Keep this as a separate translation unit so an EEGO calibration cannot alter
-// the existing X4 Pro, Sticky, Picco, or T5 S3 transforms.
+
+
+
+
 
 #include "TouchOrientation.h"
 
@@ -72,7 +72,7 @@ void screenToNative(const GfxRenderer::Orientation orientation, const float scre
   }
 }
 
-}  // namespace touch
-}  // namespace inx
+}
+}
 
 #endif

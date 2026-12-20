@@ -23,8 +23,8 @@ namespace {
 
 int libraryBottomBarHeight() {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Library::center() uses a 40px icon with the 30px Metalio page inset on
-  // both sides, so its actual bottom control bar is 100px tall.
+
+
   return UiLayout::ICON_SIZE + UiLayout::PAGE_INSET * 2;
 #else
   return UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT;
@@ -94,12 +94,12 @@ int List::availableHeight() const {
 
 int List::itemsPerPage() const {
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  // Eego's shorter panel gets nine taller rows while the row geometry remains
-  // evenly distributed across the available content area.
+
+
   return 9;
 #else
-  // Keep pagination predictable: the list has ten slots per page and the
-  // available content height is distributed across those slots below.
+
+
   return 10;
 #endif
 }

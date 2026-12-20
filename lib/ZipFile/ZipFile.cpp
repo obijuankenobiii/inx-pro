@@ -29,9 +29,9 @@ constexpr size_t kMinimumStreamChunkSize = 16 * 1024;
 constexpr size_t kPsramStreamChunkSize = 64 * 1024;
 constexpr size_t kPsramStreamReserveBytes = 128 * 1024;
 #endif
-// Keep an individual SdFat/SPI transaction bounded.  Some boards, especially
-// EEGO's SPI SD path, can spend long enough inside one large read for the idle
-// task watchdog to fire before ZipServiceBudget gets a chance to yield.
+
+
+
 constexpr size_t kMaxZipReadChunkSize = 16 * 1024;
 constexpr size_t kZipServiceByteBudget = 64 * 1024;
 constexpr uint32_t kZipServiceTimeBudgetMs = 8;

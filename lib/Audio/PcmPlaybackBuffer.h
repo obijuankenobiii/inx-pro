@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <new>
 
-// One decoder producer and one output consumer. Neither holds the SD mutex
-// while waiting for the other. Storage lives in PSRAM, away from the task stacks.
+
+
 class PcmPlaybackBuffer {
  public:
   static constexpr size_t kSlots = 96;

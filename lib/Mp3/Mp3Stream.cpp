@@ -27,7 +27,7 @@ void releaseMemory(void* pointer) {
 #endif
 }
 
-}  // namespace
+}
 
 Mp3Stream::~Mp3Stream() { close(); }
 
@@ -61,8 +61,8 @@ bool Mp3Stream::open(const std::string& path) {
     return false;
   }
 #else
-  // The simulator has no audio decoder or USB device. Keep the stream class
-  // linkable there so library/index tests can still exercise MP3 discovery.
+
+
   decoder_ = this;
 #endif
 
@@ -70,8 +70,8 @@ bool Mp3Stream::open(const std::string& path) {
   inputBytes_ = 0;
   eof_ = false;
   bitrateKbps_ = 192;
-  // A folder cover is shared by all chapter files and takes precedence over
-  // per-file artwork so a multi-file audiobook has one consistent identity.
+
+
   coverPath_ = AudioFolderCover::find(path_);
   if (coverPath_.empty()) coverPath_ = extractEmbeddedCover();
   file_.seek(0);
@@ -115,10 +115,10 @@ bool Mp3Stream::seekSeconds(const int32_t deltaSeconds) {
   decoder_ = replacement;
   inputBytes_ = 0;
   eof_ = false;
-  // The byte estimate can land in the middle of an MP3 frame, especially for
-  // VBR files. Prime the input window and align it to a real sync word before
-  // the playback task calls MP3Decode; this avoids a long resync loop and
-  // prevents invalid frame data from reaching the PCM output.
+
+
+
+
   if (readMore() && inputBytes_ > 0) {
     const int syncOffset = MP3FindSyncWord(input_, static_cast<int>(inputBytes_));
     if (syncOffset > 0) {
@@ -214,8 +214,8 @@ std::string Mp3Stream::extractEmbeddedCover() {
       frameOffset = nextFrame;
       continue;
     }
-    ++cursor;  // MIME terminator
-    ++cursor;  // picture type
+    ++cursor;
+    ++cursor;
     if (encoding == 1 || encoding == 2) {
       while (cursor + 1 < inspectBytes && (inspect[cursor] != 0 || inspect[cursor + 1] != 0)) cursor += 2;
       cursor += 2;
@@ -329,8 +329,8 @@ bool Mp3Stream::decode(Frame& frame) {
       MP3FrameInfo info{};
       MP3GetLastFrameInfo(static_cast<HMP3Decoder>(decoder_), &info);
       if (info.bitrate > 0) {
-        // Helix builds report bitrate in bits/sec; older builds report kbit/sec.
-        // Normalize both forms before estimating the duration.
+
+
         const uint32_t reportedBitrate = static_cast<uint32_t>(info.bitrate);
         bitrateKbps_ = reportedBitrate > 10000 ? std::max<uint32_t>(1, reportedBitrate / 1000)
                                                : reportedBitrate;
@@ -351,14 +351,14 @@ bool Mp3Stream::decode(Frame& frame) {
       continue;
     }
 
-    // Invalid data (including ID3/tag bytes) can leave the decoder at the
-    // same offset. Skip directly to the next sync word so tags and corrupt
-    // bytes do not make the decoder spend one call per byte resynchronizing.
+
+
+
     const int syncOffset = MP3FindSyncWord(input_, static_cast<int>(inputBytes_));
     if (syncOffset > 0) {
       compactInput(static_cast<size_t>(syncOffset));
     } else if (syncOffset < 0 && inputBytes_ > 1) {
-      // Keep one trailing byte: a sync word can straddle the next read.
+
       compactInput(inputBytes_ - 1);
     } else if (inputBytes_ > 0) {
       compactInput(1);

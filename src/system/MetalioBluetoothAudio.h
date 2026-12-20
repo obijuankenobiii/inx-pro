@@ -10,10 +10,10 @@ struct Device {
 };
 void begin();
 void poll();
-// Call on the UI/control task before acquiring the audiobook's I2S owner.
+
 bool preparePlaybackOutput();
 void finishPlayback();
-// Lock-free playback-task gate: pause decoding while the module changes mode.
+
 bool playbackOutputReady();
 bool enabled();
 void setEnabled(bool enabled);

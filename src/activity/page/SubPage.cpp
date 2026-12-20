@@ -38,10 +38,10 @@ int SubPage::header(const GfxRenderer& renderer, const char* name) {
   renderer.text.render(font, SettingsListLayout::kListTextInset, textY, shownName.c_str(), true,
                        EpdFontFamily::BOLD);
   closeIcon(renderer, renderer.getScreenWidth() - navigation::Menu::leftMargin - size, top, size);
-  // Align the first standard row's text with the main Settings tab label.
-  // The row text uses the regular system font, while the page title uses the
-  // larger header font.  Use the row font for the geometry calculation so the
-  // first row's glyphs, rather than its row box, align with the main tab label.
+
+
+
+
   return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, systemFontId());
 }
 

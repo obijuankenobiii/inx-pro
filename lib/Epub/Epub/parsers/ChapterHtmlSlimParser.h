@@ -44,8 +44,8 @@ class ChapterHtmlSlimParser {
   template <typename T>
   using ParserPsramVector = std::vector<T, EpubPsramAllocator<T>>;
 
-  // Own the path: progressive parsers outlive beginProgressiveSectionFile(),
-  // whose local spine-item path must not be retained by reference.
+
+
   EpubPsramString filepath;
   const Epub& epub;
   const std::string cachePath;

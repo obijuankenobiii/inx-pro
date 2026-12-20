@@ -99,9 +99,9 @@ void BackgroundAudio::saveVolumePreference() const {
 void BackgroundAudio::bind(GfxRenderer& renderer, MappedInputManager& input) {
   renderer_ = &renderer;
   input_ = &input;
-  // Keep the compositor hook detached unless an active background session
-  // actually needs the mini controls. A stale hook can repaint old audio
-  // pixels into otherwise unrelated page frames.
+
+
+
   if (active() && view_ == View::Background) {
     renderer.setFrameOverlay([](void* context) { static_cast<BackgroundAudio*>(context)->renderMini(); }, this);
   } else {
@@ -208,12 +208,12 @@ void BackgroundAudio::stop() {
   if (renderer_) renderer_->setReservedBottomInset(0);
   if (player_) { player_->onExit(); player_.reset(); }
   if (hadAudioUi && renderer_) {
-    // Audio controls are composed into the shared framebuffer. Invalidate it
-    // when the session closes so those pixels cannot leak into the next page.
+
+
     renderer_->clearScreen(0xFF);
     if (redraw_) redraw_();
-    // redrawAfterOverlay() only schedules the page render; it does not submit
-    // the restored buffer. Always submit once after the overlay is disabled.
+
+
     renderer_->displayBuffer();
   }
   INX_SERIAL.println("[AUDIO][SESSION] stopped");
@@ -355,7 +355,7 @@ void BackgroundAudio::renderMini() {
     return;
   }
   const int left = layout.left, right = layout.right, centerY = layout.controlY;
-  // Retain the existing icon sizes; the book row adds only the final close slot.
+
   const int slot = (right - left) / 6;
   const int skipSize = std::min(coverSize * 3 / 4, slot * 4 / 5) * (compact ? 4 : 5) / 5;
   const int chapterSize = skipSize * 4 / 5;
@@ -500,8 +500,8 @@ void BackgroundAudio::closeOverlay(const bool redraw, const bool discardInputs) 
       renderer_->displayBuffer();
     } else {
       if (redraw_) redraw_();
-      // The callback schedules the underlying page redraw; submit it now that
-      // renderMini()/the modal overlay is no longer active.
+
+
       renderer_->displayBuffer();
     }
   }

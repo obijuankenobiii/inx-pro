@@ -31,7 +31,7 @@ struct JpegLevelCapture {
   int drawOffsetX = 0;
   int drawOffsetY = 0;
   bool captured = false;
-  // Optional native EPDiy 4bpp output: 0 = white, 15 = darkest.
+
   uint8_t* gray16Values = nullptr;
   size_t gray16Capacity = 0;
   bool gray16Captured = false;

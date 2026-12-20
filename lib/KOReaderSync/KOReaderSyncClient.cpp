@@ -39,13 +39,13 @@ namespace {
 
 constexpr char DEVICE_NAME[] = "CrossPoint";
 constexpr char DEVICE_ID[] = "crosspoint-reader";
-// KOReader responses are accumulated by the event handler, so the transport
-// buffers can stay small and leave more internal DRAM available for TLS.
+
+
 constexpr int HTTP_BUF_SIZE = 1024;
-// mbedTLS working buffers are PSRAM-backed on PSRAM targets. Keep a
-// conservative internal-heap floor for Wi-Fi/lwIP and small TLS metadata, but
-// do not reject a request merely because the old all-internal 55 KB threshold
-// is unavailable.
+
+
+
+
 constexpr uint32_t MIN_HEAP_FOR_TLS = 32000;
 constexpr size_t METADATA_FIELD_MAX_BYTES = 512;
 constexpr size_t CLIPPING_BATCH_SIZE = 50;
@@ -99,9 +99,9 @@ std::string clippingId(const KOReaderClipping& clipping) {
 #else
   unsigned char digest[32] = {};
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // ESP32-S31 ships the mbedTLS 4/PSA headers without the legacy
-  // mbedtls/sha256.h compatibility header.  The SDK SHA engine provides the
-  // same SHA-256 result without allocating a legacy context.
+
+
+
   esp_sha(SHA2_256, reinterpret_cast<const unsigned char*>(seed.data()), seed.size(), digest);
 #else
   mbedtls_sha256_context context;

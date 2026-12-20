@@ -64,7 +64,7 @@ void drawDitheredSearchCircle(const GfxRenderer& renderer, const int centerX, co
     }
   }
 
-  // Keep the search accent legible over the dithered bottom menu.
+
   for (int dy = -radius; dy <= radius; ++dy) {
     for (int dx = -radius; dx <= radius; ++dx) {
       const int distance = dx * dx + dy * dy;
@@ -251,9 +251,9 @@ void Menu::drawBattery(const GfxRenderer& renderer) const {
 }
 
 void Menu::drawHeaderStatus(const int rightMargin) const {
-  // The status cluster belongs to the Home header only. Main pages keep their
-  // existing navigation controls, but do not show the Home-only battery,
-  // clock, or Bluetooth icons.
+
+
+
   if (!name() || std::strcmp(name(), "Home") != 0) return;
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
     FREEINK_DEVICE_EEGO_A4
@@ -388,9 +388,9 @@ void Menu::title() const {
 
 void Menu::navigation() const {
   if (SETTINGS.hiddenMenu != 0) return;
-  // Keep the navigation controls readable when the page underneath contains
-  // a dark cover or image. Use the same white dither as the light drawer,
-  // preserving the underlying page through the alternating pixels.
+
+
+
   ScreenComponents::drawWhiteOverlay(menuRenderer, menuRenderer.getScreenHeight() - bottomHeight);
   constexpr int count = 6;
   const int left = leftMargin + iconSize / 2;
@@ -487,8 +487,8 @@ void Menu::popup() const {
     menuRenderer.bitmap.iconScaled(itemForIndex(index).icon, iconX, iconY, 40, 40, itemSize, itemSize,
                                    BitmapRender::Orientation::None, active);
   }
-  // The search/menu popup should blend into the dithered shell; its former
-  // one-pixel outline reads as an unwanted black border on e-ink.
+
+
 }
 
 Menu::Action Menu::choose() const {

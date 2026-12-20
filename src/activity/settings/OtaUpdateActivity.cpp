@@ -37,7 +37,7 @@ constexpr int kSourcePadding = 20;
 constexpr int kSourceCaretSize = 30;
 constexpr int kSourceCaretGap = 8;
 constexpr int kSourceItemGap = 0;
-// SubPage::header() already returns the shared header/inset/list start.
+
 constexpr int kUpdateContentGap = 0;
 const std::string kEmptyPath;
 

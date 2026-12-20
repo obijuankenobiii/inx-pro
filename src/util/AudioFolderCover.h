@@ -37,4 +37,4 @@ inline std::string find(const std::string& audioPath) {
   return {};
 }
 
-}  // namespace AudioFolderCover
+}

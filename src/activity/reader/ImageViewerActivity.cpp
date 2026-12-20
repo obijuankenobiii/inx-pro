@@ -102,10 +102,10 @@ void ImageViewerActivity::loadImages() {
 }
 
 void ImageViewerActivity::render() {
-  // Match SleepActivity's two-stage image pipeline. A RAM clear only changes
-  // the next framebuffer; it does not remove ink already on the glass. Push a
-  // real white full refresh first, then render the high-quality image from
-  // that clean baseline.
+
+
+
+
   renderer.syncWriteBufferFromActive();
   renderer.clearScreen(0xFF);
   renderer.displayBuffer(HalDisplay::FULL_REFRESH);
@@ -123,8 +123,8 @@ void ImageViewerActivity::render() {
   options.cropToFill = false;
   options.useDisplayCache = true;
   options.quality = true;
-  // Sleep's high-quality mode deliberately uses the complete waveform. The
-  // fast variant is visibly dirtier on Metalio's 16-gray panel.
+
+
   options.fastQuality = false;
 
   const std::string& imagePath = images_[static_cast<size_t>(currentIndex_)];

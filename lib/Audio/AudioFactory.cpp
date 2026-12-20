@@ -22,7 +22,7 @@ bool hasExtension(const std::string& path, const char* extension) {
   return true;
 }
 
-}  // namespace
+}
 
 std::unique_ptr<AudioClass> createAudioClass(const std::string& path) {
   if (hasExtension(path, ".mp3")) return std::unique_ptr<AudioClass>(new Mp3Class());

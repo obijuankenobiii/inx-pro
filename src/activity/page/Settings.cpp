@@ -30,7 +30,7 @@ extern void onGoToStatistics();
 
 namespace {
 
-// Keep the tab strip and every Settings subpage list on the same top anchor.
+
 constexpr int panelTabY = SettingsListLayout::kTabStripTop;
 constexpr int panelTabHeight = Button::height + 25;
 constexpr int panelTabCount = 3;

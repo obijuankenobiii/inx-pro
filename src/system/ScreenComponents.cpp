@@ -537,8 +537,8 @@ void ScreenComponents::drawReaderSearchButtons(const GfxRenderer& renderer) {
                              40);
   renderer.bitmap.icon(ArrowLeft, gReaderSearchBackCenterX - 20, gReaderSearchCenterY - 20, 40, 40);
   constexpr int crossHalf = 11;
-  // LineRender only supports horizontal and vertical segments. Draw the X as
-  // ink pixels so it remains visible inside the white button face.
+
+
   for (int offset = -crossHalf; offset <= crossHalf; ++offset) {
     for (int thickness = -1; thickness <= 1; ++thickness) {
       renderer.drawPixel(gReaderSearchAcceptCenterX + offset + thickness, gReaderSearchCenterY + offset, true);

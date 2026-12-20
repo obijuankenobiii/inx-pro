@@ -105,9 +105,9 @@ void EpubNavigation::openTableOfContents() {
           pages.reserve(results.size());
           for (const auto& result : results) pages.emplace_back(result.spineIndex, result.pageNumber);
           if (pages.empty()) {
-            // The loading overlay is drawn after the TOC has been dismissed. Clear it
-            // before reopening the Search tab so it becomes the search message, not
-            // a second popup layered over the sidebar.
+
+
+
             activity_.renderScreen(true);
             if (tocSidebar_) tocSidebar_->showSearchMessage(query, "No search results");
             return;
@@ -227,9 +227,9 @@ void EpubNavigation::onTocChapterSelected(const int spineIndex) {
   activity_.section.reset();
   activity_.invalidatePreparedPage();
 
-  // Build only the first page synchronously so the selected chapter can be
-  // shown immediately. serviceInitialSectionBuild() continues the remaining
-  // pagination after that page has been submitted.
+
+
+
   const bool started = activity_.startInitialSectionBuild(activity_.calculateViewport(), 1, true);
   if (started) {
     INX_SERIAL.printf("[%lu] [EPUB-TOC] first page ready spine=%d; background pump deferred\n", millis(), spineIndex);

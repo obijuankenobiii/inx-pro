@@ -1,10 +1,10 @@
 #pragma once
 
-// Metalio E-Ink4 Plus display HAL.
-//
-// The Plus is not the older Metalio E-Ink4: it has an ESP32-S31 and a raw
-// 1216x684 E0470A14-AF panel.  The panel has no SSD1677 controller; the
-// FreeInk SDK's EPDiy driver owns the LCD_CAM bus and the TPS65185 rails.
+
+
+
+
+
 
 #include <Arduino.h>
 #include <EInkDisplay.h>
@@ -18,8 +18,8 @@ class HalDisplay {
 
   void begin();
 
-  // These are only compile-time compatibility values.  Renderer sizing uses
-  // the runtime getters after EPDiy selects the Plus profile.
+
+
   static constexpr uint16_t DISPLAY_WIDTH = 1216;
   static constexpr uint16_t DISPLAY_HEIGHT = 684;
   static constexpr uint16_t DISPLAY_WIDTH_BYTES = DISPLAY_WIDTH / 8;

@@ -44,8 +44,8 @@ bool comingSoonItem(const int index) { return index == 1; }
 
 int StoreActivity::bodyTop() const {
   const int titleFont = systemFontId();
-  // Match Theme's described rows: the title stays on the shared tab text
-  // anchor while the description extends below it within the row.
+
+
   return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, titleFont);
 }
 

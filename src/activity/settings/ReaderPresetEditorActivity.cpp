@@ -195,14 +195,14 @@ void ReaderPresetEditorActivity::ensurePreviewFontsReady() {
   FontManager::ensureFontReady(fontId, renderer);
 
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  // The preview uses a larger drop cap and bold glyphs.  Load those before
-  // SettingsDrawer enters its embedded render callback; loading them from
-  // inside the callback can starve Eego's CPU0 idle task and trip the WDT.
+
+
+
   const int dropCapFontId =
       READER_SETTINGS.getReaderFontIdForFamilyAndSize(working_.fontFamily, SystemSetting::EXTRA_LARGE);
   FontManager::ensureFontReady(dropCapFontId, renderer);
 
-  // Force the lazily-loaded bold stream to be opened before the preview loop.
+
   (void)renderer.text.getWidth(working_.getReaderFontId(), "A", EpdFontFamily::BOLD);
   (void)renderer.text.getWidth(dropCapFontId, "A", EpdFontFamily::BOLD);
 #endif
@@ -340,8 +340,8 @@ void ReaderPresetEditorActivity::renderPreview() {
         renderWord(x, y, words[lineStart + k], p == 0 && (lineStart + k) < kSmallCapsWordCount);
         x += widths[k] + gap;
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-        // TTF preview glyphs are rendered on demand from PSRAM.  Give the
-        // idle task time between words on Eego's slower SD/display path.
+
+
         yield();
 #endif
       }

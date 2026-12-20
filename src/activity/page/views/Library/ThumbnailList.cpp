@@ -294,11 +294,11 @@ std::string ThumbnailList::thumbnailPathFor(const LibraryIndex::Book& book) cons
       resolved = bookPath;
     }
 
-    // Folder artwork is shared by every audio chapter and must win over an
-    // older per-file cache path that may already be stored in folder.idx.
+
+
     const std::string folderCover = AudioFolderCover::find(bookPath);
     if (!resolved.empty()) {
-      // Standalone image: keep its source path.
+
     } else if (!folderCover.empty()) {
       resolved = folderCover;
     } else if (!book.thumbnailPath.empty()) {

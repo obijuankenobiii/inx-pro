@@ -23,9 +23,9 @@
 
 namespace {
 
-// minimp4 asks the callback for many one-to-four-byte fields while walking
-// large stsz/stco tables. Keep a large PSRAM window so those reads do not
-// turn into hundreds of slow SD seeks for long M4B files.
+
+
+
 constexpr size_t kMp4ReadAheadBytes = 1024 * 1024;
 constexpr size_t kMaxEmbeddedCoverBytes = 8 * 1024 * 1024;
 constexpr uint64_t kMoovHeadScanBytes = 4 * 1024 * 1024;
@@ -53,7 +53,7 @@ bool hasM4aContainerExtension(const std::string& path) {
          (last == 'a' || last == 'b');
 }
 
-}  // namespace
+}
 
 M4aStream::~M4aStream() { close(); }
 
@@ -109,9 +109,9 @@ bool M4aStream::open(const std::string& path) {
   parsingMoovWindow_ = false;
   readAheadBytes_ = 0;
   if (!parsed && moovWindow) {
-    // A malformed or unusual file may contain a false-positive `moov` byte
-    // sequence in the scan window. Retry through the normal parser rather
-    // than rejecting a file that the existing path can still open.
+
+
+
     MP4D_close(demux);
     std::memset(demux_, 0, sizeof(MP4D_demux_t));
     parseBaseOffset_ = 0;
@@ -163,7 +163,7 @@ bool M4aStream::open(const std::string& path) {
 
   path_ = path;
   mp4_metadata::Result embedded;
-  // This callback now addresses the physical file again, not the demux window.
+
   readAheadBytes_ = 0;
   if (mp4_metadata::read(&M4aStream::readCallback, this, fileSize, embedded)) {
     metadata_ = std::move(embedded.metadata);
@@ -233,8 +233,8 @@ bool M4aStream::configureDecoder() {
     return false;
   }
 
-  // MPEG-4 AudioSpecificConfig: this player deliberately accepts AAC-LC
-  // (object type 2), which is the interoperable M4A audiobook format.
+
+
   unsigned objectType = track.dsi[0] >> 3;
   if (objectType == 31) {
     if (track.dsi_bytes < 3) {
@@ -370,9 +370,9 @@ bool M4aStream::locateMoovAtom(const int64_t fileSize) {
     return true;
   };
 
-  // Fast-start files place moov near the beginning. Tail-moov files are
-  // common for long M4B audiobooks; scanning only the tail avoids walking the
-  // complete media payload before the first AAC frame can be decoded.
+
+
+
   const uint64_t headEnd = std::min<uint64_t>(static_cast<uint64_t>(fileSize), kMoovHeadScanBytes);
   if (scan("head", 0, headEnd, false)) return true;
   const uint64_t tailStart = static_cast<uint64_t>(fileSize) > kMoovTailScanBytes
@@ -409,7 +409,7 @@ std::string M4aStream::extractEmbeddedCover(const mp4_metadata::Cover* cover) {
     SdMan.remove(temporaryPath.c_str());
     FsFile output;
     if (!SdMan.openFileForWrite("M4BCOVER", temporaryPath.c_str(), output)) return {};
-    // Stream covr payload instead of allocating the entire image in RAM.
+
     uint8_t buffer[2048];
     bool ok = file_.seek(cover->offset);
     uint32_t remaining = cover->bytes;
@@ -506,9 +506,9 @@ int M4aStream::readCallback(const int64_t offset, void* buffer, const size_t siz
     if (requestedOffset < logicalFileSize) {
       size_t fetched = 0;
       {
-        // Cached parser reads are intentionally lock-free: minimp4 performs
-        // millions of one-byte reads while walking large sample tables, and
-        // taking the SD mutex for every cache hit dominates open time.
+
+
+
         SdIoMutex::Lock lock;
         if (stream->file_.seek(physicalOffset)) {
           const size_t available = static_cast<size_t>(std::min<uint64_t>(
@@ -587,8 +587,8 @@ bool M4aStream::decode(M4aStream::Frame& frame) {
   const MP4D_file_offset_t offset = MP4D_frame_offset(demux, trackIndex_, sampleIndex_, &frameBytes, &dts, nullptr,
                                                        &duration, &isSync);
   if (frameBytes == 0 || !ensureFrameBuffer(frameBytes)) return false;
-  // Reuse the PSRAM compressed-data window during playback too. Reading one
-  // tiny AAC packet from SD for every frame stalls behind book/image I/O.
+
+
   if (readCallback(static_cast<int64_t>(offset), sample_, frameBytes, this) != 0) return false;
 
   unsigned char* data = sample_;

@@ -207,18 +207,18 @@ void EpubImageViewerUi::render(EpubActivity& activity) {
   if (options.mode == ImageRenderMode::TwoBit) {
     activity.renderer.resetTransientReaderState();
   }
-  // The grayscale zoom pass clears its own draw planes after the HQ base is
-  // prepared. Clearing here would mark the B/W buffer dirty and Picco would
-  // issue an extra FAST_REFRESH before the image refresh.
+
+
+
   if (!(options.mode == ImageRenderMode::TwoBit && zoomLevel > 1)) {
     activity.renderer.clearScreen(0xFF);
   }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (options.quality) {
-    // The cached zoom pass redraws only the two gray selector planes. Metalio
-    // retains the EPDiy front frame, so stage a white base first or the prior
-    // book/image frame remains underneath as ghost ink.
+
+
+
     activity.renderer.clearScreen(0xFF);
     activity.renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
   }

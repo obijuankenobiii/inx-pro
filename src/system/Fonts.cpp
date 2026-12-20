@@ -10,14 +10,14 @@ namespace {
 
 int deviceUiPointSize(const int pointSize) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // The 300 ppi panel makes the normal UI scale visibly smaller. Keep the
-  // logical sizes used by settings, but advance Metalio UI requests to the
-  // next bundled Libron sizes. Reader text has its own font path and is not
-  // affected by this mapping.
+
+
+
+
   if (pointSize >= 50) return pointSize;
-  // Keep the logical header size visible on the larger Metalio panel. The
-  // previous 18pt cap made a requested 20pt header resolve to the same font
-  // as 16pt, including for external TTF families.
+
+
+
   return pointSize >= 20 ? pointSize : std::min(18, pointSize + 4);
 #else
   return pointSize;

@@ -98,7 +98,7 @@ struct BookSettings {
   /** Preferred language package for this book. Empty means follow the system/default reader language. */
   char languageCode[33] = "";
   uint8_t fontSize = SystemSetting::SMALL;
-  uint8_t fontWeight = 10; // tenths: 10=1.0 through 30=3.0
+  uint8_t fontWeight = 10;
   uint8_t lineHeight = 100;
   uint8_t textSpace = 100;
   uint8_t paragraphAlignment = SystemSetting::FOLLOW_CSS;

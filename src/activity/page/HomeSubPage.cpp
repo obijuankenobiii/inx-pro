@@ -304,9 +304,9 @@ void HomeSubPage::onEnter() {
 }
 
 void HomeSubPage::onExit() {
-  // The highlight detail/transcription UI is composed into the page buffer.
-  // Erase that buffer before the parent page is shown so the AI controls do
-  // not survive as ghost pixels on the next screen.
+
+
+
   if (section == Section::Highlights && (selected >= 0 || transcriptionPending_)) {
     INX_SERIAL.printf("[%lu] [HIGHLIGHTS] clearing transcription UI buffer on exit\n", millis());
     transcriptionPending_ = false;

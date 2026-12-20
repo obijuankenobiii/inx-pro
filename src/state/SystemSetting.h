@@ -362,8 +362,8 @@ class SystemSetting {
 
   /** Metalio Plus bezel AI/Home button action. */
   enum METALIO_AI_BUTTON_ACTION {
-    // Keep Back at zero: this setting reuses the legacy X4 home-button slot,
-    // whose existing default is zero on devices that already have settings.
+
+
     METALIO_AI_BUTTON_BACK = 0,
     METALIO_AI_BUTTON_HOME = 1,
     METALIO_AI_BUTTON_TOGGLE_LIGHT = 2,

@@ -711,9 +711,9 @@ void FontManagerActivity::render() {
       const int previewFont =
           FontPreviews::fontIdForFamily(packages_[static_cast<size_t>(packageIndex)].installFamily);
       const int nameFont = previewFont >= 0 ? previewFont : font;
-      // renderScaled keeps the font's original ascender as its baseline
-      // anchor, so center using the unscaled line box rather than the enlarged
-      // box; otherwise Metalio labels sit slightly above the row center.
+
+
+
       const int textY = y + (kRowHeight - renderer.text.getLineHeight(nameFont)) / 2;
       const std::string packageName = renderer.text.truncate(nameFont, displayName.c_str(),
                                                               maxNameWidth * 100 / kFontListTextScale,

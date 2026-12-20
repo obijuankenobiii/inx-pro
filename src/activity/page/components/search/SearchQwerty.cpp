@@ -42,9 +42,9 @@ int keyHeight(const GfxRenderer& renderer, const int availableHeight = -1) {
   const int width = renderer.getScreenWidth() - margin * 2;
   const int widthBased = std::max(1, (width - gap * (columns - 1)) / columns + 12);
 
-  // In landscape the width-based keys make the four-row keyboard consume the
-  // entire search panel. Keep the keys compact enough to leave room for the
-  // search field and results while preserving the existing portrait layout.
+
+
+
   if (renderer.getScreenWidth() <= renderer.getScreenHeight()) return widthBased;
 
   const int maxKeyboardHeight = renderer.getScreenHeight() * 55 / 100;

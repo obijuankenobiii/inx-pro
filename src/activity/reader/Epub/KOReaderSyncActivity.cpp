@@ -88,10 +88,10 @@ void trimFontsBeforeTls(SemaphoreHandle_t renderingMutex) {
     return;
   }
 
-  // Language fallback fonts and reader SD fonts keep small control structures in
-  // internal DRAM. TLS cannot use PSRAM for those allocations, so release them
-  // while the sync request is in flight. The reader reloads its selected font
-  // when the book is drawn again.
+
+
+
+
   if (renderingMutex) {
     xSemaphoreTake(renderingMutex, portMAX_DELAY);
   }
@@ -453,9 +453,9 @@ void KOReaderSyncActivity::performSync() {
 #endif
   requestRender();
 
-  // The fetch can finish while the display task is asleep or still draining
-  // the previous progress frame. Present the result directly when the parent
-  // owns the screen so the state transition cannot remain visually stale.
+
+
+
   presentPendingStateNow();
 }
 
@@ -782,9 +782,9 @@ void KOReaderSyncActivity::render() {
     return;
   }
 
-  // Picco uses a dual framebuffer.  Re-seed the write buffer from the frame
-  // currently shown before replacing it, then submit the result asynchronously
-  // so the main loop can drain the panel refresh and present the new state.
+
+
+
   renderer.syncWriteBufferFromActive();
   renderer.clearScreen();
   renderSyncChrome(renderer);

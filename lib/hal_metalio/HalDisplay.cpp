@@ -20,16 +20,16 @@ HalDisplay::HalDisplay() : display(-1, -1, -1, -1, -1, -1) {}
 HalDisplay::~HalDisplay() = default;
 
 void HalDisplay::begin() {
-  // EPDiy gets all pins from BoardConfig::METALIO_EINK4_PLUS.  No SPI.begin()
-  // belongs here: the panel is the S31 LCD_CAM peripheral, not SPI.
+
+
   display.begin();
   INX_SERIAL.printf("[METALIO_PLUS][DISPLAY] controller=%s size=%ux%u\n",
                     display.getControllerName() ? display.getControllerName() : "unknown",
                     display.getDisplayWidth(), display.getDisplayHeight());
-  // Do not request a boot-time resync here. EPDiy promotes the next buffer
-  // submission to a HALF_REFRESH when resync is armed, which causes the
-  // second page/frame after boot to flash. The first normal FAST_REFRESH is
-  // already the correct baseline for Metalio's dual-buffer driver.
+
+
+
+
 }
 
 void HalDisplay::clearScreen(const uint8_t color) const { display.clearScreen(color); }
@@ -42,9 +42,9 @@ void HalDisplay::drawImage(const uint8_t* imageData, const uint16_t x, const uin
 
 void HalDisplay::displayBuffer(const RefreshMode mode) {
   if (mode == MANUAL_REFRESH) {
-    // Preserve the displayed native AA levels and both host buffer roles.
+
     if (display.refreshRetainedFrame()) return;
-    // Unknown/incomplete native state needs the ordinary cleanup fallback.
+
     display.syncWriteBufferFromActive();
     display.requestResync();
   }
@@ -53,8 +53,8 @@ void HalDisplay::displayBuffer(const RefreshMode mode) {
 void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                const RefreshMode mode) {
   (void)x; (void)y; (void)w; (void)h;
-  // EPDiy refreshes the raw panel as a complete image.  Keep the call in the
-  // HAL so callers do not accidentally use an SSD1677 window protocol.
+
+
   display.displayBuffer(convertMode(mode));
 }
 void HalDisplay::displayBufferAsync(const RefreshMode mode) {
@@ -99,8 +99,8 @@ void HalDisplay::displayGrayBuffer(const bool quality, const bool trackForRevert
 void HalDisplay::displayGrayBufferWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                          const bool quality, const bool fastQuality) {
   if (quality && display.canUpdateGrayBufferWindow() &&
-      // FreeInkDisplay's final flag selects its quality/factory waveform.
-      // GfxRenderer's fastQuality flag has the opposite meaning.
+
+
       display.displayGrayBufferWindow(x, y, w, h, false, nullptr, !fastQuality)) {
     return;
   }

@@ -42,8 +42,8 @@ void startMode(bool external) {
       ++protocol.revision;
       return;
     }
-    // Match the vendor SimpleUart, including zero-initialized IDF 6.1 fields.
-    // Arduino's UART is released before the native driver takes ownership.
+
+
     bus.uart.end();
     uart_config_t config{};
     config.baud_rate = 115200;
@@ -102,7 +102,7 @@ void begin() {
 void poll() {
   if (!started) return;
   auto& bus = freeink::metalio::audioBus();
-  // Bounded work: a noisy module cannot monopolize the UI task.
+
   char bytes[1024];
   const int received = uart_read_bytes(UART_NUM_1, bytes, sizeof(bytes), 0);
   if (received > 0) {
@@ -146,7 +146,7 @@ bool preparePlaybackOutput() {
   playbackActive = false;
   pendingScan = false;
   pendingDevice = {};
-  // Preserve a confirmed peer. Merely enabling Bluetooth is not a connection.
+
   if (active && protocol.ready && protocol.external && protocol.connected[0] &&
       protocol.work == Protocol::Work::Idle) {
     playbackActive = true;

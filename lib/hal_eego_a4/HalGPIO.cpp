@@ -24,7 +24,7 @@ uint8_t weekdayFromCalendarDate(const uint16_t year, const uint8_t month, const 
   return static_cast<uint8_t>(sundayZero == 0 ? 7 : sundayZero);
 }
 
-}  // namespace
+}
 
 void HalGPIO::begin() {
   INX_SERIAL.begin(115200);
@@ -109,9 +109,9 @@ void HalGPIO::update() {
   touchGesture.update(inputMgr, touch.rawMaxX - touch.rawMinX, touch.rawMaxY - touch.rawMinY);
   serviceTouchGestures();
 
-  // serviceTouchGestures() resets the synthesized edge latches at its start,
-  // so publish the GSLX680 screen-key mapping after it has finished. This
-  // keeps the configured Back action visible to every activity for this loop.
+
+
+
   if (SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_BACK &&
       ((SETTINGS.x4proHomeDoubleTap == SystemSetting::X4PRO_HOME_DOUBLE_TAP_NONE &&
         inputMgr.wasHomeKeyPressed()) || homeKeyTapEvent)) {

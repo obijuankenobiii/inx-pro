@@ -1,8 +1,8 @@
 #pragma once
 #include <cstdint>
 
-// Power gestures are independent of touch and other held keys. A long press
-// can lock immediately, but its release must never immediately unlock again.
+
+
 class AudioSoftLock {
  public:
   enum class Event { None, Lock, Unlock, ShortAction };

@@ -103,8 +103,8 @@ void prepareSleepImageBuffer(GfxRenderer& renderer) {
 void submitSleepBitmapBase(GfxRenderer& renderer, const bool hasTwoBit) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (hasTwoBit && sleepImageQualityEnabled()) {
-    // Stage the B/W base in RAM; the final HQ pass draws it with the gray
-    // planes. Scanning the base here would add another visible refresh.
+
+
     renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
     return;
   }
@@ -388,7 +388,7 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
   return coverPath;
 }
 
-}  // namespace
+}
 
 /**
  * @brief Initializes and renders the sleep screen when activity becomes active.

@@ -16,8 +16,8 @@ int standardCellHeight(const int cellWidth, const int) {
 }
 
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-// Eego's short, wide panel benefits from using the full centered cell width
-// and leaving less unused space between the two rows.
+
+
 constexpr int kEegoThumbnailWidthReduction = 10;
 constexpr int kEegoRowGap = 10;
 constexpr int kEegoBottomGap = 0;
@@ -32,7 +32,7 @@ constexpr int kEegoThumbnailHeightExpansion = 0;
 
 ThumbLayout standardThumbLayout() {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Move the 2x2 grid 20pt farther below the library header on Metalio.
+
   constexpr int topGap = -30;
 #else
   constexpr int topGap = -5;

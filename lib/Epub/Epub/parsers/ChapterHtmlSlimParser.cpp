@@ -545,7 +545,7 @@ int utf8WhitespaceLength(const XML_Char* text, const int index, const int length
   const unsigned char c0 = static_cast<unsigned char>(text[index]);
   if (isWhitespace(text[index])) return 1;
   if (c0 == 0xC2 && index + 1 < length && static_cast<unsigned char>(text[index + 1]) == 0xA0) return 2;
-  // Narrow no-break space is also used by some EPUB converters.
+
   if (c0 == 0xE2 && index + 2 < length && static_cast<unsigned char>(text[index + 1]) == 0x80 &&
       (static_cast<unsigned char>(text[index + 2]) == 0xAF ||
        static_cast<unsigned char>(text[index + 2]) == 0x89)) {
@@ -988,9 +988,9 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
         currentTextBlock->addImage(cacheImgPath, static_cast<uint16_t>(dispW), static_cast<uint16_t>(dispH));
       }
     } else {
-      // A chapter banner is often the first child of an h1 whose CSS
-      // margin-top belongs to the heading text. Do not let that heading
-      // margin push the banner down from the page edge.
+
+
+
       const bool topAlignedHeaderImage = inHeader && (!currentPage || currentPage->elements.empty()) &&
                                          (!currentTextBlock || currentTextBlock->isEmpty());
       if (topAlignedHeaderImage) {
@@ -2452,15 +2452,15 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     self->skipUntilDepth = self->depth;
   }
 
-  // Paragraphs are the reader's primary text flow.  Their line height must
-  // always come from the active reader preset (lineCompression), even when
-  // paragraph CSS is enabled.  Applying an EPUB `p { line-height: ... }`
-  // override here makes the preset appear to stop working for books that set
-  // paragraph CSS.  Keep CSS line-height for headings and other block boxes,
-  // but deliberately leave <p> on the user-defined/default value.
+
+
+
+
+
+
   if (isBlockLikeElement && self->currentTextBlock) {
     if (tagLower == "p") {
-      // A parent block's CSS line-height must not leak into a paragraph.
+
       self->currentBlockLineHeightPx = 0;
     }
     const float cssLineHeightEm = self->css().getLineHeightEm(tagLower, classAttr, idAttr, styleAttr);
@@ -2515,8 +2515,8 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
   }
   if (self->skipUntilDepth < self->depth) return;
 
-  // The book uses two adjacent em dashes as a decorative divider. Keep the
-  // pair separate so the center gap survives the reader's word layout.
+
+
   if (self->currentDecorativeDivider_ && self->partWordBufferIndex == 0 && len == 6 &&
       std::memcmp(s, "\xE2\x80\x94\xE2\x80\x94", 6) == 0) {
     std::memcpy(self->partWordBuffer, "\xE2\x80\x94", 3);
@@ -2742,10 +2742,10 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
         self->applyVerticalSpacing(scope.marginBottom);
       }
 
-      // Inline chat bubbles contain nested <p> elements. Their child block
-      // marks the parent scope stale, so makePages(true) defers the normal
-      // geometry update. Finalize the bubble here instead of leaving the
-      // placeholder height of one pixel that was created at startElement.
+
+
+
+
       if (scope.elem && scope.shrinkToContent && self->currentPageNextY >= scope.y) {
         int16_t finalWidth = scope.width;
         if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
@@ -2956,9 +2956,9 @@ void ChapterHtmlSlimParser::completeCurrentPage() {
 
   if (currentPage->elements.size() == 1 && currentPage->elements[0]->getTag() == TAG_PageImage) {
     auto& img = static_cast<PageImage&>(*currentPage->elements[0]);
-    // Preserve the existing centered treatment for ordinary standalone images.
-    // The parser marks images inside semantic HTML headers as top-aligned;
-    // this avoids guessing from their pixel dimensions.
+
+
+
     if (!img.isTopAligned()) {
       const int extraSpace = viewportHeight - img.getHeight();
       if (extraSpace > 0) {
@@ -3534,9 +3534,9 @@ bool ChapterHtmlSlimParser::feedParse(const uint8_t* data, const size_t size) {
       size > static_cast<size_t>(INT_MAX)) {
     return false;
   }
-  // Expat callbacks can spend a long time laying out a large text node. Feed
-  // bounded slices so the background chapter task yields to the idle task and
-  // services the ESP task watchdog instead of monopolizing its core.
+
+
+
   constexpr size_t kFeedSlice = 256;
   size_t offset = 0;
   while (offset < size) {

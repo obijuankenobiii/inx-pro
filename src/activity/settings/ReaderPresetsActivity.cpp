@@ -452,8 +452,8 @@ void ReaderPresetsActivity::openGenericSelector(std::string title, std::vector<s
   const int contentTop = SettingsListLayout::kPanelListTop;
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(selectorOptions_.size()), contentTop);
   const int maxScroll = std::max(0, static_cast<int>(selectorOptions_.size()) - box.rows);
-  // PopUp::list clamps its scroll internally. Keep the hit-test's scroll in
-  // the same range, otherwise the drawn first row can commit the next option.
+
+
   actionSelectorScroll_ = std::clamp(actionSelectorSel_ - box.rows / 2, 0, maxScroll);
   updateRequired_ = true;
 }

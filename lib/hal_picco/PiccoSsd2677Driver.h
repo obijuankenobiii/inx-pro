@@ -1,26 +1,26 @@
 #pragma once
 
-// Onyx Picco SE0400NQW47 panel — the controller the stock firmware calls
-// "SSD2677" (identified by CMD 0x70 -> 07 01 01). Its command set is
-// UltraChip-style, not SSD1677: panel setting 0x00, window 0x83, data 0x10, one
-// 535-byte LUT via 0x20, power on/off 0x04/0x02, refresh 0x12, deep sleep 0x07.
-// BUSY is active-LOW.
-//
-// Each frame goes out as 2 bits per pixel through a single 0x10 burst: the
-// previous frame in the high bit, the new frame in the low bit; the LUT picks
-// the transition. Init list, LUTs and bit packing are from the stock firmware
-// (build 2912). Grayscale is the stock overlay AA mode (slot-5 LUT): the LSB
-// and MSB masks are packed as the low/high bit of each pixel. Images use the panel's dedicated
-// slot-4 waveform with the two complete image planes.
-//
-// The newer Seeed Sticky carries the same controller with OTP waveforms: its
-// stock firmware (v1.2.0) uploads no LUT but latches an OTP waveform before each
-// frame (0xE0 0x12, 0xE6 code, 0xA5), sends full refreshes with old == new, and
-// keeps the rails on between fast refreshes. Its images use stock's OTP gray4
-// waveform (one pass); text AA uses the Picco's uploaded overlay waveform.
-//
-// Selected by FreeInkDisplay when piccoProbePanel() reports PiccoSe0400nqw47, or
-// on a Sticky when stickyHasSsd2677().
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #include <BoardConfig.h>
 
@@ -48,9 +48,9 @@ class PiccoSsd2677Driver : public PanelDriver {
   bool supportsAsyncDisplay() const override { return BoardConfig::ACTIVE.board == BoardConfig::Board::Picco; }
   void setReaderRefresh(bool reading) override { _readerRefresh = reading; }
 
-  // Overlay AA with the Picco's uploaded gray LUT on both boards. Sticky also
-  // uses its OTP image waveform. Picco uploads its own slot-4 waveform.
-  // Both take a complete image in one activation.
+
+
+
   GrayscaleCapabilities grayscaleCapabilities(GrayscaleMode mode = GrayscaleMode::Overlay) const override {
     if (mode == GrayscaleMode::Overlay && _readerRefresh && _textAa.ready())
       return {GrayscaleEncoding::OverlayMasks, GrayscaleBase::Combined, false, false, false};
@@ -85,16 +85,16 @@ class PiccoSsd2677Driver : public PanelDriver {
 
   bool _needsPowerOn = true;
   bool _needsInitialFull = true;
-  uint8_t _latchedWaveform = 0;  // Sticky: OTP waveform code currently latched (0 = none)
-  bool _absoluteGray = false;  // the current gray pass began as a complete image
+  uint8_t _latchedWaveform = 0;
+  bool _absoluteGray = false;
   bool _readerRefresh = false;
   bool _afterReader = false;
   bool _grayPending = false;
   bool _grayMaskReady = false;
   X4ProTextAa _textAa;
-  uint8_t* _lsb = nullptr;  // retained LSB mask: the renderer reuses its buffer for the MSB pass
-  uint8_t* _old = nullptr;  // retained old plane (last displayed frame); host is single-buffer
-                            // so `prev` is always null — mirror stock's obj+0x1020, seeded white
+  uint8_t* _lsb = nullptr;
+  uint8_t* _old = nullptr;
+
   bool _pendingRefresh = false;
   bool _pendingTurnOff = false;
   unsigned long _pendingRefreshStartedAt = 0;
@@ -102,5 +102,5 @@ class PiccoSsd2677Driver : public PanelDriver {
 
 PanelDriver& piccoSsd2677Driver();
 
-}  // namespace freeink
+}
 

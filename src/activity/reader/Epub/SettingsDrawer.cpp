@@ -75,8 +75,8 @@ constexpr int standaloneRows = 5;
 #else
 #define FRONTLIGHT_ROWS 2
 #endif
-// Light sections use the same row height as the settings list in portrait.
-// This keeps the bottom light drawer aligned with the settings row geometry.
+
+
 constexpr int kFrontlightRowHeight = SettingsListLayout::kRowHeight;
 constexpr int kBottomControlHeight = kFrontlightRowHeight * FRONTLIGHT_ROWS;
 constexpr int kFrontlightCaretSize = 30;
@@ -416,8 +416,8 @@ void SettingsDrawer::syncLayoutFromRenderer() {
   }
   const int sw = renderer.getScreenWidth();
   const int sh = renderer.getScreenHeight();
-  // In landscape, keep the settings pane at 65% and reserve the remaining
-  // 35% for the light controls. Portrait remains full width.
+
+
   drawerWidth = landscapeDrawer(renderer) ? sw * 65 / 100 : sw;
   drawerX = sw - drawerWidth;
   drawerY = 0;
@@ -1080,8 +1080,8 @@ void SettingsDrawer::applyNumberEditorValue(int value) {
 void SettingsDrawer::drawNumberEditor() {
   const int top = drawerY + drawerListTop(embedded_);
   const int bottom = drawerY + drawerHeight;
-  // The keypad owns the whole editor: the old title/back strip is gone, so
-  // the +/- row and four digit rows get the reclaimed height.
+
+
   const int row = std::max(1, (bottom - top) / 5);
   const int font = systemFontId();
   const auto label = [&](const char* text, int cx, int cy, bool gray = false) {
@@ -1096,11 +1096,11 @@ void SettingsDrawer::drawNumberEditor() {
   for (int col : {0, 2}) {
     const int bx = drawerX + (2 * col + 1) * drawerWidth / 6 - side / 2;
     const int by = top + row / 2 - side / 2;
-    // The popup selection uses one ink pixel in each 3x3 paper cell.
+
     for (int yy = by; yy < by + side; yy += 3)
       for (int xx = bx; xx < bx + side; xx += 3) renderer.drawPixel(xx, yy, true);
     renderer.rectangle.render(bx, by, side, side, true);
-    // Center the visible strokes, independently of the font's glyph metrics.
+
     const int stroke = std::max(2, side / 24);
     const int length = std::max(stroke, side / 3);
     renderer.rectangle.fill(bx + (side - length) / 2, by + (side - stroke) / 2, length, stroke, true);

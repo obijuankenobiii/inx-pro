@@ -713,9 +713,9 @@ bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath, Zip
     return false;
   }
 
-  // CSS extraction looks up container.xml, the OPF, and every stylesheet.
-  // Build the central-directory index once so those lookups stay O(log n)
-  // instead of rescanning the directory for each file.
+
+
+
   const bool zipIndexReady = zip->loadAllFileStatSlims();
   if (!zipIndexReady) {
     INX_SERIAL.printf("[%lu] [BMC] Warning: ZIP central-directory index unavailable for CSS extraction\n", millis());

@@ -54,30 +54,30 @@ bool isGeneratedBookThumbnailPath(const std::string& path) {
 
 bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, const int x, const int y,
                               const int width, const int height, const ImageDisplayCacheOptions& targetOptions) {
-  // Library and home widgets both display the same generated book thumbnails.
-  // Reuse the high-quality Book cache before falling back to a JPEG/PNG decode;
-  // this is especially important for carousel positions that have not yet had
-  // their exact widget-sized cache generated.
+
+
+
+
   if ((targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Library &&
        targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Widgets) ||
       !isBookThumbnailPath(path)) {
     return false;
   }
 
-  // A source/book cache is not a ready-to-draw widget cache: converting it to
-  // the requested widget rectangle walks the entire source and target image.
-  // Home intentionally renders its first frame with image decoding deferred.
-  // Do not turn that deferred pass back into a synchronous resize here. An
-  // exact widget cache still renders above in ImageDisplayCache::renderIfAvailable;
-  // only cache misses wait for the existing follow-up pass.
+
+
+
+
+
+
   if (renderer.shouldDeferImageDecode()) {
     return false;
   }
 
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  // EEGO's generated thumbnail is already bounded to the thumbnail size. Do
-  // not resize it through the larger Book cache on a widget-cache miss; that
-  // causes a second full SD decode before the normal thumbnail decode.
+
+
+
   if (isGeneratedBookThumbnailPath(path)) return false;
 #endif
 
@@ -403,11 +403,11 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
   ImageRenderScope imageScope(renderer_);
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Metalio's EPDiy driver accepts a native 4bpp frame (0=paper, 15=black).
-  // Ultra page images use the native window API; the surrounding page remains
-  // in the existing framebuffer and is not replaced by a full-panel image.
-  // Native 4bpp is Ultra only.  High must remain on the existing fast
-  // grayscale renderer, including callers that do not provide an overlay.
+
+
+
+
+
   const bool nativeGray16Eligible = quality && !options.fastQuality && !overlay && renderer_.supportsGray16Image() &&
                                     (format_ == Format::Jpeg || format_ == Format::Png);
   if (quality) {
@@ -447,8 +447,8 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
       nativeOptions.useDisplayCache = false;
       const bool decoded = render(x, y, width, height, nativeOptions, &capture);
       bool shown = false;
-      // Jpeg/Png capture reports drawOffset in page coordinates, while this
-      // temporary buffer is relative to the requested image region.
+
+
       const int localOffsetX = capture.drawOffsetX - x;
       const int localOffsetY = capture.drawOffsetY - y;
       const bool capturedImage = decoded && capture.gray16Captured && capture.width > 0 && capture.height > 0 &&
@@ -463,8 +463,8 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
         auto* fullLogicalGray16 =
             static_cast<uint8_t*>(heap_caps_calloc(logicalBytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         if (nativeGray16 && fullLogicalGray16) {
-          // The decoder capture is packed using the fitted image width. Expand it
-          // into a screen-sized white canvas before applying panel orientation.
+
+
           for (int ly = 0; ly < capture.height; ++ly) {
             for (int lx = 0; lx < capture.width; ++lx) {
               const size_t sourceIndex = static_cast<size_t>(ly) * capture.width + lx;
@@ -494,9 +494,9 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
           };
           for (int ly = 0; ly < height; ++ly) {
             for (int lx = 0; lx < width; ++lx) {
-              // The native buffer is panel-sized.  Apply the logical image's
-              // absolute page origin before rotating it; using lx/ly alone
-              // places every window at the panel origin.
+
+
+
               const int logicalX = x + lx;
               const int logicalY = y + ly;
               int nx = logicalX;

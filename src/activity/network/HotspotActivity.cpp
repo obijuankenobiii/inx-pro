@@ -36,8 +36,8 @@ constexpr int BOTTOM_AREA_HEIGHT = 80;
 
 constexpr int QR_VERSION = 4;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-// The Plus panel has enough width to give the pairing code a larger, easier-
-// to-scan module size without changing the layout on smaller readers.
+
+
 constexpr int QR_PIXEL_SIZE = 7;
 #else
 constexpr int QR_PIXEL_SIZE = 5;
@@ -102,10 +102,10 @@ void HotspotActivity::onEnter() {
   xTaskCreateWithCaps(&HotspotActivity::taskTrampoline, "HotspotTask", STACK_SIZE, this, 1, &displayTaskHandle,
                       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
-  // Do not block the activity's input loop in WiFi/LocalServer startup.  On
-  // Metalio the STARTING screen must still accept Back while the radio stack
-  // is bringing up the AP; previously the synchronous call made “Please
-  // wait…” impossible to leave.
+
+
+
+
   xTaskCreateWithCaps(&HotspotActivity::startupTaskTrampoline, "HotspotStart", STACK_SIZE, this, 1,
                       &startupTaskHandle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }

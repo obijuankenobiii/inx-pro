@@ -566,9 +566,9 @@ void PageImage::renderImage(GfxRenderer& renderer, const int fontId, const int x
   options.mode = effectiveImageMode;
   options.quality = quality;
   options.fastQuality = quality && fastQuality;
-  // High uses the fast image dither; Metalio Ultra uses the quality dither.
-  // Keep their durable page-image planes separate so Ultra cannot reuse a
-  // previously generated High-quality cache entry.
+
+
+
   options.cacheVariant = options.quality && !options.fastQuality ? 1 : 0;
   options.asyncDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
@@ -1000,8 +1000,8 @@ void PageCssBorderBox::render(GfxRenderer& renderer, const int fontId, const int
   const uint8_t effectiveBorderTone = hasBackground ? 0 : borderTone;
   if (hasBackground) {
     if (backgroundTone == 2) {
-      // Match the UI popup's light-gray treatment: sparse 3px dither dots,
-      // not a solid gray/50% checkerboard fill.
+
+
       constexpr int kDitherSpacing = 3;
       const int rr = std::max(0, static_cast<int>(radius));
       for (int py = top; py < top + boxHeight; ++py) {
@@ -1214,8 +1214,8 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
     for (const auto& region : invertedTextRegions) {
       const int regionRight = region.x + region.w;
       const int regionBottom = region.y + region.h;
-      // Light gray/dithered EPUB boxes still use ordinary black text.  Only
-      // boxes explicitly rendered as black should invert their text.
+
+
       if (region.backgroundTone == 1 && textX >= region.x && textX < regionRight &&
           textBottom >= region.y && textY < regionBottom) {
         return true;

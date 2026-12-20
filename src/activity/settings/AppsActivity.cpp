@@ -42,9 +42,9 @@ constexpr AppItem kMenuItems[] = {
 
 constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kGridColumns = 3;
-// Keep the row spacing fixed instead of distributing the remaining screen
-// height. EEGO keeps its current inset; the shorter-panel devices get a little
-// more breathing room between rows.
+
+
+
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
 constexpr int kGridGap = UiLayout::PAGE_INSET;
 #else
@@ -218,8 +218,8 @@ void AppsActivity::content() {
   const int circleRadius = std::min(56, std::max(28, cellWidth / 4));
   const int labelHeight = renderer.text.getLineHeight(labelFont);
   const int cellHeight = circleRadius * 2 + labelHeight + 18;
-  // Keep the artwork at the shared UI default size. The larger grid cell and
-  // outline provide the visual emphasis without scaling the source icon.
+
+
   const int iconSize = UiLayout::ICON_SIZE;
 
   for (int visible = 0; visible < itemCount; ++visible) {

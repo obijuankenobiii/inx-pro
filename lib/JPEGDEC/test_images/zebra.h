@@ -1,12 +1,12 @@
-// Created with image_to_c
-// https://github.com/bitbank2/image_to_c
-//
-// zebra
-// Data size = 43586 bytes
-//
-// JFIF, Compression=JPEG, Size: 320 x 240, 24-Bpp
-//
-// for non-Arduino builds...
+
+
+
+
+
+
+
+
+
 #ifndef PROGMEM
 #define PROGMEM
 #endif

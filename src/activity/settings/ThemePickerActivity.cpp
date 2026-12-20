@@ -47,7 +47,7 @@ int modeTextTopPadding(const GfxRenderer& renderer, const int font) {
 }
 
 int themeListTop(const GfxRenderer& renderer, const int titleFont) {
-  // Keep the first title at its existing header anchor when changing row height.
+
   return SettingsListLayout::tabTextTop(renderer) - modeTextTopPadding(renderer, titleFont);
 }
 
@@ -408,7 +408,7 @@ bool isMostCompactRow(const HomeTheme::Layout layout, const int slot) {
   return (isHalfStackLayout(layout) || isFourStackLayout(layout)) && stackRowPercent(layout, slot) <= 25;
 }
 
-// EEGO 25% and 30% widgets use 20pt vertical padding, keeping the global horizontal inset.
+
 int compactWidgetVerticalInset(const HomeTheme::Layout layout, const int slot) {
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   if (isHalfStackLayout(layout) || isFourStackLayout(layout)) {
@@ -952,7 +952,7 @@ void ThemePickerActivity::renderLayoutPicker() {
   const int availableHeight = std::max(1, renderer.getScreenHeight() - contentTop);
   const int sectionHeight = availableHeight / kLayoutsPerPage;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Metalio's wider portrait viewport needs a wider layout sample; the old 150px cap made it look unnaturally thin.
+
   const int previewWidth = width / 3;
 #else
   const int previewWidth = std::min(150, width / 3);
@@ -1485,8 +1485,8 @@ void ThemePickerActivity::renderWidgetPopup() {
     const int cellY = box.gridY + row * (box.cellHeight + 12);
     renderer.rectangle.fill(cellX, cellY, box.cellWidth, box.cellHeight, false);
 
-    // The grid already owns the device page inset. Do not add another
-    // horizontal list-item inset inside each widget cell.
+
+
     const int previewX = cellX;
     const int previewY = cellY + 8;
     const int previewW = std::max(8, box.cellWidth);

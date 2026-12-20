@@ -421,9 +421,9 @@ std::string Epub::getCacheImgPath(const std::string& internalHref) const {
     fileName = fileName.substr(0, dot);
   }
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Body images generated with the old 500x820 profile must not be reused on
-  // Metalio. The profile suffix makes the cache migration lazy and safe: each
-  // image is regenerated once when its chapter is rebuilt.
+
+
+
   fileName += "_metalio";
 #endif
   if (isJpegFile(internalHref)) {
@@ -489,9 +489,9 @@ struct Epub::ItemStream::Impl {
   }
 
   const Epub& epub;
-  // A ZipFile owns one mutable FsFile cursor. Progressive chapter parsers can
-  // run on both ESP32 cores, so each resumable stream needs its own ZIP
-  // handle; sharing Epub::zip()/nestedZip() lets one stream seek another.
+
+
+
   std::unique_ptr<ZipFile> streamZip;
   std::unique_ptr<ZipFile::Stream> stream;
 };
@@ -526,8 +526,8 @@ std::unique_ptr<Epub::ItemStream> Epub::openItemStream(const std::string& itemHr
 
   EpubImagePrefetch::IoLock ioLock;
   const std::string path = FsHelpers::normalisePath(FsHelpers::decodeUriPath(itemHref));
-  // Do not borrow Epub's shared ZIP reader here. Its FsFile cursor is mutable
-  // and another progressive parser may be running concurrently.
+
+
   auto streamZip = std::make_unique<ZipFile>(filepath);
   std::unique_ptr<ZipFile::Stream> stream = streamZip->openStream(path.c_str());
   if (!stream) {
@@ -1177,9 +1177,9 @@ bool Epub::load(const bool buildIfMissing) {
   }
 
   if (sourceMatches && bookMetadataCache->load()) {
-    // Image dimensions are loaded lazily on first image layout. Reading the
-    // whole sidecar here needlessly delays the first text page of image-free
-    // EPUBs.
+
+
+
     INX_SERIAL.printf("[%lu] [BMC-TIMING] validated cache load elapsed=%lu ms\n", millis(), millis() - metadataStart);
     return true;
   }
@@ -1189,8 +1189,8 @@ bool Epub::load(const bool buildIfMissing) {
   }
 
 
-  // A failed cache load means book.bin is not trustworthy. Remove only that
-  // derived file before rebuilding; the original EPUB remains untouched.
+
+
   SdMan.remove((cachePath + kBookMetadataCacheFile).c_str());
   bookMetadataCache->cleanupTmpFiles();
   const auto abortBuild = [this]() {
@@ -1300,7 +1300,7 @@ bool Epub::load(const bool buildIfMissing) {
   bookMetadataCache->cleanupTmpFiles();
   const bool loaded = bookMetadataCache->activateBuiltCache(meta);
   if (loaded) {
-    // Keep first-page open independent of the optional image metadata sidecar.
+
     imageMetadataLoaded_ = false;
     if (sourceSignatureReady && !saveEpubSourceSignature(sourceSignaturePath, sourceSignature)) {
       INX_SERIAL.printf("[%lu] [BMC] source signature save failed path=%s\n", millis(), sourceSignaturePath.c_str());

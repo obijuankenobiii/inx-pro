@@ -361,9 +361,9 @@ int quantizeGray(const int corrected, const ImageRenderMode mode) {
 int gray16Tone(const int gray) {
   int tone = std::max(0, std::min(255, gray));
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Keep the native 4bpp path's contrast consistent with the established
-  // quality renderer. The panel gets all 16 input levels, but its midtone
-  // response needs this same shadow/highlight separation to avoid a flat image.
+
+
+
   if (tone <= 12) return 0;
   if (tone >= 218) return 255;
   if (tone < 128) {
@@ -379,7 +379,7 @@ int gray16Tone(const int gray) {
 
 uint8_t gray16Level(const int gray) {
   const int toned = gray16Tone(gray);
-  // The decoder is white=255/black=0; EPDiy's 4bpp image API is the inverse.
+
   return static_cast<uint8_t>(((255 - toned) * 15 + 127) / 255);
 }
 

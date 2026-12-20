@@ -387,8 +387,8 @@ void TocSidebar::renderSearch() {
 }
 
 void TocSidebar::renderSearchIncremental() {
-  // Rebuild the complete sidebar from its stored base frame. Partial keyboard
-  // redraws could expose the reader page or another tab after a tab transition.
+
+
   render();
 }
 

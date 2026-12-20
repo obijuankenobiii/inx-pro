@@ -1,8 +1,8 @@
 #pragma once
 
-// EEGO Reader A4 input/power HAL.  EEGO uses FreeInk's GSLX680 touch driver,
-// three active-level-correct physical buttons, PCF8563 RTC and the profile's
-// battery/power services.
+
+
+
 
 #include <Arduino.h>
 #include <InputManager.h>
@@ -44,8 +44,8 @@ class HalGPIO {
   bool wasTouchTap(float& nx, float& ny) const;
   unsigned long lastTouchHeldMs() const;
 
-  // EEGO's screen key supports the same configurable single/double-tap
-  // behavior as the X4 Pro home key.
+
+
   bool wasHomeKeyTapped() const { return homeKeyTapEvent; }
   bool wasHomeKeyDoubleTapped() const { return homeKeyDoubleTapEvent; }
 

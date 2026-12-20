@@ -39,8 +39,8 @@ void PiccoDisplay::begin() {
   display.setBusyWaitSliceHook(piccoBusyWaitSlice);
   display.begin();
 
-  // Replace only Picco's selected SSD2677 instance with the project-local
-  // copy of the known-good driver. The vendored driver remains untouched.
+
+
   windowedGray.installDriver(copiedDriver);
 
 
@@ -134,9 +134,9 @@ void PiccoDisplay::serviceIdle() {
       return;
     }
   } else {
-    // The underlying display can clear its pending flag while the facade is
-    // between loop iterations. Do not leave a coalesced page waiting for the
-    // next touch event in that case.
+
+
+
     submitDeferred();
   }
   if (lastDisplayMs_ == 0 || millis() - lastDisplayMs_ < kDisplayIdlePowerOffMs) return;

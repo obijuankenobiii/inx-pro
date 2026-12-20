@@ -24,7 +24,7 @@ constexpr int kPickerRowGap = 10;
 constexpr int kItemsPerPage = 3;
 
 int pickerContentTop(const GfxRenderer& renderer) {
-  // The preview row's label is drawn two pixels below its row box.
+
   return SettingsListLayout::tabTextTop(renderer) - 2;
 }
 

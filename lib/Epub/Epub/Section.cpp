@@ -30,9 +30,9 @@ namespace {
 
 
 
-// 112: invalidate serialized pages after tightening whitespace/join tracking.
-// Metalio uses a larger EPUB body-image extraction profile; invalidate its
-// serialized pages so they do not retain paths and dimensions from 500x820.
+
+
+
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr uint8_t SECTION_FILE_VERSION = 112;
 #else
@@ -107,9 +107,9 @@ Section::Section(const std::string& cachePath, const int spineIndexIn, GfxRender
 Section::~Section() {
   if (progressiveParser_) progressiveParser_->cancelParse();
   progressiveParser_.reset();
-  // Release the ZIP stream before touching the partial section file. Keeping
-  // the stream alive while removing .part can leave the SD/ZIP backend with
-  // an active handle during activity teardown.
+
+
+
   progressiveItemStream_.reset();
   progressiveXml_.reset();
   progressiveXmlLoaded_ = false;
@@ -141,12 +141,12 @@ bool Section::startProgressiveSegment(const uint8_t segmentIndex) {
   }
   progressiveSegmentIndex_ = segmentIndex;
   progressiveFilePath_ = filePath + ".part." + std::to_string(static_cast<unsigned>(segmentIndex));
-  // openFileForWrite() uses O_TRUNC. Removing first is unreliable on the
-  // Metalio SDMMC path while another segment was just closed.
+
+
   if (!SdMan.openFileForWrite("SCT", progressiveFilePath_, file)) return false;
   if (segmentIndex == 0) {
-    // Header is written by beginProgressiveSectionFile immediately after the
-    // first segment is opened.
+
+
   }
   INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] segment=%u path=%s\n", millis(),
                     static_cast<unsigned>(segmentIndex), progressiveFilePath_.c_str());
@@ -235,9 +235,9 @@ uint32_t Section::onPageComplete(std::unique_ptr<Page> page, const std::function
     return 0;
   }
 #endif
-  // Keep the partial chapter readable without forcing an SD sync for every
-  // page. The foreground uses the same open handle, so sync periodically and
-  // again whenever a reader needs an uncached record.
+
+
+
   if (progressiveActive_) {
     progressiveFileDirty_ = true;
     if (++progressivePagesSinceSync_ >= 4) {
@@ -748,11 +748,11 @@ bool Section::closeProgressiveFile() {
   if (!progressiveActive_) return false;
   if (progressivePsramMode_) return true;
   if (progressiveFilePath_.empty()) return false;
-  // Keep the writer handle alive across the foreground/background handoff.
-  // Reopening the .part file on the Metalio SDMMC path is not reliable after
-  // the first sync and made the worker discard its published page offsets.
-  // Foreground reads and background appends are serialized by IoLock, and
-  // loadPage() restores the append position after each read.
+
+
+
+
+
   if (!progressivePsramMode_ && !file) {
     INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] handoff file already closed path=%s\n", millis(),
                       progressiveFilePath_.c_str());
@@ -770,14 +770,14 @@ bool Section::closeProgressiveFile() {
 bool Section::pumpProgressive(const uint32_t budgetMs) {
   if (!progressiveActive_ || !progressiveParser_ || progressiveSourcePath_.empty()) return false;
 
-  // Parser callbacks perform filesystem work too (for example image metadata
-  // probing), so locking only the individual file operations is insufficient.
-  // Keep the complete parser slice on one SD/SPI ownership boundary.
+
+
+
   EpubImagePrefetch::IoLock pumpIoLock;
 
-  // Limit how many complete pages one parser slice can publish. A large XML
-  // chunk can otherwise run many page layouts back-to-back and starve display
-  // and input work on the other core.
+
+
+
   constexpr uint16_t kPagesPerPump = 4;
   const uint16_t pagesAtPumpStart = pageCount;
 
@@ -787,8 +787,8 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
                     progressiveFileDirty_ ? 1 : 0);
 
 #if defined(ARDUINO_ARCH_ESP32)
-  // Keep each SD/parser slice small enough that a long chapter cannot publish
-  // dozens of pages before the reader loop gets scheduled again.
+
+
   const size_t kChunkBytes = budgetMs >= 16 ? 16 * 1024 : (budgetMs >= 4 ? 2 * 1024 : 1024);
 #else
   const size_t kChunkBytes = budgetMs >= 16 ? 32 * 1024 : (budgetMs >= 4 ? 8 * 1024 : 2 * 1024);
@@ -952,9 +952,9 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
   }
 
   EpubImagePrefetch::IoLock ioLock;
-  // Merge the ten-percent segment files into the normal finalized section
-  // cache only after parsing is complete. During progressive reading each
-  // segment remains independent; this merge is never on the page-turn path.
+
+
+
   if (progressiveSegmentIndex_ > 0) {
     if (file) {
       file.sync();
@@ -1116,11 +1116,11 @@ Page* Section::loadPage(const int pageIndex) {
     const std::string pageFile = pageIndex < static_cast<int>(progressivePageFiles_.size())
                                      ? progressivePageFiles_[static_cast<size_t>(pageIndex)]
                                      : progressiveFilePath_;
-    // Metalio's SDMMC path cannot reliably open a second file while the
-    // progressive writer handle is open, even when that file is an older
-    // segment. Close the writer for every progressive read, use a fresh
-    // read-only handle, then reopen the writer at its saved append position.
-    // IoLock prevents the background parser from writing during this handoff.
+
+
+
+
+
     file.close();
     progressiveWriterClosed = true;
     progressiveReadFile = SdMan.open(pageFile.c_str(), O_RDONLY);

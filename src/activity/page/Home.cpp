@@ -101,8 +101,8 @@ void Home::onEnter() {
   flowIndex = 0;
   widgetLayout.invalidateFavorites();
   carouselThumbnailsPreloaded = false;
-  // Keep the first frame responsive: thumbnail source decoding is deferred to
-  // the warm-up pass, matching the original carousel behavior.
+
+
   deferThumbnailDecode_ = true;
   thumbnailWarmupPending_ = false;
   popupBook = -1;
@@ -460,7 +460,7 @@ bool Home::handleTap() {
     return true;
   }
   if (hit.type == HomeWidgetLayout::HitType::Carousel) {
-    // Empty carousel placeholder: its centered plus opens the library.
+
     onGoToLibrary("/");
     return true;
   }

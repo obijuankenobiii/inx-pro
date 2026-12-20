@@ -56,7 +56,7 @@ void BootActivity::onEnter() {
   if (sdCardAvailable) {
     SETTINGS.loadFromFile();
 #if FREEINK_SD_SDMMC
-    // SDMMC is mounted once at boot using the board's normal configured clock.
+
 #endif
     LanguageManager::initialize();
     renderer.setDarkMode(SETTINGS.darkMode != 0);
@@ -77,8 +77,8 @@ void BootActivity::onEnter() {
   }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Haptics are independent of the SD card; initialize them even when booting
-  // without mounted storage.
+
+
   auto& haptic = HapticManager::getInstance();
   if (haptic.begin()) haptic.setEnabled(SETTINGS.metalioHapticFeedback != 0);
 #endif
@@ -107,7 +107,7 @@ void BootActivity::loop() {
       return;
     }
     if (const char* path = std::getenv("CROSSPOINT_SIM_OPEN_BOOK"); path && *path) {
-      // Deterministic audiobook power/light settings for native UI regression runs.
+
       if (const char* dark = std::getenv("CROSSPOINT_SIM_AUDIO_DARK")) {
         SETTINGS.darkMode = std::atoi(dark) != 0;
         renderer.setDarkMode(SETTINGS.darkMode != 0);
@@ -125,8 +125,8 @@ void BootActivity::loop() {
       return;
     }
 #endif
-    // Never auto-resume MP3 playback at boot: it temporarily claims the
-    // shared ESP32-S3 USB PHY and would hide the flashing port.
+
+
     if (SETTINGS.bootSetting == SystemSetting::RECENT_PAGE && !APP_STATE.lastRead.empty() &&
         !StringUtils::checkFileExtension(APP_STATE.lastRead, ".mp3") &&
         !StringUtils::checkFileExtension(APP_STATE.lastRead, ".m4a") &&

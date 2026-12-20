@@ -377,7 +377,7 @@ bool ReaderSetting::loadFromFile() {
   else if (version == READER_SETTINGS_VERSION_13) expectedSettingsCount = READER_SETTINGS_VERSION_13_COUNT;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Metalio v11/v12 had the two bezel-button fields; v13 appends fontWeight.
+
 #endif
   if (fileSettingsCount != expectedSettingsCount) {
     INX_SERIAL.printf("[%lu] [CPR] Deserialization failed: Expected %u settings, found %u\n", millis(),

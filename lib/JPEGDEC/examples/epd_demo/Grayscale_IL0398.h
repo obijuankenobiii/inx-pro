@@ -1,5 +1,5 @@
-// slimmed down version of the Open Book IL0398 driver.
-// https://github.com/joeycastillo/The-Open-Book/blob/master/src/Grayscale_IL0398.h
+
+
 
 /**************************************************************************/
 /*!

@@ -14,8 +14,8 @@
 
 namespace UiLayout {
 
-// Shared page-edge inset. Metalio's larger panel uses a wider visual margin;
-// all other devices retain the existing 20pt geometry.
+
+
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
 constexpr int PAGE_INSET = 40;
 #elif defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -30,8 +30,8 @@ constexpr int ICON_SIZE = 40;
 constexpr int ICON_SIZE = 40;
 #endif
 
-// EEGO's taller panel needs more breathing room below the shared header while
-// keeping the title and header controls at their existing positions.
+
+
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
 constexpr int HEADER_EXTRA_HEIGHT = 10;
 #else

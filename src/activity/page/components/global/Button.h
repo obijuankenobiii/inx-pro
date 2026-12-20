@@ -19,8 +19,8 @@ class Button {
   static constexpr int horizontalPadding = 25;
 #endif
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Match Metalio's enlarged popup/list controls; the other devices retain
-  // the original compact action-button height.
+
+
   static constexpr int height = UiLayout::LIST_ITEM_HEIGHT + 20;
 #else
   static constexpr int height = UiLayout::LIST_ITEM_HEIGHT;

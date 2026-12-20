@@ -145,7 +145,7 @@ class Parser {
       uint8_t header[9];
       if (atom.end - at < sizeof(header) || !bytes(at, header, sizeof(header))) return false;
       at += sizeof(header);
-      const uint64_t ms = be64(header) / 10000; // Nero chpl uses 100 ns units
+      const uint64_t ms = be64(header) / 10000;
       if (ms > UINT32_MAX || (i && ms < parsed.back().startMs) || header[8] > atom.end - at) return false;
       std::string title(header[8], '\0');
       if (!title.empty() && !bytes(at, title.data(), title.size())) return false;

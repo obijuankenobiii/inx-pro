@@ -336,8 +336,8 @@ std::string imagePathForBook(const std::string& bookPath) {
     const size_t length = std::char_traits<char>::length(suffix);
     return lowerPath.size() >= length && lowerPath.compare(lowerPath.size() - length, length, suffix) == 0;
   };
-  // Standalone images are their own thumbnail source. Check this before
-  // folder-cover lookup so a directory cover cannot replace the selected file.
+
+
   if (hasSuffix(".jpg") || hasSuffix(".jpeg") || hasSuffix(".png") || hasSuffix(".bmp")) return bookPath;
 
   const std::string folderCover = AudioFolderCover::find(bookPath);
@@ -409,9 +409,9 @@ bool deferredSourceCacheMayExist(const std::string& path) {
   if (SdMan.exists(path.c_str())) return true;
   const size_t slash = path.find_last_of('/');
   if (slash == std::string::npos) return false;
-  // Generated cover paths can be absent while their pre-rendered cover cache
-  // is present. Keep that useful path, but avoid probing the full book-cache
-  // hierarchy for a dead cover filename before trying its thumb sibling.
+
+
+
   return SdMan.exists((path.substr(0, slash) + "/cover.idrc").c_str());
 }
 
@@ -498,10 +498,10 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
   const ImageRender image = ImageRender::create(renderer, path);
   const bool generatedThumbnail = isGeneratedThumbnailPath(path);
   unsigned long stageStartedAt = micros();
-  // EEGO's cache-resize path costs ~250 ms for every generated JPEG, then the
-  // renderer still falls back to decoding that same JPEG because the target
-  // cache dimensions are not exact.  Decode generated thumbnails directly on
-  // EEGO; other devices retain the cache-first path.
+
+
+
+
   bool rendered = false;
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   if (!generatedThumbnail) rendered = image.renderDisplayCacheOnly(x, y, width, height, options);
@@ -563,8 +563,8 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
   if (!rendered) {
     INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-CACHE] final-fallback path=%s deferred-now=%d\n", millis(), path.c_str(),
                       renderer.shouldDeferImageDecode() ? 1 : 0);
-    // Preserve the existing decoder as the final fallback when no display
-    // cache exists for this image.
+
+
     stageStartedAt = micros();
     rendered = image.render(x, y, width, height, options);
     fallbackDecodeUs = micros() - stageStartedAt;
@@ -911,8 +911,8 @@ void Thumb::load() {
       if (cachedFolderImage != thumbnailPathCache_.end()) {
         folderImage = cachedFolderImage->second;
       } else if (!item.thumbnailPath.empty()) {
-        // folder.idx already contains the first usable cover for this folder.
-        // Avoid probing every possible folder image name on the SD card.
+
+
         thumbnail.first = LibraryIndex::toStdString(item.thumbnailPath);
       } else {
         folderImage = folderImagePath(itemPath);
@@ -1013,7 +1013,7 @@ bool Thumb::loadNext() {
           if (cachedFolderImage != thumbnailPathCache_.end()) {
             folderImage = cachedFolderImage->second;
           } else if (!item->thumbnailPath.empty()) {
-            // folder.idx already contains the first usable cover for this folder.
+
             thumbnail.first = LibraryIndex::toStdString(item->thumbnailPath);
           } else {
             folderImage = folderImagePath(itemPath);
@@ -1094,9 +1094,9 @@ void Thumb::calculate() {
   const int availableHeight = renderer.getScreenHeight() - top() - contentBottomInset(layout) - gridMargin * 2 -
                               layout.topGap - layout.bottomGap;
 #else
-  // Non-Metalio panels have different heights and may use negative layout
-  // gaps. Clamp the content rectangle so cells never start above the header
-  // or extend below the reserved bottom controls.
+
+
+
   int headerGridGapReduction = 0;
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   if (layout.rows == 2 && (layout.columns == 2 || layout.columns == 3)) headerGridGapReduction = 15;

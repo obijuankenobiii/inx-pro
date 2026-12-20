@@ -39,9 +39,9 @@ constexpr size_t kRamCacheByteBudget = 512 * 1024;
 constexpr uint8_t kWidgetCacheContentVersion = 3;
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-// Metalio has ample PSRAM but its SD-backed row-by-row cache path is costly on
-// the 1216x684 panel. Promote library and Home-widget cache entries once, then
-// render their packed rows from PSRAM on subsequent passes.
+
+
+
 constexpr bool kPreferRamDisplayCache = true;
 #else
 constexpr bool kPreferRamDisplayCache = false;
@@ -127,10 +127,10 @@ uint32_t fnv1aAddUint32(uint32_t hash, uint32_t value);
 uint32_t fixedWidgetCacheKey(const std::string& sourcePath, const int width, const int height,
                              const VisibleRect& visible, const ImageDisplayCacheOptions& options,
                              const bool combined) {
-  // Keep the filename deterministic without stat'ing the source image. The
-  // source path is included because one metadata folder can contain both
-  // thumb.* and cover.* files, while the geometry/options distinguish each
-  // widget slot and display plane.
+
+
+
+
   uint32_t hash = 2166136261u;
   for (const char c : sourcePath) hash = fnv1aAdd(hash, static_cast<uint8_t>(c));
   hash = fnv1aAddUint32(hash, static_cast<uint32_t>(width));
@@ -883,11 +883,11 @@ std::string gray16CachePath(GfxRenderer& renderer, const std::string& sourcePath
   VisibleRect visible;
   if (!visibleBounds(renderer, x, y, width, height, visible)) return "";
 
-  // Keep the native 4bpp namespace separate from the existing 1bpp and
-  // combined two-plane cache files. Include source size so replacing an image
-  // at the same path cannot reuse stale grayscale pixels.
+
+
+
   uint32_t hash = cacheHashFor(sourcePath, width, height, visible, options, true, false);
-  hash = fnv1aAdd(hash, 0x35);  // native 4bpp cache format + contrast mapping marker
+  hash = fnv1aAdd(hash, 0x35);
 
   char name[48];
   const char* group = options.cacheNamespace == ImageDisplayCacheNamespace::Library
@@ -1237,9 +1237,9 @@ bool ImageDisplayCache::renderResizedFromCache(GfxRenderer& renderer, const std:
     return false;
   }
 
-  // The source cache is already dithered. Area-sample the entire source and
-  // diffuse resize error into neighboring output pixels instead of using a
-  // fixed Bayer grid, which would make the original dither pattern visible.
+
+
+
   for (int outputY = 0; outputY < height; ++outputY) {
     memset(targetRow.get(), 0, static_cast<size_t>(targetRowBytes));
     std::fill(nextErrorRow.get(), nextErrorRow.get() + width + 2, 0);

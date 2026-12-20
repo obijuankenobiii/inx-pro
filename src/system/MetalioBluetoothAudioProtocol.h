@@ -5,7 +5,7 @@
 #include <cstring>
 
 namespace bluetooth_audio {
-// UART chunks are not lines. Keep bounded storage and discard overlong lines.
+
 class Protocol {
  public:
   static constexpr unsigned capacity = 12;
@@ -61,7 +61,7 @@ class Protocol {
       work = Work::Identity;
       started_ = now;
     } else if (work == Work::Identity && (versionReceived_ || uint32_t(now - started_) >= 1000)) {
-      // Vendor boot initializes and confirms local mode before selecting TX.
+
       prepareMode(false, now);
     } else if (work == Work::BootReady) {
       mode(true, now);
@@ -78,8 +78,8 @@ class Protocol {
         setStatus("Retrying audio startup...");
       } else { fail("Audio module did not respond"); }
     } else if ((work == Work::Scan || work == Work::Connect) && uint32_t(now - started_) >= 30000) {
-      // Inquiry cancellation is undocumented: wait for its bounded timeout,
-      // never send a guessed stop/disconnect command.
+
+
       fail(work == Work::Scan ? "Scan timed out; try again" : "Connection timed out");
     }
   }
@@ -131,8 +131,8 @@ class Protocol {
     if (work == Work::Identity && std::strncmp(text, "AT+GVER=V", 9) == 0) {
       versionReceived_ = true;
     }
-    // Only explicit audio-link loss reports clear the peer. A SCO/SLC/HID
-    // profile report or a discovered device name is not a lost music link.
+
+
     const bool lostAudioLink = std::strcmp(text, "DISCONNECT") == 0 ||
         std::strcmp(text, "DISCONNECTED") == 0 || std::strcmp(text, "DISCONNECT SUCCESS") == 0 ||
         std::strcmp(text, "A2DP DISCONNECT") == 0 || std::strcmp(text, "A2DP DISCONNECTED") == 0 ||
@@ -143,8 +143,8 @@ class Protocol {
       setStatus("Not connected");
       return;
     }
-    // Vendor reports may have a prefix/suffix. Require the mode-number boundary
-    // so SET MODE 20 cannot acknowledge MODE 2.
+
+
     const char* modeReply = std::strstr(text, external ? "SET MODE 2" : "SET MODE 1");
     if (work == Work::ModeAck && modeReply && (modeReply[10] == 0 || modeReply[10] == ' ')) {
       if (booting_ && requestedAudio_) {

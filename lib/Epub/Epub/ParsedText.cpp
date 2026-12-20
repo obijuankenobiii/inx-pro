@@ -279,8 +279,8 @@ void ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fo
   const int spaceWidth =
       std::max(1, static_cast<int>(std::lround(renderer.text.getSpaceWidth(fontId) * wordSpacingFactor_)));
   auto wordWidths = calculateWordWidths(renderer, fontId);
-  // Keep this vector aligned with wordWidths. Hyphenation can split one word
-  // into two, so its join metadata must be split at the same time.
+
+
   std::vector<uint8_t> joinPreviousSnapshot(wordJoinPrevious.begin(), wordJoinPrevious.end());
   if (joinPreviousSnapshot.size() < words.size()) {
     joinPreviousSnapshot.resize(words.size(), 0);

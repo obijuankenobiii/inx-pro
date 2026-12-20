@@ -24,8 +24,8 @@ constexpr char searchPath[] = "/.metadata/library/search";
 constexpr char searchMagic[] = "LIXS";
 constexpr char folderIndexMagic[] = "FLDX";
 constexpr char thumbnailIndexMagic[] = "T3IX";
-// The record layout is unchanged; version 3 invalidates indexes created
-// before standalone image files were included in the library scan.
+
+
 constexpr uint8_t indexVersion = 3;
 constexpr uint8_t legacyIndexVersion = 1;
 constexpr uint8_t searchVersion = 1;

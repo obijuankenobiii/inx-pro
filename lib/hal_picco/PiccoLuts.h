@@ -41,9 +41,9 @@ inline constexpr unsigned char picco_se0400_image_lut[535] PROGMEM = {
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
 };
 
-// The Picco image-fast waveform is intentionally separate from the stock
-// monochrome/menu FAST LUT. It keeps the verified image transition masks and
-// shortens only the shared timing field used by the image waveform.
+
+
+
 inline constexpr std::array<unsigned char, 535> picco_se0400_image_fast_lut = [] {
   std::array<unsigned char, 535> lut{};
   for (size_t i = 0; i < lut.size(); ++i) lut[i] = picco_se0400_image_lut[i];

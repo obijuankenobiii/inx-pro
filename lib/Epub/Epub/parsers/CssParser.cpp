@@ -1457,8 +1457,8 @@ int CssParser::getBorderRadiusPx(const std::string& elementTagLower, const std::
     return std::max(0, parseCssLength(tokens[0], viewportWidth, viewportHeight, true));
   }
 
-  // Many EPUB generators emit the four corner declarations separately.
-  // Use the largest corner radius so rounded chat bubbles remain rounded.
+
+
   int radius = 0;
   for (const char* corner : {"border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
                              "border-bottom-left-radius"}) {

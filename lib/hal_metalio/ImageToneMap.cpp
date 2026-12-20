@@ -12,10 +12,10 @@
 
 const uint8_t* grayscaleCodeTable() {
   static constexpr uint8_t kEpdiy[4] = {
-      0b00,  // white/base
-      0b01,  // dark gray
-      0b10,  // light gray
-      0b11,  // black
+      0b00,
+      0b01,
+      0b10,
+      0b11,
   };
   return kEpdiy;
 }

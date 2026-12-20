@@ -21,7 +21,7 @@ struct InitCmd {
   uint8_t data[9];
 };
 
-// SE0400NQW47 init list (stock table at DROM 0x3c8246b4, run by FUN_4200b868).
+
 constexpr InitCmd kPiccoInit[] = {
     {0x00, 2, 10, false, {0x27, 0x09}},
     {0x83, 9, 0, false, {0x00, 0x00, 0x03, 0x1F, 0x00, 0xC8, 0x02, 0xA8, 0x01}},
@@ -37,8 +37,8 @@ constexpr InitCmd kPiccoInit[] = {
     {0xE9, 1, 0, false, {0x01}},
 };
 
-// Sticky SSD2677 init list (Seeed stock v1.2.0, ssd2677_init_otp, table at DROM
-// 0x3c292494). No LUT upload: waveforms come from OTP (see latchOtpWaveform).
+
+
 constexpr InitCmd kStickyInit[] = {
     {0x00, 2, 0, true, {0x2F, 0x0E}},
     {0x06, 4, 0, false, {0x0F, 0x8B, 0x93, 0xC1}},
@@ -52,18 +52,18 @@ constexpr InitCmd kStickyInit[] = {
     {0xE9, 1, 0, true, {0x01}},
 };
 
-// Stock's OTP waveform codes (0xE6) for 21..30 C: full 0xEE, partial 0x19.
-// Fixed room-temperature bucket. Stock reads the panel temperature
-// (CMD 0x40, a half-duplex read the shared SPI bus can't do mid-run) and picks
-// E8/EB/EE/F1 and 08/0F/19/23 by <11/11-20/21-30/>=31 C.
+
+
+
+
 constexpr uint8_t OTP_FULL_ROOM = 0xEE;
 constexpr uint8_t OTP_FAST_ROOM = 0x19;
-constexpr uint8_t OTP_GRAY_ROOM = 0xFA;  // stock: 0xF1 at 15 C and below, else 0xFA
-// Sticky text AA: stock has none for this panel, so the overlay pass uploads the
-// Picco SE0400NQW47's stock AA waveform (slot 5) over the latched OTP one. It
-// was tuned for the Picco's glass, not the Sticky's.
+constexpr uint8_t OTP_GRAY_ROOM = 0xFA;
+
+
+
 constexpr const unsigned char* kStickyAaLut = lut_picco_se0400_gray;
-// Never a stock OTP code: makes the next latch re-run reset + init.
+
 constexpr uint8_t LATCH_REINIT = 0xFF;
 
 bool isSticky() {
@@ -82,8 +82,8 @@ constexpr uint8_t CMD_REFRESH = 0x12;
 constexpr uint8_t CMD_DEEP_SLEEP = 0x07;
 constexpr uint16_t LUT_LEN = 535;
 
-// 8 pixels of old + new -> two bytes of 2-bit pixels, old in the high bit,
-// MSB-first (stock FUN_422869b4).
+
+
 inline void packPixels(uint8_t oldByte, uint8_t newByte, uint8_t* out) {
   uint16_t v = 0;
   for (int i = 7; i >= 0; --i) v = static_cast<uint16_t>((v << 2) | (((oldByte >> i) & 1) << 1) | ((newByte >> i) & 1));
@@ -116,7 +116,7 @@ int piccoLutDose(const unsigned char* lut, unsigned table) {
   return dose;
 }
 
-}  // namespace
+}
 
 uint32_t PiccoSsd2677Driver::spiHz() const {
   return BoardConfig::ACTIVE.displaySpiHz != 0 ? BoardConfig::ACTIVE.displaySpiHz : 20000000;
@@ -130,7 +130,7 @@ PanelGeometry PiccoSsd2677Driver::geometry() const {
 
 void PiccoSsd2677Driver::initPanel(EpdBus& bus) {
   if (isSticky()) {
-    // Stock reset: RST low 20 ms, then 10 ms before talking to the panel.
+
     const int8_t rst = bus.pins().rst;
     digitalWrite(rst, LOW);
     delay(20);
@@ -149,16 +149,16 @@ void PiccoSsd2677Driver::initPanel(EpdBus& bus) {
     if (c.delayMs) delay(c.delayMs);
     if (c.waitBusy) bus.waitBusy(" SSD2677 init");
   }
-  // Sticky's final command already waits for completion. Keep the final
-  // wait for init tables without a per-command wait on their last entry.
+
+
   if (!list[count - 1].waitBusy) bus.waitBusy(" SSD2677 init");
   _needsPowerOn = true;
   _latchedWaveform = 0;
 }
 
-// Sticky: select the OTP waveform for the next frame (stock
-// ssd2677_latch_*_waveform). Stock re-runs reset + init whenever the waveform
-// changes, then latches it before the frame data.
+
+
+
 void PiccoSsd2677Driver::latchOtpWaveform(EpdBus& bus, uint8_t code) {
   if (_latchedWaveform != 0 && _latchedWaveform != code) initPanel(bus);
   bus.cmd(0xE0);
@@ -178,19 +178,19 @@ void PiccoSsd2677Driver::begin(EpdBus& bus) {
   _textAa.allocate(true, g.widthBytes, g.height);
   _grayPending = _grayMaskReady = false;
   _needsInitialFull = true;
-  // Retained old-plane: this panel takes old+new as one 2bpp burst, so the old
-  // plane must exactly equal what is physically on the glass. The host can't
-  // supply it — CrossPoint builds single-buffer (EINK_DISPLAY_SINGLE_BUFFER_MODE),
-  // so `prev` is always null — so the driver keeps its own, exactly like stock
-  // (its old buffer at obj+0x1020). Seed it white (0xFF), matching stock's
-  // FUN_4200b07c(obj, 0xFF) in panel begin, so the first full clears any image.
+
+
+
+
+
+
   const uint32_t size = geometry().bufferSize;
   if (!_old) _old = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (_old) memset(_old, 0xFF, size);
 }
 
 void PiccoSsd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
-  (void)prev;  // unused: single-buffer host passes null; we track our own old plane
+  (void)prev;
   _textAa.invalidate();
   if (_grayPending && _old && _lsb) {
     const uint32_t size = geometry().bufferSize;
@@ -200,15 +200,15 @@ void PiccoSsd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* 
   _grayPending = false;
   _afterReader = _readerRefresh;
   if (_pendingRefresh) finishRefresh(bus, fb);
-  // First paint after init clears the panel with the full waveform (stock forces
-  // mode 0 on the first frame).
+
+
   if (_needsInitialFull) mode = RefreshMode::Full;
   if (isSticky()) {
-    // OTP waveforms: a full refresh sends old == new (every pixel driven to its
-    // level) and powers off; a fast one diffs against the retained old plane
-    // and keeps the rails on (stock).
-    // Differential refresh needs a real previous frame. On allocation failure,
-    // send old == new with the full waveform so black pixels can still clear.
+
+
+
+
+
     const bool fast = mode == RefreshMode::Fast && _old != nullptr;
     latchOtpWaveform(bus, fast ? OTP_FAST_ROOM : OTP_FULL_ROOM);
     sendPacked(bus, fast ? _old : fb, fb);
@@ -217,17 +217,17 @@ void PiccoSsd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* 
     _needsInitialFull = false;
     return;
   }
-  // Old plane = our retained last-displayed frame (seeded white in begin). A
-  // differential refresh needs old to match the glass; without this the panel
-  // would see old==new on every incremental update and move nothing (the whole
-  // reason non-full frames ghosted). _old == nullptr (alloc failed) falls back to
-  // an all-white old plane in sendPacked.
+
+
+
+
+
   sendPacked(bus, _old, fb);
-  // Keep Picco powered between rapid refreshes. The next frame can start the
-  // waveform immediately; the display facade powers down after an idle period.
+
+
   (void)turnOff;
   refreshWith(bus, mode == RefreshMode::Fast ? lut_picco_se0400_fast : lut_picco_se0400_full, false);
-  if (_old) memcpy(_old, fb, geometry().bufferSize);  // new becomes old for the next frame
+  if (_old) memcpy(_old, fb, geometry().bufferSize);
   _needsInitialFull = false;
 }
 
@@ -251,8 +251,8 @@ void PiccoSsd2677Driver::displayFinish(EpdBus& bus, const uint8_t* fb) { finishR
 void PiccoSsd2677Driver::sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo, bool exclusive) {
   const PanelGeometry g = geometry();
   static uint8_t chunk[1024];
-  // The Sticky panel scans rows bottom-to-top relative to the framebuffer
-  // (stock mirrors in software); the Picco takes them in order.
+
+
   const bool reversed = isSticky();
   bus.cmd(CMD_DATA);
   auto txn = bus.beginTxn();
@@ -260,7 +260,7 @@ void PiccoSsd2677Driver::sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_
   for (uint16_t r = 0; r < g.height; ++r) {
     const uint32_t row = static_cast<uint32_t>(reversed ? g.height - 1 - r : r) * g.widthBytes;
     for (uint16_t xb = 0; xb < g.widthBytes; ++xb) {
-      // hi == nullptr → an all-white (0xFF) old plane (stock's begin-time seed).
+
       const uint8_t low = lo ? lo[row + xb] : 0xFF;
       const uint8_t high = hi ? hi[row + xb] : 0xFF;
       packPixels(exclusive ? static_cast<uint8_t>(high & ~low) : high, low, &chunk[n]);
@@ -355,16 +355,16 @@ void PiccoSsd2677Driver::beginGrayscale(EpdBus& bus, const uint8_t* fb, Grayscal
   _absoluteGray = mode == GrayscaleMode::Absolute;
   _grayPending = false;
   if (_absoluteGray) {
-    // The caller still has the B/W base here. On allocation failure display it
-    // before the renderer reuses its framebuffer for the two image planes.
+
+
     if ((!isSticky() && !_old) || !ensureLsb()) display(bus, fb, nullptr, RefreshMode::Full, true);
     return;
   }
   if (mode == GrayscaleMode::Overlay && fallback == RefreshMode::Fast && !_needsInitialFull && _old) {
-    // Give every incoming ink pixel the stock white-to-black pulse, even if
-    // the last B/W base called it black before AA lightened it. For incoming
-    // white, keep the real prior bit so old ink clears and blank paper holds.
-    // The synchronous display below replaces this transition mask with fb.
+
+
+
+
     const uint32_t size = geometry().bufferSize;
     for (uint32_t i = 0; i < size; ++i) _old[i] |= static_cast<uint8_t>(~fb[i]);
   }
@@ -382,20 +382,20 @@ void PiccoSsd2677Driver::copyGrayscaleMsb(EpdBus& bus, const uint8_t* msb) {
       latchOtpWaveform(bus, OTP_GRAY_ROOM);
       sendPacked(bus, msb, _lsb);
     } else if (_old) {
-      // Stock powers on before the image upload. Stage it until presentation
-      // so cancellation during plane upload never leaves the rails on. The MSB
-      // approximates the new B/W state. Force a full refresh even on cancellation
-      // because the previous B/W history is no longer available.
+
+
+
+
       memcpy(_old, msb, geometry().bufferSize);
       _needsInitialFull = true;
     }
     return;
   }
-  // Sticky: the B/W base latched an OTP waveform (E0 12 / E6 / A5). Re-run reset
-  // + init so the gray LUT runs from the same controller state as on the Picco,
-  // which never latches one. Reset leaves the glass as it is.
+
+
+
   if (isSticky()) initPanel(bus);
-  // Stock (FUN_42286a70): MSB mask in the high bit, LSB mask in the low bit.
+
   sendPacked(bus, msb, _lsb);
 }
 
@@ -428,9 +428,9 @@ void PiccoSsd2677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOf
   }
   if (_absoluteGray) {
     _absoluteGray = false;
-    if (!_lsb || (!isSticky() && !_old)) return;  // beginGrayscale presented the B/W fallback.
-    // Stock powers off after the image. The glass now holds gray a differential
-    // refresh can't clear, so the next B/W frame is a full one.
+    if (!_lsb || (!isSticky() && !_old)) return;
+
+
     if (isSticky()) {
       powerAndRefresh(bus, true);
     } else {
@@ -443,25 +443,25 @@ void PiccoSsd2677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOf
     return;
   }
   if (isSticky()) {
-    // Overlay (AA): the base is on the glass and the masks are in controller
-    // RAM; nudge them gray with the uploaded AA waveform. That replaces the
-    // latched OTP waveform, so the next frame re-runs init before latching.
-    if (!_lsb) return;  // nothing staged; `fb` may hold a gray plane by now
+
+
+
+    if (!_lsb) return;
     refreshWith(bus, kStickyAaLut, turnOff);
     _latchedWaveform = LATCH_REINIT;
     return;
   }
-  if (!_lsb) {  // planes never staged: plain B/W
+  if (!_lsb) {
     display(bus, fb, nullptr, RefreshMode::Full, turnOff);
     return;
   }
   refreshWith(bus, lut_picco_se0400_gray, false);
-  // NB: do NOT force the next frame to a full refresh here. Every reader page in
-  // AA mode is a gray frame, so forcing a full on the following page flashed the
-  // whole screen black on every page turn. The retained `_old` still holds the
-  // B/W base drawn before this overlay, so the next page diffs against it
-  // correctly; CrossPoint schedules its own periodic full refreshes to clean any
-  // AA-edge residual (stock does the same — its gray present sets no full flag).
+
+
+
+
+
+
 }
 
 void PiccoSsd2677Driver::cleanupGrayscaleBuffers(EpdBus& bus, const uint8_t* bw) {
@@ -471,7 +471,7 @@ void PiccoSsd2677Driver::cleanupGrayscaleBuffers(EpdBus& bus, const uint8_t* bw)
 void PiccoSsd2677Driver::deepSleep(EpdBus& bus) {
   _textAa.invalidate();
   powerOffBetweenFrames(bus);
-  // Stock (FUN_4200b608): 0x07 with the 0xA5 check code.
+
   bus.cmd(CMD_DEEP_SLEEP);
   bus.data(0xA5);
   _needsPowerOn = true;
@@ -483,7 +483,7 @@ PanelDriver& piccoSsd2677Driver() {
   return instance;
 }
 
-}  // namespace freeink
+}
 
-#endif  // FREEINK_DEVICE_PICCO || FREEINK_DEVICE_STICKY
+#endif
 

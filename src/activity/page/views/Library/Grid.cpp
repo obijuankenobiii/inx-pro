@@ -128,9 +128,9 @@ void drawItemBadge(const GfxRenderer& renderer, const int x, const int y, const 
 
 void drawItem(const GfxRenderer& renderer, const LibraryIndex::Book& item, const int x, const int y,
               const int width, const int height, const bool favorite) {
-  // Grid cells are sized from the active logical display. The old 72 px icon
-  // and 148 px cell cap was tuned for 480x800 devices and left large unused
-  // bands on the 684x1216 Metalio portrait canvas.
+
+
+
   const int edgeInset = std::max(8, std::min(16, width / 16));
   const int labelGap = std::max(4, std::min(8, width / 32));
   const int labelHeight = std::max(36, std::min(64, height / 5));
@@ -151,9 +151,9 @@ void drawItem(const GfxRenderer& renderer, const LibraryIndex::Book& item, const
                                          : (isPdf(LibraryIndex::toStdString(item.path))
                                          ? Pdf72
                                          : (isTxt(LibraryIndex::toStdString(item.path)) ? Txt72 : BookLarge))));
-  // These library glyphs are 72x72 1-bit assets. Always use the scaler when
-  // fitting them into the runtime-sized cell; treating the resized target as
-  // the source stride produces corrupted/jibberish pixels.
+
+
+
   const int sourceSize = isAudio(LibraryIndex::toStdString(item.path)) ? 72 : 72;
   const uint8_t* sourceIcon = isAudio(LibraryIndex::toStdString(item.path)) ? AudioFileLarge : icon;
   renderer.bitmap.iconScaled(sourceIcon, drawX, drawY, sourceSize, sourceSize, iconSize, iconSize);
@@ -201,8 +201,8 @@ int Grid::visibleHeight() const {
   int bottomInset = navigation::Menu::bottomInset();
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (SETTINGS.hiddenMenu != 0) {
-    // Metalio's library control bar is 50pt icons plus 30pt padding on each
-    // side, so reserve its full 110pt height instead of the generic 70pt.
+
+
     bottomInset = UiLayout::ICON_SIZE + UiLayout::PAGE_INSET * 2;
   }
 #else
@@ -220,9 +220,9 @@ void Grid::itemBounds(const int index, int& x, int& y, int& width, int& height) 
   const int availableHeight = visibleHeight();
   const int cellWidth = (availableWidth - gapX * (columns - 1)) / columns;
   const int cellHeight = (availableHeight - minGapY * (rows - 1)) / rows;
-  // Use the whole available cell. The previous maxFrame=148 made the same
-  // 3x4 layout look balanced on 480x800, but created very large horizontal
-  // and vertical gaps on the larger Metalio display.
+
+
+
   width = std::max(40, cellWidth);
   height = std::max(96, cellHeight);
   const int remainingWidth = availableWidth - columns * width;

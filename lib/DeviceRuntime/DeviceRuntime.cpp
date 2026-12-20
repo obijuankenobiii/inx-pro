@@ -33,10 +33,10 @@ void earlyBoot() {
 
 void initialize(HalGPIO& gpio) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // The Metalio E-Ink4 Plus raw 1216x684 stream is timing-sensitive. The
-  // reference EPDiy driver requires the S31 to run at 320 MHz while drawing;
-  // at 240 MHz LCD_CAM cannot keep both line producers fed and the panel can
-  // stay completely black.
+
+
+
+
   setCpuFrequencyMhz(320);
   INX_SERIAL.printf("[METALIO_PLUS][CPU] frequency=%luMHz\n",
                     static_cast<unsigned long>(getCpuFrequencyMhz()));
@@ -102,16 +102,16 @@ void startPowerOff(HalGPIO& gpio) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   gpio.startPowerOff();
 #else
-  // Other boards already use their hardware deep-sleep implementation for
-  // power-off; keep their existing behavior unchanged.
+
+
   startDeepSleep(gpio);
 #endif
 }
 
 void refreshAfterPowerButton(HalDisplay& display, GfxRenderer& renderer) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // The inactive buffer may already hold a prepared EPUB page. Native
-  // refresh uses the displayed 4-bpp frame and must not overwrite that page.
+
+
   (void)renderer;
 #else
   renderer.syncWriteBufferFromActive();
@@ -173,8 +173,8 @@ void poll(HalGPIO& gpio, HalDisplay& display, GfxRenderer& renderer,
       INX_SERIAL.printf("[INPUT][FLICK-SWITCH] %s\n", switchOn ? "on" : "off");
       break;
     case SystemSetting::PICCO_TOGGLE_LOCK:
-      // Awake, Lock mode is a light switch; the slider position only becomes the lock
-      // when the device goes to sleep (down/on = locked, see startDeepSleep()).
+
+
     case SystemSetting::PICCO_TOGGLE_LIGHT:
     default:
       if (switchOn) {

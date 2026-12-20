@@ -86,9 +86,9 @@ bool areJoinedWordFragments(const PageWordHit& first, const PageWordHit& second)
     return false;
   }
 
-  // Inline markup can split one source word into multiple layout slots. The slots are
-  // rendered edge-to-edge, while real words have an inter-word gap. Use the geometry
-  // rather than the style metadata so this also works for pages loaded from older caches.
+
+
+
   const int firstEnd = first.screenX + first.screenW;
   const int secondEnd = second.screenX + second.screenW;
   const bool secondStartsAtFirstEnd = second.screenX >= first.screenX && second.screenX <= firstEnd;

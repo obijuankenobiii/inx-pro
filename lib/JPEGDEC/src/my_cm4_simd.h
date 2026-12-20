@@ -1,7 +1,7 @@
-//
-// Adds Cortex-M4/M7 SIMD instruction intrinsics for M4/M7 targets missing
-// this support in their board support packages (e.g. Teensyduino)
-//
+
+
+
+
 #ifndef __CM4_SIMD__
 #define __CM4_SIMD__
 

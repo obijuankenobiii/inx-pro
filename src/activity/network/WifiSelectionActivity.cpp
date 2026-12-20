@@ -56,8 +56,8 @@ constexpr int LANDING_BUTTON_GAP = 20;
 constexpr int LANDING_PANEL_BUTTON_GAP = 20;
 constexpr int TRANSFER_QR_VERSION = 3;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-// Metalio's 1216px panel can use a larger QR while retaining the same card
-// geometry and spacing on every other device.
+
+
 constexpr int TRANSFER_QR_PIXEL_SIZE = 8;
 #else
 constexpr int TRANSFER_QR_PIXEL_SIZE = 6;
@@ -200,9 +200,9 @@ void WifiSelectionActivity::onEnter() {
   }
 
   if (state != WifiSelectionState::CONNECTING) {
-    // With no saved credentials there is nothing useful to show in the
-    // saved-networks view. Start discovery immediately, including on the
-    // Metalio landing layout, instead of displaying “No saved WiFi networks”.
+
+
+
     if (!usesLandingLayout() || networks.empty()) {
       startWifiScan();
     } else {
@@ -303,9 +303,9 @@ void WifiSelectionActivity::scanTaskLoop() {
   INX_SERIAL.printf("[%lu] [WIFI] native scan complete result=%d (%s) elapsed=%lums\n", millis(),
                  static_cast<int>(started), esp_err_to_name(started), elapsed);
 
-  // Scan records can be large (wifi_ap_record_t contains the full radio
-  // metadata). Keep both the driver-output buffer and the published list in
-  // PSRAM so a later TLS handshake still has internal DRAM available.
+
+
+
   std::vector<WifiNetworkInfo, EpubPsramAllocator<WifiNetworkInfo>> foundNetworks;
   if (started == ESP_OK && !scanCancelled) {
     uint16_t count = 0;
@@ -453,10 +453,10 @@ void WifiSelectionActivity::attemptConnection() {
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   const bool sleepDisabled = WiFi.setSleep(false);
-  // Keep the station configuration and driver allocation alive. The previous
-  // disconnect(true, true) erased the AP config and forced a full station
-  // teardown/rebuild, which is particularly fragile on Picco's tight internal
-  // heap and is unnecessary before WiFi.begin().
+
+
+
+
   const bool disconnected = WiFi.disconnect(false, false);
   delay(50);
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
@@ -946,8 +946,8 @@ void WifiSelectionActivity::renderSavedNetworks(const int screenWidth, const int
                                         maxVisibleNetworks);
   const int activePage = std::max(0, std::min(networkPage, pageCount - 1));
   const int pageStart = activePage * maxVisibleNetworks;
-  // Wi-Fi transfer cards are utility panels, not thumbnails. Keep every
-  // card state in this flow square, including saved/searching network cards.
+
+
   constexpr bool rounded = false;
   if (state == WifiSelectionState::SCANNING) {
     BaseCarousel::renderShadow(renderer, cardX + 4, listStartY + 4, cardWidth, itemHeight,
@@ -1043,8 +1043,8 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   const int desiredCardHeight = state == WifiSelectionState::CONNECTING ? LIST_ITEM_HEIGHT
                                                                          : connectedCardHeight;
   const int cardHeight = std::max(1, std::min(panelHeight - LANDING_CARD_PADDING, desiredCardHeight));
-  // The Wi-Fi transfer/QR card is a utility panel, not a thumbnail. Keep its
-  // geometry square regardless of the library thumbnail-corner preference.
+
+
   constexpr bool rounded = false;
   BaseCarousel::renderShadow(renderer, cardX + 4, cardY + 4, cardWidth, cardHeight,
                              HomeTheme::CarouselShadowStyle::Gray);

@@ -40,9 +40,9 @@ void MurphyTouchDriver::finishBegin(const bool resetController) {
   const unsigned long now = millis();
   if (now < powerReadyAt_) delay(powerReadyAt_ - now);
 
-  // Murphy shares this line with the e-ink panel RESET. Only pulse it when
-  // this driver owns the reset sequence; the normal boot path lets the panel
-  // driver perform the shared reset once, before this method is called.
+
+
+
   if (resetController && touch.reset >= 0) {
     pinMode(touch.reset, OUTPUT);
     digitalWrite(touch.reset, LOW);

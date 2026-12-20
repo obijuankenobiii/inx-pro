@@ -579,9 +579,9 @@ void enterDeepSleep() {
   stopBluetooth();
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Do not leave the warm/cool LEDs enabled while the sleep image is being
-  // transferred.  The Plus sleep path uses light sleep for the short-click
-  // wake, so the frontlight must be explicitly dark before that transition.
+
+
+
   frontlight.off();
 #endif
   switchTo<SleepActivity>(render, input);
@@ -671,9 +671,9 @@ bool dispatchMetalioMappedButtonAction(const uint8_t action, const char* source)
 
 bool handleMetalioAiButton() {
   if (!gpio.wasReleased(HalGPIO::BTN_AI)) return false;
-  // While reading, a configured Reader AI action is dispatched by the EPUB
-  // button bindings so it can use the complete Quick Actions list.  The
-  // system-level action remains the fallback when the reader mapping is None.
+
+
+
   if (isBookReaderActivity(currentActivity) && READER_SETTINGS.btnAiAction != SystemSetting::BTN_ACTION_NONE) {
     return false;
   }
@@ -682,8 +682,8 @@ bool handleMetalioAiButton() {
 
 bool handleMetalioSideButton() {
   if (!gpio.wasReleased(HalGPIO::BTN_SIDE)) return false;
-  // The physical BOOT/Confirm key is exposed only as Side on Metalio. It never
-  // enters the generic Confirm path, even when its Side mapping is disabled.
+
+
   if (isBookReaderActivity(currentActivity) && READER_SETTINGS.btnSideAction != SystemSetting::BTN_ACTION_NONE) {
     return false;
   }
@@ -743,9 +743,9 @@ void loop() {
   static unsigned long lastActivityTime = millis();
   backgroundAudio.tick();
   if (backgroundAudio.handleInput()) {
-    // This path also handles the unlock release and returns before the normal
-    // idle tracking below. Keep the timeout fresh while the audio overlay owns
-    // input, especially when playback is paused, so unlocking cannot re-lock.
+
+
+
     lastActivityTime = millis();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     bluetooth_audio::poll();
@@ -758,9 +758,9 @@ void loop() {
   }
   const bool inputSoftLocked = backgroundAudio.isSoftLocked() || (currentActivity && currentActivity->isSoftLocked());
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Dispatch configured bezel actions before diagnostics consume the one-shot
-  // release edges. This keeps the action available to nested activities such
-  // as the Preset Editor, not only the top-level reader.
+
+
+
   if (!inputSoftLocked && handleMetalioAiButton()) {
     delay(10);
     return;
@@ -848,12 +848,12 @@ void loop() {
   const bool readerPowerAction = currentActivity && currentActivity->handlesReaderPowerButton() &&
                                  READER_SETTINGS.btnPowerShortAction != SystemSetting::BTN_ACTION_NONE;
   const unsigned long powerSleepThreshold = readerPowerAction ? kPowerLongPressMs : SETTINGS.getPowerButtonDuration();
-  // Metalio Plus samples POWER in the touch worker while the main loop can be
-  // blocked by an EPD refresh.  A short SLEEP click can therefore arrive as a
-  // press+release pair between two loop iterations.  In that case there is no
-  // level left for the old `powerHeld` check, even though the release edge is
-  // still available.  Consume that edge only for the SLEEP setting; refresh
-  // and reader mappings continue through their existing handlers below.
+
+
+
+
+
+
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   const bool powerSleepClick = !readerPowerAction &&
                                SETTINGS.shortPwrBtn == SystemSetting::SHORT_PWRBTN::SLEEP &&

@@ -432,7 +432,7 @@ void GfxRenderer::displayBufferAsync(const HalDisplay::RefreshMode refreshMode) 
 bool GfxRenderer::isRefreshBusy() const { return display.refreshBusy(); }
 
 void GfxRenderer::syncWriteBufferFromActive() const {
-  // The write framebuffer may hold a prefetched page rather than the visible page.
+
   display.syncWriteBufferFromActive();
 }
 

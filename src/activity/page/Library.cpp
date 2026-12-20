@@ -74,14 +74,14 @@ constexpr int kLibraryControlListInset = 20;
 constexpr int kLibraryControlListInset = UiLayout::PAGE_INSET;
 #endif
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-// Metalio's View/Sort/Filter rows must use the exact same height as their tab
-// header, including the header's font-dependent line height.
+
+
 constexpr int kControlTabPaddingHeight = 20 + 20;
-// Keep the title row and action rows identical while fitting all five book
-// actions inside Metalio's 30pt popup margins.
+
+
 constexpr int kLibraryPopupRowHeight = 100;
 #else
-// Keep the library control lists in lockstep with settings lists elsewhere.
+
 constexpr int kLibraryPopupRowHeight = 0;
 #endif
 
@@ -1103,9 +1103,9 @@ void Library::loop() {
     return;
   }
 
-  // The unindexed library has an explicit action instead of a dead-end
-  // message. Keep this restricted to the main library view; filters and
-  // plugin/metadata pages have their own empty-state explanations.
+
+
+
   if (items.empty() && !LibraryIndex::hasIndex() && stateFilter == StateFilter::None) {
     float tapNx = 0.0f;
     float tapNy = 0.0f;
@@ -1353,7 +1353,7 @@ void Library::title() const {
   }
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Metalio's 300ppi panel needs the next bundled UI size for the library heading.
+
   const int font = systemFontIdForPointSize(20);
 #else
   const int font = systemFontIdForPointSize(16);
@@ -1681,9 +1681,9 @@ void Library::center() const {
   const int containerWidth = bottomBar ? bottomBarWidth : buttonSize;
   const int containerHeight = bottomBar ? bottomBarHeight : buttonSize * 2 + buttonGap;
   if (bottomBar) {
-    // The library controls are drawn over the book grid when the sidebar
-    // replaces the regular navigation. Use the light drawer's white dither
-    // so the cover remains visible while the controls stay readable.
+
+
+
     ScreenComponents::drawWhiteOverlay(renderer, y);
   }
 

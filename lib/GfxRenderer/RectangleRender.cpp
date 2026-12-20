@@ -162,8 +162,8 @@ void RectangleRender::fill(const int x, const int y, const int width, const int 
     for (int fillY = y; fillY < y + height; fillY++) {
       gfx.line.render(x, fillY, x + width - 1, fillY, state);
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-      // EEGO's wide preset rows are drawn one pixel at a time. Keep the
-      // dual-core idle task fed while a font change redraws the drawer.
+
+
       if (((fillY - y) & 0x0F) == 0x0F) yield();
 #endif
     }

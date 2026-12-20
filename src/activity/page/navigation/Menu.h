@@ -40,15 +40,15 @@ class Menu {
                                         ? UiLayout::PAGE_INSET
                                         : (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 20 : 15;
   static constexpr int iconSize = UiLayout::ICON_SIZE;
-  // EEGO's taller header grows on both sides of the existing content.
+
   static constexpr int headerContentTop = topPadding + UiLayout::HEADER_EXTRA_HEIGHT / 2;
   static constexpr int leftMargin = UiLayout::PAGE_INSET;
   static constexpr int bottomPadding = FREEINK_DEVICE_METALIO_EINK4_PLUS
                                            ? UiLayout::PAGE_INSET
                                            : (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 10 : 15;
   static constexpr int bottomSize = 70;
-  // Metalio keeps its larger search accent; other devices use a 10pt smaller
-  // circle so it does not dominate the navigation strip.
+
+
   static constexpr int searchCircleSize = FREEINK_DEVICE_METALIO_EINK4_PLUS ? bottomSize + 10 : bottomSize - 10;
   static constexpr int bottomHeight = bottomSize + bottomPadding;
   static constexpr int height = topPadding + iconSize + bottomPadding + UiLayout::HEADER_EXTRA_HEIGHT;

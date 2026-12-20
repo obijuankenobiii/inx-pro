@@ -1,7 +1,7 @@
-// Metalio E-Ink4 Plus touch orientation.
-// BoardConfig maps the portrait-mounted FT6336U into the panel-native 1216x684
-// frame.  The renderer's default logical orientation is portrait, so the
-// native landscape frame still needs the same quarter-turn as X4 Pro.
+
+
+
+
 
 #include "TouchOrientation.h"
 
@@ -67,4 +67,4 @@ void screenToNative(const GfxRenderer::Orientation orientation, const float scre
   }
 }
 
-}  // namespace inx::touch
+}

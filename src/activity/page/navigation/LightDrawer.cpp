@@ -70,9 +70,9 @@ int lightTrackX(const int width) {
 }
 
 int lightTrackWidth(const int width) {
-  // Keep the complete control (left caret, track, right caret) inside the
-  // device width. The page inset is the only device-specific input; this
-  // automatically fits short-wide Eego panels and the larger Metalio panel.
+
+
+
   return std::max(1, width - 2 * (UiLayout::PAGE_INSET + lightCaretSize + lightCaretGap));
 }
 

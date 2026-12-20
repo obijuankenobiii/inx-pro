@@ -606,8 +606,8 @@ bool EpubAnnotationUi::handleTouchSelectionActionTap(EpubActivity& act, const in
     act.readerPopup("Select text first");
     return true;
   }
-  // Keep the selected range pending and replace the floating Highlight/Add note
-  // bar with the note editor controls. The note is committed only by Save.
+
+
   pendingSpans_.push_back({lo, hi});
   normalizeSpans(pendingSpans_);
   selectingStarted_ = false;
@@ -641,7 +641,7 @@ void EpubAnnotationUi::drawUiOverlay(EpubActivity& act) {
     const char* secondaryLabel = noteInputMode_ ? "Speak" : "Add note";
     const int secondaryWidth = Button::width(act.renderer, secondaryLabel, font);
     const ButtonBounds secondary{save.x - margin - secondaryWidth, save.y, secondaryWidth, Button::height};
-    // Keep note-input choices light so Save remains the primary filled action.
+
     Button::render(act.renderer, secondary, secondaryLabel, false, font);
     if (noteInputMode_) {
       const int typeWidth = Button::width(act.renderer, "Type", font);

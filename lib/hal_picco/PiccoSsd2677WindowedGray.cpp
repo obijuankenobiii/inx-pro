@@ -60,9 +60,9 @@ bool PiccoSsd2677WindowedGray::supportsAsyncRefresh() const {
 
 bool PiccoSsd2677WindowedGray::startRefresh(const EInkDisplay::RefreshMode mode) {
   if (!supportsAsyncRefresh()) return false;
-  // The known-good driver finishes any refresh started through the facade
-  // before loading the next frame. The local copy must drain that state too;
-  // otherwise a fallback/vendor refresh can still own the SPI bus here.
+
+
+
   _display.syncPendingAsync();
   if (_bwRefreshPending) finishRefresh();
 
@@ -162,9 +162,9 @@ bool PiccoSsd2677WindowedGray::displayGrayscaleBuffer() {
   auto* driver = static_cast<freeink::PiccoSsd2677Driver*>(_display._driver);
   if (!driver) return false;
 
-  // Match FreeInkDisplay::displayGrayBuffer's guard behavior before running
-  // the driver-local equivalent. A failed or incomplete pass must not send
-  // stale planes to the panel.
+
+
+
   if (_display._inverted || _display._grayPassFailed) return false;
   if (_display._grayscaleMode != freeink::GrayscaleMode::Overlay &&
       (_display._grayRows[0] != _display.getDisplayHeight() ||
@@ -173,9 +173,9 @@ bool PiccoSsd2677WindowedGray::displayGrayscaleBuffer() {
     return false;
   }
 
-  // The vendored Picco implementation falls back to its own full-frame
-  // display when the grayscale planes were not staged. Keep that fallback on
-  // the local path so it retains the same no-power-off behavior.
+
+
+
   if (!driver->_lsb) {
     if (!startRefresh(EInkDisplay::FULL_REFRESH)) return false;
     finishRefresh();

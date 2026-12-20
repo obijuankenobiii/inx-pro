@@ -1,12 +1,12 @@
-// Created with image_to_c
-// https://github.com/bitbank2/image_to_c
-//
-// octocat_small
-// Data size = 3710 bytes
-//
-// JFIF, Compression=JPEG, Size: 120 x 100, 24-Bpp
-//
-// for non-Arduino builds...
+
+
+
+
+
+
+
+
+
 #ifndef PROGMEM
 #define PROGMEM
 #endif

@@ -40,8 +40,8 @@ int Sidebar::visibleRows(const GfxRenderer& renderer) {
 void Sidebar::renderFrame(const GfxRenderer& renderer, const char* title, const bool rightAligned) {
   const int drawerWidth = width(renderer);
   const int x = drawerX(renderer, rightAligned);
-  // Keep the drawer surface consistent across devices: the checkerboard white
-  // overlay prevents a solid white block on e-ink panels.
+
+
   ScreenComponents::drawWhiteOverlay(renderer, 0);
   renderer.rectangle.fill(x, 0, drawerWidth, renderer.getScreenHeight(), false);
   renderer.line.render(rightAligned ? x : drawerWidth - 1, 0, rightAligned ? x : drawerWidth - 1,

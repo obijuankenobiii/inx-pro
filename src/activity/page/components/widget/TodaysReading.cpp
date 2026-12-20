@@ -333,8 +333,8 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
     const int centerY = contentY + contentHeight / 2;
     drawReadingGauge(renderer_, centerX, centerY, outerRadius, std::max(8, outerRadius / 8), progress, true);
 
-    // The 25% row is especially tight on EEGO. Keep the smaller value inside
-    // the gauge while leaving the title and goal text unchanged.
+
+
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
     constexpr bool eegoCompactFont = true;
 #else

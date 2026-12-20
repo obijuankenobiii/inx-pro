@@ -27,9 +27,9 @@ constexpr int kLeftCardGap = 20;
 bool evenThumbnails() { return SETTINGS.thumbnailSize == SystemSetting::THUMBNAIL_EVEN; }
 
 std::string thumbnailPath(const RecentBook& book) {
-  // RecentBooks already resolved this path when the entry was loaded. Avoid a
-  // synchronous SD existence check on every carousel redraw; a stale path is
-  // handled by the render fallback below.
+
+
+
   if (!book.thumbnailPath.empty()) return book.thumbnailPath;
 
   std::vector<std::string> directories;
@@ -121,8 +121,8 @@ void restoreDitheredCarouselCorners(GfxRenderer& renderer, const int x, const in
   };
   for (int cy = 0; cy < radius; ++cy) {
     const int span = static_cast<int>(std::sqrt(radius * radius - (radius - cy) * (radius - cy)));
-    // Preserve the image/background at every corner except the exposed
-    // bottom-right corner requested for the carousel shadow treatment.
+
+
     for (int px = x + width - radius + span; px < x + width; ++px)
       restore(px, y + height - 1 - cy);
   }
@@ -157,8 +157,8 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
                  const int height, const int font, const float cropAnchorX = 0.5f, const bool cropToFill = true,
                  const HomeTheme::CarouselShadowStyle shadowStyle = HomeTheme::CarouselShadowStyle::None,
                  const bool uniformFrame = false, const bool ditherCorners = false) {
-  // The first Home frame may use an already-generated display cache. ImageRender
-  // will draw cache hits immediately and only defer a source decode on a miss.
+
+
   const std::string path = usableThumbnailPath(book);
   CoverBounds background{x, y, width, height};
   if (!path.empty() && !cropToFill && !uniformFrame) {
@@ -524,7 +524,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
   const auto& books = RECENT_BOOKS.getBooks();
   const size_t count = visibleBookCount(books, hideFirst);
   if (count == 0) {
-    // Empty recent keeps one centered cover placeholder as the add target.
+
     int coverX = x;
     int coverY = content.y;
     int coverWidth = width;
@@ -685,9 +685,9 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
   if (count == 0 || width <= 0 || height <= 0) return;
   const ContentArea content = contentArea(y, height, showLabel);
   const auto forNearbyPositions = [&](const auto& preloadPosition) {
-    // Keep the visible position and one swipe in either direction hot. Loading
-    // every book here evicts the current covers from the small RAM display
-    // cache, which makes the next swipe fall back to SD reads.
+
+
+
     for (int offset = -1; offset <= 1; ++offset) {
       const int position = (index + static_cast<int>(count) + offset) % static_cast<int>(count);
       preloadPosition(position);
@@ -870,7 +870,7 @@ int Carousel::hitTest(const int index, const int count, const int x, const int y
                       const bool fullHeight, const bool fourBooks, const bool centerLeftNoMenu,
                       const bool center50Preview) const {
   if (x < areaX || x >= areaX + areaW || y < areaY || y >= areaY + areaH) return -1;
-  // The empty preview occupies the whole carousel widget and opens Library.
+
   if (count <= 0) return 0;
   const ContentArea content = contentArea(areaY, areaH, showLabel);
   const auto& books = RECENT_BOOKS.getBooks();

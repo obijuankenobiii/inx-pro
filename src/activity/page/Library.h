@@ -91,7 +91,7 @@ class Library final : public UiPage {
 
   static constexpr int buttonSize = 60;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Metalio uses 30pt around each 60pt control icon in the bottom control cells.
+
   static constexpr int bottomButtonSize = UiLayout::ICON_SIZE + UiLayout::PAGE_INSET * 2;
   static constexpr int bottomBarHeight = bottomButtonSize;
 #else

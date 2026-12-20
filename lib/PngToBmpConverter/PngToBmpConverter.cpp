@@ -31,7 +31,7 @@ constexpr bool USE_FLOYD_STEINBERG = true;
 constexpr bool USE_PRESCALE = true;
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-// Keep the full-size EPUB image profile for the 1216-pixel Metalio panel.
+
 constexpr int kEpubBodyImageMaxWidth = 1216;
 constexpr int kEpubBodyImageMaxHeight = 1216;
 #else

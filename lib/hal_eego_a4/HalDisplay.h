@@ -1,10 +1,10 @@
 #pragma once
 
-// EEGO Reader A4 display HAL.
-//
-// This is intentionally a separate app HAL.  The EEGO profile is selected by
-// FreeInk's BoardConfig and its UC8279C driver; this adapter only exposes the
-// interface expected by the application.
+
+
+
+
+
 
 #include <Arduino.h>
 #include <EInkDisplay.h>

@@ -41,11 +41,11 @@
 
 namespace {
 
-constexpr uint32_t kAudioProgressMagic = 0x52505541;  // "AUPR"
+constexpr uint32_t kAudioProgressMagic = 0x52505541;
 constexpr uint32_t kAudioProgressVersion = 1;
-constexpr uint32_t kAudioContinuousMagic = 0x434F4E54;  // "CONT"
+constexpr uint32_t kAudioContinuousMagic = 0x434F4E54;
 constexpr uint32_t kAudioContinuousVersion = 1;
-constexpr uint32_t kAudioTocMagic = 0x434F5441;  // "ATOC"
+constexpr uint32_t kAudioTocMagic = 0x434F5441;
 constexpr uint32_t kAudioTocVersion = 1;
 constexpr uint32_t kAudioTocMaxEntries = 256;
 constexpr int kAudioTocRowHeight = 40;
@@ -186,8 +186,8 @@ void drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs
   const int timerTop = y(295) + progressOffset;
   const int smallFont = systemFontIdForPointSize(static_cast<int>(3.5f * sx));
   if (clearRow) {
-    // Clear every possible timer glyph, excluding blank font descent space
-    // so the lowered timer's erase rectangle stays above the play button.
+
+
     const int lineHeight = renderer.text.getLineHeight(smallFont);
     int timerHeight = 0;
     for (const char digit : std::string("0123456789:-")) {
@@ -230,7 +230,7 @@ void drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs
   renderer.text.renderGray(smallFont, progressRight - renderer.text.getWidth(smallFont, totalText), timerTop, totalText);
 }
 
-}  // namespace
+}
 
 void Mp3ReaderActivity::renderMessage(const char* message, const bool loading) {
   if (background_) return;
@@ -286,9 +286,9 @@ void Mp3ReaderActivity::saveProgress() const {
   if (path_.empty() || durationMs_ == 0) return;
   const float recentProgress = static_cast<float>(std::min(playbackPositionMs_.load(), durationMs_)) /
                                static_cast<float>(durationMs_);
-  // The audio progress file is written frequently while playing. Keep the
-  // recent-widget entry in memory at the same time, but persist the shared
-  // recent list only when the activity exits to avoid extra SD writes.
+
+
+
   RECENT_BOOKS.updateProgress(path_, recentProgress, false);
   saveChapterProgress();
   const std::string directory = audioProgressDirectory(path_);
@@ -325,8 +325,8 @@ void Mp3ReaderActivity::saveProgress() const {
 #endif
 }
 
-// Chapter offsets are independent of the book's last position. Only decoded
-// playback advances them: seeking across chapters never completes skipped rows.
+
+
 uint32_t Mp3ReaderActivity::chapterDuration(const int index) const {
   if (index < 0 || index >= static_cast<int>(tocEntries_.size())) return 0;
   const uint32_t end = index + 1 < static_cast<int>(tocEntries_.size()) ? tocEntries_[index + 1].startMs : durationMs_;
@@ -337,7 +337,7 @@ uint32_t Mp3ReaderActivity::chapterResumePosition(const int index) const {
   std::lock_guard<std::mutex> lock(chapterProgressMutex_);
   const uint32_t length = chapterDuration(index);
   const uint32_t offset = index < static_cast<int>(chapterProgress_.size()) ? chapterProgress_[index].resumeMs : 0;
-  // Completed chapters restart when explicitly selected.
+
   return tocEntries_[index].startMs + (offset < length ? offset : 0);
 }
 
@@ -447,7 +447,7 @@ void Mp3ReaderActivity::loadOrBuildToc() {
       if (durationMs_ && chapter.startMs >= durationMs_) continue;
       tocEntries_.push_back({path_, chapter.title, 0, chapter.startMs});
     }
-    return; // Container chapters never read or generate a folder toc.bin.
+    return;
   }
   const std::string directory = audioDirectory(path_);
   const std::string tocPath = audioTocPath(path_);
@@ -669,7 +669,7 @@ void Mp3ReaderActivity::renderSoftLockControls() {
   const int height = renderer.getScreenHeight();
   const auto x = [width](int n) { return (n * width + 120) / 240; };
   const auto y = [height](int n) { return (n * height + 199) / 398; };
-  // Fade the full-bleed artwork into paper, without a card edge.
+
   static constexpr uint8_t bayer[8][8] = {
       {0,48,12,60,3,51,15,63},{32,16,44,28,35,19,47,31},
       {8,56,4,52,11,59,7,55},{40,24,36,20,43,27,39,23},
@@ -740,8 +740,8 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
     renderer.text.render(font, cx - renderer.text.getWidth(font, text, style) / 2, top, text, black, style);
   };
 
-  // Reference layout is 240x398; the player shares the progress track's
-  // left/right margins at 12 and 228 across panel sizes.
+
+
   renderer.rectangle.fill(0, 0, width, height, static_cast<int>(GfxRenderer::FillTone::Paper));
   const BitmapRender::RoundedOutside coverRoundedOutside = audioCoverRoundedOutside();
   const bool coverRounded = coverRoundedOutside != BitmapRender::RoundedOutside::None;
@@ -781,8 +781,8 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
   renderer.text.renderUntranslated(speedFont, x(193) - renderer.text.getWidth(speedFont, speedText),
                                    y(239), speedText);
 
-  // Continuous-play toggle. The selected state uses the same sparse dither
-  // as the selected rows in the TOC drawer.
+
+
   const int continuousX = x(203);
   const int continuousY = y(236);
   const int continuousWidth = x(25);
@@ -1009,7 +1009,7 @@ void Mp3ReaderActivity::selectTocEntry(const int index) {
     pendingChapterMs_.store(chapterResumePosition(index));
     pendingSeekSeconds_.store(0);
     playbackEnded_.store(false);
-    // The playback task owns decoder seeks; never reopen the container here.
+
     if (tocDrawerVisible_) renderTocDrawer();
     else renderPlaybackScreen();
     return;
@@ -1017,9 +1017,9 @@ void Mp3ReaderActivity::selectTocEntry(const int index) {
   const std::string nextPath = tocEntries_[index].path;
   if (nextPath == path_) return;
 
-  // Keep the drawer on screen while the next chapter is opened. The selected
-  // row is marked immediately; no second "Opening audiobook..." screen is
-  // rendered for a TOC transition.
+
+
+
   const bool keepDrawer = tocDrawerVisible_;
   tocPendingPath_ = keepDrawer ? nextPath : std::string();
   if (keepDrawer) renderTocDrawer();
@@ -1081,8 +1081,8 @@ void Mp3ReaderActivity::renderMetadata() {
 void Mp3ReaderActivity::renderPlaybackProgress() {
   if (background_) return;
   if (renderedChapterIndex_ != currentChapterIndex()) {
-    // The compact author row sits close to the title. Redraw on chapter
-    // boundaries so clearing its old label cannot clip the title's glyphs.
+
+
     renderPlaybackScreen();
     return;
   }
@@ -1092,8 +1092,8 @@ void Mp3ReaderActivity::renderPlaybackProgress() {
   if (volumePopupUntilMs_ > now) {
     renderVolumePopup();
   } else if (volumePopupVisible_) {
-    // The popup is drawn over the active buffer. Re-render the normal player
-    // once when its idle timeout expires so it cannot remain ghosted on screen.
+
+
     volumePopupVisible_ = false;
     renderPlaybackScreen();
     return;
@@ -1124,8 +1124,8 @@ void Mp3ReaderActivity::renderVolumePopup() {
   const auto x = [&](const int value) { return static_cast<int>(value * sx + 0.5f); };
   const auto y = [&](const int value) { return static_cast<int>(value * sy + 0.5f); };
 
-  // Compact vertical overlay on the right edge. The speaker points upward and
-  // the active track rises with the volume percentage.
+
+
   const auto region = audioVolumePopupRegion(renderer);
   const int popupW = region.width, popupH = region.height;
   const int popupX = region.x, popupY = region.y;
@@ -1140,9 +1140,9 @@ void Mp3ReaderActivity::renderVolumePopup() {
   const int markerY = trackBottom - trackHeight * volumePercent_ / 100;
   const int activeTrackWidth = std::max(2, x(6));
   const int inactiveTrackWidth = std::max(2, x(3));
-  // The value fills upward from the bottom.  Keep the unfilled portion above
-  // it so increasing the volume never makes the indicator appear to drain
-  // downward from the top.
+
+
+
   if (markerY > trackTop) {
     renderer.rectangle.fill(trackX - inactiveTrackWidth / 2, trackTop, inactiveTrackWidth, markerY - trackTop,
                             static_cast<int>(GfxRenderer::FillTone::Gray), true);
@@ -1428,8 +1428,8 @@ void Mp3ReaderActivity::stopPlaybackTasks() {
   paused_.store(false);
   const auto join = [](TaskHandle_t& task, SemaphoreHandle_t& stopped) {
 #ifdef SIMULATOR
-    // The simulator models binary semaphores as unlocked mutexes, so taking
-    // one cannot wait for playback to finish. Join its real OS thread.
+
+
     if (task) {
       if (task->thread.joinable()) task->thread.join();
       delete task;
@@ -1461,8 +1461,8 @@ void Mp3ReaderActivity::playbackLoop() {
     if (chapterMs != UINT32_MAX || seekSeconds != 0) {
       const uint32_t requested = chapterMs != UINT32_MAX ? chapterMs : static_cast<uint32_t>(
           std::clamp<int64_t>(int64_t(playbackPositionMs_.load()) + int64_t(seekSeconds) * 1000, 0, durationMs_));
-      // The decoder is ahead of what is audible. Relative seeks must start at
-      // the output position, and queued samples from the old position expire.
+
+
       const bool seeked = audio_ && (audio_->metadata() ? audio_->seekToMs(requested) :
           audio_->seekSeconds(static_cast<int32_t>((int64_t(requested) - decodePositionMs) / 1000)));
       if (seeked) {
@@ -1506,8 +1506,8 @@ void Mp3ReaderActivity::playbackLoop() {
     if (durationMs_) decodePositionMs = std::min(durationMs_, decodePositionMs);
     block->toMs = decodePositionMs;
     pcmBuffer_.publish();
-    // Start with a short cushion; continue filling the remaining PSRAM ring
-    // while output is paced by I2S, including while the UI reads from SD.
+
+
     if (++bufferedFrames >= 12) pcmReady_.store(true);
   }
 #ifndef SIMULATOR
@@ -1557,8 +1557,8 @@ void Mp3ReaderActivity::outputLoop() {
     }
 #endif
     if (!pacedBySpeaker && millis() - started < frameMs) delay(frameMs - (millis() - started));
-    // A seek can arrive during a blocking I2S write. Never restore the previous
-    // chapter's position/progress after it has been selected.
+
+
     {
       std::lock_guard<std::mutex> lock(playbackPositionMutex_);
       if (generation == pcmGeneration_.load()) {
@@ -1619,8 +1619,8 @@ void Mp3ReaderActivity::loop() {
   }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // NEXT is the rightmost capacitive bezel key. Its BTN_DOWN mapping is
-  // shared with the side volume key, so read the capacitive source separately.
+
+
   const bool frontRightHeld = gpio.isFrontRightPressed();
   const bool frontRightPressed = frontRightHeld && !frontRightHeld_;
   frontRightHeld_ = frontRightHeld;
@@ -1650,8 +1650,8 @@ void Mp3ReaderActivity::loop() {
     return;
   }
 
-  // Touch swipes never control volume. Clear any stale overlay before other
-  // gesture handlers can redraw the player.
+
+
   if (touchSwipeUp || touchSwipeDown) {
     volumePopupVisible_ = false;
     volumePopupUntilMs_ = 0;
@@ -1660,9 +1660,9 @@ void Mp3ReaderActivity::loop() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR)
   auto& lightDrawer = navigation::globalLightDrawer(renderer);
   if (inheritedLightDrawer_ && lightDrawer.isOpen()) {
-    // The background page's drawer is hidden beneath this player. It must
-    // not consume transport taps or hardware buttons. Swiping down from
-    // the top returns to that drawer when the user wants the light controls.
+
+
+
     if (touchSwipeDown && swipeStartY <= 0.15f && onGoBack_) {
       onGoBack_();
       return;

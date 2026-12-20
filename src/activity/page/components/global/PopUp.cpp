@@ -40,9 +40,9 @@ PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const in
 #else
   constexpr int width = 330;
 #endif
-  // Keep the popup's horizontal and vertical breathing room tied to the
-  // device-wide page inset. This keeps popups centered consistently on every
-  // panel size, including EEGO's wider 40 px page margins.
+
+
+
   constexpr int margin = kPopupInset;
   const int row = rowHeightOverride > 0
                       ? rowHeightOverride

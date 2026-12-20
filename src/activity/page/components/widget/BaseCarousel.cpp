@@ -33,10 +33,10 @@ void BaseCarousel::renderShadow(GfxRenderer& renderer, const int x, const int y,
     return;
   }
 
-  // Match the thumbnail's corner geometry. In particular, subtle rounding is
-  // intentionally a very small radius; adding a large shadow radius here made
-  // every carousel shadow look fully rounded even when the thumbnail was only
-  // subtly rounded.
+
+
+
+
   const int minimumDimension = std::min(width, height);
   int thumbnailRadius = minimumDimension < 5 ? 1 : minimumDimension / 14;
   if (thumbnailRadius < 2) thumbnailRadius = 2;
@@ -53,8 +53,8 @@ void BaseCarousel::renderShadow(GfxRenderer& renderer, const int x, const int y,
     for (int px = x; px < x + width; ++px) {
       const int lx = px - x;
       const int ly = py - y;
-      // The gray inset is the shadow itself. Match its complete rounded
-      // rectangle to the thumbnail's selected corner mode.
+
+
       if (rounded) {
         const int cx = lx < radius ? radius : (lx >= width - radius ? width - radius - 1 : lx);
         const int cy = ly < radius ? radius : (ly >= height - radius ? height - radius - 1 : ly);
