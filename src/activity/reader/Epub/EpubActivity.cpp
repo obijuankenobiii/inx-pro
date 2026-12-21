@@ -3745,6 +3745,9 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const unsigned long baseRenderStart = millis();
   page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, skipImagesInPageRender, imageMode,
                /*skipOnlyGrayscaleImages=*/highQuality);
+  if (skipImagesInPageRender) {
+    page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, true);
+  }
   if (pageTurnTracePending_) {
     INX_SERIAL.printf("[%lu] [PAGE-TIMING] id=%lu base-render=%lu ms images=%d high_quality=%d text_aa=%d\n", millis(),
                       static_cast<unsigned long>(pageTurnTraceId_),

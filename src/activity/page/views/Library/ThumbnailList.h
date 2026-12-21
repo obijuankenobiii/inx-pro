@@ -43,7 +43,7 @@ class ThumbnailList final {
   static constexpr int metalioItemVerticalPadding = 30;
   static constexpr int normalRowHeight = thumbnailHeight + metalioItemVerticalPadding * 2;
 #else
-  static constexpr int normalRowHeight = 130;
+  static constexpr int normalRowHeight = 129;
   static constexpr int thumbnailWidth = 79;
   static constexpr int thumbnailHeight = 104;
 #endif
