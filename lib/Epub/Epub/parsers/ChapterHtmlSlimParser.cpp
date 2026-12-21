@@ -3270,13 +3270,18 @@ bool ChapterHtmlSlimParser::ensureImageCached(const std::string& internalPath, c
     return true;
   }
 
+  bool cacheExists = false;
   {
     EpubImagePrefetch::IoLock ioLock;
-    if (SdMan.exists(cacheImgPath.c_str())) {
-      if (getImageDimensions(cacheImgPath, w, h)) {
-        return true;
-      }
-      epub.invalidateImageMetadata(cacheImgPath);
+    cacheExists = SdMan.exists(cacheImgPath.c_str());
+  }
+  if (cacheExists) {
+    if (getImageDimensions(cacheImgPath, w, h)) {
+      return true;
+    }
+    epub.invalidateImageMetadata(cacheImgPath);
+    {
+      EpubImagePrefetch::IoLock ioLock;
       SdMan.remove(cacheImgPath.c_str());
     }
   }

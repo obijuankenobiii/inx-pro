@@ -124,6 +124,7 @@ void BluetoothActivity::onEnter() {
   detailName_[0] = '\0';
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   bluetooth_audio::begin();
+  if (!bluetoothEnabled() && bluetooth_audio::enabled()) bluetooth_audio::setEnabled(false);
   audioOffset_ = 0;
   pendingRemoteScan_ = false;
 #endif
@@ -196,7 +197,7 @@ void BluetoothActivity::render() {
 #endif
   if (view_ == View::Menu) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    drawToggleRow(renderer, y, "Remote", bluetoothEnabled());
+    drawToggleRow(renderer, y, bluetoothEnabled() ? "Disable" : "Enable", bluetoothEnabled());
 #else
     drawToggleRow(renderer, y, bluetoothEnabled() ? "Disable" : "Enable", bluetoothEnabled());
 #endif
@@ -442,6 +443,9 @@ bool BluetoothActivity::handleTouchInput() {
     if (row == 0) {
       const bool enabled = !bluetoothEnabled();
       setBluetoothEnabled(enabled);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      bluetooth_audio::setEnabled(enabled);
+#endif
       if (enabled) startBluetooth();
       else stopBluetooth();
       render();

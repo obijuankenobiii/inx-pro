@@ -287,9 +287,34 @@ void Page::operator delete(void* pointer) noexcept {
 }
 
 bool PageImage::ensureSourceCached() const {
+  bool cacheExists = false;
   {
     EpubImagePrefetch::IoLock ioLock;
-    if (SdMan.exists(cachePath.c_str())) return true;
+    cacheExists = SdMan.exists(cachePath.c_str());
+  }
+  if (cacheExists) {
+    bool validCache = true;
+    const bool jpeg = StringUtils::checkFileExtension(cachePath, ".jpg") ||
+                      StringUtils::checkFileExtension(cachePath, ".jpeg");
+    const std::shared_ptr<Epub> cachedBook = epub.lock();
+    if (jpeg && cachedBook) {
+      size_t expectedSize = 0;
+      FsFile cached;
+      if (cachedBook->getItemSize(sourcePath, &expectedSize) && expectedSize > 0 &&
+          SdMan.openFileForRead("EPUBIMG", cachePath, cached)) {
+        validCache = cached.fileSize() == expectedSize;
+        if (validCache && cached.fileSize() >= 2) {
+          uint8_t tail[2] = {};
+          cached.seek(cached.fileSize() - 2);
+          validCache = cached.read(tail, sizeof(tail)) == sizeof(tail) && tail[0] == 0xFF && tail[1] == 0xD9;
+        }
+        cached.close();
+      }
+    }
+    if (validCache) return true;
+      INX_SERIAL.printf("[%lu] [PAGEIMG] invalid cached JPEG; re-extracting source=%s cache=%s\n", millis(),
+                        sourcePath.c_str(), cachePath.c_str());
+      SdMan.remove(cachePath.c_str());
   }
   const std::shared_ptr<Epub> book = epub.lock();
   if (!book || sourcePath.empty()) return false;

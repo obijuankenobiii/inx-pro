@@ -265,7 +265,9 @@ void OtaUpdateActivity::onEnter() {
   sourceSelectedIndex = 0;
   sourceSelectionVisible = false;
   sdFirmwareSelectionVisible = false;
-  updateRequired = true;
+  updateRequired = false;
+
+  render();
 
   xTaskCreateWithCaps(&OtaUpdateActivity::taskTrampoline, "OtaUpdateActivityTask", kDisplayTaskStack, this, 1,
                       &displayTaskHandle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

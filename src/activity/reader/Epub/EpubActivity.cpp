@@ -387,7 +387,8 @@ bool EpubActivity::buildSection(int spineIndex, const ViewportInfo& info, bool s
  * @param info Viewport information for rendering
  * @return Unique pointer to the loaded section
  */
-std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const ViewportInfo& info, const bool showProgress) {
+std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const ViewportInfo& info, const bool showProgress,
+                                                   const bool buildOnCacheMiss) {
   const unsigned long sectionStart = millis();
   if (!epub) return nullptr;
   const int totalSpines = epub->getSpineItemsCount();
@@ -451,6 +452,10 @@ std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const Viewpor
       bookSettings.paragraphCssIndentEnabled != 0, bookSettings.bionicReadingEnabled != 0);
   const unsigned long cacheLoadMs = millis() - cacheLoadStart;
 
+  if (!isCached && !buildOnCacheMiss) {
+    return nullptr;
+  }
+
   if (!isCached) {
     const unsigned long buildStart = millis();
     if (!buildSection(spineIndex, info, showProgress, false)) {
@@ -490,7 +495,7 @@ void EpubActivity::initialSectionBuildTaskTrampoline(void* param) {
 void EpubActivity::initialSectionBuildTaskLoop() {
   for (;;) {
     if (initialSectionBuildStopRequested_ || !section || !section->progressiveActive()) break;
-    if (!firstPagePresented_ && initialSectionBuildTargetPages_ > 0 &&
+    if (initialSectionBuildTargetPages_ > 0 &&
         section->pageCount >= initialSectionBuildTargetPages_) {
       INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter yielded at first-page target pages=%u\n", millis(),
                         static_cast<unsigned>(section->pageCount));
@@ -518,7 +523,8 @@ void EpubActivity::initialSectionBuildTaskLoop() {
       }
       const unsigned long pumpStart = millis();
       const uint16_t pagesBefore = pumpedSection->pageCount;
-      const bool pumpOk = pumpedSection->pumpProgressive(firstPagePresented_ ? 4 : 1);
+      const uint32_t pumpBudget = initialSectionBuildTargetPages_ > 0 ? 1 : (firstPagePresented_ ? 4 : 1);
+      const bool pumpOk = pumpedSection->pumpProgressive(pumpBudget);
 
 
       if (section.get() != pumpedSection) {
@@ -542,31 +548,42 @@ void EpubActivity::initialSectionBuildTaskLoop() {
                       static_cast<unsigned>(section->pageCount));
   }
   initialSectionBuildFinished_ = true;
+  updateRequired = true;
   vTaskDeleteWithCaps(nullptr);
 }
 
 void EpubActivity::serviceInitialSectionBuild() {
   if (!firstPagePresented_) return;
 
+  if (progressiveResumePage_ >= 0 && section && section->pageCount > progressiveResumePage_) {
+    section->currentPage = progressiveResumePage_;
+    progressiveResumePage_ = -1;
+    updateRequired = true;
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] resumed saved page after progressive layout rebuild page=%d\n", millis(),
+                      section->currentPage);
+  }
+
   if (initialSectionBuildDeferred_) {
-    initialSectionBuildDeferred_ = false;
 #if !defined(SIMULATOR)
-
-
     if (initialSectionBuildTask_) {
-      if (!initialSectionBuildFinished_) return;
+      if (!initialSectionBuildFinished_) {
+        return;
+      }
       if (!section || !section->progressiveActive()) {
         initialSectionBuildTask_ = nullptr;
         initialSectionBuildFinished_ = false;
+        initialSectionBuildDeferred_ = false;
         return;
       }
       initialSectionBuildTask_ = nullptr;
       initialSectionBuildFinished_ = false;
     }
 #endif
+    initialSectionBuildDeferred_ = false;
 #if defined(SIMULATOR)
     INX_SERIAL.printf("[%lu] [OPEN-TIME] initial chapter background build started after first page\n", millis());
 #else
+    initialSectionBuildTargetPages_ = 0;
     initialSectionBuildStopRequested_ = false;
     initialSectionBuildFinished_ = false;
     const BaseType_t workerCore = ARDUINO_RUNNING_CORE == 0 ? 1 : 0;
@@ -611,6 +628,7 @@ void EpubActivity::serviceInitialSectionBuild() {
 void EpubActivity::stopInitialSectionBuild() {
   initialSectionBuildDeferred_ = false;
   initialSectionBuildTargetPages_ = 0;
+  progressiveResumePage_ = -1;
   if (initialSectionBuildTask_) {
     initialSectionBuildStopRequested_ = true;
     while (!initialSectionBuildFinished_) {
@@ -1099,7 +1117,21 @@ void EpubActivity::loadCurrentSection(const bool showProgress) {
   int spineIndex = currentSpineIndex;
 
   while (spineIndex >= 0 && spineIndex < totalSpines) {
-    auto newSection = loadSection(spineIndex, info, showProgress);
+    auto newSection = loadSection(spineIndex, info, showProgress, false);
+    if (!newSection) {
+      const int requestedPage = nextPageNumber;
+      currentSpineIndex = spineIndex;
+      nextPageNumber = 0;
+      if (startInitialSectionBuild(info, 1, true)) {
+        progressiveResumePage_ = requestedPage > 0 ? requestedPage : -1;
+        INX_SERIAL.printf("[%lu] [OPEN-TIME] layout cache miss; first page ready spine=%d saved_page=%d\n", millis(),
+                          spineIndex, requestedPage);
+        return;
+      }
+      currentSpineIndex = spineIndex;
+      nextPageNumber = requestedPage;
+      newSection = loadSection(spineIndex, info, showProgress, true);
+    }
     if (!newSection) {
       INX_SERIAL.printf("[%lu] [EPA] loadCurrentSection: skipping non-renderable spine=%d direction=%d\n", millis(),
                         spineIndex, direction);
@@ -4182,7 +4214,8 @@ void EpubActivity::applyBookSettings() {
   section.reset();
   currentSpineIndex = currentSpine;
   nextPageNumber = currentPage;
-  if (startInitialSectionBuild(info, currentPage + 1, true)) {
+  progressiveResumePage_ = currentPage > 0 ? currentPage : -1;
+  if (startInitialSectionBuild(info, 1, true)) {
     bookLayoutAppliedOrientation_ = bookSettings.orientation;
     statusBarLayout_.markApplied(bookSettings);
     suppressNextSectionLoadProgress_ = false;
