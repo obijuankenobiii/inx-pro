@@ -70,10 +70,6 @@ bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, co
 
 
 
-  if (renderer.shouldDeferImageDecode()) {
-    return false;
-  }
-
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
 
 
