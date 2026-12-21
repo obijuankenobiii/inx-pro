@@ -41,9 +41,6 @@ inline constexpr unsigned char picco_se0400_image_lut[535] PROGMEM = {
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
 };
 
-
-
-
 inline constexpr std::array<unsigned char, 535> picco_se0400_image_fast_lut = [] {
   std::array<unsigned char, 535> lut{};
   for (size_t i = 0; i < lut.size(); ++i) lut[i] = picco_se0400_image_lut[i];

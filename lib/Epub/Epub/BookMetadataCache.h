@@ -126,10 +126,14 @@ class BookMetadataCache {
   uint16_t tocCount;
   uint16_t cssCount;
   bool loaded;
+  bool temporaryLoaded;
   bool buildMode;
   mutable bool writeFailed;
 
   FsFile bookFile;
+  FsFile temporarySpineFile;
+  FsFile temporaryTocFile;
+  FsFile temporaryCssFile;
 
   FsFile spineFile;
   FsFile tocFile;
@@ -166,6 +170,7 @@ class BookMetadataCache {
         tocCount(0),
         cssCount(0),
         loaded(false),
+        temporaryLoaded(false),
         buildMode(false),
         writeFailed(false) {}
   ~BookMetadataCache() = default;
@@ -201,6 +206,8 @@ class BookMetadataCache {
   std::vector<std::string> spineHrefsForBuild() const;
 
   bool activateBuiltCache(const BookMetadata& metadata);
+  bool activateTemporaryCache(const BookMetadata& metadata);
+  void closeTemporaryCache();
 
   bool load();
   SpineEntry getSpineEntry(int index);

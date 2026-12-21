@@ -100,6 +100,7 @@ bool isBookReaderActivity(const Activity* activity) {
 
 unsigned long t1 = 0;
 unsigned long t2 = 0;
+unsigned long gReaderOpenStartedAt = 0;
 
 void waitForPowerRelease();
 void enterDeepSleep();
@@ -424,6 +425,7 @@ void openReaderFromCallback(const std::string& path, std::function<void()> retur
 void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller, const int spineIndex,
                             const int pageNumber) {
   const std::string pathCopy = path;
+  gReaderOpenStartedAt = millis();
   INX_SERIAL.printf("[%lu] [READER-OPEN] request path=%s spine=%d page=%d\n", millis(), pathCopy.c_str(), spineIndex,
                     pageNumber);
   if (isStandaloneImagePath(pathCopy)) {

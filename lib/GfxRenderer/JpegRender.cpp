@@ -1047,7 +1047,7 @@ bool renderWithJpegDec(FsFile& file, GfxRenderer& renderer, const int x, const i
   if (sourceWidth >= targetWidth * 8 && sourceHeight >= targetHeight * 8) {
     decodeScale = 8;
     decodeOptions = JPEG_SCALE_EIGHTH;
-  } else if (sourceWidth >= targetWidth * 4 && sourceHeight >= targetHeight * 4) {
+  } else if (sourceWidth >= targetWidth * 3 && sourceHeight >= targetHeight * 3) {
     decodeScale = 4;
     decodeOptions = JPEG_SCALE_QUARTER;
   } else if (sourceWidth >= targetWidth * 2 && sourceHeight >= targetHeight * 2) {

@@ -1161,6 +1161,7 @@ bool Epub::load(const bool buildIfMissing) {
   imageMetadataLoaded_ = false;
   parsedCssParser_.reset();
   parsedCssLoaded_ = false;
+  pendingMetadataBuild_ = false;
   bookMetadataCache.reset(new BookMetadataCache(cachePath));
 
   const unsigned long metadataStart = millis();
@@ -1244,6 +1245,7 @@ bool Epub::load(const bool buildIfMissing) {
   if (!bookMetadataCache->endContentOpfPass()) return abortBuild();
   INX_SERIAL.printf("[%lu] [BMC-TIMING] OPF pass elapsed=%lu ms\n", millis(), millis() - metadataStart);
 
+  const unsigned long cssPassStart = millis();
   if (!bookMetadataCache->beginCssPass()) return abortBuild();
   bool cssExtracted = false;
   try {
@@ -1257,16 +1259,25 @@ bool Epub::load(const bool buildIfMissing) {
     INX_SERIAL.printf("[EBP] Warning: Failed to extract CSS files\n");
   }
   if (!bookMetadataCache->endCssPass()) return abortBuild();
-  INX_SERIAL.printf("[%lu] [BMC-TIMING] CSS pass elapsed=%lu ms\n", millis(), millis() - metadataStart);
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] CSS pass elapsed=%lu ms\n", millis(), millis() - cssPassStart);
 
+  const unsigned long tocPassStart = millis();
   if (!bookMetadataCache->beginTocPass()) return abortBuild();
   bool tocParsed = (!tocNavItem.empty()) ? parseTocNavFile() : false;
   if (!tocParsed && !tocNcxItem.empty()) tocParsed = parseTocNcxFile();
   bookMetadataCache->appendSyntheticTocFromSpineIfEmpty();
   if (!bookMetadataCache->endTocPass()) return abortBuild();
-  INX_SERIAL.printf("[%lu] [BMC-TIMING] TOC pass elapsed=%lu ms\n", millis(), millis() - metadataStart);
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] TOC pass elapsed=%lu ms\n", millis(), millis() - tocPassStart);
 
   if (!bookMetadataCache->endWrite()) return abortBuild();
+  if (bookMetadataCache->activateTemporaryCache(meta)) {
+    pendingMetadataBuild_ = true;
+    pendingMetadata_ = meta;
+    pendingSourceSize_ = sourceSignatureReady ? sourceSignature.size : 0;
+    pendingSourceHash_ = sourceSignatureReady ? sourceSignature.hash : 0;
+    INX_SERIAL.printf("[%lu] [BMC] deferred book.bin commit until after first page\n", millis());
+    return true;
+  }
   const unsigned long sizeStart = millis();
   const std::vector<std::string> spineHrefs = bookMetadataCache->spineHrefsForBuild();
   std::vector<ZipFile::SizeTarget> sizeTargets;
@@ -1311,6 +1322,47 @@ bool Epub::load(const bool buildIfMissing) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: rebuilt metadata cache could not be reopened cache=%s book=%s\n",
                   millis(), cachePath.c_str(), filepath.c_str());
   }
+  return loaded;
+}
+
+bool Epub::finalizePendingMetadataCache() {
+  if (!pendingMetadataBuild_ || !bookMetadataCache) return true;
+  const unsigned long start = millis();
+  bookMetadataCache->closeTemporaryCache();
+  const std::vector<std::string> spineHrefs = bookMetadataCache->spineHrefsForBuild();
+  std::vector<ZipFile::SizeTarget> sizeTargets;
+  std::vector<uint32_t> spineSizes(spineHrefs.size(), 0);
+  std::unordered_map<std::string, size_t> spineSizeIndex;
+  sizeTargets.reserve(spineHrefs.size());
+  spineSizeIndex.reserve(spineHrefs.size());
+  for (size_t index = 0; index < spineHrefs.size(); ++index) {
+    const std::string href = FsHelpers::normalisePath(spineHrefs[index]);
+    spineSizeIndex.emplace(href, index);
+    sizeTargets.push_back({ZipFile::fnvHash64(href.c_str(), href.size()),
+                           static_cast<uint16_t>(std::min<size_t>(href.size(), UINT16_MAX)),
+                           static_cast<uint16_t>(index)});
+  }
+  std::sort(sizeTargets.begin(), sizeTargets.end(), [](const ZipFile::SizeTarget& left,
+                                                       const ZipFile::SizeTarget& right) {
+    return left.hash < right.hash || (left.hash == right.hash && left.len < right.len);
+  });
+  zip().fillUncompressedSizes(sizeTargets, spineSizes);
+  const auto sizeLookup = [this, &spineSizeIndex, &spineSizes](const std::string& href, size_t* size) {
+    const auto it = spineSizeIndex.find(FsHelpers::normalisePath(href));
+    if (it != spineSizeIndex.end() && it->second < spineSizes.size() && spineSizes[it->second] != 0) {
+      *size = spineSizes[it->second];
+      return true;
+    }
+    return getItemSize(href, size);
+  };
+  if (!bookMetadataCache->buildBookBin(pendingMetadata_, sizeLookup)) return false;
+  bookMetadataCache->cleanupTmpFiles();
+  const bool loaded = bookMetadataCache->activateBuiltCache(pendingMetadata_);
+  if (loaded && pendingSourceSize_ != 0) {
+    saveEpubSourceSignature(cachePath + "/source.sig", {pendingSourceSize_, pendingSourceHash_});
+  }
+  pendingMetadataBuild_ = false;
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] deferred metadata commit elapsed=%lu ms\n", millis(), millis() - start);
   return loaded;
 }
 
@@ -1705,7 +1757,11 @@ const CssParser* Epub::getParsedCssParser(const CssParser::UsageFilter* usageFil
   }
   parsedCssLoaded_ = true;
 
+  const unsigned long cssDictionaryStart = millis();
+
   if (loadParsedCssCache()) {
+    INX_SERIAL.printf("[%lu] [EBP-TIMING] parsed CSS cache load elapsed=%lu ms\n", millis(),
+                  millis() - cssDictionaryStart);
     return parsedCssParser_.get();
   }
 
@@ -1727,6 +1783,8 @@ const CssParser* Epub::getParsedCssParser(const CssParser::UsageFilter* usageFil
 
   const int cssCount = getCssItemsCount();
   if (cssCount <= 0) {
+    INX_SERIAL.printf("[%lu] [EBP-TIMING] shared CSS dictionary empty elapsed=%lu ms\n", millis(),
+                  millis() - cssDictionaryStart);
     return parsedCssParser_.get();
   }
 
@@ -1776,6 +1834,8 @@ const CssParser* Epub::getParsedCssParser(const CssParser::UsageFilter* usageFil
   if (!saveParsedCssCache()) {
     INX_SERIAL.printf("[EBP] Parsed CSS cache was not saved\n");
   }
+  INX_SERIAL.printf("[%lu] [EBP-TIMING] shared CSS dictionary elapsed=%lu ms\n", millis(),
+                millis() - cssDictionaryStart);
   return parsedCssParser_.get();
 }
 

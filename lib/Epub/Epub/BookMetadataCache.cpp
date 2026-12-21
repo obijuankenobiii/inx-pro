@@ -490,6 +490,7 @@ std::vector<std::string> BookMetadataCache::spineHrefsForBuild() const {
 }
 
 bool BookMetadataCache::activateBuiltCache(const BookMetadata& metadata) {
+  closeTemporaryCache();
   const std::string path = cachePath + bookBinFile;
   if (!SdMan.openFileForRead("BMC", path, bookFile)) {
     loaded = false;
@@ -497,9 +498,37 @@ bool BookMetadataCache::activateBuiltCache(const BookMetadata& metadata) {
   }
   coreMetadata = metadata;
   loaded = true;
+  temporaryLoaded = false;
   INX_SERIAL.printf("[%lu] [BMC] Activated in-memory cache: %d spine, %d TOC, %d CSS entries\n", millis(),
                     spineCount, tocCount, cssCount);
   return true;
+}
+
+bool BookMetadataCache::activateTemporaryCache(const BookMetadata& metadata) {
+  closeTemporaryCache();
+  if (!SdMan.openFileForRead("BMC", cachePath + tmpSpineBinFile, temporarySpineFile) ||
+      !SdMan.openFileForRead("BMC", cachePath + tmpTocBinFile, temporaryTocFile)) {
+    closeTemporaryCache();
+    return false;
+  }
+  if (cssCount > 0 && SdMan.exists((cachePath + tmpCssBinFile).c_str()) &&
+      !SdMan.openFileForRead("BMC", cachePath + tmpCssBinFile, temporaryCssFile)) {
+    closeTemporaryCache();
+    return false;
+  }
+  coreMetadata = metadata;
+  loaded = true;
+  temporaryLoaded = true;
+  INX_SERIAL.printf("[%lu] [BMC] Activated temporary cache: %d spine, %d TOC, %d CSS entries\n", millis(), spineCount,
+                    tocCount, cssCount);
+  return true;
+}
+
+void BookMetadataCache::closeTemporaryCache() {
+  temporarySpineFile.close();
+  temporaryTocFile.close();
+  temporaryCssFile.close();
+  temporaryLoaded = false;
 }
 
 bool BookMetadataCache::cleanupTmpFiles() const {
@@ -624,8 +653,17 @@ bool BookMetadataCache::saveImageMetadata(const std::vector<ImageMetadataEntry>&
 
 uint32_t BookMetadataCache::writeSpineEntry(FsFile& file, const SpineEntry& entry) const {
   const uint32_t pos = file.position();
-  if (!serialization::writeString(file, entry.href) || !serialization::writePod(file, entry.cumulativeSize) ||
-      !serialization::writePod(file, entry.tocIndex)) {
+  std::vector<uint8_t> buffer;
+  buffer.reserve(sizeof(uint32_t) + entry.href.size() + sizeof(entry.cumulativeSize) + sizeof(entry.tocIndex));
+  const uint32_t length = static_cast<uint32_t>(entry.href.size());
+  buffer.insert(buffer.end(), reinterpret_cast<const uint8_t*>(&length),
+                reinterpret_cast<const uint8_t*>(&length) + sizeof(length));
+  buffer.insert(buffer.end(), entry.href.begin(), entry.href.end());
+  buffer.insert(buffer.end(), reinterpret_cast<const uint8_t*>(&entry.cumulativeSize),
+                reinterpret_cast<const uint8_t*>(&entry.cumulativeSize) + sizeof(entry.cumulativeSize));
+  buffer.insert(buffer.end(), reinterpret_cast<const uint8_t*>(&entry.tocIndex),
+                reinterpret_cast<const uint8_t*>(&entry.tocIndex) + sizeof(entry.tocIndex));
+  if (file.write(buffer.data(), buffer.size()) != buffer.size()) {
     writeFailed = true;
   }
   return pos;
@@ -633,9 +671,23 @@ uint32_t BookMetadataCache::writeSpineEntry(FsFile& file, const SpineEntry& entr
 
 uint32_t BookMetadataCache::writeTocEntry(FsFile& file, const TocEntry& entry) const {
   const uint32_t pos = file.position();
-  if (!serialization::writeString(file, entry.title) || !serialization::writeString(file, entry.href) ||
-      !serialization::writeString(file, entry.anchor) || !serialization::writePod(file, entry.level) ||
-      !serialization::writePod(file, entry.spineIndex)) {
+  std::vector<uint8_t> buffer;
+  buffer.reserve(sizeof(uint32_t) * 3 + entry.title.size() + entry.href.size() + entry.anchor.size() +
+                 sizeof(entry.level) + sizeof(entry.spineIndex));
+  const auto appendString = [&buffer](const std::string& value) {
+    const uint32_t length = static_cast<uint32_t>(value.size());
+    buffer.insert(buffer.end(), reinterpret_cast<const uint8_t*>(&length),
+                  reinterpret_cast<const uint8_t*>(&length) + sizeof(length));
+    buffer.insert(buffer.end(), value.begin(), value.end());
+  };
+  appendString(entry.title);
+  appendString(entry.href);
+  appendString(entry.anchor);
+  buffer.insert(buffer.end(), reinterpret_cast<const uint8_t*>(&entry.level),
+                reinterpret_cast<const uint8_t*>(&entry.level) + sizeof(entry.level));
+  buffer.insert(buffer.end(), reinterpret_cast<const uint8_t*>(&entry.spineIndex),
+                reinterpret_cast<const uint8_t*>(&entry.spineIndex) + sizeof(entry.spineIndex));
+  if (file.write(buffer.data(), buffer.size()) != buffer.size()) {
     writeFailed = true;
   }
   return pos;
@@ -643,8 +695,19 @@ uint32_t BookMetadataCache::writeTocEntry(FsFile& file, const TocEntry& entry) c
 
 uint32_t BookMetadataCache::writeCssEntry(FsFile& file, const CssEntry& entry) const {
   const uint32_t pos = file.position();
-  if (!serialization::writeString(file, entry.path) || !serialization::writeString(file, entry.content) ||
-      !serialization::writePod(file, entry.size)) {
+  std::vector<uint8_t> buffer;
+  buffer.reserve(sizeof(uint32_t) * 2 + entry.path.size() + entry.content.size() + sizeof(entry.size));
+  const auto appendString = [&buffer](const std::string& value) {
+    const uint32_t length = static_cast<uint32_t>(value.size());
+    buffer.insert(buffer.end(), reinterpret_cast<const uint8_t*>(&length),
+                  reinterpret_cast<const uint8_t*>(&length) + sizeof(length));
+    buffer.insert(buffer.end(), value.begin(), value.end());
+  };
+  appendString(entry.path);
+  appendString(entry.content);
+  buffer.insert(buffer.end(), reinterpret_cast<const uint8_t*>(&entry.size),
+                reinterpret_cast<const uint8_t*>(&entry.size) + sizeof(entry.size));
+  if (file.write(buffer.data(), buffer.size()) != buffer.size()) {
     writeFailed = true;
   }
   return pos;
@@ -976,6 +1039,12 @@ BookMetadataCache::SpineEntry BookMetadataCache::getSpineEntry(const int index) 
     return {};
   }
 
+  if (temporaryLoaded) {
+    temporarySpineFile.seek(0);
+    SpineEntry entry;
+    for (int i = 0; i <= index; ++i) entry = readSpineEntry(temporarySpineFile);
+    return entry;
+  }
   bookFile.seek(lutOffset + sizeof(uint32_t) * index);
   uint32_t spineEntryPos;
   serialization::readPod(bookFile, spineEntryPos);
@@ -994,6 +1063,12 @@ BookMetadataCache::TocEntry BookMetadataCache::getTocEntry(const int index) {
     return {};
   }
 
+  if (temporaryLoaded) {
+    temporaryTocFile.seek(0);
+    TocEntry entry;
+    for (int i = 0; i <= index; ++i) entry = readTocEntry(temporaryTocFile);
+    return entry;
+  }
   bookFile.seek(lutOffset + sizeof(uint32_t) * spineCount + sizeof(uint32_t) * index);
   uint32_t tocEntryPos;
   serialization::readPod(bookFile, tocEntryPos);
@@ -1012,6 +1087,12 @@ BookMetadataCache::CssEntry BookMetadataCache::getCssEntry(const int index) {
     return {};
   }
 
+  if (temporaryLoaded) {
+    temporaryCssFile.seek(0);
+    CssEntry entry;
+    for (int i = 0; i <= index; ++i) entry = readCssEntry(temporaryCssFile);
+    return entry;
+  }
   bookFile.seek(lutOffset + sizeof(uint32_t) * spineCount + sizeof(uint32_t) * tocCount + sizeof(uint32_t) * index);
   uint32_t cssEntryPos;
   serialization::readPod(bookFile, cssEntryPos);

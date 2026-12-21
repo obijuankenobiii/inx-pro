@@ -70,6 +70,7 @@ extern "C" {
 }
 
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller);
+extern unsigned long gReaderOpenStartedAt;
 
 namespace {
 constexpr unsigned long goHomeMs = 1000;
@@ -1155,6 +1156,12 @@ void EpubActivity::servicePostOpenState() {
     return;
   }
 
+  if (renderer.isRefreshBusy()) {
+    return;
+  }
+  if (!epub->finalizePendingMetadataCache()) {
+    INX_SERIAL.printf("[%lu] [BMC] deferred metadata commit failed\n", millis());
+  }
 
 
 
@@ -2494,6 +2501,9 @@ void EpubActivity::loop() {
   }
 
   if (updateRequired) {
+    if (deferredFirstPageImage_ && renderer.isRefreshBusy()) {
+      return;
+    }
     updateRequired = false;
     renderScreen();
     return;
@@ -3561,7 +3571,20 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
   }
   const bool firstPage = !firstPagePresented_;
   firstPagePresented_ = true;
-  if (firstPage) BackgroundAudio::instance().notifyReadingPageRendered();
+  if (firstPage) {
+    if (deferredFirstPageImage_) {
+      updateRequired = true;
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] first-page image deferred until after first presentation\n", millis());
+    }
+    if (gReaderOpenStartedAt != 0) {
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] tap-to-first-page=%lu ms\n", millis(),
+                        static_cast<unsigned long>(millis() - gReaderOpenStartedAt));
+      gReaderOpenStartedAt = 0;
+    }
+    BackgroundAudio::instance().notifyReadingPageRendered();
+  } else if (deferredFirstPageImage_) {
+    deferredFirstPageImage_ = false;
+  }
 }
 
 /**
@@ -3680,7 +3703,10 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 #endif
   const bool smartRefreshAfterLargeImage = periodicRefreshEnabled && lastPageHadImages && lastPageHadLargeImage;
 
-  constexpr bool skipImagesInPageRender = false;
+  const bool deferFirstPageImage = !firstPagePresented_ && pageHasLargeImage && !highImageMode &&
+                                   !mediumImageGrayscale && !deferredFirstPageImage_;
+  const bool skipImagesInPageRender = deferFirstPageImage;
+  if (deferFirstPageImage) deferredFirstPageImage_ = true;
   if (skipImagesInPageRender) {
     renderer.clearScreen(0xFF);
   }

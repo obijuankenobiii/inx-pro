@@ -124,6 +124,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   volatile bool nextChapterPrefetchFinished_ = false;
   bool deferredCoverPending_ = false;
   bool deferredCoverRunning_ = false;
+  bool deferredFirstPageImage_ = false;
   bool firstPagePresented_ = false;
   bool postOpenStatePending_ = false;
   bool deferredGlyphPrewarmPending_ = false;

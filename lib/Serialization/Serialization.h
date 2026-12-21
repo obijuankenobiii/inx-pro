@@ -34,8 +34,6 @@ inline bool writeString(FsFile& file, const std::string& s) {
     const size_t chunk = std::min(kWriteChunk, static_cast<size_t>(len) - offset);
     if (file.write(reinterpret_cast<const uint8_t*>(s.data()) + offset, chunk) != chunk) return false;
     offset += chunk;
-
-
     yield();
   }
   return true;
