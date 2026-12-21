@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "activity/page/SubPage.h"
+#include "activity/page/components/global/Toggle.h"
 #include "activity/page/components/global/PopUp.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
@@ -35,6 +36,19 @@ void BaseTodaysReadingActivity::render() {
   renderer.text.render(font, width - renderer.text.getWidth(font, translatedValue) - SettingsListLayout::kDividerInset,
                        contentTop_ + (SettingsListLayout::kRowHeight - lineHeight) / 2, translatedValue, true,
                        EpdFontFamily::REGULAR);
+  if (style_ == HomeTheme::TodaysReadingStyle::GoalSummary) {
+    const int rowY = contentTop_ + SettingsListLayout::kRowHeight;
+    renderer.rectangle.fill(0, rowY, width, SettingsListLayout::kRowHeight,
+                            static_cast<int>(GfxRenderer::FillTone::Paper));
+    renderer.text.render(font, SettingsListLayout::kDividerInset,
+                         rowY + (SettingsListLayout::kRowHeight - lineHeight) / 2,
+                         LanguageManager::translateText("Show progress bar"), true, EpdFontFamily::REGULAR);
+    Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, SettingsListLayout::kRowHeight,
+                   showProgress_);
+    renderer.line.render(SettingsListLayout::kDividerInset, rowY - 1,
+                         width - SettingsListLayout::kDividerInset, rowY - 1, true,
+                         LineRender::Style::Dotted);
+  }
   if (stylePopup_) renderStylePopup();
   renderer.displayBuffer();
 }
@@ -50,11 +64,18 @@ void BaseTodaysReadingActivity::renderStylePopup() {
 }
 
 void BaseTodaysReadingActivity::close() {
-  if (onApply_) onApply_(style_);
+  if (onApply_) onApply_(style_, showProgress_);
   if (onBack_) onBack_();
 }
 
 void BaseTodaysReadingActivity::handleTouch(const int x, const int y) {
+  if (style_ == HomeTheme::TodaysReadingStyle::GoalSummary &&
+      inside(x, y, 0, contentTop_ + SettingsListLayout::kRowHeight, renderer.getScreenWidth(),
+             SettingsListLayout::kRowHeight)) {
+    showProgress_ = !showProgress_;
+    render();
+    return;
+  }
   if (stylePopup_) {
     const PopUpBounds box = PopUp::bounds(renderer, 2);
     if (!inside(x, y, box.x, box.y, box.width, box.height)) {

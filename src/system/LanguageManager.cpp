@@ -305,6 +305,8 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Favorites", "library.favorites"},
     {"No items in this plugin view", "library.no_plugin_items"},
     {"Generate Metadata in Settings first", "library.generate_metadata_first"},
+    {"Generate metadata", "library.generate_metadata"},
+    {"in settings first", "library.in_settings_first"},
     {"No books in this folder", "library.no_books_in_folder"},
     {"Build the library index first", "library.build_index_first"},
     {"Root", "library.root"},

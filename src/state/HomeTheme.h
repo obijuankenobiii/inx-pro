@@ -136,6 +136,7 @@ struct Theme {
   uint8_t statisticsSummary[4];
   uint8_t streakCompact[4];
   TodaysReadingStyle todaysReadingStyles[4];
+  uint8_t todaysStatProgress[4];
   HeatmapView heatmapViews[4];
   char libraryFolders[4][3][128];
   char imagePaths[4][128];
@@ -214,6 +215,7 @@ void updateSleepAt(int index, Layout layout, const Widget* widgets, const Border
                    const char (*libraryFolders)[3][128], int slotCount);
 void updateStreakCompact(int index, bool sleepMode, const uint8_t* values);
 void setTodaysReadingStyles(int index, bool sleepMode, const TodaysReadingStyle* values);
+void setTodaysStatProgress(int index, bool sleepMode, const uint8_t* values);
 bool removeSleep(int index);
 bool remove(int index);
 bool rename(int index, const char* name);

@@ -417,11 +417,7 @@ struct LargeCenterCarouselBounds {
 
 LargeCenterCarouselBounds largeCenterBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                                             const bool fullHeight) {
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  const int verticalPadding = fullHeight ? 2 : 10;
-#else
-  const int verticalPadding = fullHeight ? 2 : UiLayout::WIDGET_VERTICAL_INSET;
-#endif
+  const int verticalPadding = fullHeight ? 10 : 20;
   const int maxHeight = std::max(40, areaH - verticalPadding * 2);
 
 
@@ -517,9 +513,14 @@ void Carousel::render(const int index, const int x, const int y, const int width
                       const bool background, const HomeTheme::CarouselStyle style, const bool showLabel,
                       const HomeTheme::CarouselLabelColor labelColor, const HomeTheme::CarouselShadowStyle shadowStyle,
                       const bool showProgress, const bool hideFirst, const bool fullHeight,
-                      const bool fourBooks, const bool centerLeftNoMenu, const bool center50Preview) const {
+                      const bool fourBooks, const bool centerLeftNoMenu, const bool center50Preview,
+                      const int verticalInset) const {
   renderBackground(x, y, width, height, background);
-  const ContentArea content = contentArea(y, height, showLabel);
+  ContentArea content = contentArea(y, height, showLabel);
+  if (verticalInset >= 0) {
+    content.y += verticalInset;
+    content.height = std::max(1, content.height - verticalInset * 2);
+  }
   if (showLabel) renderLabel(x, y, "Continue Reading", labelColor);
   const auto& books = RECENT_BOOKS.getBooks();
   const size_t count = visibleBookCount(books, hideFirst);
@@ -763,9 +764,13 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
                        const HomeTheme::CarouselStyle style, const bool showLabel,
                        const HomeTheme::CarouselLabelColor labelColor, const HomeTheme::CarouselShadowStyle shadowStyle,
                        const bool showProgress, const bool fullHeight, const bool fourBooks,
-                       const bool center50Preview) const {
+                       const bool center50Preview, const int verticalInset) const {
   renderBackground(x, y, width, height, background);
-  const ContentArea content = contentArea(y, height, showLabel);
+  ContentArea content = contentArea(y, height, showLabel);
+  if (verticalInset >= 0) {
+    content.y += verticalInset;
+    content.height = std::max(1, content.height - verticalInset * 2);
+  }
   if (showLabel) renderLabel(x, y, "Continue Reading", labelColor);
 
   if (center50Preview) {

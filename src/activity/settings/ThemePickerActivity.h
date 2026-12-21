@@ -77,6 +77,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   uint8_t carouselFullHeight_[4] = {};
   uint8_t statisticsSummary_[4] = {};
   uint8_t streakCompact_[4] = {};
+  uint8_t todaysStatProgress_[4] = {1, 1, 1, 1};
   HomeTheme::TodaysReadingStyle todaysReadingStyles_[4] = {};
   HomeTheme::CarouselLabelColor carouselLabelColors_[4] = {};
   HomeTheme::CarouselShadowStyle carouselShadowStyles_[4] = {};

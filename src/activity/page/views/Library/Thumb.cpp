@@ -503,11 +503,7 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
 
 
   bool rendered = false;
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  if (!generatedThumbnail) rendered = image.renderDisplayCacheOnly(x, y, width, height, options);
-#else
   rendered = image.renderDisplayCacheOnly(x, y, width, height, options);
-#endif
   targetCacheUs = micros() - stageStartedAt;
   INX_SERIAL.printf("[%lu] [LIBRARY][THUMB-CACHE] path=%s rect=%d,%d %dx%d exact=%d deferred=%d generated=%d\n",
                     millis(), path.c_str(), x, y, width, height, rendered ? 1 : 0, deferredAtStart ? 1 : 0,
@@ -534,7 +530,7 @@ bool cover(GfxRenderer& renderer, const std::string& path, const int x, const in
     sourceOptions.renderPlane = static_cast<uint8_t>(renderer.getRenderMode());
     sourceOptions.roundedOutside = BitmapRender::RoundedOutside::None;
     sourceOptions.quality = options.quality;
-    sourceOptions.cacheNamespace = ImageDisplayCacheNamespace::Book;
+    sourceOptions.cacheNamespace = ImageDisplayCacheNamespace::Library;
 
     ImageDisplayCacheOptions targetOptions;
     targetOptions.cropToFill = options.cropToFill;
@@ -925,6 +921,10 @@ void Thumb::load() {
         } else if (const LibraryIndex::Book* firstBook = firstBookForFolder(itemPath)) {
           thumbnail.first = thumbnailPathForBook(LibraryIndex::toStdString(firstBook->path));
         }
+      }
+      if (folderImage.empty() && thumbnail.first.empty() && item.hasMetadata && customFolderCovers) {
+        const std::vector<std::string> covers = customFolderCovers(item, 1);
+        if (!covers.empty()) thumbnail.first = covers.front();
       }
       thumbnail.folderCoverPending = folderImage.empty() && thumbnail.first.empty();
     }

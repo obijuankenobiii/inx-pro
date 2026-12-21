@@ -157,6 +157,11 @@ void ReaderPresetEditorActivity::onEnter() {
 
   if (isNew_) {
     working_ = READER_PRESETS.settingsOf(0);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    working_.fontSize = SystemSetting::EXTRA_LARGE;
+#else
+    working_.fontSize = SystemSetting::LARGE;
+#endif
     working_.paragraphAlignment = SystemSetting::FOLLOW_CSS;
     name_ = defaultPresetNameFor(working_);
   } else {

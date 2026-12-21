@@ -16,7 +16,7 @@ bool validTodaysReadingStyle(const TodaysReadingStyle style) {
 }
 
 constexpr char kThemeFile[] = "/.system/home_themes.bin";
-constexpr uint8_t kVersion = 36;
+constexpr uint8_t kVersion = 37;
 constexpr uint8_t kSleepThemesVersion = 27;
 constexpr uint8_t kDescriptionOptionsVersion = 17;
 constexpr uint8_t kRecentOptionsVersion = 18;
@@ -32,6 +32,7 @@ constexpr uint8_t kSleepScreenModeVersion = 33;
 constexpr uint8_t kSleepSettingsVersion = 34;
 constexpr uint8_t kShortcutItemsVersion = 35;
 constexpr uint8_t kTodaysReadingStyleVersion = 36;
+constexpr uint8_t kTodaysStatProgressVersion = 37;
 constexpr uint8_t kBookDetailsOptionsVersion = 20;
 constexpr uint8_t kLegacyFavoriteIconOptionVersion = 20;
 constexpr uint8_t kVersionBeforeRecentRatingOptions = 21;
@@ -92,6 +93,7 @@ void setDefaultCarouselShadowStyles(Theme& theme);
 void setDefaultDescriptionOptions(Theme& theme);
 void setDefaultRecentOptions(Theme& theme);
 void setDefaultCarouselProgress(Theme& theme);
+void setDefaultTodaysStatProgress(Theme& theme);
 void setDefaultHeatmapViews(Theme& theme);
 void setDefaultLibraryFolders(Theme& theme);
 void setDefaultImageCropAnchors(Theme& theme);
@@ -122,6 +124,7 @@ void makeDefault() {
   setDefaultDescriptionOptions(themes[0]);
   setDefaultRecentOptions(themes[0]);
   setDefaultCarouselProgress(themes[0]);
+  setDefaultTodaysStatProgress(themes[0]);
   setDefaultHeatmapViews(themes[0]);
   setDefaultLibraryFolders(themes[0]);
   setDefaultImageCropAnchors(themes[0]);
@@ -138,6 +141,7 @@ void makeDefault() {
   setName(sleepTheme, "Sleep");
   sleepTheme.layout = Layout::OneByTwo;
   sleepTheme.widgets[0] = Widget::Clock;
+  setDefaultTodaysStatProgress(sleepTheme);
   setDefaultLibraryFolders(sleepTheme);
   setDefaultImageCropAnchors(sleepTheme);
   setDefaultShortcutItems(sleepTheme);
@@ -263,6 +267,10 @@ void setDefaultHeatmapViews(Theme& theme) {
   for (HeatmapView& view : theme.heatmapViews) view = HeatmapView::Weekly;
 }
 
+void setDefaultTodaysStatProgress(Theme& theme) {
+  for (uint8_t& value : theme.todaysStatProgress) value = 1;
+}
+
 void setDefaultLibraryFolders(Theme& theme) {
   for (auto& library : theme.libraryFolders) {
     for (char (&folder)[128] : library) {
@@ -317,7 +325,7 @@ void load() {
        version != kImageCropToFillVersion &&
        version != kImagePaddingVersion && version != kImageCropAnchorVersion &&
        version != kSleepScreenModeVersion && version != kSleepSettingsVersion && version != kShortcutItemsVersion &&
-       version != kVersion) || storedCount == 0 ||
+       version != kTodaysReadingStyleVersion && version != kVersion) || storedCount == 0 ||
       storedCount > kMaxThemes) {
     file.close();
     return;
@@ -508,6 +516,14 @@ void load() {
       const TodaysReadingStyle storedStyle = static_cast<TodaysReadingStyle>(value);
       style = validTodaysReadingStyle(storedStyle) ? storedStyle : TodaysReadingStyle::Activity;
     }
+    for (uint8_t& value : theme.todaysStatProgress) {
+      if (version < kTodaysStatProgressVersion) {
+        value = 1;
+        continue;
+      }
+      serialization::readPod(file, value);
+      value = value != 0 ? 1 : 0;
+    }
     for (int i = 0; i < 4; ++i) {
       if (version < kHeatmapViewVersion) {
         theme.heatmapViews[i] = HeatmapView::Weekly;
@@ -606,6 +622,7 @@ void load() {
       for (uint8_t& value : theme.statisticsSummary) value = 1;
       for (uint8_t& value : theme.streakCompact) value = 0;
       for (TodaysReadingStyle& style : theme.todaysReadingStyles) style = TodaysReadingStyle::Activity;
+      setDefaultTodaysStatProgress(theme);
       for (HeatmapView& view : theme.heatmapViews) view = HeatmapView::Weekly;
       setDefaultLibraryFolders(theme);
     }
@@ -723,6 +740,7 @@ bool save() {
     for (const TodaysReadingStyle style : theme.todaysReadingStyles) {
       serialization::writePod(file, static_cast<uint8_t>(style));
     }
+    for (const uint8_t value : theme.todaysStatProgress) serialization::writePod(file, value);
     for (const HeatmapView view : theme.heatmapViews) {
       serialization::writePod(file, static_cast<uint8_t>(view));
     }
@@ -1154,6 +1172,15 @@ void setTodaysReadingStyles(const int index, const bool sleepMode, const TodaysR
     themeList[index].todaysReadingStyles[slot] =
         validTodaysReadingStyle(values[slot]) ? values[slot] : TodaysReadingStyle::Activity;
   }
+  save();
+}
+
+void setTodaysStatProgress(const int index, const bool sleepMode, const uint8_t* values) {
+  ensureLoaded();
+  Theme* themeList = sleepMode ? sleepThemes : themes;
+  const int themeCountValue = sleepMode ? sleepThemeCount : themeCount;
+  if (values == nullptr || index < 0 || index >= themeCountValue) return;
+  for (int slot = 0; slot < 4; ++slot) themeList[index].todaysStatProgress[slot] = values[slot] != 0 ? 1 : 0;
   save();
 }
 

@@ -152,13 +152,12 @@ bool isMostCompactRow(const HomeTheme::Layout layout, const int slot) {
 
 
 int compactWidgetVerticalInset(const HomeTheme::Layout layout, const int slot) {
-#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   if (isHalfStackLayout(layout) || isFourStackLayout(layout)) {
     const int percent = isFourStackLayout(layout) ? fourStackRowPercent(layout, slot) : halfStackRowPercent(layout, slot);
+    if (percent == 20) return 10;
     if (percent == 25) return 10;
     if (percent == 30) return 10;
   }
-#endif
   return -1;
 }
 
@@ -496,9 +495,30 @@ int HomeWidgetLayout::recentGridPageCount(const HomeTheme::Theme& theme, const i
   return 0;
 }
 
-void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot, const Bounds& bounds,
+void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot, const Bounds& rawBounds,
                                   const int carouselIndex, const int favoriteIndex, const int descriptionRecentIndex,
                                   const bool hideFirst, const int recentGridPageIndex, const int flowIndex) const {
+  Bounds bounds = rawBounds;
+  int compactInset = compactWidgetVerticalInset(theme.layout, slot);
+  const bool carousel40 = theme.widgets[slot] == HomeTheme::Widget::Carousel &&
+                          (isHalfStackLayout(theme.layout) || isFourStackLayout(theme.layout)) &&
+                          (isFourStackLayout(theme.layout) ? fourStackRowPercent(theme.layout, slot)
+                                                           : halfStackRowPercent(theme.layout, slot)) == 40;
+  if (carousel40) {
+    compactInset = 10;
+  }
+  const bool carouselKeepsInternalInset =
+      theme.widgets[slot] == HomeTheme::Widget::Carousel &&
+      ((theme.carouselStyles[slot] == HomeTheme::CarouselStyle::Centered && isHalfStack50Row(theme.layout, slot)) ||
+       carousel40);
+  const bool widgetKeepsInternalInset = theme.widgets[slot] == HomeTheme::Widget::TodaysReading ||
+                                       theme.widgets[slot] == HomeTheme::Widget::TodaysStat ||
+                                       theme.widgets[slot] == HomeTheme::Widget::Heatmap ||
+                                       carouselKeepsInternalInset;
+  if (compactInset >= 0 && !widgetKeepsInternalInset) {
+    bounds.y += compactInset;
+    bounds.height = std::max(1, bounds.height - compactInset * 2);
+  }
   const bool compactWidgetLayout = useOneByTwoWidgetLayout(theme.layout, slot);
   const bool mostCompactRow = isMostCompactRow(theme.layout, slot);
   switch (theme.widgets[slot]) {
@@ -508,7 +528,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                        theme.carouselShadowStyles[slot], theme.carouselProgress[slot] != 0, hideFirst,
                        theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),
                        theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                       useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]));
+                       useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]), carousel40 ? 10 : -1);
       break;
     case HomeTheme::Widget::Shortcuts:
       shortcut_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout, theme.shortcutItems);
@@ -554,7 +574,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                          theme.layout == HomeTheme::Layout::OneByThree ||
                              (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
                              (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30),
-                         theme.todaysReadingStyles[slot]);
+                         theme.todaysReadingStyles[slot], theme.todaysStatProgress[slot] != 0);
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout,
@@ -594,7 +614,9 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
             (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
             (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30);
         const int heatmapVerticalInset =
-            theme.layout == HomeTheme::Layout::OneByThree || heatmapThirtyPercent
+            heatmapThirtyPercent
+                ? 10
+                : theme.layout == HomeTheme::Layout::OneByThree
                 ? UiLayout::WIDGET_VERTICAL_INSET
                 : compactWidgetVerticalInset(theme.layout, slot);
       heatmap_.render(bounds.x, bounds.y, bounds.width, bounds.height, HomeTheme::HeatmapView::Monthly, false,

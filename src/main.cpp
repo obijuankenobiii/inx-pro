@@ -39,6 +39,7 @@
 #include "activity/page/SyncActivity.h"
 #include "activity/settings/StoreActivity.h"
 #include "activity/settings/AppsActivity.h"
+#include "activity/settings/MetadataGeneratorActivity.h"
 #include "activity/reader/ImageViewerActivity.h"
 #include "activity/reader/ReaderActivity.h"
 #include "activity/system/BootActivity.h"
@@ -116,6 +117,7 @@ void openDictionaryLookupFromDetails(const std::string& word, const std::string&
                                      const std::string& cachePath, std::function<void()> returnToCaller);
 void onGoToFileTransfer();
 void onGoToSettings();
+void onGoToMetadataGenerator();
 void onGoToStore();
 void onGoToApps();
 void onGoToLibrary(const std::string& path = "/");
@@ -526,6 +528,10 @@ void onGoToFileTransfer() {
 void onGoToSettings() {
   INX_SERIAL.printf("[NAV] Settings\n");
   switchTo<Settings>(render, input);
+}
+
+void onGoToMetadataGenerator() {
+  switchTo<MetadataGeneratorActivity>(render, input, [] { onGoToLibrary("/"); });
 }
 
 /** @brief Opens the Home drawer's software store page. */

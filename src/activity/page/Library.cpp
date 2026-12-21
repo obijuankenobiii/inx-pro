@@ -55,6 +55,7 @@
 #include "util/SdIoMutex.h"
 
 extern void onGoToLibrary(const std::string& path);
+extern void onGoToMetadataGenerator();
 extern void openBookDetails(const std::string& bookPath, const std::string& cachePath,
                             const std::string& libraryPath);
 
@@ -123,6 +124,16 @@ ButtonBounds buildLibraryButtonBounds(const GfxRenderer& renderer) {
                        std::max(12, (renderer.getScreenHeight() - navigation::Menu::height - groupHeight) / 2);
   const int buttonY = groupTop + lineHeight * 2 + buttonGap;
   return {(renderer.getScreenWidth() - width) / 2, buttonY, width, Button::height};
+}
+
+ButtonBounds metadataGeneratorButtonBounds(const GfxRenderer& renderer) {
+  const int font = systemFontId();
+  const char* label = LanguageManager::translateText("Generate Metadata");
+  const int width = std::min(renderer.getScreenWidth() - UiLayout::PAGE_INSET * 2,
+                             Button::width(renderer, label ? label : "Generate Metadata", font));
+  const int lineHeight = renderer.text.getLineHeight(font);
+  return {(renderer.getScreenWidth() - width) / 2, renderer.getScreenHeight() / 2 + lineHeight + 20, width,
+          Button::height};
 }
 
 int controlTabFontId() {
@@ -1123,6 +1134,21 @@ void Library::loop() {
     }
   }
 
+  if (items.empty() && stateFilter == StateFilter::Metadata && !metadataIndexAvailable_) {
+    float tapNx = 0.0f;
+    float tapNy = 0.0f;
+    if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
+      const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
+      const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
+      const ButtonBounds button = metadataGeneratorButtonBounds(renderer);
+      if (tapX >= button.x && tapX < button.x + button.width && tapY >= button.y &&
+          tapY < button.y + button.height) {
+        onGoToMetadataGenerator();
+        return;
+      }
+    }
+  }
+
 
 
   if ((listThumbWarmupPending_ || thumbWarmupPending_) && !mappedInput.wasTouchActivity()) {
@@ -1218,8 +1244,21 @@ void Library::content() {
       Button::render(renderer, buildLibraryButtonBounds(renderer), "Build Library", false, font);
     } else {
       const char* translated = LanguageManager::translateText(message);
-      const int messageY = renderer.getScreenHeight() / 2 - renderer.text.getLineHeight(font) / 2;
-      renderer.text.centered(font, messageY, translated ? translated : message);
+      const char* shownMessage = translated ? translated : message;
+      if (stateFilter == StateFilter::Metadata && !metadataIndexAvailable_) {
+        const char* first = LanguageManager::translateText("Generate metadata");
+        const char* second = LanguageManager::translateText("in settings first");
+        const int lineHeight = renderer.text.getLineHeight(font);
+        const int firstY = renderer.getScreenHeight() / 2 - lineHeight;
+        renderer.text.centered(font, firstY, first ? first : "Generate metadata");
+        renderer.text.centered(font, firstY + lineHeight, second ? second : "in settings first");
+        const char* buttonLabel = LanguageManager::translateText("Generate Metadata");
+        Button::render(renderer, metadataGeneratorButtonBounds(renderer),
+                       buttonLabel ? buttonLabel : "Generate Metadata", false, font);
+      } else {
+        const int messageY = renderer.getScreenHeight() / 2 - renderer.text.getLineHeight(font) / 2;
+        renderer.text.centered(font, messageY, shownMessage);
+      }
     }
     return;
   }

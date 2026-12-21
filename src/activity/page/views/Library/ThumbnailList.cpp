@@ -328,7 +328,7 @@ bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
   sourceOptions.cropToFill = true;
   sourceOptions.mode = options.mode;
   sourceOptions.renderPlane = static_cast<uint8_t>(renderer.getRenderMode());
-  sourceOptions.cacheNamespace = ImageDisplayCacheNamespace::Book;
+  sourceOptions.cacheNamespace = ImageDisplayCacheNamespace::Library;
   ImageDisplayCacheOptions targetOptions;
   targetOptions.cropToFill = true;
   targetOptions.cropAnchor = 128;
