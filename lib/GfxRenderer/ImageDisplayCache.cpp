@@ -514,6 +514,8 @@ uint32_t cacheHashCombined(const std::string& sourcePath, const int width, const
   if (options.cropAnchorY != 128) {
     hash = fnv1aAdd(hash, options.cropAnchorY);
   }
+  hash = fnv1aAdd(hash, static_cast<uint8_t>(options.mode));
+  hash = fnv1aAdd(hash, options.renderPlane);
   hash = fnv1aAdd(hash, static_cast<uint8_t>(options.roundedOutside));
   hash = fnv1aAdd(hash, options.cacheVariant);
   hash = fnv1aAdd(hash, options.quality ? 1 : 0);

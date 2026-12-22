@@ -54,7 +54,7 @@ bool sleepTwoBitEnabled() { return SETTINGS.sleepImageQuality != SystemSetting::
 #endif
 
 bool sleepImageQualityEnabled() {
-  return !INX_GRAY_OVERLAY && SETTINGS.sleepImageQuality == SystemSetting::SLEEP_IMAGE_HIGH;
+  return SETTINGS.sleepImageQuality == SystemSetting::SLEEP_IMAGE_HIGH;
 }
 
 HalDisplay::RefreshMode sleepScreenRefreshMode() {
@@ -404,7 +404,6 @@ void SleepActivity::onEnter() {
       themeSleepMode == SystemSetting::TRANSPARENT) {
     SETTINGS.sleepScreen = themeSleepMode;
     SETTINGS.setSleepCustomBmpFromInput(HomeTheme::sleep().sleepCustomBmp);
-    SETTINGS.sleepImageQuality = HomeTheme::sleep().sleepImageQuality;
   }
 
   const bool preclearSleepImage = (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 ||
@@ -597,11 +596,12 @@ void SleepActivity::renderCoverSleepScreen() const {
       ScreenComponents::drawLoadingPopup(renderer);
 #endif
     }
-    if (image.render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-      if (!sleepImageQualityEnabled()) {
-        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    if (sleepTwoBitEnabled()) {
+      if (image.displayGrayscale(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options, true)) {
+        return;
       }
-      runSleepImageTwoBitPasses(renderer, coverPath, options);
+    } else if (image.render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
+      renderer.displayBuffer(HalDisplay::HALF_REFRESH);
       return;
     }
     return renderCustomSleepScreen();

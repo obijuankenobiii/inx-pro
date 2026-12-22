@@ -166,13 +166,6 @@ bool ImageRender::render(int x, int y, int width, int height, const Options& opt
 bool ImageRender::renderDisplayCacheOnly(int x, int y, int width, int height, const Options& options) const {
   ImageRenderScope imageScope(renderer_);
   Options effectiveOptions = options;
-  if (format_ == Format::Png) {
-
-
-
-    effectiveOptions.quality = effectiveOptions.mode == ImageRenderMode::TwoBit;
-    effectiveOptions.fastQuality = false;
-  }
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = effectiveOptions.cropToFill;
   cacheOptions.cropAnchor = cacheCropAnchor(effectiveOptions.cropAnchorX);
@@ -197,10 +190,6 @@ bool ImageRender::renderDisplayCacheOnly(int x, int y, int width, int height, co
 bool ImageRender::preloadDisplayCache(int x, int y, int width, int height, const Options& options) const {
   ImageRenderScope imageScope(renderer_);
   Options effectiveOptions = options;
-  if (format_ == Format::Png) {
-    effectiveOptions.quality = effectiveOptions.mode == ImageRenderMode::TwoBit;
-    effectiveOptions.fastQuality = false;
-  }
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = effectiveOptions.cropToFill;
   cacheOptions.cropAnchor = cacheCropAnchor(effectiveOptions.cropAnchorX);
@@ -224,11 +213,6 @@ bool ImageRender::render(int x, int y, int width, int height, const Options& opt
   ImageRenderScope imageScope(renderer_);
   Options effectiveOptions = options;
   if (format_ == Format::Png) {
-
-
-
-    effectiveOptions.quality = effectiveOptions.mode == ImageRenderMode::TwoBit;
-    effectiveOptions.fastQuality = false;
     if (!effectiveOptions.preserveTransparency && renderer_.getRenderMode() != GfxRenderer::BW) {
       renderer_.rectangle.fill(x, y, width, height, false);
     }
@@ -385,6 +369,7 @@ bool ImageRender::hasCachedGrayscale(int x, int y, int width, int height, const 
   const bool effectiveQuality = quality;
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = options.cropToFill;
+  cacheOptions.mode = ImageRenderMode::TwoBit;
   cacheOptions.cropAnchor = cacheCropAnchor(options.cropAnchorX);
   cacheOptions.cropAnchorY = cacheCropAnchor(options.cropAnchorY);
   cacheOptions.roundedOutside = options.roundedOutside;
@@ -544,21 +529,7 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
   }
 #endif
 
-  if (format_ == Format::Png) {
-    Options lowOptions = options;
-    lowOptions.mode = ImageRenderMode::OneBit;
-    lowOptions.quality = false;
-    lowOptions.fastQuality = false;
-    renderer_.setRenderMode(GfxRenderer::BW);
-    renderer_.clearScreen(0xFF);
-    const bool rendered = render(x, y, width, height, lowOptions);
-    if (!rendered) return false;
-    if (overlay) overlay();
-    renderer_.displayBuffer();
-    return true;
-  }
-
-  const bool effectiveQuality = quality && format_ != Format::Png;
+  const bool effectiveQuality = quality;
 
 
   const bool useWindowedQuality = effectiveQuality && renderer_.supportsWindowedQuality() &&
@@ -571,6 +542,7 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
 
   ImageDisplayCacheOptions combinedCacheOptions;
   combinedCacheOptions.cropToFill = opt.cropToFill;
+  combinedCacheOptions.mode = opt.mode;
   combinedCacheOptions.cropAnchor = cacheCropAnchor(opt.cropAnchorX);
   combinedCacheOptions.cropAnchorY = cacheCropAnchor(opt.cropAnchorY);
   combinedCacheOptions.roundedOutside = opt.roundedOutside;
