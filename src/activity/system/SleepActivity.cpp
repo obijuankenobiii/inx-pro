@@ -464,6 +464,7 @@ void SleepActivity::renderSliderLockHint() const {
   static constexpr int kBottomMargin = 28;
 
   renderer.setRenderMode(GfxRenderer::BW);
+  renderer.syncWriteBufferFromActive();
   const int font = systemFontId();
   const int textWidth = renderer.text.getWidth(font, kHint, EpdFontFamily::BOLD);
   const int lineHeight = renderer.text.getLineHeight(font);

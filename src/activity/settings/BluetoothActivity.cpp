@@ -151,7 +151,8 @@ uint32_t BluetoothActivity::signature() const {
   if (view_ == View::Mapping) view = 4;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (view_ == View::Audio || view_ == View::AudioScan || view_ == View::AudioDevice)
-    return bluetooth_audio::revision() * 31u + static_cast<unsigned>(view_) + audioOffset_ * 65536u;
+    return bluetooth_audio::revision() * 31u + static_cast<unsigned>(view_) + audioOffset_ * 65536u +
+           static_cast<unsigned>(BleHid.deviceCount()) * 131072u + (BleHid.isScanning() ? 262144u : 0u);
 #endif
   return state | static_cast<uint32_t>(BleHid.deviceCount()) << 8 |
          static_cast<uint32_t>(BleHid.pairedCount()) << 16 | view << 24 |
@@ -532,17 +533,26 @@ void BluetoothActivity::renderAudio(int y) {
     drawToggleRow(renderer, y, "Audio", audio::enabled());
     y += kRowHeight;
   }
-  drawRow(renderer, y, scan ? "Scan again" : "Scan", "", true, !audio::enabled() || audio::busy());
+  drawRow(renderer, y, scan ? "Scan again" : "Scan", "", true, !bluetoothEnabled() || audio::busy());
   y += kRowHeight;
-  const int count = scan ? audio::foundCount() : audio::savedCount();
+  const int classicCount = scan ? audio::foundCount() : audio::savedCount();
+  const int bleCount = scan && BleHid.isRunning() ? BleHid.deviceCount() : 0;
+  const int count = classicCount + bleCount;
   const int rows = audioRows();
   if (audioOffset_ >= count) audioOffset_ = 0;
   if (count == 0) drawRow(renderer, y, scan ? "No audio devices found" : "No saved audio devices", "", false);
   for (int i = audioOffset_; i < count && i < audioOffset_ + rows; ++i) {
-    const auto& device = scan ? audio::found(i) : audio::saved(i);
-    const bool connected = std::strcmp(device.address, audio::connectedAddress()) == 0;
-    drawRow(renderer, y, device.name[0] ? device.name : device.address, connected ? "Connected" : "", true,
-            audio::busy());
+    if (i < classicCount) {
+      const auto& device = scan ? audio::found(i) : audio::saved(i);
+      const bool connected = std::strcmp(device.address, audio::connectedAddress()) == 0;
+      drawRow(renderer, y, device.name[0] ? device.name : device.address, connected ? "Connected" : "", true,
+              audio::busy());
+    } else {
+      const auto& device = BleHid.device(static_cast<uint8_t>(i - classicCount));
+      char value[20] = {};
+      std::snprintf(value, sizeof(value), "BLE %d dBm", device.rssi);
+      drawRow(renderer, y, device.hasName && device.name[0] ? device.name : device.addr, value, false);
+    }
     y += kRowHeight;
   }
   if (count > rows) drawRow(renderer, y, "Next page", "", true);
@@ -563,17 +573,34 @@ bool BluetoothActivity::handleAudioInput(int row) {
   if (!scan && row == 1) { audio::setEnabled(!audio::enabled()); render(); return true; }
   const int scanRow = scan ? 1 : 2;
   if (row == scanRow) {
-    if (audio::scan()) { view_ = View::AudioScan; audioOffset_ = 0; }
+    const bool audioScanStarted = audio::scan();
+    bool bleScanStarted = false;
+    if (bluetoothEnabled()) {
+      if (!BleHid.isRunning()) {
+        startBluetooth();
+        pendingRemoteScan_ = true;
+      } else {
+        BleHid.startScan(kScanDurationMs);
+        bleScanStarted = true;
+      }
+    }
+    if (audioScanStarted || bleScanStarted || pendingRemoteScan_) {
+      view_ = View::AudioScan;
+      audioOffset_ = 0;
+    }
     render();
     return true;
   }
   const int firstDeviceRow = scanRow + 1;
-  const int count = scan ? audio::foundCount() : audio::savedCount();
-  const int visible = std::min(audioRows(), count - audioOffset_);
+  const int classicCount = scan ? audio::foundCount() : audio::savedCount();
+  const int bleCount = scan && BleHid.isRunning() ? BleHid.deviceCount() : 0;
+  const int count = classicCount + bleCount;
+  const int visible = std::min(audioRows(), std::max(0, count - audioOffset_));
   if (count > audioRows() && row == firstDeviceRow + visible) {
     audioOffset_ = audioOffset_ + audioRows() < count ? audioOffset_ + audioRows() : 0;
     render();
-  } else if (!audio::busy() && row >= firstDeviceRow && row < firstDeviceRow + visible) {
+  } else if (!audio::busy() && row >= firstDeviceRow && row < firstDeviceRow + visible &&
+             audioOffset_ + row - firstDeviceRow < classicCount) {
     const auto device = scan ? audio::found(audioOffset_ + row - firstDeviceRow)
                              : audio::saved(audioOffset_ + row - firstDeviceRow);
     std::snprintf(audioAddr_, sizeof(audioAddr_), "%s", device.address);

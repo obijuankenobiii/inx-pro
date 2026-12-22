@@ -12,6 +12,8 @@ void begin();
 void poll();
 
 bool preparePlaybackOutput();
+bool setPlaybackOutput(bool bluetooth);
+bool bluetoothOutput();
 void finishPlayback();
 
 bool playbackOutputReady();

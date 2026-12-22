@@ -167,6 +167,24 @@ bool preparePlaybackOutput() {
   if (ready) INX_SERIAL.printf("[BT_AUDIO][ROUTE] speaker: no connected audio device\n");
   return ready;
 }
+bool setPlaybackOutput(const bool bluetooth) {
+  begin();
+  if (bluetooth && (!active || !protocol.connected[0])) return false;
+  if (!started || !protocol.ready || protocol.external != bluetooth) startMode(bluetooth);
+  const uint32_t startedAt = millis();
+  while (started && (protocol.work != Protocol::Work::Idle || !protocol.ready || protocol.external != bluetooth) &&
+         uint32_t(millis() - startedAt) < 12000u) {
+    poll();
+    inxTaskWdtReset();
+    delay(10);
+  }
+  const bool ready = protocol.ready && protocol.work == Protocol::Work::Idle && protocol.external == bluetooth &&
+                     (!bluetooth || protocol.connected[0]);
+  playbackReady.store(ready);
+  if (ready) INX_SERIAL.printf("[BT_AUDIO][ROUTE] %s\n", bluetooth ? "bluetooth" : "speaker");
+  return ready;
+}
+bool bluetoothOutput() { return started && protocol.ready && protocol.external && protocol.connected[0]; }
 void finishPlayback() { playbackActive = false; playbackReady.store(false); }
 bool playbackOutputReady() { return playbackReady.load(); }
 bool enabled() { begin(); return active; }

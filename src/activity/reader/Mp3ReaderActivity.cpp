@@ -32,6 +32,8 @@
 #include "activity/page/navigation/LightDrawer.h"
 #endif
 #include "images/ContinuousPlayIcon.h"
+#include "images/Close.h"
+#include "images/DeviceManagementCustomIcons.h"
 #include "images/SkipBack10Icon.h"
 #include "images/SkipForward10Icon.h"
 #include "images/SkipForwardIcon.h"
@@ -690,30 +692,42 @@ void Mp3ReaderActivity::renderSoftLockControls() {
 #endif
     return systemFontIdForPointSize(points);
   };
-  const int titleFont = font(6), authorFont = font(4.5f);
-  const auto centered = [&](int fontId, int top, const std::string& text, bool gray) {
-    const auto label = renderer.text.truncateUntranslated(fontId, text.c_str(), width - x(24));
-    const int left = (width - renderer.text.getWidth(fontId, label.c_str())) / 2;
-    if (gray) renderer.text.renderGrayUntranslated(fontId, left, top, label.c_str());
-    else renderer.text.renderUntranslated(fontId, left, top, label.c_str());
-  };
+  const int titleFont = font(6), authorFont = font(5.5f), chapterFont = font(5.5f);
+  const int textWidth = width - x(24);
   const auto* metadata = audio_ ? audio_->metadata() : nullptr;
-  const int titleTop = y(300);
-  centered(titleFont, titleTop, metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(path_), false);
-  centered(authorFont, titleTop + renderer.text.getLineHeight(titleFont) + y(3),
-           metadata ? metadata->artist : std::string(), true);
-  const int controlsY = y(371), iconSize = x(12);
-  renderer.bitmap.iconScaled(SkipForwardIcon, x(69) - iconSize / 2, controlsY - iconSize / 2,
-                             90, 94, iconSize, iconSize, BitmapRender::Orientation::Rotate180);
-  renderer.bitmap.iconScaled(SkipForwardIcon, x(171) - iconSize / 2, controlsY - iconSize / 2,
-                             90, 94, iconSize, iconSize);
-  if (paused_.load()) {
-    const int xx[] = {x(116), x(116), x(126)};
-    const int yy[] = {controlsY - x(7), controlsY + x(7), controlsY};
-    renderer.polygon.render(xx, yy, 3, true, true);
-  } else {
-    renderer.rectangle.fill(x(115), controlsY - x(7), x(3), x(14), true);
-    renderer.rectangle.fill(x(122), controlsY - x(7), x(3), x(14), true);
+  const std::string title = metadata && !metadata->title.empty() ? metadata->title : audioDisplayTitle(path_);
+  std::vector<std::string> titleLines;
+  std::istringstream titleWords(title);
+  std::string word, line;
+  while (titleWords >> word) {
+    const std::string candidate = line.empty() ? word : line + " " + word;
+    if (!line.empty() && renderer.text.getWidth(titleFont, candidate.c_str()) > textWidth) {
+      titleLines.push_back(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+  if (!line.empty()) titleLines.push_back(line);
+  if (titleLines.empty()) titleLines.push_back(title);
+  const int titleLineHeight = renderer.text.getLineHeight(titleFont);
+  const std::string author = metadata && !metadata->artist.empty() ? metadata->artist :
+                             (audio_ ? audio_->formatName() : "Audiobook");
+  const int chapter = currentChapterIndex();
+  const int authorLineHeight = renderer.text.getLineHeight(authorFont);
+  const int chapterLineHeight = renderer.text.getLineHeight(chapterFont);
+  const int chapterTop = height - UiLayout::PAGE_INSET - chapterLineHeight;
+  const int authorTop = chapterTop - y(4) - authorLineHeight;
+  const int titleTop = authorTop - y(6) - static_cast<int>(titleLines.size()) * titleLineHeight;
+  for (size_t i = 0; i < titleLines.size(); ++i)
+    renderer.text.renderUntranslated(titleFont, x(12), titleTop + static_cast<int>(i) * titleLineHeight,
+                                     titleLines[i].c_str());
+  renderer.text.renderGrayUntranslated(authorFont, x(12), authorTop,
+                                       renderer.text.truncateUntranslated(authorFont, author.c_str(), textWidth).c_str());
+  if (chapter >= 0 && chapter < static_cast<int>(tocEntries_.size())) {
+    renderer.text.renderGrayUntranslated(chapterFont, x(12), chapterTop,
+                                         renderer.text.truncateUntranslated(chapterFont,
+                                           tocEntries_[static_cast<size_t>(chapter)].name.c_str(), textWidth).c_str());
   }
   const uint32_t position = std::min(playbackPositionMs_.load(), durationMs_);
   const int trackHeight = std::max(1, y(1));
@@ -721,9 +735,9 @@ void Mp3ReaderActivity::renderSoftLockControls() {
                           static_cast<int>(GfxRenderer::FillTone::Gray));
   if (durationMs_ && position) renderer.rectangle.fill(0, height - trackHeight,
       uint64_t(width) * position / durationMs_, trackHeight, true);
+  if (volumePopupVisible_) renderVolumePopup();
   renderer.setImageRendering(wasImageRendering);
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-  lastLockRenderMs_ = millis();
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
 
 void Mp3ReaderActivity::renderPlaybackScreen() {
@@ -783,21 +797,27 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
 
 
 
-  const int continuousX = x(203);
-  const int continuousY = y(236);
-  const int continuousWidth = x(25);
-  const int continuousHeight = y(26);
-  if (continuousPlayback_) {
-    const int selectionX = continuousX - x(4);
-    const int selectionY = continuousY - y(4);
-    const int selectionWidth = continuousWidth + x(8);
-    const int selectionHeight = continuousHeight + y(8);
+  const int outputY = y(239);
+  const int outputWidth = x(18);
+  const int outputHeight = y(20);
+  const int outputX = width - UiLayout::PAGE_INSET - outputWidth;
+  if (bluetoothOutput_) {
+    const int selectionX = outputX - x(4);
+    const int selectionY = outputY - y(4);
+    const int selectionWidth = outputWidth + x(8);
+    const int selectionHeight = outputHeight + y(8);
     drawDitheredSelection(renderer, selectionX, selectionY, selectionWidth, selectionHeight);
     renderer.bitmap.maskRoundedOutside(selectionX, selectionY, selectionWidth, selectionHeight,
                                        BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside);
   }
-  renderer.bitmap.iconScaled(ContinuousPlayIcon, continuousX, continuousY, 60, 62, continuousWidth,
-                             continuousHeight);
+  if (bluetoothOutput_)
+    renderer.bitmap.iconScaled(DeviceManagementBluetooth, outputX, outputY, 40, 40, outputWidth, outputHeight);
+  else
+    renderer.bitmap.iconScaled(VolumeIcon, outputX, outputY, 110, 114, outputWidth, outputHeight);
+
+  const int closeSize = UiLayout::ICON_SIZE;
+  renderer.bitmap.iconScaled(Close, width - UiLayout::PAGE_INSET - closeSize, UiLayout::PAGE_INSET,
+                             40, 40, closeSize, closeSize);
 
   drawPlaybackProgress(renderer, playbackPositionMs_.load(), durationMs_, false);
 
@@ -1211,6 +1231,16 @@ void Mp3ReaderActivity::toggleContinuousPlayback() {
   renderPlaybackScreen();
 }
 
+void Mp3ReaderActivity::toggleOutput() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool next = !bluetoothOutput_;
+  if (bluetooth_audio::setPlaybackOutput(next)) {
+    bluetoothOutput_ = next;
+    renderPlaybackScreen();
+  }
+#endif
+}
+
 void Mp3ReaderActivity::onEnter() {
   Activity::onEnter();
   const bool preserveTocDrawer = replacementOpen_;
@@ -1336,6 +1366,7 @@ void Mp3ReaderActivity::onEnter() {
     failAndReturn("Audio output unavailable");
     return;
   }
+  bluetoothOutput_ = bluetooth_audio::bluetoothOutput();
   if (!speaker_.begin()) {
     bluetooth_audio::finishPlayback();
     audio_->close();
@@ -1594,10 +1625,6 @@ void Mp3ReaderActivity::loop() {
     mappedInput.discardPendingSwipe();
     mappedInput.discardPendingButtonEdges();
     if (millis() - lastProgressSaveMs_ >= 5000) { lastProgressSaveMs_ = millis(); saveProgress(); }
-    if (millis() - lastLockRenderMs_ >= 5000) {
-      if (softLockCoverStored_) renderSoftLockControls();
-      else renderSoftLockScreen();
-    }
     return;
   }
   if (handleVolumeInput()) return;
@@ -1777,6 +1804,10 @@ void Mp3ReaderActivity::loop() {
   }
   float tapX = 0.0f;
   float tapY = 0.0f;
+  if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapX >= 0.84f && tapY <= 0.12f) {
+    if (onGoBack_) onGoBack_();
+    return;
+  }
   if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 0.93f && tapX >= 0.22f && tapX <= 0.78f) {
     tocDrawerVisible_ = true;
     tocScroll_ = embeddedToc_ ? std::max(0, currentEmbeddedChapter()) : 0;
@@ -1784,7 +1815,7 @@ void Mp3ReaderActivity::loop() {
 
   } else if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 230.0f/398 && tapY < 260.0f/398) {
     if (tapX >= 157.0f/240 && tapX < 199.0f/240) cycleSpeed();
-    else if (tapX >= 199.0f/240 && tapX <= 237.0f/240) toggleContinuousPlayback();
+    else if (tapX >= 199.0f/240 && tapX <= 237.0f/240) toggleOutput();
   } else if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 320.0f/398 && tapY < 377.0f/398) {
     if (tapX < 55.0f/240) pendingSeekSeconds_.fetch_add(-10);
     else if (tapX < 97.0f/240) skipChapter(-1);
@@ -1805,14 +1836,7 @@ void Mp3ReaderActivity::loop() {
     return;
   }
   if (touchSwipeUp) {
-    constexpr float kTocSwipeMiddleMinNx = 0.22f;
-    constexpr float kTocSwipeMiddleMaxNx = 0.78f;
-    const bool startedInTocBand = swipeStartX >= kTocSwipeMiddleMinNx && swipeStartX <= kTocSwipeMiddleMaxNx;
-    if (swipeStartY >= 0.80f && startedInTocBand) {
-      tocDrawerVisible_ = true;
-      tocScroll_ = embeddedToc_ ? std::max(0, currentEmbeddedChapter()) : 0;
-      renderTocDrawer();
-    } else if (onGoBack_) {
+    if (swipeStartY >= 0.80f && onGoBack_) {
       onGoBack_();
     }
   }

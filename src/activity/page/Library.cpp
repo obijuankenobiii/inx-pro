@@ -2109,7 +2109,7 @@ void Library::menu() {
 
 void Library::controlModal() const {
   const ControlModalLayout modal = controlModalLayout(renderer);
-  ScreenComponents::drawWhiteOverlay(renderer, modal.y);
+  ScreenComponents::drawWhiteOverlay(renderer);
   renderer.rectangle.fill(modal.x, modal.y, modal.width, modal.height, false);
   const int tabDividerY = modal.tabY + modal.tabHeight;
   renderer.rectangle.fill(modal.x, tabDividerY, modal.width, 1,

@@ -76,6 +76,7 @@ class Mp3ReaderActivity final : public Activity {
   void renderMetadata();
   int currentEmbeddedChapter() const;
   void adjustVolume(int delta);
+  void toggleOutput();
   void togglePlayback();
   void toggleContinuousPlayback();
   void loadOrBuildToc();
@@ -123,7 +124,6 @@ class Mp3ReaderActivity final : public Activity {
   uint8_t savedFrontlight_ = 0;
   bool lockedVolumeUpHeld_ = false;
   bool lockedVolumeDownHeld_ = false;
-  uint32_t lastLockRenderMs_ = 0;
   bool softLockCoverStored_ = false;
   bool continuingSoftLocked_ = false;
   bool background_ = false;
@@ -139,6 +139,7 @@ class Mp3ReaderActivity final : public Activity {
   uint32_t lastProgressSaveMs_ = 0;
   bool resumeFromProgress_ = false;
   bool continuousPlayback_ = false;
+  bool bluetoothOutput_ = false;
   struct TocEntry {
     std::string path;
     std::string name;
