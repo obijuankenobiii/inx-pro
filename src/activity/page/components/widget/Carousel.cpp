@@ -355,37 +355,38 @@ int leftCardAlignedBottom(const RecentBookVector& books, const int current, cons
 
 CarouselBounds bounds(const int areaX, const int areaY, const int areaW, const int areaH, const bool fullHeight,
                       const bool sparse) {
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (sparse) {
-    const int inset = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
-    const int targetHeight = std::max(50, areaH - inset * 2);
-    return centeredCarouselBounds(areaX, areaY, areaW, areaH, fullHeight,
-                                  std::max(40, areaW - inset * 2), targetHeight + kCarouselCenterReduction,
-                                  SETTINGS.hiddenMenu != 0 ? 5 : 0);
+    constexpr int horizontalInset = 20;
+    constexpr int verticalInset = 10;
+    const auto center = carouselCoverSize(std::max(40, areaW - horizontalInset * 2),
+                                          std::max(50, areaH - verticalInset * 2));
+    return {areaX + (areaW - center.width) / 2, areaY + (areaH - center.height) / 2,
+            center.width, center.height, areaX, areaY, 0, 0, 0};
   }
-#else
-  (void)sparse;
-#endif
   return centeredCarouselBounds(areaX, areaY, areaW, areaH, fullHeight, 200, 300,
                                 SETTINGS.hiddenMenu != 0 ? 5 : 0);
 }
 
 CarouselBounds twoBookBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                              const bool fullHeight, const bool sparse) {
-  constexpr int leftMargin = UiLayout::PAGE_INSET;
+  const int leftMargin = sparse ? 20 : UiLayout::PAGE_INSET;
   const int gap = 20;
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  const int inset = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
+  constexpr int horizontalInset = 20;
+  constexpr int verticalInset = 10;
+  const int inset = sparse ? verticalInset : (fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET);
   const int targetHeight = std::max(50, areaH - inset * 2);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   const int centerWidthLimit = sparse
-                                   ? std::max(40, (areaW - inset * 2 - gap) * 10 / 19)
+                                   ? std::max(40, (areaW - horizontalInset * 2 - gap) * 10 / 19)
                                    : std::min(204, std::max(40, areaW * 3 / 5));
   const int centerHeightLimit = sparse ? targetHeight + kCarouselCenterReduction
                                        : std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28)));
 #else
-  (void)sparse;
-  const int centerWidthLimit = std::min(204, std::max(40, areaW * 3 / 5));
-  const int centerHeightLimit = std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28)));
+  const int centerWidthLimit = sparse
+                                   ? std::max(40, (areaW - horizontalInset * 2 - gap) * 10 / 19)
+                                   : std::min(204, std::max(40, areaW * 3 / 5));
+  const int centerHeightLimit = sparse ? targetHeight + kCarouselCenterReduction
+                                       : std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28)));
 #endif
   const auto center = carouselCoverSize(centerWidthLimit, centerHeightLimit);
   const int centerWidth = center.width;

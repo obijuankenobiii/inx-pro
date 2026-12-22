@@ -103,15 +103,13 @@ void prepareSleepImageBuffer(GfxRenderer& renderer) {
 void submitSleepBitmapBase(GfxRenderer& renderer, const bool hasTwoBit) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (hasTwoBit && sleepImageQualityEnabled()) {
-
-
     renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
     return;
   }
 #else
   (void)hasTwoBit;
 #endif
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  renderer.displayBuffer(sleepImageQualityEnabled() ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
 }
 
 void runSleepImageTwoBitPasses(GfxRenderer& renderer, const std::string& imagePath,
@@ -150,7 +148,7 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
     return true;
   }
 
-  renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
+  renderer.displayGrayscaleBase(sleepImageQualityEnabled() ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
 
   renderer.clearScreen(0x00);
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
