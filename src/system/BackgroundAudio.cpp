@@ -99,14 +99,7 @@ void BackgroundAudio::saveVolumePreference() const {
 void BackgroundAudio::bind(GfxRenderer& renderer, MappedInputManager& input) {
   renderer_ = &renderer;
   input_ = &input;
-
-
-
-  if (active() && view_ == View::Background) {
-    renderer.setFrameOverlay([](void* context) { static_cast<BackgroundAudio*>(context)->renderMini(); }, this);
-  } else {
-    renderer.setFrameOverlay(nullptr, nullptr);
-  }
+  renderer.setFrameOverlay(nullptr, nullptr);
 }
 
 void BackgroundAudio::setUiCallbacks(std::function<bool()> redraw, std::function<void(bool)> suspend,
@@ -131,11 +124,31 @@ void BackgroundAudio::setVolumePercent(const uint8_t percent) {
   saveVolumePreference();
   if (player_) player_->setVolumeFromDrawer(volumePercent_);
 }
+
+bool BackgroundAudio::hasAudioToc() const { return active() && !player_->tocEntries_.empty(); }
+int BackgroundAudio::audioTocCount() const {
+  return hasAudioToc() ? static_cast<int>(player_->tocEntries_.size()) : 0;
+}
+std::string BackgroundAudio::audioTocTitle(const int index) const {
+  if (!hasAudioToc() || index < 0 || index >= audioTocCount()) return {};
+  return player_->tocEntries_[static_cast<size_t>(index)].name;
+}
+uint32_t BackgroundAudio::audioTocStartMs(const int index) const {
+  if (!hasAudioToc() || index < 0 || index >= audioTocCount()) return 0;
+  return player_->tocEntries_[static_cast<size_t>(index)].startMs;
+}
+int BackgroundAudio::audioCurrentChapter() const { return hasAudioToc() ? player_->currentEmbeddedChapter() : -1; }
+bool BackgroundAudio::audioPaused() const { return !active() || player_->paused_.load(); }
+void BackgroundAudio::audioSelectChapter(const int index) { if (hasAudioToc()) player_->selectTocEntry(index); }
+void BackgroundAudio::audioSeekSeconds(const int seconds) {
+  if (active()) player_->pendingSeekSeconds_.fetch_add(seconds);
+}
+void BackgroundAudio::audioTogglePlayback() { if (active()) player_->togglePlayback(); }
 int BackgroundAudio::miniHeight() const {
   return renderer_ ? UiLayout::PAGE_INSET * 2 + std::max(56, std::min(renderer_->getScreenWidth(), renderer_->getFullScreenHeight()) * 13 / 100) : 0;
 }
 void BackgroundAudio::updateViewport() {
-  if (renderer_) renderer_->setReservedBottomInset(active() && (view_ == View::Background || view_ == View::VolumeOverlay) && reading_ ? miniHeight() : 0);
+  if (renderer_) renderer_->setReservedBottomInset(0);
 }
 
 void BackgroundAudio::setReadingContext(bool reading) {
@@ -208,13 +221,7 @@ void BackgroundAudio::stop() {
   if (renderer_) renderer_->setReservedBottomInset(0);
   if (player_) { player_->onExit(); player_.reset(); }
   if (hadAudioUi && renderer_) {
-
-
-    renderer_->clearScreen(0xFF);
     if (redraw_) redraw_();
-
-
-    renderer_->displayBuffer();
   }
   INX_SERIAL.println("[AUDIO][SESSION] stopped");
 }
@@ -260,10 +267,6 @@ void BackgroundAudio::tick() {
     if (!active()) { stop(); if (redraw_) redraw_(); return; }
     pumpPlayback();
     updateViewport();
-    const bool drawer = lightDrawerOpen(*renderer_);
-    if (active() && (reading_ || drawer) &&
-        (lastMiniRenderMs_ == 0 || miniPaused_ != player_->paused_.load() ||
-         (drawer && millis() - lastMiniRenderMs_ >= 1000)) && !renderer_->isRefreshBusy()) refreshMini();
   };
   if (stable_) stable_(update);
   else update();
@@ -539,70 +542,7 @@ bool BackgroundAudio::handleInput() {
     return true;
   }
   if (view_ != View::Background) return false;
-  if (player_->handleVolumeInput()) {
-    if (player_->volumePopupVisible_) openOverlay(View::VolumeOverlay);
-    return true;
-  }
-
-  auto& r = *renderer_;
-  const bool drawer = lightDrawerOpen(r);
-  if (!reading_ && !drawer) return false;
-  if (drawer && input_->wasTouchSwipeUpForRenderer(r)) { miniTouch_ = false; return false; }
-  const bool compact = reading_ && !drawer;
-  float nx = 0, ny = 0;
-  const auto layout = miniLayout(r, compact);
-  const auto inside = [&](float x, float y) {
-    const int xx = x * r.getScreenWidth(), yy = y * r.getScreenHeight();
-    return xx >= layout.x && xx < layout.x + layout.width && yy >= layout.y && yy < layout.y + layout.height;
-  };
-  if (!compact && (input_->wasTouchSwipeLeftInScreen(r, nx, ny) || input_->wasTouchSwipeRightInScreen(r, nx, ny)) && inside(nx, ny)) {
-    miniTouch_ = false;
-    input_->discardPendingTouchTap();
-    input_->discardPendingSwipe();
-    closeMini();
-    return true;
-  }
-  if (input_->wasTouchPressedInScreen(r, nx, ny) && inside(nx, ny)) miniTouch_ = true;
-  const bool tap = input_->wasTouchTapInScreen(r, nx, ny);
-  const bool inMini = tap && inside(nx, ny);
-  if (!miniTouch_ && !inMini) {
-    if (tap) input_->restoreTouchTapInScreen(r, nx, ny);
-    return false;
-  }
-  if (input_->isTouchPressed()) return true;
-  miniTouch_ = false;
-  input_->discardPendingTouchTap();
-  input_->discardPendingSwipe();
-  if (inMini) {
-    const int tapX = nx * r.getScreenWidth(), tapY = ny * r.getScreenHeight();
-    if (compact && std::abs(tapX - layout.closeX) <= 22 && std::abs(tapY - layout.closeY) <= 24) {
-      closeMini();
-      return true;
-    }
-    if (compact && (tapY < layout.coverY || tapY >= layout.coverY + layout.coverSize ||
-                    tapX < layout.coverX || tapX >= layout.right)) return true;
-    if (!compact) {
-      const int hit = std::max(24, layout.height * 17 / 100 + 6);
-      if (std::abs(tapX - layout.closeX) <= hit && std::abs(tapY - layout.controlY) <= hit) {
-        pendingActions_.push_back(0);
-        tick();
-      } else openOverlay(View::PlayerOverlay);
-    } else if (tapX < layout.left) {
-      openOverlay(View::PlayerOverlay);
-    } else {
-      const int count = compact ? 7 : 6;
-      const int slot = std::min(count - 1, std::max(0, (tapX - layout.left) * count / (layout.right - layout.left)));
-      if (slot == 6) closeMini();
-      else if (slot == 5) openOverlay(View::TocOverlay);
-      else {
-        static constexpr int actions[] = {-10, -1, 0, 1, 10};
-        pendingActions_.push_back(actions[slot]);
-        tick();
-      }
-    }
-    return true;
-  }
-  return true;
+  return false;
 }
 
 void BackgroundAudio::closeMini() {

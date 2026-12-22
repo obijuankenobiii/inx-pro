@@ -36,6 +36,15 @@ class BackgroundAudio {
   bool hasModal() const;
   uint8_t volumePercent() const;
   void setVolumePercent(uint8_t percent);
+  bool hasAudioToc() const;
+  int audioTocCount() const;
+  std::string audioTocTitle(int index) const;
+  uint32_t audioTocStartMs(int index) const;
+  int audioCurrentChapter() const;
+  bool audioPaused() const;
+  void audioSelectChapter(int index);
+  void audioSeekSeconds(int seconds);
+  void audioTogglePlayback();
 
  private:
   BackgroundAudio();

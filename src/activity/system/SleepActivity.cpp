@@ -141,7 +141,7 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
 
   renderer.setRenderMode(GfxRenderer::BW);
   if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
-                    true)) {
+                    true, 0.5f, sleepImageQualityEnabled())) {
     return false;
   }
 
@@ -155,7 +155,7 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
   renderer.clearScreen(0x00);
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
   if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
-                    true)) {
+                    true, 0.5f, sleepImageQualityEnabled())) {
     renderer.setRenderMode(GfxRenderer::BW);
     return true;
   }
@@ -164,7 +164,7 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
   renderer.clearScreen(0x00);
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
   if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
-                    true)) {
+                    true, 0.5f, sleepImageQualityEnabled())) {
     renderer.setRenderMode(GfxRenderer::BW);
     return true;
   }

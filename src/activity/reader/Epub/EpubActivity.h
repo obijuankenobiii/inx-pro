@@ -152,6 +152,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   uint8_t internalLinkBackPagesRemaining_ = 0;
   int internalLinkBackLastSpineIndex_ = -1;
   int internalLinkBackLastPageNumber_ = -1;
+  bool deferInternalLinkSectionBuild_ = false;
   bool searchNavigationActive_ = false;
   std::string searchQuery_;
   std::vector<std::pair<int, int>> searchResults_;
@@ -224,7 +225,8 @@ class EpubActivity final : public ActivityWithSubactivity {
   void initialSectionBuildTaskLoop();
   void serviceInitialSectionBuild();
   void stopInitialSectionBuild();
-  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false);
+  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false,
+                                bool waitForFirstPage = true);
   static void nextChapterPrefetchTaskTrampoline(void* param);
   void nextChapterPrefetchTaskLoop();
   void stopNextChapterPrefetch(bool discard = true);

@@ -60,6 +60,7 @@ class TocSidebar {
   void select(int tocIndex);
   void selectNote(int spineIndex, int pageNumber);
   void renderNotes(bool bookmarksTab);
+  void renderAudio();
   void renderSearch();
   void renderSearchIncremental();
   ButtonBounds syncButtonBounds() const;
@@ -87,7 +88,7 @@ class TocSidebar {
   std::vector<uint8_t> levels;
   std::vector<uint8_t> collapsed;
   std::vector<int> visibleItems;
-  enum class Tab { Toc, Highlights, Bookmarks, Search };
+  enum class Tab { Toc, Highlights, Bookmarks, Search, Audio };
   Tab tab = Tab::Toc;
   int noteScroll = 0;
   SearchKeyboard searchKeyboard;

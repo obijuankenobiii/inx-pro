@@ -16,6 +16,10 @@
 #include "images/LibraryFilterLeft.h"
 #include "images/LibraryFilterRight.h"
 #include "images/Search.h"
+#include "images/AudioFile.h"
+#include "images/SkipBack10Icon.h"
+#include "images/SkipForward10Icon.h"
+#include "images/SkipForwardIcon.h"
 #include "activity/page/components/search/SearchText.h"
 #include "EpubAnnotations.h"
 #include "EpubBookmarks.h"
@@ -25,6 +29,7 @@
 #include "system/MappedInputManager.h"
 #include "system/ScreenComponents.h"
 #include "system/UiLayout.h"
+#include "system/BackgroundAudio.h"
 
 namespace {
 constexpr int padding = 20;
@@ -58,6 +63,15 @@ void drawScrollBar(const GfxRenderer& renderer, const int x, const int y, const 
   const int thumbY = y + offset * thumbTravel / maxOffset;
   renderer.rectangle.fill(x, y, width, height, static_cast<int>(GfxRenderer::FillTone::Gray), true);
   renderer.rectangle.fill(x, thumbY, width, thumbHeight, static_cast<int>(GfxRenderer::FillTone::Ink), true);
+}
+
+void formatAudioTime(char* text, const size_t size, const uint32_t milliseconds) {
+  const unsigned seconds = milliseconds / 1000;
+  if (seconds >= 3600) {
+    std::snprintf(text, size, "%u:%02u:%02u", seconds / 3600, (seconds / 60) % 60, seconds % 60);
+  } else {
+    std::snprintf(text, size, "%u:%02u", seconds / 60, seconds % 60);
+  }
 }
 }
 
@@ -330,6 +344,40 @@ void TocSidebar::renderNotes(const bool bookmarksTab) {
   }
 }
 
+void TocSidebar::renderAudio() {
+  auto& audio = BackgroundAudio::instance();
+  const int font = systemFontId();
+  const int total = audio.audioTocCount();
+  const int rows = visibleRows();
+  const int contentTop = top() + headerHeight();
+  if (total == 0) {
+    renderer.text.centered(font, contentTop + (height() - headerHeight() - footerHeight()) / 2,
+                           "No audio chapters", true);
+    return;
+  }
+  noteScroll = std::max(0, std::min(noteScroll, std::max(0, total - rows)));
+  for (int row = 0; row < rows; ++row) {
+    const int index = noteScroll + row;
+    if (index >= total) break;
+    const int y = contentTop + row * rowHeight();
+    const bool current = index == audio.audioCurrentChapter();
+    if (current) drawLightGraySelection(renderer, 20, y, width(), rowHeight());
+    const std::string title = audio.audioTocTitle(index);
+    char timestamp[16];
+    formatAudioTime(timestamp, sizeof(timestamp), audio.audioTocStartMs(index));
+    const int timestampWidth = renderer.text.getWidth(font, timestamp);
+    const int timestampX = 20 + width() - padding - timestampWidth;
+    const std::string shown = renderer.text.truncateUntranslated(
+        font, title.c_str(), std::max(40, timestampX - 40 - padding));
+    const int textY = y + (rowHeight() - renderer.text.getLineHeight(font)) / 2;
+    renderer.text.renderUntranslated(font, 40, textY, shown.c_str(), true);
+    renderer.text.renderGrayUntranslated(font, timestampX, textY, timestamp);
+    if (index + 1 < total)
+      renderer.line.render(20, y + rowHeight() - 1, 20 + width(), y + rowHeight() - 1, true,
+                           LineRender::Style::Dotted);
+  }
+}
+
 void renderNotesPaginator(const GfxRenderer& renderer, const int panelX, const int panelY, const int panelWidth,
                           const int panelHeight, const int headerHeight, const int footerHeight, const int rowHeight,
                           const int total, const int offset) {
@@ -399,6 +447,9 @@ void TocSidebar::renderSearchIncremental() {
 void TocSidebar::render() {
   if (!visible) return;
 
+  const bool audioVisible = BackgroundAudio::instance().hasAudioToc();
+  if (tab == Tab::Audio && !audioVisible) tab = Tab::Toc;
+
   ensureRows(scroll + visibleRows());
   if (rowScanIndex >= tocCount) {
     scroll = std::min(scroll, std::max(0, static_cast<int>(visibleItems.size()) - visibleRows()));
@@ -414,9 +465,10 @@ void TocSidebar::render() {
   renderer.rectangle.fill(panelX, panelY, panelWidth, panelHeight, false);
   renderer.rectangle.render(panelX, panelY, panelWidth, panelHeight, true);
 
-  const uint8_t* tabIcons[] = {LibraryViewList, HighlightIcon, BookmarkIcon, ::Search};
-  const int tabWidth = std::max(1, panelWidth / 4);
-  for (int tabIndex = 0; tabIndex < 4; ++tabIndex) {
+  const uint8_t* tabIcons[] = {LibraryViewList, HighlightIcon, BookmarkIcon, ::Search, AudioFile};
+  const int tabCount = audioVisible ? 5 : 4;
+  const int tabWidth = std::max(1, panelWidth / tabCount);
+  for (int tabIndex = 0; tabIndex < tabCount; ++tabIndex) {
     const int tabX = panelX + tabIndex * tabWidth;
     const int tabY = panelY;
     constexpr int iconSize = 32;
@@ -430,6 +482,8 @@ void TocSidebar::render() {
 
   if (tab == Tab::Search) {
     renderSearch();
+  } else if (tab == Tab::Audio) {
+    renderAudio();
   } else if (tab != Tab::Toc) {
     renderNotes(tab == Tab::Bookmarks);
   } else if (visibleItems.empty()) {
@@ -491,6 +545,35 @@ void TocSidebar::render() {
                                                          : annotations ? static_cast<int>(annotations->records().size()) : 0;
     renderNotesPaginator(renderer, panelX, panelY, panelWidth, panelHeight, headerHeight(), footerHeight(), rowHeight(),
                          total, noteScroll);
+  } else if (tab == Tab::Audio) {
+    const int footerY = syncButton.y;
+    const int centerY = footerY + footerHeight() / 2;
+    const int left = panelX + padding;
+    const int right = panelX + panelWidth - padding;
+    const int iconSize = std::min(32, rowHeight() - 18);
+    const auto center = [&](const int index) {
+      return left + (2 * index + 1) * (right - left) / 10;
+    };
+    renderer.bitmap.iconScaled(SkipBack10Icon, center(0) - iconSize / 2, centerY - iconSize / 2,
+                               114, 114, iconSize, iconSize);
+    renderer.bitmap.iconScaled(SkipForwardIcon, center(1) - iconSize / 2, centerY - iconSize / 2,
+                               90, 94, iconSize, iconSize, BitmapRender::Orientation::Rotate180);
+    const int playSize = std::min(34, rowHeight() - 16);
+    const int playX = center(2);
+    if (BackgroundAudio::instance().audioPaused()) {
+      const int half = playSize / 2;
+      const int xx[] = {playX - half, playX - half, playX + half};
+      const int yy[] = {centerY - half, centerY + half, centerY};
+      renderer.polygon.render(xx, yy, 3, true, true);
+    } else {
+      const int bar = std::max(2, playSize / 4);
+      renderer.rectangle.fill(playX - bar - bar / 2, centerY - playSize / 2, bar, playSize, true);
+      renderer.rectangle.fill(playX + bar / 2, centerY - playSize / 2, bar, playSize, true);
+    }
+    renderer.bitmap.iconScaled(SkipForwardIcon, center(3) - iconSize / 2, centerY - iconSize / 2,
+                               90, 94, iconSize, iconSize);
+    renderer.bitmap.iconScaled(SkipForward10Icon, center(4) - iconSize / 2, centerY - iconSize / 2,
+                               114, 114, iconSize, iconSize);
   }
   if (tab != Tab::Search && tab != Tab::Toc) {
     renderer.line.render(panelX, panelY + panelHeight - footerHeight(), panelX + panelWidth,
@@ -604,9 +687,10 @@ void TocSidebar::handleInput(MappedInputManager& input) {
     return;
   }
 
-  const int tabWidth = std::max(1, panelWidth / 4);
-  if (y < panelY + headerHeight() && x < panelX + tabWidth * 4) {
-    const int selectedTab = std::max(0, std::min(3, (x - panelX) / tabWidth));
+  const int tabCount = BackgroundAudio::instance().hasAudioToc() ? 5 : 4;
+  const int tabWidth = std::max(1, panelWidth / tabCount);
+  if (y < panelY + headerHeight() && x < panelX + tabWidth * tabCount) {
+    const int selectedTab = std::max(0, std::min(tabCount - 1, (x - panelX) / tabWidth));
     tab = static_cast<Tab>(selectedTab);
     noteScroll = 0;
     if (tab == Tab::Search) searchScroll = 0;
@@ -683,6 +767,31 @@ void TocSidebar::handleInput(MappedInputManager& input) {
       }
     }
     render();
+    return;
+  }
+
+  if (tab == Tab::Audio) {
+    const int footerY = panelY + panelHeight - footerHeight();
+    if (y >= footerY) {
+      const int left = panelX + padding;
+      const int right = panelX + panelWidth - padding;
+      const int slot = std::max(1, (right - left) / 5);
+      const int control = std::max(0, std::min(4, (x - left) / slot));
+      if (control == 0) BackgroundAudio::instance().audioSeekSeconds(-10);
+      else if (control == 1) BackgroundAudio::instance().audioSelectChapter(BackgroundAudio::instance().audioCurrentChapter() - 1);
+      else if (control == 2) BackgroundAudio::instance().audioTogglePlayback();
+      else if (control == 3) BackgroundAudio::instance().audioSelectChapter(BackgroundAudio::instance().audioCurrentChapter() + 1);
+      else BackgroundAudio::instance().audioSeekSeconds(10);
+      render();
+      return;
+    }
+    if (y < panelY + headerHeight()) return;
+    const int row = (y - panelY - headerHeight()) / rowHeight();
+    if (row >= 0 && row < visibleRows()) {
+      const int index = noteScroll + row;
+      BackgroundAudio::instance().audioSelectChapter(index);
+      render();
+    }
     return;
   }
 
