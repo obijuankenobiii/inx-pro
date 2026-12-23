@@ -59,7 +59,11 @@ class ReaderSetting {
   uint8_t orientation = 0;
 
   uint8_t fontFamily = SystemSetting::LIBRON;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
   uint8_t fontSize = SystemSetting::EXTRA_LARGE;
+#else
+  uint8_t fontSize = SystemSetting::LARGE;
+#endif
   uint8_t fontWeight = 10;
   uint8_t lineHeight = 100;
   uint8_t textSpace = 100;
@@ -70,6 +74,8 @@ class ReaderSetting {
   uint8_t refreshFrequency = SystemSetting::REFRESH_OFF;
   uint8_t hyphenationEnabled = 1;
   uint8_t bionicReadingEnabled = 0;
+  /** When set, suppress the OceanofPDF.com watermark link/text while laying out EPUB chapters. */
+  uint8_t hideWatermark = 0;
   /** Reading-guide overlay style: 0 = off, 1 = Grid (vertical lines at 1/3 and 2/3 of content width, a
    *  speed-reading aid), 2 = Notebook (horizontal ruled lines like notebook paper). */
   uint8_t readingGuideLinesEnabled = 0;

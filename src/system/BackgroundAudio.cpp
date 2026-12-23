@@ -14,6 +14,7 @@
 #include "images/Close.h"
 #include "images/SkipForward10Icon.h"
 #include "images/SkipForwardIcon.h"
+#include "images/AudioFile.h"
 #include "system/MappedInputManager.h"
 #include "system/Fonts.h"
 #include "system/UiLayout.h"
@@ -99,7 +100,11 @@ void BackgroundAudio::saveVolumePreference() const {
 void BackgroundAudio::bind(GfxRenderer& renderer, MappedInputManager& input) {
   renderer_ = &renderer;
   input_ = &input;
-  renderer.setFrameOverlay(nullptr, nullptr);
+  if (active() && view_ == View::Background) {
+    renderer.setFrameOverlay([](void* context) { static_cast<BackgroundAudio*>(context)->renderMini(); }, this);
+  } else {
+    renderer.setFrameOverlay(nullptr, nullptr);
+  }
 }
 
 void BackgroundAudio::setUiCallbacks(std::function<bool()> redraw, std::function<void(bool)> suspend,
@@ -125,6 +130,13 @@ void BackgroundAudio::setVolumePercent(const uint8_t percent) {
   if (player_) player_->setVolumeFromDrawer(volumePercent_);
 }
 
+void BackgroundAudio::showVolumeOverlay() {
+  if (!active() || view_ != View::Background) return;
+  player_->volumePopupVisible_ = true;
+  player_->volumePopupUntilMs_ = millis() + 2000;
+  openOverlay(View::VolumeOverlay);
+}
+
 bool BackgroundAudio::hasAudioToc() const { return active() && !player_->tocEntries_.empty(); }
 int BackgroundAudio::audioTocCount() const {
   return hasAudioToc() ? static_cast<int>(player_->tocEntries_.size()) : 0;
@@ -148,7 +160,9 @@ int BackgroundAudio::miniHeight() const {
   return renderer_ ? UiLayout::PAGE_INSET * 2 + std::max(56, std::min(renderer_->getScreenWidth(), renderer_->getFullScreenHeight()) * 13 / 100) : 0;
 }
 void BackgroundAudio::updateViewport() {
-  if (renderer_) renderer_->setReservedBottomInset(0);
+  if (renderer_) renderer_->setReservedBottomInset(active() && view_ == View::Background && lightDrawerOpen(*renderer_)
+                                                       ? miniHeight()
+                                                       : 0);
 }
 
 void BackgroundAudio::setReadingContext(bool reading) {
@@ -221,7 +235,9 @@ void BackgroundAudio::stop() {
   if (renderer_) renderer_->setReservedBottomInset(0);
   if (player_) { player_->onExit(); player_.reset(); }
   if (hadAudioUi && renderer_) {
+    renderer_->clearScreen(0xFF);
     if (redraw_) redraw_();
+    renderer_->displayBuffer();
   }
   INX_SERIAL.println("[AUDIO][SESSION] stopped");
 }
@@ -267,6 +283,10 @@ void BackgroundAudio::tick() {
     if (!active()) { stop(); if (redraw_) redraw_(); return; }
     pumpPlayback();
     updateViewport();
+    const bool drawer = lightDrawerOpen(*renderer_);
+    if (active() && drawer &&
+        (lastMiniRenderMs_ == 0 || miniPaused_ != player_->paused_.load() ||
+         (drawer && millis() - lastMiniRenderMs_ >= 1000)) && !renderer_->isRefreshBusy()) refreshMini();
   };
   if (stable_) stable_(update);
   else update();
@@ -281,9 +301,8 @@ void BackgroundAudio::renderMini() {
   }
   auto& r = *renderer_;
   const bool drawer = lightDrawerOpen(r);
-  if (reading_ && !readingPageReady_) return;
-  if (!reading_ && !drawer) return;
-  const bool compact = reading_ && !drawer;
+  if (!drawer) return;
+  const bool compact = false;
   const auto layout = miniLayout(r, compact);
   const int coverSize = layout.coverSize;
   const float unit = std::min(r.getScreenWidth(), r.getFullScreenHeight()) / 240.0f;
@@ -306,6 +325,14 @@ void BackgroundAudio::renderMini() {
     options.roundedOutside = BitmapRender::RoundedOutside::SubtlePaperOutside;
     options.useDisplayCache = true;
     ImageRender::create(r, player_->coverPath_).render(layout.coverX, layout.coverY, coverSize, coverSize, options);
+  } else {
+    r.rectangle.fill(layout.coverX, layout.coverY, coverSize, coverSize,
+                     static_cast<int>(GfxRenderer::FillTone::Paper));
+    r.rectangle.render(layout.coverX, layout.coverY, coverSize, coverSize, true);
+    const int iconSize = std::min(40, std::max(20, coverSize / 2));
+    r.bitmap.iconScaled(AudioFile, layout.coverX + (coverSize - iconSize) / 2,
+                        layout.coverY + (coverSize - iconSize) / 2,
+                        40, 40, iconSize, iconSize);
   }
   if (!compact) {
     const auto* metadata = player_->audio_->metadata();
@@ -542,7 +569,70 @@ bool BackgroundAudio::handleInput() {
     return true;
   }
   if (view_ != View::Background) return false;
-  return false;
+  if (!reading_ && player_->handleVolumeInput()) {
+    if (player_->volumePopupVisible_) openOverlay(View::VolumeOverlay);
+    return true;
+  }
+
+  auto& r = *renderer_;
+  const bool drawer = lightDrawerOpen(r);
+  if (!drawer) return false;
+  if (input_->wasTouchSwipeUpForRenderer(r)) { miniTouch_ = false; return false; }
+  const bool compact = false;
+  float nx = 0, ny = 0;
+  const auto layout = miniLayout(r, compact);
+  const auto inside = [&](float x, float y) {
+    const int xx = x * r.getScreenWidth(), yy = y * r.getScreenHeight();
+    return xx >= layout.x && xx < layout.x + layout.width && yy >= layout.y && yy < layout.y + layout.height;
+  };
+  if (!compact && (input_->wasTouchSwipeLeftInScreen(r, nx, ny) || input_->wasTouchSwipeRightInScreen(r, nx, ny)) && inside(nx, ny)) {
+    miniTouch_ = false;
+    input_->discardPendingTouchTap();
+    input_->discardPendingSwipe();
+    closeMini();
+    return true;
+  }
+  if (input_->wasTouchPressedInScreen(r, nx, ny) && inside(nx, ny)) miniTouch_ = true;
+  const bool tap = input_->wasTouchTapInScreen(r, nx, ny);
+  const bool inMini = tap && inside(nx, ny);
+  if (!miniTouch_ && !inMini) {
+    if (tap) input_->restoreTouchTapInScreen(r, nx, ny);
+    return false;
+  }
+  if (input_->isTouchPressed()) return true;
+  miniTouch_ = false;
+  input_->discardPendingTouchTap();
+  input_->discardPendingSwipe();
+  if (inMini) {
+    const int tapX = nx * r.getScreenWidth(), tapY = ny * r.getScreenHeight();
+    if (compact && std::abs(tapX - layout.closeX) <= 22 && std::abs(tapY - layout.closeY) <= 24) {
+      closeMini();
+      return true;
+    }
+    if (compact && (tapY < layout.coverY || tapY >= layout.coverY + layout.coverSize ||
+                    tapX < layout.coverX || tapX >= layout.right)) return true;
+    if (!compact) {
+      const int hit = std::max(24, layout.height * 17 / 100 + 6);
+      if (std::abs(tapX - layout.closeX) <= hit && std::abs(tapY - layout.controlY) <= hit) {
+        pendingActions_.push_back(0);
+        tick();
+      } else openOverlay(View::PlayerOverlay);
+    } else if (tapX < layout.left) {
+      openOverlay(View::PlayerOverlay);
+    } else {
+      const int count = compact ? 7 : 6;
+      const int slot = std::min(count - 1, std::max(0, (tapX - layout.left) * count / (layout.right - layout.left)));
+      if (slot == 6) closeMini();
+      else if (slot == 5) openOverlay(View::TocOverlay);
+      else {
+        static constexpr int actions[] = {-10, -1, 0, 1, 10};
+        pendingActions_.push_back(actions[slot]);
+        tick();
+      }
+    }
+    return true;
+  }
+  return true;
 }
 
 void BackgroundAudio::closeMini() {

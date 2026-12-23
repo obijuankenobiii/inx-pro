@@ -57,6 +57,7 @@ class ChapterHtmlSlimParser {
 
   int depth = 0;
   int skipUntilDepth = INT_MAX;
+  int watermarkUntilDepth_ = INT_MAX;
   int boldUntilDepth = INT_MAX;
   int italicUntilDepth = INT_MAX;
   int underlineUntilDepth = INT_MAX;
@@ -102,6 +103,7 @@ class ChapterHtmlSlimParser {
   uint16_t viewportHeight;
   bool hyphenationEnabled;
   bool bionicReadingEnabled = false;
+  bool hideWatermark_ = false;
   /** Book/global "Indent": honor CSS `text-indent` when true (from paragraphCssIndentEnabled). */
   bool respectCssParagraphIndent = false;
 
@@ -406,7 +408,8 @@ class ChapterHtmlSlimParser {
       const bool respectCssParagraphIndent, const bool bionicReadingEnabled,
       const std::function<void(std::unique_ptr<Page>)>& completePageFn, const bool warmImageDisplayCache = false,
       const ImageRenderMode warmImageRenderMode = ImageRenderMode::OneBit, const bool warmImageQuality = false,
-      const int warmImageYOffset = 0, const std::function<void()>& popupFn = nullptr)
+      const int warmImageYOffset = 0, const std::function<void()>& popupFn = nullptr,
+      const bool hideWatermark = false)
       : filepath(filepath),
         epub(epub),
         cachePath(cachePath),
@@ -423,6 +426,7 @@ class ChapterHtmlSlimParser {
         viewportHeight(viewportHeight),
         hyphenationEnabled(hyphenationEnabled),
         bionicReadingEnabled(bionicReadingEnabled),
+        hideWatermark_(hideWatermark),
         respectCssParagraphIndent(respectCssParagraphIndent),
         warmImageDisplayCache(warmImageDisplayCache),
         warmImageRenderMode(warmImageRenderMode),

@@ -1723,7 +1723,6 @@ void Library::center() const {
 
 
 
-    ScreenComponents::drawWhiteOverlay(renderer, y);
   }
 
 

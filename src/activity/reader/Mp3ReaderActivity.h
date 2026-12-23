@@ -75,6 +75,7 @@ class Mp3ReaderActivity final : public Activity {
   void renderTocDrawer();
   void renderMetadata();
   int currentEmbeddedChapter() const;
+  int currentTocEntry() const;
   void adjustVolume(int delta);
   void toggleOutput();
   void togglePlayback();

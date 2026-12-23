@@ -17,6 +17,13 @@
 #include <esp_system.h>
 #endif
 
+// Library/audio indexing and the renderer can nest deeper than Arduino's
+// default 8 KB loopTask stack on Metalio.  Keep this scoped to Metalio so the
+// other boards retain their existing task-stack footprint.
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+#endif
+
 #include <cstring>
 #include <cstdlib>
 #include <functional>

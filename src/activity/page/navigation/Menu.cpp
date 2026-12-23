@@ -391,7 +391,6 @@ void Menu::navigation() const {
 
 
 
-  ScreenComponents::drawWhiteOverlay(menuRenderer, menuRenderer.getScreenHeight() - bottomHeight);
   constexpr int count = 6;
   const int left = leftMargin + iconSize / 2;
   const int right = menuRenderer.getScreenWidth() - leftMargin - iconSize / 2;

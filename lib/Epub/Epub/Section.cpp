@@ -29,15 +29,15 @@
 namespace {
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t SECTION_FILE_VERSION = 112;
+constexpr uint8_t SECTION_FILE_VERSION = 113;
 #else
-constexpr uint8_t SECTION_FILE_VERSION = 112;
+constexpr uint8_t SECTION_FILE_VERSION = 113;
 #endif
 
 
 constexpr uint32_t HEADER_SIZE = sizeof(uint8_t) + sizeof(int) + sizeof(float) + sizeof(float) + sizeof(bool) +
                                  sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) + sizeof(bool) + sizeof(bool) +
-                                 sizeof(bool) + sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint32_t);
+                                 sizeof(bool) + sizeof(bool) + sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint32_t);
 constexpr uint32_t MAX_CACHED_PAGE_OFFSETS = UINT16_MAX;
 
 class ProgressiveParseSink final : public Print {
@@ -266,7 +266,7 @@ void Section::writeSectionFileHeader(const int fontId, const float lineCompressi
                                      const bool extraParagraphSpacing, const uint8_t paragraphAlignment,
                                      const uint16_t viewportWidth, const uint16_t viewportHeight,
                                      const bool hyphenationEnabled, const bool respectCssParagraphIndent,
-                                     const bool bionicReadingEnabled) {
+                                     const bool bionicReadingEnabled, const bool hideWatermark) {
   if (!file) return;
   serialization::writePod(file, SECTION_FILE_VERSION);
   serialization::writePod(file, fontId);
@@ -279,6 +279,7 @@ void Section::writeSectionFileHeader(const int fontId, const float lineCompressi
   serialization::writePod(file, hyphenationEnabled);
   serialization::writePod(file, respectCssParagraphIndent);
   serialization::writePod(file, bionicReadingEnabled);
+  serialization::writePod(file, hideWatermark);
   serialization::writePod(file, Hyphenator::cacheSignature());
   serialization::writePod(file, pageCount);
   serialization::writePod(file, static_cast<uint32_t>(0));
@@ -301,7 +302,7 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
                               const bool extraParagraphSpacing, const uint8_t paragraphAlignment,
                               const uint16_t viewportWidth, const uint16_t viewportHeight,
                               const bool hyphenationEnabled, const bool respectCssParagraphIndent,
-                              const bool bionicReadingEnabled) {
+                              const bool bionicReadingEnabled, const bool hideWatermark) {
   EpubImagePrefetch::IoLock ioLock;
   const std::string backupPath = filePath + ".bak";
 
@@ -343,6 +344,7 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
   bool storedHyphenationEnabled;
   bool storedRespectCssIndent = false;
   bool storedBionicReadingEnabled = false;
+  bool storedHideWatermark = false;
   uint32_t storedHyphenationSignature = 0;
   uint16_t storedPageCount;
   uint32_t storedLutOffset;
@@ -357,6 +359,7 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
   serialization::readPod(file, storedHyphenationEnabled);
   serialization::readPod(file, storedRespectCssIndent);
   serialization::readPod(file, storedBionicReadingEnabled);
+  serialization::readPod(file, storedHideWatermark);
   serialization::readPod(file, storedHyphenationSignature);
   serialization::readPod(file, storedPageCount);
   serialization::readPod(file, storedLutOffset);
@@ -372,6 +375,7 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
   settingsMatch &= (storedHyphenationEnabled == hyphenationEnabled);
   settingsMatch &= (storedRespectCssIndent == respectCssParagraphIndent);
   settingsMatch &= (storedBionicReadingEnabled == bionicReadingEnabled);
+  settingsMatch &= (storedHideWatermark == hideWatermark);
   settingsMatch &= (storedHyphenationSignature == Hyphenator::cacheSignature());
 
   if (!settingsMatch) {
@@ -450,6 +454,7 @@ bool Section::loadSectionFileForPreview(int* outFontId) {
   bool storedHyphenationEnabled = false;
   bool storedRespectCssIndent = false;
   bool storedBionicReadingEnabled = false;
+  bool storedHideWatermark = false;
   uint32_t storedHyphenationSignature = 0;
   uint16_t storedPageCount = 0;
   uint32_t storedLutOffset = 0;
@@ -464,6 +469,7 @@ bool Section::loadSectionFileForPreview(int* outFontId) {
   serialization::readPod(file, storedHyphenationEnabled);
   serialization::readPod(file, storedRespectCssIndent);
   serialization::readPod(file, storedBionicReadingEnabled);
+  serialization::readPod(file, storedHideWatermark);
   serialization::readPod(file, storedHyphenationSignature);
   serialization::readPod(file, storedPageCount);
   serialization::readPod(file, storedLutOffset);
@@ -506,6 +512,7 @@ std::unique_ptr<Page> Section::loadCachedPage(const std::string& cachePath, cons
   bool storedHyphenationEnabled = false;
   bool storedRespectCssIndent = false;
   bool storedBionicReadingEnabled = false;
+  bool storedHideWatermark = false;
   uint32_t storedHyphenationSignature = 0;
   uint16_t storedPageCount = 0;
   uint32_t storedLutOffset = 0;
@@ -520,6 +527,7 @@ std::unique_ptr<Page> Section::loadCachedPage(const std::string& cachePath, cons
   serialization::readPod(sectionFile, storedHyphenationEnabled);
   serialization::readPod(sectionFile, storedRespectCssIndent);
   serialization::readPod(sectionFile, storedBionicReadingEnabled);
+  serialization::readPod(sectionFile, storedHideWatermark);
   serialization::readPod(sectionFile, storedHyphenationSignature);
   serialization::readPod(sectionFile, storedPageCount);
   serialization::readPod(sectionFile, storedLutOffset);
@@ -569,7 +577,8 @@ bool Section::createSectionFile(const int fontId, const int headerFontId, const 
                                 const std::function<void()>& popupFn, bool skipImages,
                                 const std::function<void(Page&, uint16_t)>& pageBuiltFn,
                                 const bool warmImageDisplayCache, const ImageRenderMode warmImageRenderMode,
-                                const bool warmImageQuality, const int warmImageYOffset) {
+                                const bool warmImageQuality, const int warmImageYOffset,
+                                const bool hideWatermark) {
   clearPageCache();
   pageOffsets.clear();
   pageCount = 0;
@@ -592,7 +601,7 @@ bool Section::createSectionFile(const int fontId, const int headerFontId, const 
       [this, &lut, &pageBuiltFn](std::unique_ptr<Page> page) {
         lut.emplace_back(this->onPageComplete(std::move(page), pageBuiltFn));
       },
-      warmImageDisplayCache, warmImageRenderMode, warmImageQuality, warmImageYOffset, popupFn);
+      warmImageDisplayCache, warmImageRenderMode, warmImageQuality, warmImageYOffset, popupFn, hideWatermark);
 
   visitor.internalPath = localPath;
 
@@ -601,7 +610,8 @@ bool Section::createSectionFile(const int fontId, const int headerFontId, const 
   if (!SdMan.openFileForWrite("SCT", filePath, file)) return false;
 
   writeSectionFileHeader(fontId, lineCompression, wordSpacing, extraParagraphSpacing, paragraphAlignment, viewportWidth,
-                         viewportHeight, hyphenationEnabled, respectCssParagraphIndent, bionicReadingEnabled);
+                         viewportHeight, hyphenationEnabled, respectCssParagraphIndent, bionicReadingEnabled,
+                         hideWatermark);
 
   bool success = false;
   try {
@@ -675,7 +685,8 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
                                            const bool extraParagraphSpacing, const uint8_t paragraphAlignment,
                                            const uint16_t viewportWidth, const uint16_t viewportHeight,
                                            const bool hyphenationEnabled, const bool respectCssParagraphIndent,
-                                           const bool bionicReadingEnabled, const bool skipImages) {
+                                           const bool bionicReadingEnabled, const bool skipImages,
+                                           const bool hideWatermark) {
   if (!epub || progressiveActive_) return false;
 
   const std::string localPath = epub->getSpineItem(spineIndex).href;
@@ -713,6 +724,7 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
   progressiveHyphenationEnabled_ = hyphenationEnabled;
   progressiveRespectCssIndent_ = respectCssParagraphIndent;
   progressiveBionicReadingEnabled_ = bionicReadingEnabled;
+  progressiveHideWatermark_ = hideWatermark;
 
   std::string contentBasePath;
   const size_t lastSlash = localPath.find_last_of('/');
@@ -728,7 +740,7 @@ bool Section::beginProgressiveSectionFile(const int fontId, const int headerFont
         if (pageCount > pagesBefore && progressiveParser_) {
         }
       }, false,
-      ImageRenderMode::OneBit, false, 0, nullptr));
+      ImageRenderMode::OneBit, false, 0, nullptr, hideWatermark));
   progressiveParser_->internalPath = localPath;
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   if (!progressiveParser_->beginParse(skipImages)) {
@@ -788,7 +800,7 @@ bool Section::persistProgressivePages() {
   writeSectionFileHeader(progressiveFontId_, progressiveLineCompression_, progressiveWordSpacing_,
                          progressiveExtraParagraphSpacing_, progressiveParagraphAlignment_, progressiveViewportWidth_,
                          progressiveViewportHeight_, progressiveHyphenationEnabled_, progressiveRespectCssIndent_,
-                         progressiveBionicReadingEnabled_);
+                         progressiveBionicReadingEnabled_, progressiveHideWatermark_);
   progressivePageOffsets_.clear();
   progressivePageOffsets_.reserve(pageCount);
   bool ok = true;
@@ -844,11 +856,6 @@ bool Section::persistProgressivePages() {
 
 bool Section::pumpProgressive(const uint32_t budgetMs) {
   if (!progressiveActive_ || !progressiveParser_ || progressiveSourcePath_.empty()) return false;
-
-
-
-
-  EpubImagePrefetch::IoLock pumpIoLock;
 
 
 
@@ -931,72 +938,49 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
     }
   }
 
-  if (!progressiveXml_) {
-    size_t expectedBytes = 0;
-    if (!epub->getItemSize(progressiveSourcePath_, &expectedBytes) || expectedBytes == 0) {
-      INX_SERIAL.printf("[%lu] [SCT] next chapter XML size lookup failed spine=%d\n", millis(), spineIndex);
+  // Keep the progressive path genuinely incremental.  Reading the complete
+  // ZIP entry here made the first pump hold the layout/SD path for the whole
+  // chapter, which blocked page turns while the log only showed "layout busy".
+  if (!progressiveItemStream_) {
+    progressiveItemStream_ = epub->openItemStream(progressiveSourcePath_);
+    if (!progressiveItemStream_) {
+      INX_SERIAL.printf("[%lu] [SCT] progressive item stream open failed spine=%d path=%s\n", millis(), spineIndex,
+                        progressiveSourcePath_.c_str());
       return fail();
     }
-    auto xml = std::unique_ptr<ProgressiveXmlBuffer>(new (std::nothrow) ProgressiveXmlBuffer());
-    if (!xml) return fail();
-    try {
-      xml->resize(expectedBytes);
-    } catch (const std::bad_alloc&) {
-      INX_SERIAL.printf("[%lu] [SCT] next chapter XML PSRAM allocation failed spine=%d bytes=%lu\n", millis(),
-                        spineIndex, static_cast<unsigned long>(expectedBytes));
-      return fail();
-    }
-    ProgressiveXmlSink sink(*xml, 0, expectedBytes);
-    if (!epub->readItemContentsToStream(progressiveSourcePath_, sink, 16 * 1024, expectedBytes) ||
-        sink.written() != expectedBytes) {
-      INX_SERIAL.printf("[%lu] [SCT] next chapter XML read failed spine=%d wrote=%lu expected=%lu\n", millis(), spineIndex,
-                        static_cast<unsigned long>(sink.written()), static_cast<unsigned long>(expectedBytes));
-      return fail();
-    }
-    progressiveXml_ = std::move(xml);
-    progressiveXmlLoaded_ = true;
-    progressiveSegmentTargetBytes_ = std::max<size_t>(1, expectedBytes / 10);
-    progressiveNextSegmentBoundary_ = progressiveSegmentTargetBytes_;
-    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] segment target=%lu bytes\n", millis(),
-                      static_cast<unsigned long>(progressiveSegmentTargetBytes_));
   }
 
-  const size_t remaining = progressiveXml_->size() - progressiveXmlOffset_;
-  const size_t chunk = std::min(kChunkBytes, remaining);
-  if (chunk > 0) {
-    const uint32_t parseStart = millis();
-    bool parseOk = false;
-    try {
-      parseOk = progressiveParser_->feedParse(progressiveXml_->data() + progressiveXmlOffset_, chunk);
-    } catch (const std::bad_alloc&) {
-      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] parser allocation failed spine=%d pages=%u\n", millis(),
-                        spineIndex, static_cast<unsigned>(pageCount));
-      return fail();
-    } catch (...) {
-      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] parser exception spine=%d pages=%u\n", millis(), spineIndex,
-                        static_cast<unsigned>(pageCount));
-      return fail();
-    }
-    if (!parseOk) {
-      INX_SERIAL.printf("[%lu] [SCT] next chapter prefetch parser failed spine=%d pages=%u\n", millis(), spineIndex,
-                        static_cast<unsigned>(pageCount));
-      return fail();
-    }
-    if (progressiveWriteFailed_ && !progressivePsramMode_) {
-      INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] parser stopped after page write failure spine=%d pages=%u\n", millis(),
-                        spineIndex, static_cast<unsigned>(pageCount));
-      return fail();
-    }
-    progressiveParseMs_ += millis() - parseStart;
-    progressiveXmlOffset_ += chunk;
-    progressiveBytesRead_ += chunk;
-    if (pageCount >= pagesAtPumpStart + kPagesPerPump) {
-      return pageCount > 0;
-    }
-    if (progressiveXmlOffset_ < progressiveXml_->size()) {
-      return pageCount > 0;
-    }
+  const uint32_t parseStart = millis();
+  ProgressiveParseSink sink(*progressiveParser_);
+  Epub::ItemStream::Result streamResult = Epub::ItemStream::Result::Error;
+  try {
+    streamResult = progressiveItemStream_->pump(sink, kChunkBytes);
+  } catch (const std::bad_alloc&) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] parser allocation failed spine=%d pages=%u\n", millis(),
+                      spineIndex, static_cast<unsigned>(pageCount));
+    return fail();
+  } catch (...) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE-PSRAM] parser exception spine=%d pages=%u\n", millis(), spineIndex,
+                      static_cast<unsigned>(pageCount));
+    return fail();
   }
+  if (streamResult == Epub::ItemStream::Result::Error || !sink.ok()) {
+    INX_SERIAL.printf("[%lu] [SCT] progressive item stream failed spine=%d pages=%u bytes=%lu\n", millis(), spineIndex,
+                      static_cast<unsigned>(pageCount), static_cast<unsigned long>(sink.bytes()));
+    return fail();
+  }
+  if (progressiveWriteFailed_ && !progressivePsramMode_) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] parser stopped after page write failure spine=%d pages=%u\n", millis(),
+                      spineIndex, static_cast<unsigned>(pageCount));
+    return fail();
+  }
+  progressiveParseMs_ += millis() - parseStart;
+  progressiveXmlOffset_ += sink.bytes();
+  progressiveBytesRead_ += sink.bytes();
+  if (pageCount >= pagesAtPumpStart + kPagesPerPump || streamResult == Epub::ItemStream::Result::More) {
+    return pageCount > 0;
+  }
+  progressiveItemStream_.reset();
   bool finishOk = false;
   try {
     finishOk = progressiveParser_->finishParse();

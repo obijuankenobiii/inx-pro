@@ -359,7 +359,8 @@ bool EpubActivity::buildSection(int spineIndex, const ViewportInfo& info, bool s
       /*warmImageDisplayCache=*/false,
       /*warmImageRenderMode=*/bookSettings.readerImageGrayscale != 0 ? ImageRenderMode::TwoBit
                                                                      : ImageRenderMode::OneBit,
-      /*warmImageQuality=*/readerImageUsesHighQuality(bookSettings.readerImageGrayscale), info.totalMarginTop);
+      /*warmImageQuality=*/readerImageUsesHighQuality(bookSettings.readerImageGrayscale), info.totalMarginTop,
+      READER_SETTINGS.hideWatermark != 0);
 
   INX_SERIAL.printf("[%lu] [OPEN-TIME] chapter build spine=%d success=%d total=%lu ms\n", millis(), spineIndex,
                     success ? 1 : 0, millis() - buildStart);
@@ -449,7 +450,8 @@ std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const Viewpor
   bool isCached = loadedSection->loadSectionFile(
       info.fontId, info.lineCompression, info.wordSpacing, bookSettings.extraParagraphSpacing,
       bookSettings.paragraphAlignment, info.width, info.height, bookSettings.hyphenationEnabled,
-      bookSettings.paragraphCssIndentEnabled != 0, bookSettings.bionicReadingEnabled != 0);
+      bookSettings.paragraphCssIndentEnabled != 0, bookSettings.bionicReadingEnabled != 0,
+      READER_SETTINGS.hideWatermark != 0);
   const unsigned long cacheLoadMs = millis() - cacheLoadStart;
 
   if (!isCached && !buildOnCacheMiss) {
@@ -467,7 +469,8 @@ std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const Viewpor
     if (!loadedSection->loadSectionFile(
             info.fontId, info.lineCompression, info.wordSpacing, bookSettings.extraParagraphSpacing,
             bookSettings.paragraphAlignment, info.width, info.height, bookSettings.hyphenationEnabled,
-            bookSettings.paragraphCssIndentEnabled != 0, bookSettings.bionicReadingEnabled != 0)) {
+            bookSettings.paragraphCssIndentEnabled != 0, bookSettings.bionicReadingEnabled != 0,
+            READER_SETTINGS.hideWatermark != 0)) {
       INX_SERIAL.printf("[%lu] [EPA] loadSection: load after build failed spine=%d total=%d\n", millis(), spineIndex,
                         totalSpines);
       return nullptr;
@@ -654,7 +657,7 @@ bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int 
           info.fontId, FontManager::getNextFont(info.fontId), FontManager::getMaxFontId(info.fontId),
           info.lineCompression, info.wordSpacing, bookSettings.extraParagraphSpacing, bookSettings.paragraphAlignment,
           info.width, info.height, bookSettings.hyphenationEnabled, bookSettings.paragraphCssIndentEnabled != 0,
-          bookSettings.bionicReadingEnabled != 0, false)) {
+          bookSettings.bionicReadingEnabled != 0, false, READER_SETTINGS.hideWatermark != 0)) {
     return false;
   }
 
@@ -730,9 +733,11 @@ void EpubActivity::nextChapterPrefetchTaskTrampoline(void* param) {
 void EpubActivity::nextChapterPrefetchTaskLoop() {
   for (;;) {
     if (!nextChapterPrefetchMutex_) break;
+    bool shouldRun = false;
     xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY);
-    const bool shouldRun =
-        !nextChapterPrefetchStopRequested_ && nextChapterPrefetch_ && nextChapterPrefetch_->progressiveActive();
+    shouldRun = !nextChapterPrefetchStopRequested_ && nextChapterPrefetch_ &&
+                nextChapterPrefetch_->progressiveActive();
+    xSemaphoreGive(nextChapterPrefetchMutex_);
 
     bool layoutLocked = false;
     if (shouldRun &&
@@ -741,12 +746,17 @@ void EpubActivity::nextChapterPrefetchTaskLoop() {
 
 
 
+      // Do not hold nextChapterPrefetchMutex_ during SD/file work. Page turns
+      // need that mutex to stop or adopt the prefetch, and blocking it here
+      // makes a cache/open failure look like a frozen input system.
       vTaskDelay(pdMS_TO_TICKS(1));
       nextChapterPrefetch_->pumpProgressive(1);
       if (layoutLocked) xSemaphoreGive(readerLayoutMutex_);
       vTaskDelay(pdMS_TO_TICKS(1));
     }
-    const bool finished = nextChapterPrefetch_ && !nextChapterPrefetch_->progressiveActive();
+    bool finished = false;
+    xSemaphoreTake(nextChapterPrefetchMutex_, portMAX_DELAY);
+    finished = nextChapterPrefetch_ && !nextChapterPrefetch_->progressiveActive();
     xSemaphoreGive(nextChapterPrefetchMutex_);
     if (!shouldRun || finished) break;
 
@@ -915,7 +925,8 @@ void EpubActivity::serviceNextChapterPrefetch() {
     const bool cacheReady = existing->loadSectionFile(
         info.fontId, info.lineCompression, info.wordSpacing, bookSettings.extraParagraphSpacing,
         bookSettings.paragraphAlignment, info.width, info.height, bookSettings.hyphenationEnabled,
-        bookSettings.paragraphCssIndentEnabled != 0, bookSettings.bionicReadingEnabled != 0);
+        bookSettings.paragraphCssIndentEnabled != 0, bookSettings.bionicReadingEnabled != 0,
+        READER_SETTINGS.hideWatermark != 0);
     if (cacheReady) {
       nextChapterCacheValidatedSpine_ = nextSpine;
       return;
@@ -929,7 +940,7 @@ void EpubActivity::serviceNextChapterPrefetch() {
           info.lineCompression, info.wordSpacing, bookSettings.extraParagraphSpacing, bookSettings.paragraphAlignment,
           info.width, info.height, bookSettings.hyphenationEnabled, bookSettings.paragraphCssIndentEnabled != 0,
           bookSettings.bionicReadingEnabled != 0,
-          false)) {
+          false, READER_SETTINGS.hideWatermark != 0)) {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] next chapter prefetch storage start failed spine=%d\n", millis(), nextSpine);
     nextChapterPrefetchRetryAt_ = millis() + 30000;
     return;
@@ -3406,7 +3417,30 @@ bool EpubActivity::pageTurn(bool forward) {
     if (loadingPreviousChapter) {
       loadCurrentSection(false);
     }
-    const bool hasMatchingPrefetch = nextChapterPrefetch_ && nextChapterPrefetchSpine_ == currentSpineIndex;
+    bool hasMatchingPrefetch = false;
+    bool pendingMatchingPrefetch = false;
+    if (!loadingPreviousChapter) {
+      if (nextChapterPrefetchMutex_ && xSemaphoreTake(nextChapterPrefetchMutex_, 0) == pdTRUE) {
+        pendingMatchingPrefetch = nextChapterPrefetch_ && nextChapterPrefetchSpine_ == currentSpineIndex;
+        hasMatchingPrefetch = pendingMatchingPrefetch && nextChapterPrefetch_->pageCount > 0;
+        xSemaphoreGive(nextChapterPrefetchMutex_);
+      } else {
+        pendingMatchingPrefetch = nextChapterPrefetch_ && nextChapterPrefetchSpine_ == currentSpineIndex;
+        hasMatchingPrefetch = pendingMatchingPrefetch && nextChapterPrefetch_->pageCount > 0;
+      }
+    }
+
+    // A prefetch object with zero pages has no usable section yet.  Do not
+    // leave section null and let renderScreen retry a file that has not been
+    // published.  Stop only this incomplete prefetch, then use the normal
+    // first-page builder below.
+    if (!loadingPreviousChapter && pendingMatchingPrefetch && !hasMatchingPrefetch) {
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] discarding zero-page prefetch at chapter boundary spine=%d\n", millis(),
+                        currentSpineIndex);
+      stopNextChapterPrefetch(true);
+      hasMatchingPrefetch = false;
+    }
+
     if (!loadingPreviousChapter && !hasMatchingPrefetch) {
       const int firstRequestedSpine = currentSpineIndex;
       bool started = false;
@@ -3462,6 +3496,7 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
     }
     invalidatePreparedPage();
     updateRequired = true;
+    vTaskDelay(pdMS_TO_TICKS(1));
     return;
   }
 

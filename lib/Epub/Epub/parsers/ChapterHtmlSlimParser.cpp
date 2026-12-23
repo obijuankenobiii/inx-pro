@@ -628,6 +628,7 @@ bool isKnownHiddenFallbackImageClass(const std::string& classAttr) {
 void ChapterHtmlSlimParser::resetStructuralStateForParsePass() {
   depth = 0;
   skipUntilDepth = INT_MAX;
+  watermarkUntilDepth_ = INT_MAX;
   boldUntilDepth = INT_MAX;
   italicUntilDepth = INT_MAX;
   underlineUntilDepth = INT_MAX;
@@ -2160,6 +2161,10 @@ void ChapterHtmlSlimParser::finalizeBorderWidth(PageCssBorderLine* elem, const i
  */
 void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char* name, const XML_Char** atts) {
   auto* self = static_cast<ChapterHtmlSlimParser*>(userData);
+  if (self->watermarkUntilDepth_ != INT_MAX) {
+    ++self->depth;
+    return;
+  }
   const bool followCssParagraphLayout = (self->paragraphAlignment == EPUB_PARAGRAPH_ALIGNMENT_FOLLOW_CSS);
   const TextBlock::Style inheritedCssStyle =
       self->cssAlignmentStack.empty() ? TextBlock::LEFT_ALIGN : self->cssAlignmentStack.back();
@@ -2170,6 +2175,26 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   std::string styleAttr;
   std::string tagLower;
   extractSelectorAttributes(name, atts, tagLower, classAttr, idAttr, styleAttr);
+  if (self->hideWatermark_ && tagLower == "a") {
+    bool isWatermarkLink = false;
+    for (int i = 0; atts != nullptr && atts[i] != nullptr; i += 2) {
+      const std::string attributeName(atts[i]);
+      if (containsAsciiInsensitive(attributeName, "href") || containsAsciiInsensitive(attributeName, "title") ||
+          containsAsciiInsensitive(attributeName, "aria-label")) {
+        isWatermarkLink = containsAsciiInsensitive(std::string(atts[i + 1]), "oceanofpdf.com");
+        if (isWatermarkLink) break;
+      }
+    }
+    if (isWatermarkLink) {
+      self->flushPartWordBuffer();
+      self->partWordBufferIndex = 0;
+      self->nextWordJoinsPrevious = false;
+      self->whitespaceSinceLastWord = true;
+      self->watermarkUntilDepth_ = self->depth;
+      ++self->depth;
+      return;
+    }
+  }
   std::string epubType;
   std::string role;
   std::string title;
@@ -2509,11 +2534,31 @@ void XMLCALL ChapterHtmlSlimParser::defaultHandlerExpand(void* userData, const X
  */
 void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char* s, int len) {
   auto* self = static_cast<ChapterHtmlSlimParser*>(userData);
+  if (self->watermarkUntilDepth_ != INT_MAX) return;
   if (self->inTable_) {
     self->appendTableText(s, len);
     return;
   }
   if (self->skipUntilDepth < self->depth) return;
+
+  std::string filteredWatermarkText;
+  if (self->hideWatermark_ && s != nullptr && len > 0) {
+    filteredWatermarkText.assign(reinterpret_cast<const char*>(s), static_cast<size_t>(len));
+    std::string lower = filteredWatermarkText;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    constexpr const char* kWatermark = "oceanofpdf.com";
+    constexpr size_t kWatermarkLength = 14;
+    size_t match = lower.find(kWatermark);
+    while (match != std::string::npos) {
+      filteredWatermarkText.erase(match, kWatermarkLength);
+      lower.erase(match, kWatermarkLength);
+      match = lower.find(kWatermark, match);
+    }
+    if (filteredWatermarkText.empty()) return;
+    s = reinterpret_cast<const XML_Char*>(filteredWatermarkText.c_str());
+    len = static_cast<int>(filteredWatermarkText.size());
+  }
 
 
 
@@ -2591,6 +2636,20 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
  */
 void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* name) {
   auto* self = static_cast<ChapterHtmlSlimParser*>(userData);
+
+  if (self->watermarkUntilDepth_ != INT_MAX) {
+    if (self->depth > self->watermarkUntilDepth_ + 1) {
+      --self->depth;
+      return;
+    }
+    if (self->depth == self->watermarkUntilDepth_ + 1 && strcmp(name, "a") == 0) {
+      --self->depth;
+      self->watermarkUntilDepth_ = INT_MAX;
+      return;
+    }
+    --self->depth;
+    return;
+  }
 
   if (strcmp(name, "li") == 0) {
     self->pendingListMarker_ = false;

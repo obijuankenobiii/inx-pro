@@ -70,6 +70,7 @@ class Section {
   bool progressiveHyphenationEnabled_ = false;
   bool progressiveRespectCssIndent_ = false;
   bool progressiveBionicReadingEnabled_ = false;
+  bool progressiveHideWatermark_ = false;
 
   struct CachedPage {
     int pageIndex = -1;
@@ -94,7 +95,8 @@ class Section {
    */
   void writeSectionFileHeader(int fontId, float lineCompression, float wordSpacing, bool extraParagraphSpacing,
                               uint8_t paragraphAlignment, uint16_t viewportWidth, uint16_t viewportHeight,
-                              bool hyphenationEnabled, bool respectCssParagraphIndent, bool bionicReadingEnabled);
+                              bool hyphenationEnabled, bool respectCssParagraphIndent, bool bionicReadingEnabled,
+                              bool hideWatermark);
 
   /**
    * Handles completion of a page during section creation.
@@ -139,7 +141,8 @@ class Section {
    */
   bool loadSectionFile(int fontId, float lineCompression, float wordSpacing, bool extraParagraphSpacing,
                        uint8_t paragraphAlignment, uint16_t viewportWidth, uint16_t viewportHeight,
-                       bool hyphenationEnabled, bool respectCssParagraphIndent, bool bionicReadingEnabled);
+                       bool hyphenationEnabled, bool respectCssParagraphIndent, bool bionicReadingEnabled,
+                       bool hideWatermark = false);
   bool loadSectionFileForPreview(int* outFontId = nullptr);
   static std::unique_ptr<Page> loadCachedPage(const std::string& cachePath, int spineIndex, int pageNumber);
 
@@ -174,13 +177,14 @@ class Section {
                          bool skipImages = false, const std::function<void(Page&, uint16_t)>& pageBuiltFn = nullptr,
                          bool warmImageDisplayCache = false,
                          ImageRenderMode warmImageRenderMode = ImageRenderMode::OneBit, bool warmImageQuality = false,
-                         int warmImageYOffset = 0);
+                         int warmImageYOffset = 0, bool hideWatermark = false);
 
   /** Starts a cooperative background build without blocking the active reader page. */
   bool beginProgressiveSectionFile(int fontId, int headerFontId, int maxFontId, float lineCompression,
                                    float wordSpacing, bool extraParagraphSpacing, uint8_t paragraphAlignment,
                                    uint16_t viewportWidth, uint16_t viewportHeight, bool hyphenationEnabled,
-                                   bool respectCssParagraphIndent, bool bionicReadingEnabled, bool skipImages = false);
+                                   bool respectCssParagraphIndent, bool bionicReadingEnabled, bool skipImages = false,
+                                   bool hideWatermark = false);
   /** Flushes and closes the active progressive file for the first-page handoff. */
   bool closeProgressiveFile();
   bool persistProgressivePages();

@@ -1058,6 +1058,17 @@ int Mp3ReaderActivity::currentEmbeddedChapter() const {
   return current;
 }
 
+int Mp3ReaderActivity::currentTocEntry() const {
+  if (tocEntries_.empty()) return 0;
+  if (embeddedToc_) return std::max(0, currentEmbeddedChapter());
+
+  const std::string& activePath = tocPendingPath_.empty() ? path_ : tocPendingPath_;
+  for (int index = 0; index < static_cast<int>(tocEntries_.size()); ++index) {
+    if (tocEntries_[index].path == activePath) return index;
+  }
+  return 0;
+}
+
 void Mp3ReaderActivity::renderMetadata() {
   const auto* m = audio_ ? audio_->metadata() : nullptr;
   if (!m) return;
@@ -1396,6 +1407,7 @@ void Mp3ReaderActivity::onEnter() {
   } else if (preserveTocDrawer) {
     tocDrawerVisible_ = true;
     tocPendingPath_.clear();
+    tocScroll_ = currentTocEntry();
     renderTocDrawer();
   } else {
     renderPlaybackScreen();
@@ -1655,16 +1667,29 @@ void Mp3ReaderActivity::loop() {
     metadataVisible_ = false;
     volumePopupVisible_ = false;
     tocDrawerVisible_ = true;
-    tocScroll_ = embeddedToc_ ? std::max(0, currentEmbeddedChapter()) : 0;
+    tocScroll_ = currentTocEntry();
     renderTocDrawer();
     return;
   }
 #endif
   float swipeStartX = 0.0f;
   float swipeStartY = 0.0f;
-  const bool touchSwipeUp = mappedInput.hasTouch() && mappedInput.wasTouchSwipeUpInScreen(renderer, swipeStartX, swipeStartY);
-  const bool touchSwipeDown = !touchSwipeUp && mappedInput.hasTouch() &&
+  // The GPIO layer latches a completed swipe after the touch is released, so
+  // hasTouch() is already false when these predicates become available.
+  const bool touchSwipeUp = mappedInput.wasTouchSwipeUpInScreen(renderer, swipeStartX, swipeStartY);
+  const bool touchSwipeDown = !touchSwipeUp &&
                               mappedInput.wasTouchSwipeDownInScreen(renderer, swipeStartX, swipeStartY);
+  // Metalio's touch controller is rotated relative to some renderer paths.
+  // Keep the renderer-aware check, but accept the default mapped latch too so
+  // the audiobook handle cannot miss a completed upward swipe.
+  bool audioSwipeUp = touchSwipeUp || mappedInput.wasTouchSwipeUpForRenderer(renderer) ||
+                      mappedInput.wasTouchSwipeUp();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio's HAL reports a physical upward screen gesture as raw Left.
+  // Use the latched HAL direction directly as a final fallback; this is only
+  // enabled for Metalio and does not alter other boards' touch mappings.
+  audioSwipeUp = audioSwipeUp || gpio.touchSwipe() == HalGPIO::TouchSwipe::Left;
+#endif
 
   if (metadataVisible_) {
     if (SubPage::closeInput(renderer, mappedInput, [this] { suppressMetadataBackRelease_ = mappedInput.isPressed(MappedInputManager::Button::Back); metadataVisible_ = false; renderPlaybackScreen(); }, false)) return;
@@ -1682,6 +1707,16 @@ void Mp3ReaderActivity::loop() {
   if (touchSwipeUp || touchSwipeDown) {
     volumePopupVisible_ = false;
     volumePopupUntilMs_ = 0;
+  }
+
+  // The bottom handle is a swipe-up affordance, not only a tap target.  Keep
+  // this in the audiobook activity so the gesture opens the audiobook TOC
+  // before the normal playback input paths get a chance to handle it.
+  if (!tocDrawerVisible_ && audioSwipeUp) {
+    tocDrawerVisible_ = true;
+    tocScroll_ = currentTocEntry();
+    renderTocDrawer();
+    return;
   }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR)
@@ -1739,7 +1774,9 @@ void Mp3ReaderActivity::loop() {
     const int visibleRows = layout.visibleRows;
     const int maxScroll = std::max(0, static_cast<int>(tocEntries_.size()) - visibleRows);
     const int pageStep = visibleRows;
-    const bool swipeStartedInList = static_cast<int>(swipeStartY * renderer.getScreenHeight() + 0.5f) >= listTop;
+    // Page the TOC from anywhere inside its sheet, including the handle/header.
+    // A swipe that starts above the sheet remains the dismiss gesture.
+    const bool swipeStartedInDrawer = static_cast<int>(swipeStartY * renderer.getScreenHeight() + 0.5f) >= sheetTop;
     if (embeddedToc_ && millis() - lastProgressRenderMs_ >= 500) {
       lastProgressRenderMs_ = millis();
       for (int i = tocScroll_; i < std::min(tocScroll_ + visibleRows, static_cast<int>(tocEntries_.size())); ++i) {
@@ -1752,18 +1789,20 @@ void Mp3ReaderActivity::loop() {
 
 
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
-        (touchSwipeDown && !swipeStartedInList)) {
+        (touchSwipeDown && !swipeStartedInDrawer)) {
       tocDrawerVisible_ = false;
       if (dismissToc_) { auto dismiss = dismissToc_; dismiss(); }
       else renderPlaybackScreen();
       return;
     }
-    if (touchSwipeUp && swipeStartedInList) {
+    if (audioSwipeUp) {
+      INX_SERIAL.printf("[%lu] [AUDIO][TOC] swipe-up page scroll=%d->%d max=%d rows=%d\n", millis(), tocScroll_,
+                        std::min(maxScroll, tocScroll_ + pageStep), maxScroll, visibleRows);
       tocScroll_ = std::min(maxScroll, tocScroll_ + pageStep);
       renderTocDrawer();
       return;
     }
-    if (touchSwipeDown && swipeStartedInList) {
+    if (touchSwipeDown && swipeStartedInDrawer) {
       tocScroll_ = std::max(0, tocScroll_ - pageStep);
       renderTocDrawer();
       return;
@@ -1810,7 +1849,7 @@ void Mp3ReaderActivity::loop() {
   }
   if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 0.93f && tapX >= 0.22f && tapX <= 0.78f) {
     tocDrawerVisible_ = true;
-    tocScroll_ = embeddedToc_ ? std::max(0, currentEmbeddedChapter()) : 0;
+    tocScroll_ = currentTocEntry();
     renderTocDrawer();
 
   } else if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY) && tapY >= 230.0f/398 && tapY < 260.0f/398) {

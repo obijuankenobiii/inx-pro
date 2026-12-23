@@ -27,8 +27,9 @@
 #include "images/AlignRight.h"
 #include "images/Check.h"
 #include "images/Delete.h"
+#include "images/AudioFile.h"
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include <BoardConfig.h>
 #include "images/Temp.h"
 #include "images/LightOff.h"
@@ -49,6 +50,7 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/ScreenComponents.h"
+#include "system/BackgroundAudio.h"
 
 constexpr int LIST_ITEM_HEIGHT = UiLayout::LIST_ITEM_HEIGHT;
 
@@ -70,7 +72,9 @@ constexpr int selectorRows = 5;
 constexpr int selectorRowHeight = LIST_ITEM_HEIGHT;
 constexpr int standaloneRows = 5;
 
-#if INX_HAS_FRONTLIGHT && !FREEINK_CAP_WARMLIGHT
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#define FRONTLIGHT_ROWS 3
+#elif INX_HAS_FRONTLIGHT && !FREEINK_CAP_WARMLIGHT
 #define FRONTLIGHT_ROWS 1
 #else
 #define FRONTLIGHT_ROWS 2
@@ -424,7 +428,7 @@ void SettingsDrawer::syncLayoutFromRenderer() {
 
   int bottomReserve = 24;
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (!landscapeDrawer(renderer) && frontlight.present()) bottomReserve = kBottomControlHeight;
 #endif
   const int maxRows = std::max(1, (sh - drawerListTop(embedded_) - bottomReserve) / itemHeight);
@@ -439,6 +443,29 @@ void SettingsDrawer::setupMenu() {
   menuItems.clear();
 
   if (selectedGroup_ == GroupType::FONT) {
+    if (!embedded_) {
+      MenuEntry presetEntry;
+      presetEntry.item = MenuItem::PresetPicker;
+      presetEntry.group = GroupType::FONT;
+      presetEntry.name = "Preset";
+      presetEntry.getValueText = [](const BookSettings& s) -> const char* {
+        static thread_local std::string name;
+        if (s.readerPresetIndex == BookSettings::kNoReaderPreset) {
+          return "Custom";
+        }
+        name = READER_PRESETS.nameOf(s.readerPresetIndex);
+        return name.empty() ? "Custom" : name.c_str();
+      };
+      presetEntry.change = [](BookSettings& s, const int delta) {
+        const int count = READER_PRESETS.count();
+        if (count <= 0) return;
+        int selected = s.readerPresetIndex == BookSettings::kNoReaderPreset ? 0 : s.readerPresetIndex;
+        selected = (selected + delta + count) % count;
+        READER_PRESETS.applyToBook(selected, s);
+      };
+      menuItems.push_back(presetEntry);
+    }
+
     MenuEntry fontFamEntry;
     fontFamEntry.item = MenuItem::FontFamily;
     fontFamEntry.group = GroupType::FONT;
@@ -538,28 +565,6 @@ void SettingsDrawer::setupMenu() {
     };
     menuItems.push_back(hyphenationEntry);
 
-    if (!embedded_) {
-      MenuEntry presetEntry;
-      presetEntry.item = MenuItem::PresetPicker;
-      presetEntry.group = GroupType::FONT;
-      presetEntry.name = "Preset";
-      presetEntry.getValueText = [](const BookSettings& s) -> const char* {
-        static thread_local std::string name;
-        if (s.readerPresetIndex == BookSettings::kNoReaderPreset) {
-          return "Custom";
-        }
-        name = READER_PRESETS.nameOf(s.readerPresetIndex);
-        return name.empty() ? "Custom" : name.c_str();
-      };
-      presetEntry.change = [](BookSettings& s, const int delta) {
-        const int count = READER_PRESETS.count();
-        if (count <= 0) return;
-        int selected = s.readerPresetIndex == BookSettings::kNoReaderPreset ? 0 : s.readerPresetIndex;
-        selected = (selected + delta + count) % count;
-        READER_PRESETS.applyToBook(selected, s);
-      };
-      menuItems.push_back(presetEntry);
-    }
   }
 
   if (selectedGroup_ == GroupType::LAYOUT) {
@@ -1383,7 +1388,7 @@ bool SettingsDrawer::handleMarginEditorInput(MappedInputManager& input) {
 }
 
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 namespace {
 int frontlightPercentFromTrack(const int x, const int left, const int width, const bool brightness) {
   const int clamped = std::max(left, std::min(left + width, x));
@@ -1435,7 +1440,9 @@ void SettingsDrawer::drawFrontlightBar() {
     const int trackLeft = frontlightTrackLeft(bar);
     const int trackRight = frontlightTrackRight(bar);
     const int trackWidth = std::max(1, trackRight - trackLeft);
-    const int value = control == 0 ? frontlight.brightness() : frontlight.colorTemperature();
+    const int value = control == 0 ? frontlight.brightness()
+                                   : control == 1 ? frontlight.colorTemperature()
+                                                  : BackgroundAudio::instance().volumePercent();
     const float fraction = control == 0 ? frontlight_ui::fractionFromPercent(value)
                                        : static_cast<float>(value) / 100.0f;
     const int markerX = trackLeft + static_cast<int>(trackWidth * fraction + 0.5f);
@@ -1443,11 +1450,13 @@ void SettingsDrawer::drawFrontlightBar() {
     if (!bar.landscape && control == 0) {
       renderer.bitmap.icon(frontlight.brightness() > 0 ? LightOn : LightOff, iconX, iconY,
                            kFrontlightIconSize, kFrontlightIconSize);
-    } else if (!bar.landscape) {
+    } else if (!bar.landscape && control == 1) {
       renderer.bitmap.icon(Temp, iconX, iconY, kFrontlightIconSize, kFrontlightIconSize);
+    } else if (!bar.landscape && control == 2) {
+      renderer.bitmap.icon(AudioFile, iconX, iconY, kFrontlightIconSize, kFrontlightIconSize);
     }
     if (bar.landscape) {
-      const char* label = control == 0 ? "Brightness" : "Warmth";
+      const char* label = control == 0 ? "Brightness" : control == 1 ? "Warmth" : "Sound";
       renderer.text.render(labelFont, trackLeft,
                            groupTop, label, true,
                            EpdFontFamily::REGULAR);
@@ -1488,9 +1497,12 @@ bool SettingsDrawer::handleFrontlightInput(MappedInputManager& input, const uint
     if (frontlightDragControl_ == 0) {
       if (value == frontlight.brightness()) return false;
       frontlight.setBrightness(static_cast<uint8_t>(value));
-    } else {
+    } else if (frontlightDragControl_ == 1) {
       if (value == frontlight.colorTemperature()) return false;
       frontlight.setColorTemperature(static_cast<uint8_t>(value));
+    } else {
+      if (value == BackgroundAudio::instance().volumePercent()) return false;
+      BackgroundAudio::instance().setVolumePercent(static_cast<uint8_t>(value));
     }
     frontlightDragChanged_ = true;
     return true;
@@ -1502,11 +1514,13 @@ bool SettingsDrawer::handleFrontlightInput(MappedInputManager& input, const uint
   const auto commit = [&]() {
     const bool wasDragging = frontlightDragging_;
     const bool changed = frontlightDragChanged_;
+    const bool volumeChanged = changed && frontlightDragControl_ == 2;
     frontlightDragging_ = false;
     frontlightDragChanged_ = false;
     frontlightCaretPressed_ = false;
-    if (changed) frontlight_ui::persist();
+    if (changed && frontlightDragControl_ < 2) frontlight_ui::persist();
     if (wasDragging && changed) renderWithRefresh(HalDisplay::FAST_REFRESH);
+    if (volumeChanged) BackgroundAudio::instance().showVolumeOverlay();
   };
 
   if (frontlightCaretPressed_) {
@@ -1535,7 +1549,8 @@ bool SettingsDrawer::handleFrontlightInput(MappedInputManager& input, const uint
     const int y = static_cast<int>(ny * renderer.getScreenHeight());
     if (x >= bar.x && x < bar.x + bar.width && y >= barY && y < barBottom) {
 #if FRONTLIGHT_ROWS > 1
-      frontlightDragControl_ = y < barY + bar.contentTop + bar.rowHeight ? 0 : 1;
+      frontlightDragControl_ = std::min<uint8_t>(FRONTLIGHT_ROWS - 1,
+          static_cast<uint8_t>((y - barY - bar.contentTop) / std::max(1, bar.rowHeight)));
 #else
       frontlightDragControl_ = 0;
 #endif
@@ -1575,13 +1590,18 @@ bool SettingsDrawer::handleFrontlightInput(MappedInputManager& input, const uint
       }
       if (leftArrow || rightArrow) {
         const bool increase = rightArrow;
-        const int current = frontlightDragControl_ == 0 ? frontlight.brightness() : frontlight.colorTemperature();
+        const int current = frontlightDragControl_ == 0 ? frontlight.brightness()
+                           : frontlightDragControl_ == 1 ? frontlight.colorTemperature()
+                                                         : BackgroundAudio::instance().volumePercent();
         const int next = frontlightDragControl_ == 0 ? frontlight_ui::stepBrightness(current, increase)
-                                                     : frontlight_ui::stepPercent(current, increase);
+                           : frontlight_ui::stepPercent(current, increase);
         if (frontlightDragControl_ == 0) {
           frontlight.setBrightness(static_cast<uint8_t>(next));
-        } else {
+        } else if (frontlightDragControl_ == 1) {
           frontlight.setColorTemperature(static_cast<uint8_t>(next));
+        } else {
+          BackgroundAudio::instance().setVolumePercent(static_cast<uint8_t>(next));
+          BackgroundAudio::instance().showVolumeOverlay();
         }
         frontlightCaretPressed_ = true;
         frontlightDragChanged_ = true;

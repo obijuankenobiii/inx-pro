@@ -598,9 +598,26 @@ void TocSidebar::handleInput(MappedInputManager& input) {
     hide();
     return;
   }
-  const bool swipeUp = input.wasTouchSwipeUpForRenderer(renderer);
+  const bool mappedSwipeUp = input.wasTouchSwipeUpForRenderer(renderer);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio reports the physical upward gesture as the renderer's rightward
+  // direction in portrait.  The EPUB sidebar is already the active modal, so
+  // reinterpret that direction here instead of letting it fall through to
+  // page-turn handling in EpubActivity.
+  const bool metalioPortraitSwipeUp = input.wasTouchSwipeRightForRenderer(renderer);
+#else
+  const bool metalioPortraitSwipeUp = false;
+#endif
+  const bool swipeUp = mappedSwipeUp || metalioPortraitSwipeUp;
   const bool swipeDown = input.wasTouchSwipeDownForRenderer(renderer);
   if (swipeUp) {
+    if (tab == Tab::Audio) {
+      INX_SERIAL.printf("[%lu] [AUDIO][TOC] sidebar swipe-up page scroll=%d->%d rows=%d\n",
+                        static_cast<unsigned long>(millis()), noteScroll,
+                        std::min(std::max(0, BackgroundAudio::instance().audioTocCount() - visibleRows()),
+                                 noteScroll + visibleRows()),
+                        visibleRows());
+    }
     if (tab == Tab::Toc) scrollBy(visibleRows());
     else if (tab == Tab::Search) {
       searchScroll = std::min(std::max(0, static_cast<int>(searchResults.size()) - searchVisibleRows()),
@@ -608,8 +625,9 @@ void TocSidebar::handleInput(MappedInputManager& input) {
       render();
     }
     else {
-      const int total = tab == Tab::Bookmarks && bookmarks ? static_cast<int>(bookmarks->entries().size())
-                                                            : annotations ? static_cast<int>(annotations->records().size()) : 0;
+      const int total = tab == Tab::Audio ? BackgroundAudio::instance().audioTocCount()
+                                          : tab == Tab::Bookmarks && bookmarks ? static_cast<int>(bookmarks->entries().size())
+                                                                               : annotations ? static_cast<int>(annotations->records().size()) : 0;
       noteScroll = std::min(std::max(0, total - visibleRows()), noteScroll + visibleRows());
       render();
     }
@@ -664,8 +682,9 @@ void TocSidebar::handleInput(MappedInputManager& input) {
       render();
     }
     else {
-      const int total = tab == Tab::Bookmarks && bookmarks ? static_cast<int>(bookmarks->entries().size())
-                                                            : annotations ? static_cast<int>(annotations->records().size()) : 0;
+      const int total = tab == Tab::Audio ? BackgroundAudio::instance().audioTocCount()
+                                          : tab == Tab::Bookmarks && bookmarks ? static_cast<int>(bookmarks->entries().size())
+                                                                               : annotations ? static_cast<int>(annotations->records().size()) : 0;
       noteScroll = std::min(std::max(0, total - visibleRows()), noteScroll + 1);
       render();
     }

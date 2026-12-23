@@ -637,6 +637,7 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
     const int next = std::max(0, std::min(100, int(BackgroundAudio::instance().volumePercent()) +
                                                        (increase ? 5 : -5)));
     BackgroundAudio::instance().setVolumePercent(static_cast<uint8_t>(next));
+    BackgroundAudio::instance().showVolumeOverlay();
     drawerRenderer.syncWriteBufferFromActive();
     return Action::Opened;
   }
@@ -669,6 +670,7 @@ LightDrawer::Action LightDrawer::handleTap(const int tapX, const int tapY) const
   if (tapY >= lightSoundY() - 24 && tapY <= lightSoundY() + 24) {
     BackgroundAudio::instance().setVolumePercent(
         static_cast<uint8_t>(lightValueFromTrack(tapX, 2, width)));
+    BackgroundAudio::instance().showVolumeOverlay();
     drawerRenderer.syncWriteBufferFromActive();
     return Action::Opened;
   }

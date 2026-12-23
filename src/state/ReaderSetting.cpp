@@ -67,13 +67,22 @@ constexpr uint8_t READER_SETTINGS_VERSION_12 = 12;
 constexpr uint8_t READER_SETTINGS_VERSION_12_COUNT = 78;
 constexpr uint8_t READER_SETTINGS_VERSION_13 = 13;
 constexpr uint8_t READER_SETTINGS_VERSION_13_COUNT = 77;
+constexpr uint8_t READER_SETTINGS_VERSION_14 = 14;
+constexpr uint8_t READER_SETTINGS_VERSION_14_COUNT = 78;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_16;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_16_COUNT;
+constexpr uint8_t READER_SETTINGS_VERSION_17 = 17;
+constexpr uint8_t READER_SETTINGS_VERSION_17_COUNT = 83;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_17;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_17_COUNT;
 #else
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_13;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_13_COUNT;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_14;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_14_COUNT;
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr uint8_t READER_SETTINGS_HIDE_WATERMARK_VERSION = READER_SETTINGS_VERSION_17;
+#else
+constexpr uint8_t READER_SETTINGS_HIDE_WATERMARK_VERSION = READER_SETTINGS_VERSION_14;
 #endif
 constexpr uint8_t READER_SETTINGS_LEGACY_COUNT = 35;
 constexpr char READER_SETTINGS_FILE[] = "/.system/reader_settings.bin";
@@ -181,6 +190,7 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
   hashPod(hash, settings.refreshFrequency);
   hashPod(hash, settings.hyphenationEnabled);
   hashPod(hash, settings.bionicReadingEnabled);
+  hashPod(hash, settings.hideWatermark);
   hashPod(hash, settings.marginTop);
   hashPod(hash, settings.marginLeft);
   hashPod(hash, settings.marginRight);
@@ -280,6 +290,7 @@ bool ReaderSetting::saveToFile() const {
   serialization::writePod(outputFile, refreshFrequency);
   serialization::writePod(outputFile, hyphenationEnabled);
   serialization::writePod(outputFile, bionicReadingEnabled);
+  serialization::writePod(outputFile, hideWatermark);
   serialization::writePod(outputFile, marginTop);
   serialization::writePod(outputFile, marginLeft);
   serialization::writePod(outputFile, marginRight);
@@ -375,6 +386,7 @@ bool ReaderSetting::loadFromFile() {
 #else
   else if (version == READER_SETTINGS_VERSION_12) expectedSettingsCount = READER_SETTINGS_VERSION_12_COUNT;
   else if (version == READER_SETTINGS_VERSION_13) expectedSettingsCount = READER_SETTINGS_VERSION_13_COUNT;
+  else if (version == READER_SETTINGS_VERSION_14) expectedSettingsCount = READER_SETTINGS_VERSION_14_COUNT;
 #endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 
@@ -484,6 +496,14 @@ bool ReaderSetting::loadFromFile() {
     serialization::readPod(inputFile, bionicReadingEnabled);
     if (bionicReadingEnabled > 1) bionicReadingEnabled = 0;
     if (++settingsRead >= fileSettingsCount) break;
+
+    if (version >= READER_SETTINGS_HIDE_WATERMARK_VERSION) {
+      serialization::readPod(inputFile, hideWatermark);
+      if (hideWatermark > 1) hideWatermark = 0;
+      if (++settingsRead >= fileSettingsCount) break;
+    } else {
+      hideWatermark = 0;
+    }
 
     serialization::readPod(inputFile, marginTop);
     if (++settingsRead >= fileSettingsCount) break;

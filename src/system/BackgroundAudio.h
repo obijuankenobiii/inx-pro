@@ -36,6 +36,7 @@ class BackgroundAudio {
   bool hasModal() const;
   uint8_t volumePercent() const;
   void setVolumePercent(uint8_t percent);
+  void showVolumeOverlay();
   bool hasAudioToc() const;
   int audioTocCount() const;
   std::string audioTocTitle(int index) const;
