@@ -60,6 +60,7 @@
 #include "system/PluginManager.h"
 #include "system/ScreenComponents.h"
 #include "system/BackgroundAudio.h"
+#include "util/SdIoMutex.h"
 #include "util/StringUtils.h"
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include <HapticManager.h>
@@ -672,11 +673,16 @@ bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int 
   const int spineIndex = currentSpineIndex;
   std::shared_ptr<Epub> sharedEpub = std::shared_ptr<Epub>(epub.get(), [](Epub*) {});
   auto candidate = std::unique_ptr<Section>(new Section(sharedEpub, spineIndex, renderer));
+  const bool hideWatermark = READER_SETTINGS.hideWatermark != 0;
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] progressive chapter start spine=%d hideWatermark=%d firstPagePresented=%d\n",
+                    millis(), spineIndex, hideWatermark ? 1 : 0, firstPagePresented_ ? 1 : 0);
   if (!candidate->beginProgressiveSectionFile(
           info.fontId, FontManager::getNextFont(info.fontId), FontManager::getMaxFontId(info.fontId),
           info.lineCompression, info.wordSpacing, bookSettings.extraParagraphSpacing, bookSettings.paragraphAlignment,
           info.width, info.height, bookSettings.hyphenationEnabled, bookSettings.paragraphCssIndentEnabled != 0,
-          bookSettings.bionicReadingEnabled != 0, false, READER_SETTINGS.hideWatermark != 0)) {
+          bookSettings.bionicReadingEnabled != 0, false, hideWatermark)) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] progressive chapter start failed spine=%d hideWatermark=%d\n", millis(),
+                      spineIndex, hideWatermark ? 1 : 0);
     return false;
   }
 
@@ -684,7 +690,9 @@ bool EpubActivity::startInitialSectionBuild(const ViewportInfo& info, const int 
   section->knownPageCount = (currentSpineIndex == cachedSpineIndex) ? cachedChapterTotalPageCount : 0;
   initialSectionBuildTargetPages_ = targetPages;
   initialSectionBuildNextPumpAt_ = 0;
-  initialSectionBuildPauseUntil_ = millis() + 250;
+  // Keep the initial-open settling delay, but do not add it to a later
+  // chapter turn after the reader has already displayed its first page.
+  initialSectionBuildPauseUntil_ = millis() + (firstPagePresented_ ? 0 : 250);
   initialSectionBuildStopRequested_ = false;
   initialSectionBuildFinished_ = false;
 #if !defined(SIMULATOR)
@@ -1182,7 +1190,16 @@ void EpubActivity::loadCurrentSection(const bool showProgress) {
       }
       currentSpineIndex = spineIndex;
       nextPageNumber = requestedPage;
-      newSection = loadSection(spineIndex, info, showProgress, true);
+      if (!firstPagePresented_) {
+        // Keep the legacy synchronous fallback only during the initial open.
+        // After the reader is active, a progressive failure must not trigger a
+        // full section build on the page-turn path: that path writes/removes
+        // sections/<spine>.bin and blocks input while it does so.
+        newSection = loadSection(spineIndex, info, showProgress, true);
+      } else {
+        INX_SERIAL.printf("[%lu] [EPA] progressive build failed; skipping synchronous SD fallback spine=%d\n",
+                          millis(), spineIndex);
+      }
     }
     if (!newSection) {
       INX_SERIAL.printf("[%lu] [EPA] loadCurrentSection: skipping non-renderable spine=%d direction=%d\n", millis(),
@@ -1243,17 +1260,13 @@ void EpubActivity::servicePostOpenState() {
   if (renderer.isRefreshBusy()) {
     return;
   }
-  if (!epub->finalizePendingMetadataCache()) {
-    INX_SERIAL.printf("[%lu] [BMC] deferred metadata commit failed\n", millis());
-  }
-
-
-
+  // Book opening keeps cover/thumbnail writes out of the critical path. Once
+  // the first page is stable, arm the existing deferred generator; it will
+  // still wait for chapter/prefetch writers and will no-op if the asset is
+  // already cached.
+  deferredCoverPending_ = true;
   postOpenStatePending_ = false;
-  const unsigned long start = millis();
-  updateExternalState();
-  BOOK_STATE.setReading(epub->getPath(), true, epub->getTitle());
-  INX_SERIAL.printf("[%lu] [OPEN-TIME] post-open state persisted elapsed=%lu ms\n", millis(), millis() - start);
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] post-open state kept in memory; deferred cover generation armed\n", millis());
 }
 
 void EpubActivity::serviceDeferredGlyphPrewarm() {
@@ -1323,8 +1336,8 @@ bool EpubActivity::slowPath() {
   const unsigned long epubLoadMs = millis() - epubLoadStart;
 
   unsigned long coverMs = 0;
-  deferredCoverPending_ = true;
-  INX_SERIAL.printf("[%lu] [THUMB-GEN] cover deferred until after first page\n", millis());
+  deferredCoverPending_ = false;
+  INX_SERIAL.printf("[%lu] [THUMB-GEN] cover generation disabled during book open; SD writes deferred\n", millis());
 
   constexpr unsigned long thumbMs = 0;
   const int initialSpine = epub->getSpineIndexForInitialOpen();
@@ -1414,7 +1427,6 @@ void EpubActivity::onEnter() {
 
 
 
-  const bool isTracked = !openingFeedbackDisplayed_;
   bool hasProgress = bookProgress->exists();
   const std::string progressPath = epub->getCachePath() + "/progress.bin";
   const bool directProgressExists = SdMan.exists(progressPath.c_str());
@@ -1425,7 +1437,14 @@ void EpubActivity::onEnter() {
   // A metadata directory is not enough for fast-path loading: source.sig may
   // be missing and the cache may need rebuilding. In that state slowPath must
   // load the EPUB first so progress can be validated against the real spine.
-  const bool useFastPath = epub->isLoaded() && isTracked && hasProgress;
+  // The opening-feedback flag only describes what the caller already showed
+  // on screen. It must not disable the reader fast path. A valid in-memory
+  // EPUB cache plus progress should reopen directly; falling through to
+  // slowPath rebuilds sections and rewrites shared recent-book state while the
+  // book is opening.
+  const bool useFastPath = epub->isLoaded() && hasProgress;
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] open mode=%s metadata_loaded=%d progress=%d\n", millis(),
+                    useFastPath ? "FAST" : "SLOW", epub->isLoaded() ? 1 : 0, hasProgress ? 1 : 0);
 
   if (useFastPath) {
     fastPath();
@@ -2228,32 +2247,49 @@ void EpubActivity::onExit() {
     endPageTimer();
   }
 
-  if (epub) {
-    saveBookStats();
-    saveReaderTouchSetting();
+  // Commit the session-only metadata only after all reader workers have
+  // stopped, and before the final state-write lock is acquired. The commit
+  // takes its own SD mutex and must not be nested inside exitIoLock.
+  if (epub && !epub->finalizePendingMetadataCache()) {
+    INX_SERIAL.printf("[%lu] [BMC] clean-exit metadata commit failed; active cache was kept in memory\n", millis());
+  }
 
-    if (section) {
-      float spineProgress = static_cast<float>(section->currentPage) / static_cast<float>(section->pageCount);
-      float bookProgressValue = epub->calculateProgress(currentSpineIndex, spineProgress);
+  {
+    // No EPUB/ZIP/cache handle may remain open while exit state is committed,
+    // and no background filesystem task may interleave with these writes.
+    // The metadata is already resident in RAM, so closing handles does not
+    // discard the current book state.
+    SdIoMutex::Lock exitIoLock;
+    if (epub) {
+      float bookProgressValue = 0.0f;
+      if (section) {
+        float spineProgress = static_cast<float>(section->currentPage) / static_cast<float>(section->pageCount);
+        bookProgressValue = epub->calculateProgress(currentSpineIndex, spineProgress);
+        saveProgress(currentSpineIndex, section->currentPage, section->pageCount, false);
+        INX_SERIAL.printf("[%lu] [OPEN-TIME] exit progress saved spine=%d page=%d/%d\n", millis(), currentSpineIndex,
+                          section->currentPage + 1, section->pageCount);
+      }
 
-
-      RECENT_BOOKS.addBook(epub->getPath(), epub->getCachePath(), epub->getTitle(), epub->getAuthor(),
-                           bookProgressValue, true, false);
-
-      saveProgress(currentSpineIndex, section->currentPage, section->pageCount, false);
-      INX_SERIAL.printf("[%lu] [OPEN-TIME] exit progress saved spine=%d page=%d/%d\n", millis(), currentSpineIndex,
-                        section->currentPage + 1, section->pageCount);
+      // Progress needs the metadata LUT, so it is committed above while the
+      // cache is readable. Everything after this point runs with EPUB/ZIP
+      // handles closed.
+      epub->closeFilesForExit();
+      saveBookStats();
+      saveReaderTouchSetting();
+      if (section) {
+        RECENT_BOOKS.addBook(epub->getPath(), epub->getCachePath(), epub->getTitle(), epub->getAuthor(),
+                             bookProgressValue, true, false);
+      }
     }
-  }
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+    renderer.setDarkMode(SETTINGS.darkMode != 0);
+    mappedInput.setInvertDirectionalAxes180(false);
 
-  renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-  renderer.setDarkMode(SETTINGS.darkMode != 0);
-  mappedInput.setInvertDirectionalAxes180(false);
-
-  if (epub) {
-    APP_STATE.lastRead = epub->getPath();
+    if (epub) {
+      APP_STATE.lastRead = epub->getPath();
+    }
+    APP_STATE.saveToFile();
   }
-  APP_STATE.saveToFile();
   if (nextChapterPrefetchMutex_) {
     vSemaphoreDelete(nextChapterPrefetchMutex_);
     nextChapterPrefetchMutex_ = nullptr;
@@ -3461,10 +3497,17 @@ bool EpubActivity::pageTurn(bool forward) {
   }
 
   if (needSectionReset) {
+    // Keep the currently displayed section until the replacement chapter has
+    // produced a usable page. A non-renderable spine (for example a titlepage
+    // containing only unsupported content) must not leave section == nullptr;
+    // renderScreen would otherwise retry the same spine forever and starve
+    // normal touch/button handling.
+    const int previousSpineIndex = currentSpineIndex;
+    const int previousPageNumber = section->currentPage;
+    auto previousSection = std::move(section);
     currentSpineIndex = newSpineIndex;
     nextPageNumber = newNextPageNumber;
     stopInitialSectionBuild();
-    section.reset();
     const bool loadingPreviousChapter = !forward && nextPageNumber == static_cast<int>(UINT16_MAX);
     if (loadingPreviousChapter) {
       loadCurrentSection(false);
@@ -3495,6 +3538,15 @@ bool EpubActivity::pageTurn(bool forward) {
       hasMatchingPrefetch = false;
     }
 
+    if (!loadingPreviousChapter && hasMatchingPrefetch) {
+      // loadSection() owns the completed-prefetch handoff. Adopt it now while
+      // the old section is still retained locally; otherwise the safety guard
+      // below sees section == nullptr and incorrectly restores the old page.
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] adopting completed chapter prefetch spine=%d\n", millis(),
+                        currentSpineIndex);
+      loadCurrentSection(false);
+    }
+
     if (!loadingPreviousChapter && !hasMatchingPrefetch) {
       const int firstRequestedSpine = currentSpineIndex;
       bool started = false;
@@ -3511,6 +3563,25 @@ bool EpubActivity::pageTurn(bool forward) {
       if (started) {
         INX_SERIAL.printf("[%lu] [OPEN-TIME] chapter boundary first page ready requested=%d actual=%d; background pump started\n",
                           millis(), firstRequestedSpine, currentSpineIndex);
+      }
+    }
+
+    if (!section && previousSection) {
+      if (currentSpineIndex >= epub->getSpineItemsCount()) {
+        // A forward turn past the final spine is a normal end-of-book
+        // transition. Leave the index at the sentinel value so renderScreen()
+        // can show the existing finished-book view instead of restoring the
+        // last page forever.
+        previousSection.reset();
+        nextPageNumber = 0;
+        INX_SERIAL.printf("[%lu] [PAGE-TIMING] final chapter reached after spine=%d\n", millis(),
+                          previousSpineIndex);
+      } else {
+        currentSpineIndex = previousSpineIndex;
+        nextPageNumber = previousPageNumber;
+        section = std::move(previousSection);
+        INX_SERIAL.printf("[%lu] [PAGE-TIMING] chapter boundary unavailable; keeping spine=%d page=%d responsive\n",
+                          millis(), currentSpineIndex, previousPageNumber + 1);
       }
     }
   }

@@ -293,7 +293,19 @@ Epub::Epub(std::string filepath, const std::string& oldCacheDir) : filepath(std:
   cachePath = "/.metadata/epub/" + hash;
 }
 
-Epub::~Epub() = default;
+Epub::~Epub() { closeFilesForExit(); }
+
+void Epub::closeFilesForExit() {
+  if (bookMetadataCache) bookMetadataCache->closeFilesForExit();
+  if (zipFile_) zipFile_->close();
+  if (nestedZipFile_) nestedZipFile_->close();
+  zipFile_.reset();
+  nestedZipFile_.reset();
+  parsedCssParser_.reset();
+  zipIndexAttempted_ = false;
+  nestedZipIndexAttempted_ = false;
+  zipStreamDepth_ = 0;
+}
 
 void Epub::clearCoverJpegPsram() const {
   std::vector<uint8_t, EpubPsramAllocator<uint8_t>> empty;
@@ -1212,7 +1224,6 @@ bool Epub::load(const bool buildIfMissing) {
 
 
 
-  bookMetadataCache->cleanupTmpFiles();
   const auto abortBuild = [this]() {
     bookMetadataCache->abortWrite();
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB metadata cache build aborted: %s\n", millis(), filepath.c_str());
@@ -1289,45 +1300,19 @@ bool Epub::load(const bool buildIfMissing) {
   INX_SERIAL.printf("[%lu] [BMC-TIMING] TOC pass elapsed=%lu ms\n", millis(), millis() - tocPassStart);
 
   if (!bookMetadataCache->endWrite()) return abortBuild();
-  const unsigned long sizeStart = millis();
-  const std::vector<std::string> spineHrefs = bookMetadataCache->spineHrefsForBuild();
-  std::vector<ZipFile::SizeTarget> sizeTargets;
-  std::vector<uint32_t> spineSizes(spineHrefs.size(), 0);
-  std::unordered_map<std::string, size_t> spineSizeIndex;
-  sizeTargets.reserve(spineHrefs.size());
-  spineSizeIndex.reserve(spineHrefs.size());
-  for (size_t index = 0; index < spineHrefs.size(); ++index) {
-    const std::string href = FsHelpers::normalisePath(spineHrefs[index]);
-    spineSizeIndex.emplace(href, index);
-    sizeTargets.push_back({ZipFile::fnvHash64(href.c_str(), href.size()),
-                           static_cast<uint16_t>(std::min<size_t>(href.size(), UINT16_MAX)),
-                           static_cast<uint16_t>(index)});
-  }
-  std::sort(sizeTargets.begin(), sizeTargets.end(), [](const ZipFile::SizeTarget& left,
-                                                       const ZipFile::SizeTarget& right) {
-    return left.hash < right.hash || (left.hash == right.hash && left.len < right.len);
-  });
-  const int matchedSizes = zip().fillUncompressedSizes(sizeTargets, spineSizes);
-  INX_SERIAL.printf("[%lu] [BMC-TIMING] spine sizes matched=%d/%u elapsed=%lu ms\n", millis(), matchedSizes,
-                    static_cast<unsigned>(spineHrefs.size()), millis() - sizeStart);
-  const auto sizeLookup = [this, &spineSizeIndex, &spineSizes](const std::string& href, size_t* size) {
-    const auto it = spineSizeIndex.find(FsHelpers::normalisePath(href));
-    if (it != spineSizeIndex.end() && it->second < spineSizes.size() && spineSizes[it->second] != 0) {
-      *size = spineSizes[it->second];
-      return true;
-    }
-    return getItemSize(href, size);
-  };
-  if (!bookMetadataCache->buildBookBin(meta, sizeLookup)) return abortBuild();
-  bookMetadataCache->cleanupTmpFiles();
-  const bool loaded = bookMetadataCache->activateBuiltCache(meta);
+  // Do not commit book.bin while the reader is opening. The old path wrote
+  // several temporary files, renamed book.bin, deleted its backup, and wrote
+  // source.sig before the first page was stable. Keep the parsed metadata in
+  // memory and let the caller commit it only after a clean exit.
+  const bool loaded = bookMetadataCache->activateTemporaryCache(meta);
   if (loaded) {
-
+    pendingMetadataBuild_ = true;
+    pendingMetadata_ = meta;
+    pendingSourceSize_ = sourceSignatureReady ? sourceSignature.size : 0;
+    pendingSourceHash_ = sourceSignatureReady ? sourceSignature.hash : 0;
     imageMetadataLoaded_ = false;
-    if (sourceSignatureReady && !saveEpubSourceSignature(sourceSignaturePath, sourceSignature)) {
-      INX_SERIAL.printf("[%lu] [BMC] source signature save failed path=%s\n", millis(), sourceSignaturePath.c_str());
-    }
-    INX_SERIAL.printf("[%lu] [BMC-TIMING] metadata rebuild elapsed=%lu ms\n", millis(), millis() - metadataStart);
+    INX_SERIAL.printf("[%lu] [BMC-TIMING] memory-only metadata load elapsed=%lu ms; SD commit deferred\n", millis(),
+                      millis() - metadataStart);
   }
   if (!loaded) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: rebuilt metadata cache could not be reopened cache=%s book=%s\n",

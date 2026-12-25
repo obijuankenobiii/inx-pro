@@ -679,7 +679,8 @@ bool Section::createSectionFile(const int fontId, const int headerFontId, const 
     serialization::writePod(file, lutOffset);
     file.close();
   }
-  epub->flushImageMetadata();
+  // Keep image dimensions in the active session. Persisting the image cache
+  // during book open adds another SD write/rename transaction.
   return true;
 }
 
@@ -891,10 +892,11 @@ bool Section::pumpProgressive(const uint32_t budgetMs) {
 
   const std::string backupPath = filePath + ".bak";
   const auto fail = [this, &backupPath]() {
-    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] pump failure spine=%d pages=%u offsets=%u source=%s xml_offset=%lu parser=%d\n", millis(),
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] pump failure spine=%d pages=%u offsets=%u source=%s xml_offset=%lu parser=%d hideWatermark=%d\n", millis(),
                       spineIndex, static_cast<unsigned>(pageCount),
                       static_cast<unsigned>(progressivePageOffsets_.size()), progressiveSourcePath_.c_str(),
-                      static_cast<unsigned long>(progressiveXmlOffset_), progressiveParser_ ? 1 : 0);
+                      static_cast<unsigned long>(progressiveXmlOffset_), progressiveParser_ ? 1 : 0,
+                      progressiveHideWatermark_ ? 1 : 0);
     if (progressiveParser_) progressiveParser_->cancelParse();
     progressiveParser_.reset();
     progressiveItemStream_.reset();

@@ -93,6 +93,9 @@ class Epub {
 
   ~Epub();
 
+  /** Close all EPUB/metadata SD handles while retaining loaded metadata in RAM. */
+  void closeFilesForExit();
+
   /** Loads book.bin from cache; on success returns immediately without re-parsing OPF/TOC/CSS. */
   bool load(bool buildIfMissing = true);
   bool finalizePendingMetadataCache();

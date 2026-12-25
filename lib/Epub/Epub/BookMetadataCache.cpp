@@ -150,14 +150,18 @@ bool BookMetadataCache::beginWrite() {
   tocCount = 0;
   cssCount = 0;
   spineIndexByHref.clear();
+  memorySpineEntries.clear();
+  memoryTocEntries.clear();
+  memoryCssEntries.clear();
+  memoryLoaded = false;
   INX_SERIAL.printf("[%lu] [BMC] Entering write mode\n", millis());
   return true;
 }
 
 bool BookMetadataCache::beginContentOpfPass() {
   INX_SERIAL.printf("[%lu] [BMC] Beginning content opf pass\n", millis());
-
-  return SdMan.openFileForWrite("BMC", cachePath + tmpSpineBinFile, spineFile);
+  spineFile.close();
+  return true;
 }
 
 bool BookMetadataCache::endContentOpfPass() {
@@ -167,28 +171,22 @@ bool BookMetadataCache::endContentOpfPass() {
 
 bool BookMetadataCache::beginTocPass() {
   INX_SERIAL.printf("[%lu] [BMC] Beginning toc pass\n", millis());
-
-  if (!SdMan.openFileForRead("BMC", cachePath + tmpSpineBinFile, spineFile)) {
-    return false;
-  }
-  if (!SdMan.openFileForWrite("BMC", cachePath + tmpTocBinFile, tocFile)) {
-    spineFile.close();
-    return false;
-  }
-
+  spineFile.close();
+  tocFile.close();
+  memoryTocEntries.clear();
   return true;
 }
 
 void BookMetadataCache::appendSyntheticTocFromSpineIfEmpty() {
-  if (!buildMode || !tocFile || spineCount == 0 || tocCount > 0) {
+  if (!buildMode || spineCount == 0 || tocCount > 0) {
     return;
   }
-  spineFile.seek(0);
   for (int i = 0; i < spineCount; ++i) {
-    const SpineEntry se = readSpineEntry(spineFile);
+    if (i >= static_cast<int>(memorySpineEntries.size())) break;
+    const SpineEntry& se = memorySpineEntries[i];
     const std::string title = "Chapter " + std::to_string(i + 1);
     const TocEntry entry(title, se.href, "", 1, static_cast<int16_t>(i));
-    writeTocEntry(tocFile, entry);
+    memoryTocEntries.push_back(entry);
     ++tocCount;
   }
   INX_SERIAL.printf("[%lu] [BMC] Synthetic TOC: %d spine entries (no nav/ncx rows)\n", millis(), spineCount);
@@ -210,8 +208,9 @@ bool BookMetadataCache::beginCssPass() {
   INX_SERIAL.printf("[%lu] [BMC] Beginning CSS extraction pass\n", millis());
 
   cssCount = 0;
-
-  return SdMan.openFileForWrite("BMC", cachePath + tmpCssBinFile, cssFile);
+  cssFile.close();
+  memoryCssEntries.clear();
+  return true;
 }
 
 bool BookMetadataCache::endCssPass() {
@@ -239,7 +238,40 @@ void BookMetadataCache::abortWrite() {
   tocFile.close();
   cssFile.close();
   buildMode = false;
-  cleanupTmpFiles();
+}
+
+bool BookMetadataCache::materializeMemoryCacheTemps() {
+  if (!memoryLoaded) return true;
+
+  const std::string spinePath = cachePath + tmpSpineBinFile;
+  const std::string tocPath = cachePath + tmpTocBinFile;
+  const std::string cssPath = cachePath + tmpCssBinFile;
+  FsFile output;
+
+  if (!SdMan.openFileForWrite("BMC", spinePath, output)) return false;
+  writeFailed = false;
+  for (const SpineEntry& entry : memorySpineEntries) writeSpineEntry(output, entry);
+  output.sync();
+  output.close();
+  if (writeFailed) return false;
+
+  if (!SdMan.openFileForWrite("BMC", tocPath, output)) return false;
+  writeFailed = false;
+  for (const TocEntry& entry : memoryTocEntries) writeTocEntry(output, entry);
+  output.sync();
+  output.close();
+  if (writeFailed) return false;
+
+  if (memoryCssEntries.empty()) {
+    SdMan.remove(cssPath.c_str());
+    return true;
+  }
+  if (!SdMan.openFileForWrite("BMC", cssPath, output)) return false;
+  writeFailed = false;
+  for (const CssEntry& entry : memoryCssEntries) writeCssEntry(output, entry);
+  output.sync();
+  output.close();
+  return !writeFailed;
 }
 
 bool BookMetadataCache::buildBookBin(const BookMetadata& metadata,
@@ -247,6 +279,10 @@ bool BookMetadataCache::buildBookBin(const BookMetadata& metadata,
   SdIoMutex::Lock ioLock;
   if (writeFailed) {
     INX_SERIAL.printf("[%lu] [BMC] Refusing to commit cache after a failed temporary write\n", millis());
+    return false;
+  }
+  if (!materializeMemoryCacheTemps()) {
+    INX_SERIAL.printf("[%lu] [BMC] failed to materialize memory cache for clean-exit commit\n", millis());
     return false;
   }
   const std::string bookPath = cachePath + bookBinFile;
@@ -474,9 +510,14 @@ bool BookMetadataCache::buildBookBin(const BookMetadata& metadata,
 }
 
 std::vector<std::string> BookMetadataCache::spineHrefsForBuild() const {
-  SdIoMutex::Lock ioLock;
   std::vector<std::string> hrefs;
   if (spineCount == 0) return hrefs;
+  if (memoryLoaded || buildMode) {
+    hrefs.reserve(memorySpineEntries.size());
+    for (const SpineEntry& entry : memorySpineEntries) hrefs.push_back(entry.href);
+    return hrefs;
+  }
+  SdIoMutex::Lock ioLock;
   FsFile file;
   if (!SdMan.openFileForRead("BMC", cachePath + tmpSpineBinFile, file)) return hrefs;
   hrefs.reserve(spineCount);
@@ -503,6 +544,7 @@ bool BookMetadataCache::activateBuiltCache(const BookMetadata& metadata) {
   coreMetadata = metadata;
   loaded = true;
   temporaryLoaded = false;
+  memoryLoaded = false;
   INX_SERIAL.printf("[%lu] [BMC] Activated in-memory cache: %d spine, %d TOC, %d CSS entries\n", millis(),
                     spineCount, tocCount, cssCount);
   return true;
@@ -510,20 +552,11 @@ bool BookMetadataCache::activateBuiltCache(const BookMetadata& metadata) {
 
 bool BookMetadataCache::activateTemporaryCache(const BookMetadata& metadata) {
   closeTemporaryCache();
-  if (!SdMan.openFileForRead("BMC", cachePath + tmpSpineBinFile, temporarySpineFile) ||
-      !SdMan.openFileForRead("BMC", cachePath + tmpTocBinFile, temporaryTocFile)) {
-    closeTemporaryCache();
-    return false;
-  }
-  if (cssCount > 0 && SdMan.exists((cachePath + tmpCssBinFile).c_str()) &&
-      !SdMan.openFileForRead("BMC", cachePath + tmpCssBinFile, temporaryCssFile)) {
-    closeTemporaryCache();
-    return false;
-  }
   coreMetadata = metadata;
   loaded = true;
-  temporaryLoaded = true;
-  INX_SERIAL.printf("[%lu] [BMC] Activated temporary cache: %d spine, %d TOC, %d CSS entries\n", millis(), spineCount,
+  temporaryLoaded = false;
+  memoryLoaded = true;
+  INX_SERIAL.printf("[%lu] [BMC] Activated memory-only cache: %d spine, %d TOC, %d CSS entries\n", millis(), spineCount,
                     tocCount, cssCount);
   return true;
 }
@@ -533,6 +566,18 @@ void BookMetadataCache::closeTemporaryCache() {
   temporaryTocFile.close();
   temporaryCssFile.close();
   temporaryLoaded = false;
+}
+
+void BookMetadataCache::closeFilesForExit() {
+  bookFile.close();
+  temporarySpineFile.close();
+  temporaryTocFile.close();
+  temporaryCssFile.close();
+  spineFile.close();
+  tocFile.close();
+  cssFile.close();
+  temporaryLoaded = false;
+  buildMode = false;
 }
 
 bool BookMetadataCache::cleanupTmpFiles() const {
@@ -718,21 +763,21 @@ uint32_t BookMetadataCache::writeCssEntry(FsFile& file, const CssEntry& entry) c
 }
 
 void BookMetadataCache::createSpineEntry(const std::string& href) {
-  if (!buildMode || !spineFile) {
+  if (!buildMode) {
     INX_SERIAL.printf("[%lu] [BMC] createSpineEntry called but not in build mode\n", millis());
     return;
   }
 
   const std::string canonicalHref = FsHelpers::normalisePath(FsHelpers::decodeUriPath(href));
   const SpineEntry entry(canonicalHref, 0, -1);
-  writeSpineEntry(spineFile, entry);
+  memorySpineEntries.push_back(entry);
   spineIndexByHref.emplace(EpubPsramString(canonicalHref.c_str()), static_cast<int16_t>(spineCount));
   spineCount++;
 }
 
 void BookMetadataCache::createTocEntry(const std::string& title, const std::string& href, const std::string& anchor,
                                        const uint8_t level) {
-  if (!buildMode || !tocFile || !spineFile) {
+  if (!buildMode) {
     INX_SERIAL.printf("[%lu] [BMC] createTocEntry called but not in build mode\n", millis());
     return;
   }
@@ -751,12 +796,12 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
     normalizedTitle = "Chapter " + std::to_string(spineIndex + 1);
   }
   const TocEntry entry(std::move(normalizedTitle), canonicalHref, FsHelpers::decodeUriPath(anchor), level, spineIndex);
-  writeTocEntry(tocFile, entry);
+  memoryTocEntries.push_back(entry);
   tocCount++;
 }
 
 void BookMetadataCache::createCssEntry(const std::string& path, const std::string& content) {
-  if (!buildMode || !cssFile) {
+  if (!buildMode) {
     INX_SERIAL.printf("[%lu] [BMC] createCssEntry called but not in build mode\n", millis());
     return;
   }
@@ -768,7 +813,7 @@ void BookMetadataCache::createCssEntry(const std::string& path, const std::strin
   }
 
   const CssEntry entry{path, content, static_cast<uint32_t>(content.size())};
-  writeCssEntry(cssFile, entry);
+  memoryCssEntries.push_back(entry);
   cssCount++;
 }
 
@@ -951,6 +996,8 @@ bool BookMetadataCache::extractAndCacheCssFiles(const std::string& epubPath, Zip
 
 bool BookMetadataCache::load() {
   SdIoMutex::Lock ioLock;
+  memoryLoaded = false;
+  temporaryLoaded = false;
   const std::string path = cachePath + bookBinFile;
   if (!SdMan.exists(path.c_str())) {
     return false;
@@ -1077,6 +1124,11 @@ BookMetadataCache::SpineEntry BookMetadataCache::getSpineEntry(const int index) 
     return {};
   }
 
+  if (memoryLoaded) {
+    if (static_cast<size_t>(index) >= memorySpineEntries.size()) return {};
+    return memorySpineEntries[static_cast<size_t>(index)];
+  }
+
   if (temporaryLoaded) {
     temporarySpineFile.seek(0);
     SpineEntry entry;
@@ -1099,6 +1151,17 @@ BookMetadataCache::TocEntry BookMetadataCache::getTocEntry(const int index) {
   if (index < 0 || index >= static_cast<int>(tocCount)) {
     INX_SERIAL.printf("[%lu] [BMC] getTocEntry index %d out of range\n", millis(), index);
     return {};
+  }
+
+  if (memoryLoaded) {
+    if (static_cast<size_t>(index) >= memoryTocEntries.size()) return {};
+    const TocEntry& entry = memoryTocEntries[static_cast<size_t>(index)];
+    if (index < 4) {
+      INX_SERIAL.printf("[%lu] [BMC][TOC-READ] index=%d source=memory valid=1 title_len=%u href_len=%u spine=%d\n",
+                        millis(), index, static_cast<unsigned>(entry.title.size()),
+                        static_cast<unsigned>(entry.href.size()), entry.spineIndex);
+    }
+    return entry;
   }
 
   if (temporaryLoaded) {
@@ -1143,6 +1206,11 @@ BookMetadataCache::CssEntry BookMetadataCache::getCssEntry(const int index) {
   if (index < 0 || index >= static_cast<int>(cssCount)) {
     INX_SERIAL.printf("[%lu] [BMC] getCssEntry index %d out of range\n", millis(), index);
     return {};
+  }
+
+  if (memoryLoaded) {
+    if (static_cast<size_t>(index) >= memoryCssEntries.size()) return {};
+    return memoryCssEntries[static_cast<size_t>(index)];
   }
 
   if (temporaryLoaded) {

@@ -2642,7 +2642,10 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
       --self->depth;
       return;
     }
-    if (self->depth == self->watermarkUntilDepth_ + 1 && strcmp(name, "a") == 0) {
+    // startElement normalizes the tag before recognizing a watermark link.
+    // Match the closing tag the same way so XHTML using <A> cannot leave the
+    // parser in watermark-skip mode for the remainder of the chapter.
+    if (self->depth == self->watermarkUntilDepth_ + 1 && equalsAsciiInsensitive(name, "a")) {
       --self->depth;
       self->watermarkUntilDepth_ = INT_MAX;
       return;
