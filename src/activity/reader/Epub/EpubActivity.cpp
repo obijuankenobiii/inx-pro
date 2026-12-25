@@ -91,6 +91,7 @@ void readerHaptic(const bool enabled) {
 #endif
 
 constexpr unsigned long kPreparedPageIdleDelayMs = 120;
+constexpr unsigned long kDeferredSlowImageDelayMs = 180;
 constexpr int kInitialProgressivePages = 20;
 constexpr int kWordSelectionHandleRadius = 11;
 constexpr int kWordSelectionActionGap = 14;
@@ -1367,7 +1368,11 @@ bool EpubActivity::slowPath() {
   const unsigned long fontStart = millis();
   FontManager::ensureReaderLayoutFonts(calculateViewport().fontId, renderer, false);
   const unsigned long fontMs = millis() - fontStart;
-  BOOK_STATE.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor());
+  // Do not rewrite /.metadata/books.bin while the reader is still opening.
+  // Boot-from-recent can arrive immediately after sleep, when a transient SD
+  // read failure must never be followed by a metadata replacement.  The book
+  // is registered after the reader has shut down cleanly in onExit().
+  INX_SERIAL.printf("[%lu] [OPEN-TIME] book-state registration deferred until clean exit\n", millis());
 
   const unsigned long sectionStart = millis();
   bool progressiveStarted = false;
@@ -2254,6 +2259,9 @@ void EpubActivity::onExit() {
     INX_SERIAL.printf("[%lu] [BMC] clean-exit metadata commit failed; active cache was kept in memory\n", millis());
   }
 
+  std::string bookStatePath;
+  std::string bookStateTitle;
+  std::string bookStateAuthor;
   {
     // No EPUB/ZIP/cache handle may remain open while exit state is committed,
     // and no background filesystem task may interleave with these writes.
@@ -2261,6 +2269,9 @@ void EpubActivity::onExit() {
     // discard the current book state.
     SdIoMutex::Lock exitIoLock;
     if (epub) {
+      bookStatePath = epub->getPath();
+      bookStateTitle = epub->getTitle();
+      bookStateAuthor = epub->getAuthor();
       float bookProgressValue = 0.0f;
       if (section) {
         float spineProgress = static_cast<float>(section->currentPage) / static_cast<float>(section->pageCount);
@@ -2290,6 +2301,27 @@ void EpubActivity::onExit() {
     }
     APP_STATE.saveToFile();
   }
+
+  // Register the book only after all reader workers and EPUB handles have
+  // stopped. This keeps the automatic wake/open path read-only until the
+  // first page is stable and gives the transactional BookState writer a
+  // single, clean-exit point.
+  if (!bookStatePath.empty()) {
+    BOOK_STATE.addOrUpdateBook(bookStatePath, bookStateTitle, bookStateAuthor);
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] book-state registration committed on clean exit\n", millis());
+  }
+
+  // All exit-state files are now closed and atomically published. Flush the
+  // FAT directory/FAT metadata before returning to the home activity so a
+  // sleep, reset, or rail shutdown cannot leave the metadata directory in a
+  // partially committed state.
+  SdIoMutex::Lock exitSyncLock;
+  if (!SdIoMutex::syncFilesystem()) {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] exit filesystem sync failed\n", millis());
+  } else {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] exit filesystem synced\n", millis());
+  }
+
   if (nextChapterPrefetchMutex_) {
     vSemaphoreDelete(nextChapterPrefetchMutex_);
     nextChapterPrefetchMutex_ = nullptr;
@@ -2658,6 +2690,7 @@ void EpubActivity::loop() {
 
   serviceNextChapterPrefetch();
   serviceDeferredCoverGeneration();
+  runDeferredSlowImages();
   runIdlePreparedPage();
   runIdleSecondNextPage();
 }
@@ -2710,6 +2743,41 @@ void EpubActivity::invalidatePreparedPage() {
   preparePageAfterMs_ = 0;
   preloadedPageSpineIndex_ = -1;
   preloadedPageIndex_ = -1;
+}
+
+void EpubActivity::cancelDeferredSlowImages() {
+  deferredSlowImagesPending_ = false;
+  deferredSlowImagesSpine_ = -1;
+  deferredSlowImagesPage_ = -1;
+  deferredSlowImagesAfterMs_ = 0;
+}
+
+void EpubActivity::scheduleDeferredSlowImages() {
+  if (!section || !epub) return;
+  deferredSlowImagesPending_ = true;
+  deferredSlowImagesSpine_ = currentSpineIndex;
+  deferredSlowImagesPage_ = section->currentPage;
+  deferredSlowImagesAfterMs_ = millis() + kDeferredSlowImageDelayMs;
+  INX_SERIAL.printf("[%lu] [PAGEIMG][DEFER] placeholder shown spine=%d page=%d; image render deferred\n", millis(),
+                    deferredSlowImagesSpine_, deferredSlowImagesPage_);
+}
+
+void EpubActivity::runDeferredSlowImages() {
+  if (!deferredSlowImagesPending_ || millis() < deferredSlowImagesAfterMs_) return;
+  if (!section || !epub || currentSpineIndex != deferredSlowImagesSpine_ ||
+      section->currentPage != deferredSlowImagesPage_ || settingsDrawerVisible || subActivity ||
+      (navigation_ && navigation_->isTocOpen()) || wordSelectionOpen_ || pageNotePopupOpen_ || annUi_.isActive() ||
+      dictUi_.isActive() || imageViewerUi_.isActive()) {
+    cancelDeferredSlowImages();
+    return;
+  }
+
+  cancelDeferredSlowImages();
+  renderSlowImagesImmediately_ = true;
+  INX_SERIAL.printf("[%lu] [PAGEIMG][DEFER] rendering deferred images spine=%d page=%d\n", millis(), currentSpineIndex,
+                    section->currentPage);
+  renderScreen(true);
+  renderSlowImagesImmediately_ = false;
 }
 
 uint32_t EpubActivity::preparedPageRenderSignature() {
@@ -2791,6 +2859,7 @@ bool EpubActivity::composePreparedForwardPage() {
   }
 
   const bool pageHasImages = page->hasImages();
+  const bool hasSlowImages = page->hasSlowImages(renderer);
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
       renderer.text.supportsAntiAliasing(fontId);
@@ -2808,7 +2877,10 @@ bool EpubActivity::composePreparedForwardPage() {
   renderer.setRenderMode(GfxRenderer::BW);
   renderer.clearScreen(0xFF);
   page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop, skipImagesInBase, imageMode,
-               /*skipOnlyGrayscaleImages=*/highQuality);
+               /*skipOnlyGrayscaleImages=*/highQuality, /*skipSlowImages=*/hasSlowImages);
+  if (hasSlowImages) {
+    page->fillImageRects(renderer, info.totalMarginLeft, info.totalMarginTop, true, false, true);
+  }
   ReadingGuideLines::render(renderer, *page, bookSettings.readingGuideLinesEnabled, info.totalMarginTop,
                             info.totalMarginRight, info.totalMarginBottom, info.totalMarginLeft, fontId);
   renderStatusBar(info.totalMarginRight, info.totalMarginBottom, info.totalMarginLeft);
@@ -2852,11 +2924,12 @@ bool EpubActivity::composePreparedForwardPage() {
   preparedPage_.pagesUntilFullRefresh =
       forceHalfRefresh ? refreshFrequency : (refreshFrequency > 0 ? pagesUntilFullRefresh - 1 : pagesUntilFullRefresh);
   preparedPage_.hasImages = hasImages;
-  preparedPage_.hasLargeImage = hasLargeImage;
-  preparedPage_.hasHighQualityImage = highQuality;
+  preparedPage_.hasLargeImage = hasLargeImage && !hasSlowImages;
+  preparedPage_.hasHighQualityImage = highQuality && !hasSlowImages;
   preparedPage_.highQuality = highQuality;
   preparedPage_.mediumImageGrayscale = mediumImageGrayscale;
   preparedPage_.textAntiAlias = textAa;
+  preparedPage_.hasSlowImages = hasSlowImages;
   section->currentPage = savedPage;
 
   return true;
@@ -2897,6 +2970,13 @@ void EpubActivity::runIdleSecondNextPage() {
 bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   if (!section || section->currentPage != prepared.pageIndex) {
     return false;
+  }
+
+  // The prepared page contains placeholders for oversized images.  Do not
+  // decode them during the page-turn presentation; the deferred pass will
+  // re-render the current page after the placeholder is already visible.
+  if (prepared.hasSlowImages) {
+    return true;
   }
 
   Page* page = section->loadPageFromSectionFile();
@@ -3110,6 +3190,9 @@ bool EpubActivity::presentPreparedForwardPage() {
   updateRequired = false;
   invalidatePreparedPage();
   scheduleIdlePreparedPage();
+  if (presented.hasSlowImages) {
+    scheduleDeferredSlowImages();
+  }
 
   return true;
 }
@@ -3393,6 +3476,7 @@ void EpubActivity::restoreSearchOrigin() {
  * @param forward True for forward page turn, false for backward
  */
 bool EpubActivity::pageTurn(bool forward) {
+  cancelDeferredSlowImages();
   if (!epub) {
     updateRequired = true;
     return false;
@@ -3603,6 +3687,7 @@ bool EpubActivity::pageTurn(bool forward) {
  * @brief Renders the current screen content
  */
 void EpubActivity::renderScreen(const bool clearFramebuffer) {
+  if (!renderSlowImagesImmediately_) cancelDeferredSlowImages();
   TextBlock::setBodyFontWeight(bookSettings.fontWeight);
   const bool tracePageTurn = pageTurnTracePending_;
   const uint32_t traceId = pageTurnTraceId_;
@@ -3814,6 +3899,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   FontManager::ensureReaderLayoutFonts(fontId, renderer, false);
   const int headerFontId = FontManager::getNextFont(fontId);
   const bool pageHasImages = page->hasImages();
+  const bool deferSlowImages = !renderSlowImagesImmediately_ && page->hasSlowImages(renderer);
 
   annUi_.ensureDiskListLoaded(*this);
 
@@ -3917,7 +4003,10 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   constexpr bool skipImagesInPageRender = false;
   const unsigned long baseRenderStart = millis();
   page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, skipImagesInPageRender, imageMode,
-               /*skipOnlyGrayscaleImages=*/highQuality);
+               /*skipOnlyGrayscaleImages=*/highQuality, /*skipSlowImages=*/deferSlowImages);
+  if (deferSlowImages) {
+    page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, true, false, true);
+  }
   if (skipImagesInPageRender) {
     page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, true);
   }
@@ -3941,6 +4030,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   }
 
   const bool bwStored =
+      !deferSlowImages &&
       (highQuality || mediumImageGrayscale || (needsTextAntiAliasPass && !highQuality)) && renderer.storeBwBuffer();
   const bool displayWithQualityPass = highQuality && bwStored;
   GfxRenderer::DisplayRegion imageRegion{};
@@ -3962,7 +4052,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 #if FREEINK_DEVICE_PICCO
       needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale;
 #elif FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
-      needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale &&
+      !deferSlowImages && needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale &&
       !smartRefreshThisPageAfterLargeImage && !smartRefreshAfterQualityImage &&
       !(periodicRefreshEnabled && pagesUntilFullRefresh <= 1);
 #else
@@ -4092,8 +4182,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   }
 
   lastPageHadImages = pageHasImages;
-  lastPageHadLargeImage = pageHasLargeImage;
-  lastPageHadHighQualityImage = highQuality;
+  lastPageHadLargeImage = pageHasLargeImage && !deferSlowImages;
+  lastPageHadHighQualityImage = highQuality && !deferSlowImages;
 
   if (annUi_.isActive()) {
     annUi_.drawUiOverlay(*this);
@@ -4135,6 +4225,10 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   }
   if (searchNavigationActive_ || !annUi_.storedRanges().empty()) {
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  }
+
+  if (deferSlowImages) {
+    scheduleDeferredSlowImages();
   }
 
 }

@@ -9,6 +9,8 @@
 #include <SDCardManager.h>
 #include <Serialization.h>
 
+#include "util/SdIoMutex.h"
+
 namespace {
 constexpr uint8_t STATE_FILE_VERSION = 3;
 constexpr char STATE_FILE[] = "/.system/state.bin";
@@ -17,23 +19,37 @@ constexpr char STATE_FILE[] = "/.system/state.bin";
 Session Session::instance;
 
 bool Session::saveToFile() const {
+  SdIoMutex::Lock ioLock;
   std::string dirPath = STATE_FILE;
   size_t lastSlash = dirPath.find_last_of('/');
   if (lastSlash != std::string::npos) {
     dirPath.resize(lastSlash);
   }
+  SdMan.mkdir(dirPath.c_str());
 
+  const std::string temporaryPath = std::string(STATE_FILE) + ".tmp";
+  SdMan.remove(temporaryPath.c_str());
   FsFile outputFile;
-  if (!SdMan.openFileForWrite("CPS", STATE_FILE, outputFile)) {
+  if (!SdMan.openFileForWrite("CPS", temporaryPath.c_str(), outputFile)) {
     return false;
   }
 
-  serialization::writePod(outputFile, STATE_FILE_VERSION);
-  serialization::writeString(outputFile, lastRead);
-  serialization::writePod(outputFile, lastSleepImage);
-  serialization::writePod(outputFile, sleepImageShuffleSeed);
+  const bool written = serialization::writePod(outputFile, STATE_FILE_VERSION) &&
+                       serialization::writeString(outputFile, lastRead) &&
+                       serialization::writePod(outputFile, lastSleepImage) &&
+                       serialization::writePod(outputFile, sleepImageShuffleSeed);
 
-  outputFile.close();
+  const bool synced = written && outputFile.sync();
+  const bool closed = outputFile.close();
+  if (!written || !synced || !closed) {
+    SdMan.remove(temporaryPath.c_str());
+    return false;
+  }
+
+  if (!SdIoMutex::publishFile(temporaryPath.c_str(), STATE_FILE)) {
+    SdMan.remove(temporaryPath.c_str());
+    return false;
+  }
   return true;
 }
 
@@ -42,7 +58,7 @@ bool Session::loadFromFile() {
     lastRead = "";
     lastSleepImage = 0;
     sleepImageShuffleSeed = 0;
-    return saveToFile();
+    return true;
   }
 
   FsFile inputFile;
@@ -50,7 +66,7 @@ bool Session::loadFromFile() {
     lastRead = "";
     lastSleepImage = 0;
     sleepImageShuffleSeed = 0;
-    return saveToFile();
+    return false;
   }
 
   uint8_t version;
@@ -61,7 +77,7 @@ bool Session::loadFromFile() {
     lastRead = "";
     lastSleepImage = 0;
     sleepImageShuffleSeed = 0;
-    return saveToFile();
+    return false;
   }
 
   serialization::readString(inputFile, lastRead);
@@ -85,7 +101,7 @@ bool Session::loadFromFile() {
     lastRead = "";
     lastSleepImage = 0;
     sleepImageShuffleSeed = 0;
-    return saveToFile();
+    return false;
   }
 
   return true;

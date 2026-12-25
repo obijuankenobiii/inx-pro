@@ -148,12 +148,12 @@ void saveReadingTimeOfDay() {
                   file.write(&entry.eveningMs, sizeof(entry.eveningMs)) == sizeof(entry.eveningMs) &&
                   file.write(entry.bookPath.data(), pathLength) == pathLength;
       }
+      writeOk = writeOk && file.sync();
     }
   }
 
   if (writeOk) {
-    SdMan.remove(readingTimeOfDayFile);
-    if (SdMan.rename(readingTimeOfDayTempFile, readingTimeOfDayFile)) {
+    if (SdIoMutex::publishFile(readingTimeOfDayTempFile, readingTimeOfDayFile)) {
       readingTimeOfDayDirty = false;
     } else {
       SdMan.remove(readingTimeOfDayTempFile);
@@ -335,11 +335,11 @@ void saveReadingHistoryBooks() {
           break;
         }
       }
+      writeOk = writeOk && file.sync();
     }
   }
   if (writeOk) {
-    SdMan.remove(readingHistoryBooksFile);
-    if (SdMan.rename(readingHistoryBooksTempFile, readingHistoryBooksFile)) {
+    if (SdIoMutex::publishFile(readingHistoryBooksTempFile, readingHistoryBooksFile)) {
       readingHistoryBooksDirty = false;
     } else {
       SdMan.remove(readingHistoryBooksTempFile);
@@ -400,11 +400,12 @@ bool saveBookListMetadata(const std::vector<BookListMetadata>& books) {
                 file.write(&entryCount, sizeof(entryCount)) == sizeof(entryCount);
       for (uint32_t index = 0; writeOk && index < entryCount; ++index) {
         const BookListMetadata& book = books[index];
-        serialization::writeString(file, book.thumbnailPath);
-        serialization::writeString(file, book.title);
-        serialization::writeString(file, book.description);
-        serialization::writePod(file, book.progressPercent);
+        writeOk = serialization::writeString(file, book.thumbnailPath) &&
+                  serialization::writeString(file, book.title) &&
+                  serialization::writeString(file, book.description) &&
+                  serialization::writePod(file, book.progressPercent);
       }
+      writeOk = writeOk && file.sync();
     }
   }
 
@@ -412,8 +413,7 @@ bool saveBookListMetadata(const std::vector<BookListMetadata>& books) {
     SdMan.remove(bookListMetadataTempFile);
     return false;
   }
-  SdMan.remove(bookListMetadataFile);
-  if (!SdMan.rename(bookListMetadataTempFile, bookListMetadataFile)) {
+  if (!SdIoMutex::publishFile(bookListMetadataTempFile, bookListMetadataFile)) {
     SdMan.remove(bookListMetadataTempFile);
     return false;
   }
@@ -716,11 +716,11 @@ void saveGlobalStats(const GlobalReadingStats& stats) {
           break;
         }
       }
+      writeOk = writeOk && file.sync();
     }
   }
   if (writeOk) {
-    SdMan.remove(statistics_FILE);
-    if (!SdMan.rename(tempPath.c_str(), statistics_FILE)) {
+    if (!SdIoMutex::publishFile(tempPath.c_str(), statistics_FILE)) {
       SdMan.remove(tempPath.c_str());
     } else {
       readingHistoryDirty = false;

@@ -165,6 +165,11 @@ class EpubActivity final : public ActivityWithSubactivity {
   uint32_t pageTurnTraceId_ = 0;
   uint32_t pageTurnTraceStartedAt_ = 0;
   volatile bool pageTurnTracePending_ = false;
+  bool deferredSlowImagesPending_ = false;
+  bool renderSlowImagesImmediately_ = false;
+  int deferredSlowImagesSpine_ = -1;
+  int deferredSlowImagesPage_ = -1;
+  unsigned long deferredSlowImagesAfterMs_ = 0;
   unsigned long lastAutoPageTurnTime = 0;
   const std::function<void()> onGoBack;
   const std::function<void()> onGoToHome;
@@ -190,6 +195,7 @@ class EpubActivity final : public ActivityWithSubactivity {
     bool highQuality = false;
     bool mediumImageGrayscale = false;
     bool textAntiAlias = false;
+    bool hasSlowImages = false;
   };
   PreparedPage preparedPage_;
   int preparedPageSpineIndex_ = -1;
@@ -444,6 +450,9 @@ class EpubActivity final : public ActivityWithSubactivity {
   void scheduleIdlePreparedPage();
   void runIdlePreparedPage();
   void runIdleSecondNextPage();
+  void runDeferredSlowImages();
+  void scheduleDeferredSlowImages();
+  void cancelDeferredSlowImages();
   bool composePreparedForwardPage();
   bool presentPreparedForwardPage();
   bool finishPreparedPageGrayscale(const PreparedPage& prepared);

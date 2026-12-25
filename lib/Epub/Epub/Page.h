@@ -274,6 +274,7 @@ class PageImage final : public PageElement {
   int16_t getHeight() const { return height; }
   bool needsGrayscale() const { return grayscale; }
   bool isTopAligned() const { return topAligned; }
+  bool isSlowForDeferredRender(const GfxRenderer& renderer) const;
 };
 
 class PageTable final : public PageElement {
@@ -434,6 +435,8 @@ class Page {
                        [](const std::unique_ptr<PageElement>& element) { return element->getTag() == TAG_PageImage; });
   }
 
+  bool hasSlowImages(const GfxRenderer& renderer) const;
+
   bool anyImageNeedsGrayscale() const;
   bool hasNonPngImages() const;
 
@@ -450,13 +453,15 @@ class Page {
                int* imageX = nullptr, int* imageY = nullptr, int* imageWidth = nullptr,
                int* imageHeight = nullptr) const;
 
-  void fillImageRects(GfxRenderer& renderer, int xOffset, int yOffset, bool value, bool onlyGrayscale = false) const;
+  void fillImageRects(GfxRenderer& renderer, int xOffset, int yOffset, bool value, bool onlyGrayscale = false,
+                      bool onlySlow = false) const;
 
   void render(GfxRenderer& renderer, int fontId, int headerFontId, int xOffset, int yOffset, bool skipImages = false,
-              ImageRenderMode imageMode = ImageRenderMode::OneBit, bool skipOnlyGrayscaleImages = false) const;
+              ImageRenderMode imageMode = ImageRenderMode::OneBit, bool skipOnlyGrayscaleImages = false,
+              bool skipSlowImages = false) const;
   void renderImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
                     ImageRenderMode imageMode = ImageRenderMode::OneBit, bool quality = false,
-                    bool onlyGrayscale = false, bool fastQuality = true) const;
+                    bool onlyGrayscale = false, bool fastQuality = true, bool onlySlow = false) const;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   bool renderNativeQualityImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
                                  bool onlyGrayscale = true, bool fastQuality = false) const;

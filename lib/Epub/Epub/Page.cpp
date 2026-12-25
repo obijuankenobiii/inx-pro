@@ -326,6 +326,33 @@ bool PageImage::ensureSourceCached() const {
   return ok;
 }
 
+bool PageImage::isSlowForDeferredRender(const GfxRenderer& renderer) const {
+  // The EPUB item size is available from the central directory without
+  // extracting or decoding the image.  Keep the threshold conservative so
+  // normal illustrations stay on the existing synchronous path.
+  constexpr size_t kSlowImageBytes = 2u * 1024u * 1024u;
+  const std::shared_ptr<Epub> book = epub.lock();
+  size_t sourceSize = 0;
+  if (book && !sourcePath.empty() && book->getItemSize(sourcePath, &sourceSize) && sourceSize >= kSlowImageBytes) {
+    return true;
+  }
+
+  // Some converted images do not have a matching EPUB item size.  A nearly
+  // full-page image is still deferred when its cached raster is large; this
+  // avoids changing the behavior of small inline images.
+  const bool largePlacement = width >= (renderer.getScreenWidth() * 9) / 10 &&
+                              height >= (renderer.getScreenHeight() * 3) / 5;
+  if (!largePlacement) return false;
+
+  FsFile cached;
+  if (SdMan.openFileForRead("EPUBIMG", cachePath, cached)) {
+    const size_t cachedSize = cached.fileSize();
+    cached.close();
+    return cachedSize >= kSlowImageBytes;
+  }
+  return false;
+}
+
 /**
  * Renders a text line on the screen.
  *
@@ -1112,6 +1139,13 @@ std::unique_ptr<PageCssBorderBox> PageCssBorderBox::deserialize(FsFile& file) {
                                                                 backgroundTone));
 }
 
+bool Page::hasSlowImages(const GfxRenderer& renderer) const {
+  return std::any_of(elements.begin(), elements.end(), [&renderer](const std::unique_ptr<PageElement>& element) {
+    return element->getTag() == TAG_PageImage &&
+           static_cast<const PageImage&>(*element).isSlowForDeferredRender(renderer);
+  });
+}
+
 bool Page::anyImageNeedsGrayscale() const {
   return std::any_of(elements.begin(), elements.end(), [](const std::unique_ptr<PageElement>& element) {
     return element->getTag() == TAG_PageImage && needsGrayscalePass(static_cast<const PageImage&>(*element));
@@ -1139,7 +1173,7 @@ bool Page::hasNonPngImages() const {
  * @param skipImages If true, images are not rendered
  */
 void Page::fillImageRects(GfxRenderer& renderer, const int xOffset, const int yOffset, const bool value,
-                          const bool onlyGrayscale) const {
+                          const bool onlyGrayscale, const bool onlySlow) const {
   (void)xOffset;
   const int screenW = renderer.getScreenWidth();
   for (const auto& element : elements) {
@@ -1148,6 +1182,9 @@ void Page::fillImageRects(GfxRenderer& renderer, const int xOffset, const int yO
     }
     const auto& img = static_cast<const PageImage&>(*element);
     if (onlyGrayscale && !needsGrayscalePass(img)) {
+      continue;
+    }
+    if (onlySlow && !img.isSlowForDeferredRender(renderer)) {
       continue;
     }
     const int rx = std::max(0, (screenW - img.getWidth()) / 2);
@@ -1224,7 +1261,8 @@ bool Page::imageAt(const GfxRenderer& renderer, const int x, const int y, const 
 }
 
 void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontId, const int xOffset, const int yOffset,
-                  bool skipImages, const ImageRenderMode imageMode, const bool skipOnlyGrayscaleImages) const {
+                  bool skipImages, const ImageRenderMode imageMode, const bool skipOnlyGrayscaleImages,
+                  const bool skipSlowImages) const {
   struct InvertedTextRegion {
     int16_t x;
     int16_t y;
@@ -1259,6 +1297,10 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
       if (!skipOnlyGrayscaleImages || needsGrayscalePass(*image)) {
         continue;
       }
+    }
+    if (skipSlowImages && element->getTag() == TAG_PageImage &&
+        static_cast<const PageImage&>(*element).isSlowForDeferredRender(renderer)) {
+      continue;
     }
 
     uint8_t tag = element->getTag();
@@ -1300,7 +1342,7 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
 
 void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
                         const ImageRenderMode imageMode, const bool quality, const bool onlyGrayscale,
-                        const bool fastQuality) const {
+                        const bool fastQuality, const bool onlySlow) const {
   for (auto& element : elements) {
     if (element->getTag() != TAG_PageImage) {
       continue;
@@ -1310,6 +1352,9 @@ void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffs
       continue;
     }
     if (onlyGrayscale && !needsGrayscalePass(*image)) {
+      continue;
+    }
+    if (onlySlow && !image->isSlowForDeferredRender(renderer)) {
       continue;
     }
     image->renderImage(renderer, fontId, xOffset, yOffset, imageMode, quality, fastQuality);

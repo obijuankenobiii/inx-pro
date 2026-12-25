@@ -8,6 +8,7 @@
 
 #include "state/ReaderSetting.h"
 #include "state/Statistics.h"
+#include "util/SdIoMutex.h"
 
 extern HalGPIO gpio;
 
@@ -118,6 +119,7 @@ void recordReadingMs(const uint32_t elapsedMs, const std::string& bookPath) {
 }
 
 void save() {
+  SdIoMutex::Lock ioLock;
   load();
   if (dirty) {
     SdMan.mkdir("/.system");
@@ -132,10 +134,11 @@ void save() {
                       file.write(reserved, sizeof(reserved)) == sizeof(reserved) &&
                       file.write(&storedDateKey, sizeof(storedDateKey)) == sizeof(storedDateKey) &&
                       file.write(&storedReadingTimeMs, sizeof(storedReadingTimeMs)) == sizeof(storedReadingTimeMs);
-      file.close();
-      if (ok) {
-        SdMan.remove(kPath);
-        if (SdMan.rename(kTempPath, kPath)) dirty = false;
+      const bool synced = ok && file.sync();
+      const bool closed = file.close();
+      if (ok && synced && closed) {
+        if (SdIoMutex::publishFile(kTempPath, kPath)) dirty = false;
+        else SdMan.remove(kTempPath);
       } else {
         SdMan.remove(kTempPath);
       }

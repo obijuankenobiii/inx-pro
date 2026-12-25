@@ -44,6 +44,14 @@ constexpr int kActionButtonHeight = Button::height;
 constexpr int kActionButtonSideMargin = UiLayout::PAGE_INSET;
 constexpr int kActionButtonBottomMargin = 20;
 
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kSuccessTitleOffset = -25;
+constexpr int kSuccessResultOffset = 15;
+#else
+constexpr int kSuccessTitleOffset = -20;
+constexpr int kSuccessResultOffset = 10;
+#endif
+
 ButtonBounds actionButtonBounds(const int screenWidth, const int screenHeight) {
   return {screenWidth - kActionButtonSideMargin - kActionButtonWidth,
           screenHeight - kActionButtonBottomMargin - kActionButtonHeight,
@@ -187,12 +195,13 @@ void ClearCacheActivity::render() {
   }
 
   if (state == SUCCESS) {
-    renderer.text.centered(systemFontId(), pageHeight / 2 - 20, "Cache cleared", true, EpdFontFamily::BOLD);
+    renderer.text.centered(systemFontId(), pageHeight / 2 + kSuccessTitleOffset, "Cache cleared", true,
+                           EpdFontFamily::BOLD);
     String resultText = String(clearedCount) + " items removed";
     if (failedCount > 0) {
       resultText += ", " + String(failedCount) + " failed";
     }
-    renderer.text.centered(systemFontId(), pageHeight / 2 + 10, resultText.c_str());
+    renderer.text.centered(systemFontId(), pageHeight / 2 + kSuccessResultOffset, resultText.c_str());
 
     const auto labels = mappedInput.mapLabels("« Back", "", "", "");
     renderer.displayBuffer();

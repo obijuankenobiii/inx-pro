@@ -330,7 +330,8 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
   serialization::readPod(file, version);
   if (version != SECTION_FILE_VERSION) {
     file.close();
-    clearCache();
+    INX_SERIAL.printf("[%lu] [SCT] preserving stale section cache spine=%d reason=version file=%s\n", millis(),
+                      spineIndex, filePath.c_str());
     return false;
   }
 
@@ -380,7 +381,8 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
 
   if (!settingsMatch) {
     file.close();
-    clearCache();
+    INX_SERIAL.printf("[%lu] [SCT] preserving stale section cache spine=%d reason=settings file=%s\n", millis(),
+                      spineIndex, filePath.c_str());
     return false;
   }
 
@@ -395,7 +397,6 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
                   millis(), spineIndex, static_cast<unsigned>(pageCount), static_cast<unsigned long>(lutOffset),
                   filePath.c_str());
     file.close();
-    clearCache();
     return false;
   }
 
@@ -416,7 +417,6 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
     INX_SERIAL.printf("[%lu] [SCT] loadSectionFile: invalid page LUT spine=%d file=%s\n", millis(), spineIndex,
                       filePath.c_str());
     file.close();
-    clearCache();
     return false;
   }
 

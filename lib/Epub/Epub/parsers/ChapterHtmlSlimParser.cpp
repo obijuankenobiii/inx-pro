@@ -906,6 +906,8 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
     }
   };
 
+  const bool hasAuthoredWidth = imgWidth > 0;
+  const bool hasAuthoredHeight = imgHeight > 0;
   completeImageDimensions();
   imageAvailable = imgWidth > 0 && imgHeight > 0;
   if (!imageAvailable && ensureImageCached(fullInternalPath, cacheImgPath, &actualW, &actualH)) {
@@ -913,6 +915,37 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
     completeImageDimensions();
     imageAvailable = imgWidth > 0 && imgHeight > 0;
   }
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio has a larger page raster than the other targets.  A cache created
+  // at a smaller device's image limit can still have valid dimensions, but
+  // those dimensions are not the EPUB image's intrinsic geometry.  Recover the
+  // source geometry before the final fit so the image is not laid out small or
+  // with the wrong aspect ratio on Metalio.  The existing non-Metalio cache
+  // behavior is intentionally unchanged.
+  if (actualW > 0 && actualH > 0) {
+    int sourceW = 0;
+    int sourceH = 0;
+    if (epub.probeImageDimensions(fullInternalPath, &sourceW, &sourceH) && sourceW > actualW && sourceH > actualH) {
+      actualW = sourceW;
+      actualH = sourceH;
+      hasIntrinsicDimensions = true;
+      if (!hasAuthoredWidth && !hasAuthoredHeight) {
+        imgWidth = actualW;
+        imgHeight = actualH;
+      } else if (hasAuthoredWidth && !hasAuthoredHeight) {
+        imgHeight = std::max(1, static_cast<int>((static_cast<int64_t>(actualH) * imgWidth) /
+                                                  std::max(1, actualW)));
+      } else if (!hasAuthoredWidth && hasAuthoredHeight) {
+        imgWidth = std::max(1, static_cast<int>((static_cast<int64_t>(actualW) * imgHeight) /
+                                                 std::max(1, actualH)));
+      }
+      EPUB_PERF_LOG("[%lu] [CHAPTER-IMG] Metalio restored source geometry cache=%dx%d source=%dx%d\n", millis(),
+                    actualW, actualH, sourceW, sourceH);
+    }
+  }
+#endif
+
   needsHighQualityGeometry = imgWidth > 100 && imgHeight > 100 &&
                              !StringUtils::checkFileExtension(cacheImgPath, ".png");
   if (imageAvailable && needsHighQualityGeometry && !hasIntrinsicDimensions &&
@@ -1040,6 +1073,16 @@ void ChapterHtmlSlimParser::processBackgroundImageElement(const std::string& tag
                   skipImages ? 1 : 0);
     return;
   }
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  int sourceWidth = 0;
+  int sourceHeight = 0;
+  if (epub.probeImageDimensions(internalImagePath, &sourceWidth, &sourceHeight) && sourceWidth > imageWidth &&
+      sourceHeight > imageHeight) {
+    imageWidth = sourceWidth;
+    imageHeight = sourceHeight;
+  }
+#endif
 
   const int cssWidth = css().getWidth(classAttr, idAttr, styleAttr, viewportWidth, viewportHeight, tagLower);
   const int cssHeight = css().getHeight(classAttr, idAttr, styleAttr, viewportWidth, viewportHeight, tagLower);
@@ -2249,6 +2292,13 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
        self->css().getBorderRightPx(tagLower, classAttr, idAttr, styleAttr, self->viewportWidth, self->viewportHeight) >
            0);
   const bool isBlockLikeElement = isHeaderTag || isBlockTag || isCustomDisplayBlock;
+  // CSS paragraph mode should preserve the user's reading size for actual body text.
+  // EPUBs commonly encode body paragraphs as smaller justified blocks, while
+  // decorative text such as "China, 1967" is centered and should retain its CSS size.
+  const bool isJustifiedReadingBlock =
+      applyCssTextLayout && isBlockLikeElement && !isHeaderTag &&
+      self->css().computeParagraphAlignment(classAttr, idAttr, styleAttr, tagLower) == TextBlock::JUSTIFIED;
+  const bool applyBlockCssFontSize = hasCssFontSize && !isJustifiedReadingBlock;
   const int inlineFloatOffset =
       (applyCssTextLayout && !isBlockLikeElement && self->css().isFloatLeft(tagLower, classAttr, idAttr, styleAttr))
           ? self->css().getMarginLeftPx(tagLower, classAttr, idAttr, styleAttr, self->viewportWidth, self->viewportHeight)
@@ -2336,7 +2386,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     self->pushBlockClosingScopeIfNeeded();
     self->currentBlockFontId = -1;
     self->currentBlockFontId =
-        hasCssFontSize ? self->blockFontIdForEm(self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr)) : -1;
+        applyBlockCssFontSize
+            ? self->blockFontIdForEm(self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr))
+            : -1;
     if (self->currentBlockFontId >= 0 &&
         !FontManager::ensureFontReady(self->currentBlockFontId, self->renderer)) {
       self->currentBlockFontId = -1;
@@ -2431,7 +2483,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       self->beginCssBlockBox(tagLower, classAttr, idAttr, styleAttr);
       self->pushBlockClosingScopeIfNeeded();
       self->currentBlockFontId = -1;
-      self->currentBlockFontId = hasCssFontSize
+      self->currentBlockFontId = applyBlockCssFontSize
                                      ? self->blockFontIdForEm(
                                            self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr))
                                      : -1;
@@ -3089,6 +3141,14 @@ void ChapterHtmlSlimParser::addHorizontalRule(const std::string& tagLower, const
     int imgW = 0;
     int imgH = 0;
     if (ensureImageCached(bgInternalPath, cacheImgPath, &imgW, &imgH) && imgW > 0 && imgH > 0) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+      int sourceW = 0;
+      int sourceH = 0;
+      if (epub.probeImageDimensions(bgInternalPath, &sourceW, &sourceH) && sourceW > imgW && sourceH > imgH) {
+        imgW = sourceW;
+        imgH = sourceH;
+      }
+#endif
       const int cssWidth = css().getWidth(classAttr, idAttr, styleAttr, viewportWidth, viewportHeight, tagLower);
       const int cssHeight = css().getHeight(classAttr, idAttr, styleAttr, viewportWidth, viewportHeight, tagLower);
       if (cssWidth > 0 && cssHeight > 0) {

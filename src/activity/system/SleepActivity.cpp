@@ -58,7 +58,11 @@ bool sleepImageQualityEnabled() {
 }
 
 HalDisplay::RefreshMode sleepScreenRefreshMode() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return HalDisplay::MANUAL_REFRESH;
+#else
   return HalDisplay::HALF_REFRESH;
+#endif
 }
 
 ImageRenderMode sleepImageRenderMode() {
@@ -496,9 +500,7 @@ void SleepActivity::renderCustomSleepScreen() const {
       ImageRender::Options options = sleepImageOptions();
       if (ImageRender::create(renderer, imagePath)
               .render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-        if (!sleepImageQualityEnabled()) {
-          renderer.displayBuffer(HalDisplay::HALF_REFRESH);
-        }
+        if (!sleepImageQualityEnabled()) renderer.displayBuffer(sleepScreenRefreshMode());
         runSleepImageTwoBitPasses(renderer, imagePath, options);
         return;
       }
@@ -600,7 +602,7 @@ void SleepActivity::renderCoverSleepScreen() const {
         return;
       }
     } else if (image.render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-      renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+      renderer.displayBuffer(sleepScreenRefreshMode());
       return;
     }
     return renderCustomSleepScreen();
