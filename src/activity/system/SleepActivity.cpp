@@ -139,7 +139,13 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
   const bool cropToFill = SETTINGS.sleepScreenCoverMode == SystemSetting::SLEEP_SCREEN_COVER_MODE::FIT;
   PngRender png(renderer);
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Transparent pixels are skipped by the PNG renderer. Start Metalio from
+  // paper so they cannot retain gray from the previous page or image.
+  renderer.clearScreen(0xFF);
+#else
   renderer.syncWriteBufferFromActive();
+#endif
 
   renderer.setRenderMode(GfxRenderer::BW);
   if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
