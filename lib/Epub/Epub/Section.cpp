@@ -579,6 +579,9 @@ bool Section::createSectionFile(const int fontId, const int headerFontId, const 
                                 const bool warmImageDisplayCache, const ImageRenderMode warmImageRenderMode,
                                 const bool warmImageQuality, const int warmImageYOffset,
                                 const bool hideWatermark) {
+  // Serialize the section-file transaction with the parser and cache tasks.
+  // The mutex is recursive, so page callbacks and EPUB item reads remain safe.
+  EpubImagePrefetch::IoLock ioLock;
   clearPageCache();
   pageOffsets.clear();
   pageCount = 0;
@@ -855,6 +858,16 @@ bool Section::persistProgressivePages() {
 }
 
 bool Section::pumpProgressive(const uint32_t budgetMs) {
+  if (progressivePumpInFlight_.exchange(true, std::memory_order_acquire)) {
+    INX_SERIAL.printf("[%lu] [SCT][PROGRESSIVE] pump reentry blocked spine=%d pages=%u\n", millis(), spineIndex,
+                      static_cast<unsigned>(pageCount));
+    return pageCount > 0;
+  }
+  struct PumpGuard final {
+    std::atomic<bool>& active;
+    ~PumpGuard() { active.store(false, std::memory_order_release); }
+  } pumpGuard{progressivePumpInFlight_};
+
   if (!progressiveActive_ || !progressiveParser_ || progressiveSourcePath_.empty()) return false;
 
 

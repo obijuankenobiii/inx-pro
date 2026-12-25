@@ -47,6 +47,14 @@ void EpubNavigation::openTableOfContents() {
     return;
   }
 
+  INX_SERIAL.printf("[%lu] [EPUB-TOC][OPEN] path=%s spine=%d toc=%d loaded=%d current_spine=%d page=%d "
+                    "mode=%d dark=%d image=%d busy=%d\n",
+                    millis(), activity_.epub->getPath().c_str(), activity_.epub->getSpineItemsCount(),
+                    activity_.epub->getTocItemsCount(), activity_.epub->isLoaded() ? 1 : 0,
+                    activity_.currentSpineIndex, activity_.section ? activity_.section->currentPage : -1,
+                    static_cast<int>(activity_.renderer.getRenderMode()), activity_.renderer.isDarkMode() ? 1 : 0,
+                    activity_.renderer.isImageRendering() ? 1 : 0, activity_.renderer.isRefreshBusy() ? 1 : 0);
+
   if (!tocSidebar_) {
     tocSidebar_ = std::make_unique<TocSidebar>(
         activity_.renderer, [this](const int spineIndex, const int pageNumber) {
@@ -222,8 +230,14 @@ void EpubNavigation::onTocChapterSelected(const int spineIndex) {
     return;
   }
 
+  const int previousSpineIndex = activity_.currentSpineIndex;
+  const int previousPageNumber = activity_.section ? activity_.section->currentPage : activity_.nextPageNumber;
+  // A TOC jump changes the active section immediately. Stop the background
+  // next-chapter reader first so it cannot race the selected chapter's build.
+  activity_.stopNextChapterPrefetch(true);
   activity_.stopInitialSectionBuild();
   activity_.currentSpineIndex = spineIndex;
+  activity_.nextPageNumber = 0;
   activity_.section.reset();
   activity_.invalidatePreparedPage();
 
@@ -231,6 +245,18 @@ void EpubNavigation::onTocChapterSelected(const int spineIndex) {
 
 
   const bool started = activity_.startInitialSectionBuild(activity_.calculateViewport(), 1, true);
+  if (!started || !activity_.section) {
+    INX_SERIAL.printf("[%lu] [EPUB-TOC] chapter unavailable spine=%d; restoring spine=%d page=%d\n", millis(),
+                      spineIndex, previousSpineIndex, previousPageNumber + 1);
+    activity_.currentSpineIndex = previousSpineIndex;
+    activity_.nextPageNumber = previousPageNumber;
+    activity_.section.reset();
+    activity_.loadCurrentSection(false);
+    activity_.readerPopup("Chapter unavailable");
+    activity_.updateRequired = true;
+    activity_.startPageTimer();
+    return;
+  }
   if (started) {
     INX_SERIAL.printf("[%lu] [EPUB-TOC] first page ready spine=%d; background pump deferred\n", millis(), spineIndex);
   }

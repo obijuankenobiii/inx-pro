@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "util/SdIoMutex.h"
+
 extern HalGPIO gpio;
 
 static const char* STATS_DIR = "/.system";
@@ -427,6 +429,14 @@ bool saveBookListMetadata(const std::vector<BookListMetadata>& books) {
  */
 void saveBookStats(const char* cachePath, const BookReadingStats& stats) {
   if (!cachePath) return;
+  SdIoMutex::Lock ioLock;
+
+  const std::string cacheDirectory(cachePath);
+  if (!SdMan.mkdir(cacheDirectory.c_str()) && !SdMan.exists(cacheDirectory.c_str())) {
+    INX_SERIAL.printf("[%lu] [STATS] cache directory unavailable: %s\n", millis(), cachePath);
+    return;
+  }
+
   std::string statsPath = std::string(cachePath) + "/statistics.bin";
   std::string tempPath = statsPath + ".tmp";
 
@@ -440,42 +450,64 @@ void saveBookStats(const char* cachePath, const BookReadingStats& stats) {
       uint32_t magic = STATS_MAGIC_NUMBER;
       uint32_t version = STATS_FILE_VERSION;
 
-      file.write(&magic, sizeof(uint32_t));
-      file.write(&version, sizeof(uint32_t));
+      const auto writeBytes = [&file](const void* data, const size_t size) {
+        return file.write(data, size) == size;
+      };
 
-      file.write(&stats.totalReadingTimeMs, sizeof(uint32_t));
-      file.write(&stats.totalPagesRead, sizeof(uint32_t));
-      file.write(&stats.totalChaptersRead, sizeof(uint32_t));
-      file.write(&stats.lastReadTimeMs, sizeof(uint32_t));
-      file.write(&stats.progressPercent, sizeof(float));
-      file.write(&stats.lastSpineIndex, sizeof(uint16_t));
-      file.write(&stats.lastPageNumber, sizeof(uint16_t));
-      file.write(&stats.avgPageTimeMs, sizeof(uint32_t));
-      file.write(&stats.sessionCount, sizeof(uint32_t));
+      writeSuccess = writeBytes(&magic, sizeof(magic)) && writeBytes(&version, sizeof(version)) &&
+                     writeBytes(&stats.totalReadingTimeMs, sizeof(stats.totalReadingTimeMs)) &&
+                     writeBytes(&stats.totalPagesRead, sizeof(stats.totalPagesRead)) &&
+                     writeBytes(&stats.totalChaptersRead, sizeof(stats.totalChaptersRead)) &&
+                     writeBytes(&stats.lastReadTimeMs, sizeof(stats.lastReadTimeMs)) &&
+                     writeBytes(&stats.progressPercent, sizeof(stats.progressPercent)) &&
+                     writeBytes(&stats.lastSpineIndex, sizeof(stats.lastSpineIndex)) &&
+                     writeBytes(&stats.lastPageNumber, sizeof(stats.lastPageNumber)) &&
+                     writeBytes(&stats.avgPageTimeMs, sizeof(stats.avgPageTimeMs)) &&
+                     writeBytes(&stats.sessionCount, sizeof(stats.sessionCount));
 
-      uint32_t pathLength = stats.path.length();
-      file.write(&pathLength, sizeof(uint32_t));
-      if (pathLength > 0) file.write(stats.path.c_str(), pathLength);
+      const uint32_t pathLength = stats.path.length();
+      const uint32_t titleLength = stats.title.length();
+      const uint32_t authorLength = stats.author.length();
+      writeSuccess = writeSuccess && writeBytes(&pathLength, sizeof(pathLength)) &&
+                     (pathLength == 0 || writeBytes(stats.path.c_str(), pathLength)) &&
+                     writeBytes(&titleLength, sizeof(titleLength)) &&
+                     (titleLength == 0 || writeBytes(stats.title.c_str(), titleLength)) &&
+                     writeBytes(&authorLength, sizeof(authorLength)) &&
+                     (authorLength == 0 || writeBytes(stats.author.c_str(), authorLength));
 
-      uint32_t titleLength = stats.title.length();
-      file.write(&titleLength, sizeof(uint32_t));
-      if (titleLength > 0) file.write(stats.title.c_str(), titleLength);
-
-      uint32_t authorLength = stats.author.length();
-      file.write(&authorLength, sizeof(uint32_t));
-      if (authorLength > 0) file.write(stats.author.c_str(), authorLength);
-
-      writeSuccess = true;
+      const bool synced = writeSuccess && file.sync();
+      const bool closed = file.close();
+      writeSuccess = writeSuccess && synced && closed;
+      if (!writeSuccess) {
+        INX_SERIAL.printf("[%lu] [STATS] incomplete write preserved old file: %s\n", millis(), statsPath.c_str());
+      }
+    } else {
+      INX_SERIAL.printf("[%lu] [STATS] open failed cache=%s dir=%d old=%d tmp=%d\n", millis(), cachePath,
+                        SdMan.exists(cacheDirectory.c_str()), SdMan.exists(statsPath.c_str()),
+                        SdMan.exists(tempPath.c_str()));
     }
   }
 
   if (writeSuccess) {
-    SdMan.remove(statsPath.c_str());
-    if (!SdMan.rename(tempPath.c_str(), statsPath.c_str())) {
-      SdMan.remove(tempPath.c_str());
+    const std::string backupPath = statsPath + ".bak";
+    const bool hadPrevious = SdMan.exists(statsPath.c_str());
+    bool published = false;
+
+    // Publish only after the temporary file is fully closed. Keep the previous
+    // complete record recoverable if either rename fails.
+    if ((!SdMan.exists(backupPath.c_str()) || SdMan.remove(backupPath.c_str())) &&
+        (!hadPrevious || SdMan.rename(statsPath.c_str(), backupPath.c_str()))) {
+      published = SdMan.rename(tempPath.c_str(), statsPath.c_str());
+      if (published) {
+        if (hadPrevious) SdMan.remove(backupPath.c_str());
+      } else if (hadPrevious) {
+        SdMan.rename(backupPath.c_str(), statsPath.c_str());
+      }
     }
-  } else {
-    SdMan.remove(tempPath.c_str());
+
+    if (!published) {
+      INX_SERIAL.printf("[%lu] [STATS] publish failed; old file retained: %s\n", millis(), statsPath.c_str());
+    }
   }
 }
 
@@ -489,6 +521,7 @@ void saveBookStats(const char* cachePath, const BookReadingStats& stats) {
  */
 bool loadBookStats(const char* cachePath, BookReadingStats& stats) {
   if (!cachePath) return false;
+  SdIoMutex::Lock ioLock;
   std::string statsPath = std::string(cachePath) + "/statistics.bin";
 
 

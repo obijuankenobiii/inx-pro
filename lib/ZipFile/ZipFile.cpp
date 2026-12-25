@@ -653,7 +653,7 @@ ZipFile::Stream::Result ZipFile::Stream::pump(Print& out, const size_t maxOutput
   if (failed_) {
     return Result::Error;
   }
-  if (finished_) {
+  if (finished_ && pendingBytes_ == 0) {
     return Result::Done;
   }
   if (maxOutputBytes == 0) {

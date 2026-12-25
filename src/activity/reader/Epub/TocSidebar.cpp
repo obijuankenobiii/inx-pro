@@ -225,9 +225,24 @@ void TocSidebar::show(Epub* book, const int spineIndex, EpubBookmarks* bookMarks
   }
   visible = true;
 
+  INX_SERIAL.printf("[%lu] [EPUB-TOC][SHOW] toc=%d current=%d scroll=%d visible=%u scan=%d rows=%d "
+                    "mode=%d dark=%d image=%d\n",
+                    millis(), tocCount, currentTocIndex, scroll, static_cast<unsigned>(visibleItems.size()),
+                    rowScanIndex, visibleRows(), static_cast<int>(renderer.getRenderMode()),
+                    renderer.isDarkMode() ? 1 : 0, renderer.isImageRendering() ? 1 : 0);
+  for (int i = 0; i < std::min(4, tocCount); ++i) {
+    const auto item = epub->getTocItem(i);
+    INX_SERIAL.printf("[%lu] [EPUB-TOC][ROW] index=%d spine=%d level=%u title_len=%u title=%s\n", millis(), i,
+                      item.spineIndex, static_cast<unsigned>(item.level), static_cast<unsigned>(item.title.size()),
+                      item.title.c_str());
+  }
+
   renderer.syncWriteBufferFromActive();
   renderer.freeBwBufferChunks();
   frameStored = renderer.storeBwBuffer();
+  INX_SERIAL.printf("[%lu] [EPUB-TOC][BUFFER] stored=%d mode=%d dark=%d image=%d busy=%d\n", millis(),
+                    frameStored ? 1 : 0, static_cast<int>(renderer.getRenderMode()), renderer.isDarkMode() ? 1 : 0,
+                    renderer.isImageRendering() ? 1 : 0, renderer.isRefreshBusy() ? 1 : 0);
   frameStoredIsSearch = false;
   render();
 }
@@ -447,6 +462,13 @@ void TocSidebar::renderSearchIncremental() {
 void TocSidebar::render() {
   if (!visible) return;
 
+  INX_SERIAL.printf("[%lu] [EPUB-TOC][RENDER-BEGIN] tab=%d toc=%d visible=%u scroll=%d scan=%d stored=%d "
+                    "mode=%d dark=%d image=%d busy=%d\n",
+                    millis(), static_cast<int>(tab), tocCount, static_cast<unsigned>(visibleItems.size()), scroll,
+                    rowScanIndex, frameStored ? 1 : 0, static_cast<int>(renderer.getRenderMode()),
+                    renderer.isDarkMode() ? 1 : 0, renderer.isImageRendering() ? 1 : 0,
+                    renderer.isRefreshBusy() ? 1 : 0);
+
   const bool audioVisible = BackgroundAudio::instance().hasAudioToc();
   if (tab == Tab::Audio && !audioVisible) tab = Tab::Toc;
 
@@ -508,12 +530,33 @@ void TocSidebar::render() {
       const int textWidth = std::max(40, panelX + panelWidth - textX - padding);
       const std::string title = renderer.text.truncateUntranslated(font, item.title.c_str(), textWidth);
       const int textY = y + (rowHeight() - renderer.text.getLineHeight(font)) / 2;
+      int inkBefore = 0;
+      if (visibleIndex == scroll) {
+        for (int py = y; py < y + rowHeight(); ++py) {
+          for (int px = textX; px < std::min(panelX + panelWidth - padding, textX + 260); ++px) {
+            inkBefore += renderer.readPixel(px, py) ? 1 : 0;
+          }
+        }
+      }
       if (parent) {
         const char* toggle = collapsed[tocIndex] ? "+" : "−";
         const int toggleY = y + (rowHeight() - renderer.text.getLineHeight(font)) / 2;
         renderer.text.render(font, toggleX, toggleY, toggle, !isCurrent);
       }
       renderer.text.renderUntranslated(font, textX, textY, title.c_str(), true);
+      if (visibleIndex == scroll) {
+        int inkAfter = 0;
+        for (int py = y; py < y + rowHeight(); ++py) {
+          for (int px = textX; px < std::min(panelX + panelWidth - padding, textX + 260); ++px) {
+            inkAfter += renderer.readPixel(px, py) ? 1 : 0;
+          }
+        }
+        INX_SERIAL.printf("[%lu] [EPUB-TOC][TEXT] toc_index=%d title_len=%u shown_len=%u font=%d line=%d "
+                          "text_xy=%d,%d ink=%d->%d width=%d\n",
+                          millis(), tocIndex, static_cast<unsigned>(item.title.size()),
+                          static_cast<unsigned>(title.size()), font, renderer.text.getLineHeight(font), textX, textY,
+                          inkBefore, inkAfter, renderer.text.getWidth(font, title.c_str()));
+      }
       if (visibleIndex + 1 < static_cast<int>(visibleItems.size())) {
         renderer.line.render(panelX, y + rowHeight() - 1, panelX + panelWidth, y + rowHeight() - 1, true,
                              LineRender::Style::Dotted);
@@ -583,6 +626,8 @@ void TocSidebar::render() {
   renderer.line.render(panelX, panelY + panelHeight - 1, panelX + panelWidth - 1, panelY + panelHeight - 1, true);
 
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  INX_SERIAL.printf("[%lu] [EPUB-TOC][REFRESH] submitted mode=%d busy=%d\n", millis(),
+                    static_cast<int>(renderer.getRenderMode()), renderer.isRefreshBusy() ? 1 : 0);
   if (tab == Tab::Search && !frameStoredIsSearch && searchQuery.empty() && searchResults.empty()) {
     renderer.syncWriteBufferFromActive();
     renderer.freeBwBufferChunks();

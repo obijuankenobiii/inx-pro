@@ -18,17 +18,27 @@
 namespace {
 
 constexpr int kColumns = 3;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kRows = 3;
+constexpr int kGapY = 16;
+constexpr int kMarginX = UiLayout::PAGE_INSET;
+constexpr int kGridThumbnailMaxWidth = 200;
+constexpr int kGridThumbnailMaxHeight = 300;
+#else
 constexpr int kRows = 2;
-constexpr int kPageSize = RecentGrid::kPageSize;
 constexpr int kGapY = 25;
 constexpr int kMarginX = UiLayout::PAGE_INSET;
+#endif
+constexpr int kPageSize = RecentGrid::kPageSize;
 constexpr int kMarginY = UiLayout::WIDGET_VERTICAL_INSET;
 int gridFont() { return systemFontIdForPointSize(12); }
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kFeaturedRowHeight = 260;
+#else
 constexpr int kGridThumbnailWidth = 118;
 constexpr int kGridThumbnailHeight = 180;
 constexpr int kFeaturedRowHeight = 200;
-constexpr int kFeaturedThumbnailWidth = kGridThumbnailWidth;
-constexpr int kFeaturedThumbnailHeight = kGridThumbnailHeight;
+#endif
 constexpr int kFeaturedSideMargin = UiLayout::PAGE_INSET;
 constexpr int kFeaturedTextGap = 14;
 int featuredTitleFont() { return systemFontIdForPointSize(14); }
@@ -44,6 +54,11 @@ struct Geometry {
   int cellHeight;
   int lineHeight;
   int startIndex;
+};
+
+struct CoverSize {
+  int width;
+  int height;
 };
 
 std::string thumbnailPath(const RecentBook& book) {
@@ -95,12 +110,32 @@ Geometry geometry(const int x, const int y, const int width, const int height, c
           std::max(0, pageIndex) * kPageSize};
 }
 
+CoverSize gridCoverSize(const Geometry& g) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int labelBlockHeight = 0;
+  const int availableHeight = std::max(1, g.cellHeight - labelBlockHeight);
+  const int availableWidth = std::max(1, (g.contentWidth - kColumns * kGapY) / kColumns);
+  int coverH = std::min(kGridThumbnailMaxHeight, availableHeight);
+  int coverW = std::min({kGridThumbnailMaxWidth, availableWidth, coverH * 2 / 3});
+  coverW = std::max(1, coverW);
+  coverH = std::min(coverH, coverW * 3 / 2);
+  return {coverW, coverH};
+#else
+  return {kGridThumbnailWidth, kGridThumbnailHeight};
+#endif
+}
+
 void coverRect(const Geometry& g, const int x, const int column, const int row, int& coverX, int& coverY,
                int& coverW, int& coverH, int& labelY) {
   const int cellY = g.startY + row * (g.cellHeight + kGapY);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int labelBlockHeight = 0;
+#else
   const int labelBlockHeight = kTitleToPercentageGap + g.lineHeight;
-  coverW = kGridThumbnailWidth;
-  coverH = kGridThumbnailHeight;
+#endif
+  const CoverSize size = gridCoverSize(g);
+  coverW = size.width;
+  coverH = size.height;
   const int availableGapWidth = std::max(0, g.contentWidth - kColumns * coverW);
   const int equalGap = kColumns > 1 ? availableGapWidth / (kColumns - 1) : 0;
   coverX = x + kMarginX + column * (coverW + equalGap);
@@ -143,6 +178,25 @@ void renderPercentage(const GfxRenderer& renderer, const int x, const int y, con
   renderer.text.renderGray(gridFont(), x, y, shown.c_str(), true);
 }
 
+void renderThumbnailPercentage(const GfxRenderer& renderer, const int x, const int y, const int width,
+                               const int height, float progress) {
+  if (progress < 0.0f || progress > 1.0f) progress = 0.0f;
+  char percent[8];
+  std::snprintf(percent, sizeof(percent), "%d%%", static_cast<int>(progress * 100.0f + 0.5f));
+  const int font = gridFont();
+  const int padding = 5;
+  const int textWidth = renderer.text.getWidth(font, percent);
+  const int lineHeight = renderer.text.getLineHeight(font);
+  const int boxWidth = std::min(width, textWidth + padding * 2);
+  const int boxHeight = std::min(height, lineHeight + padding * 2);
+  const int boxX = x + std::max(0, width - boxWidth - 4);
+  const int boxY = y + std::max(0, height - boxHeight - 4);
+  renderer.rectangle.fill(boxX, boxY, boxWidth, boxHeight,
+                          static_cast<int>(GfxRenderer::FillTone::Paper));
+  renderer.text.renderGray(font, boxX + std::min(padding, boxWidth / 2),
+                           boxY + std::min(padding, boxHeight / 2), percent, true);
+}
+
 void descriptionLines(const GfxRenderer& renderer, const std::string& value, const int width, std::string& first,
                       std::string& second) {
   first.clear();
@@ -173,14 +227,17 @@ void descriptionLines(const GfxRenderer& renderer, const std::string& value, con
 }
 
 void renderFeaturedBook(GfxRenderer& renderer, const RecentBook& book, const std::string& description,
-                        const int x, const int y, const int width) {
-  constexpr int rowHeight = kFeaturedRowHeight;
-  constexpr int thumbnailWidth = kFeaturedThumbnailWidth;
-  constexpr int thumbnailHeight = kFeaturedThumbnailHeight;
+                        const int x, const int y, const int width, const int rowHeight,
+                        int thumbnailWidth, int thumbnailHeight) {
   constexpr int sideMargin = kFeaturedSideMargin;
   constexpr int textGap = kFeaturedTextGap;
+  const int maxThumbnailWidth = std::max(1, width - sideMargin * 2 - textGap - 180);
+  thumbnailWidth = std::min(thumbnailWidth, maxThumbnailWidth);
+  thumbnailHeight = std::min(thumbnailHeight, std::max(1, rowHeight - 12));
+  thumbnailWidth = std::max(1, thumbnailWidth);
+  thumbnailHeight = std::max(1, thumbnailHeight);
   const int textX = x + sideMargin + thumbnailWidth + textGap;
-  const int textWidth = std::max(40, x + width - sideMargin - textX);
+  const int textWidth = std::max(1, x + width - sideMargin - textX);
   const int thumbY = y + (rowHeight - thumbnailHeight) / 2;
 
   const int thumbnailX = x + sideMargin;
@@ -188,22 +245,12 @@ void renderFeaturedBook(GfxRenderer& renderer, const RecentBook& book, const std
   renderer.rectangle.render(thumbnailX, thumbY, thumbnailWidth, thumbnailHeight, true,
                             SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
 
-  const int titleY = y + 28;
+  const int titleY = y + std::max(8, (rowHeight - thumbnailHeight) / 2);
   const int titleLine = renderer.text.getLineHeight(featuredTitleFont());
   const std::string title = renderer.text.truncate(featuredTitleFont(), titleFor(book).c_str(), textWidth,
                                                    EpdFontFamily::BOLD);
   renderer.text.render(featuredTitleFont(), textX, titleY, title.c_str(), true, EpdFontFamily::BOLD);
 
-  const int descriptionY = titleY + titleLine + 12;
-  std::string descriptionFirst;
-  std::string descriptionSecond;
-  descriptionLines(renderer, description, textWidth, descriptionFirst, descriptionSecond);
-  renderer.text.render(featuredDescriptionFont(), textX, descriptionY, descriptionFirst.c_str(), true);
-  if (!descriptionSecond.empty()) {
-    renderer.text.render(featuredDescriptionFont(), textX,
-                         descriptionY + renderer.text.getLineHeight(featuredDescriptionFont()),
-                         descriptionSecond.c_str(), true);
-  }
   const int progress = book.progress < 0.0f
                            ? 0
                            : std::max(0, std::min(100, static_cast<int>(book.progress * 100.0f + 0.5f)));
@@ -212,6 +259,21 @@ void renderFeaturedBook(GfxRenderer& renderer, const RecentBook& book, const std
   const int progressLineHeight = renderer.text.getLineHeight(featuredProgressFont());
   const int progressY = y + rowHeight - 14 - progressLineHeight;
 
+  const int descriptionY = titleY + titleLine + 12;
+  std::string descriptionFirst;
+  std::string descriptionSecond;
+  descriptionLines(renderer, description, textWidth, descriptionFirst, descriptionSecond);
+  renderer.text.render(featuredDescriptionFont(), textX, descriptionY, descriptionFirst.c_str(), true);
+  const int descriptionLineHeight = renderer.text.getLineHeight(featuredDescriptionFont());
+  if (!descriptionSecond.empty() && descriptionY + descriptionLineHeight < progressY - 4) {
+    renderer.text.render(featuredDescriptionFont(), textX,
+                         descriptionY + descriptionLineHeight,
+                         descriptionSecond.c_str(), true);
+  }
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  renderThumbnailPercentage(renderer, thumbnailX, thumbY, thumbnailWidth, thumbnailHeight, book.progress);
+#else
   const int progressX = x + width - sideMargin - progressActualWidth;
   const int progressBarWidth = std::max(1, progressX - kFeaturedProgressBarGap - textX);
   const int progressBarY = progressY + (progressLineHeight - kFeaturedProgressBarHeight) / 2;
@@ -226,6 +288,7 @@ void renderFeaturedBook(GfxRenderer& renderer, const RecentBook& book, const std
 
   renderer.text.renderGray(featuredProgressFont(), progressX, progressY, progressText.c_str(), true,
                            EpdFontFamily::REGULAR);
+#endif
   renderer.line.render(x + sideMargin, y + rowHeight - 1, x + width - sideMargin, y + rowHeight - 1, true,
                        LineRender::Style::Dotted);
 }
@@ -235,8 +298,13 @@ void mockCard(const GfxRenderer& renderer, const int index, const Geometry& g, c
   coverRect(g, x, index % kColumns, index / kColumns, coverX, coverY, coverW, coverH, labelY);
   renderer.rectangle.fill(coverX, coverY, coverW, coverH, false);
   renderer.rectangle.render(coverX, coverY, coverW, coverH, true);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  renderThumbnailPercentage(renderer, coverX, coverY, coverW, coverH,
+                            index == 1 ? 0.12f : index == 2 ? 0.0f : 0.42f);
+#else
   renderPercentage(renderer, coverX, labelY + kTitleToPercentageGap, coverW,
                    index == 1 ? 0.12f : index == 2 ? 0.0f : 0.42f);
+#endif
 }
 
 }
@@ -247,14 +315,15 @@ void RecentGrid::render(const int x, const int y, const int width, const int hei
     renderer_.text.centered(systemFontIdForPointSize(12), y + height / 2, "No recent books");
     return;
   }
-  renderFeaturedBook(renderer_, books.front(), featuredDescription(books.front()), x, y, width);
-
   const int gridY = y + kFeaturedRowHeight;
   const int gridHeight = std::max(1, height - kFeaturedRowHeight);
   const int remainingBookCount = std::max(0, static_cast<int>(books.size()) - 1);
   const int lastPage = remainingBookCount == 0 ? 0 : (remainingBookCount - 1) / kPageSize;
   const Geometry g = geometry(x, gridY, width, gridHeight, std::min(std::max(0, pageIndex), lastPage),
                               renderer_.text.getLineHeight(gridFont()));
+  const CoverSize featuredSize = gridCoverSize(g);
+  renderFeaturedBook(renderer_, books.front(), featuredDescription(books.front()), x, y, width,
+                     kFeaturedRowHeight, featuredSize.width, featuredSize.height);
   const int startIndex = 1 + g.startIndex;
   for (int offset = 0; offset < kPageSize; ++offset) {
     const int index = startIndex + offset;
@@ -264,8 +333,13 @@ void RecentGrid::render(const int x, const int y, const int width, const int hei
     drawThumbnail(renderer_, books[static_cast<size_t>(index)], coverX, coverY, coverW, coverH);
     renderer_.rectangle.render(coverX, coverY, coverW, coverH, true, SETTINGS.bitmapRoundedCorners != 0,
                                SETTINGS.bitmapRoundedCorners == 2);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    renderThumbnailPercentage(renderer_, coverX, coverY, coverW, coverH,
+                              books[static_cast<size_t>(index)].progress);
+#else
     renderPercentage(renderer_, coverX, labelY + kTitleToPercentageGap,
                      coverW, books[static_cast<size_t>(index)].progress);
+#endif
   }
 }
 
@@ -282,10 +356,12 @@ std::string RecentGrid::featuredDescription(const RecentBook& book) const {
 
 void RecentGrid::preview(const int x, const int y, const int width, const int height) const {
   const RecentBook featured("", "", "Recently opened", "Author", 0.65f);
-  renderFeaturedBook(renderer_, featured, "Description", x, y, width);
   const int gridY = y + kFeaturedRowHeight;
   const int gridHeight = std::max(1, height - kFeaturedRowHeight);
   const Geometry g = geometry(x, gridY, width, gridHeight, 0, renderer_.text.getLineHeight(gridFont()));
+  const CoverSize featuredSize = gridCoverSize(g);
+  renderFeaturedBook(renderer_, featured, "Description", x, y, width, kFeaturedRowHeight,
+                     featuredSize.width, featuredSize.height);
   for (int index = 0; index < kPageSize; ++index) mockCard(renderer_, index, g, x);
 }
 
@@ -307,7 +383,12 @@ int RecentGrid::hitTest(const int x, const int y, const int width, const int hei
     if (index >= static_cast<int>(books.size())) break;
     int coverX, coverY, coverW, coverH, labelY;
     coverRect(g, x, offset % kColumns, offset / kColumns, coverX, coverY, coverW, coverH, labelY);
-    const int bottom = labelY + kTitleToPercentageGap + renderer_.text.getLineHeight(gridFont());
+    const int bottom =
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+        coverY + coverH;
+#else
+        labelY + kTitleToPercentageGap + renderer_.text.getLineHeight(gridFont());
+#endif
     if (tapX >= coverX && tapX < coverX + coverW && tapY >= coverY && tapY < bottom) return index;
   }
   return -1;

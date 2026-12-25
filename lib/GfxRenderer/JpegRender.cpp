@@ -156,7 +156,19 @@ bool scanJpegHeader(FsFile& file, int* outWidth = nullptr, int* outHeight = null
   };
 
   uint8_t b;
+  size_t bytesSinceYield = 0;
   while (nextByte(b)) {
+    // Header probing can run on the background EPUB prefetch task.  A
+    // malformed or unusually large JPEG header may otherwise keep that task
+    // on the core long enough to starve the idle task watchdog.  Yield only
+    // while scanning; decoding and display paths are unchanged.
+#if defined(ARDUINO_ARCH_ESP32)
+    if (++bytesSinceYield >= 256) {
+      bytesSinceYield = 0;
+      esp_task_wdt_reset();
+      vTaskDelay(pdMS_TO_TICKS(1));
+    }
+#endif
     if (b != 0xFF) continue;
     if (!nextByte(b)) break;
     while (b == 0xFF) {
@@ -997,7 +1009,7 @@ bool renderWithJpegDec(FsFile& file, GfxRenderer& renderer, const int x, const i
                        JpegLevelCapture* capture, const float cropAnchorX, const float cropAnchorY,
                        const bool fastQuality) {
   constexpr size_t kMaxJpegDecPixels = 4000000u;
-  constexpr size_t kMaxJpegDecRamSourceBytes = 4000000u;
+  constexpr size_t kMaxJpegDecRamSourceBytes = 8u * 1024u * 1024u;
   const uint32_t openStart = millis();
   const size_t fileSize = static_cast<size_t>(file.size());
   ImageServiceBudget imageService;

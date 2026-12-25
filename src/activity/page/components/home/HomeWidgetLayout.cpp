@@ -181,13 +181,26 @@ bool todaysReadingUsesCompactLayout(const HomeTheme::Layout layout, const int sl
 
 bool useLargeCenterCarousel(const HomeTheme::Theme& theme, const int slot,
                             const HomeTheme::CarouselStyle style) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (theme.layout == HomeTheme::Layout::OneByOne &&
+      theme.widgets[slot] == HomeTheme::Widget::Carousel) {
+    return true;
+  }
+#endif
   if (style != HomeTheme::CarouselStyle::Centered) return false;
   return (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 50) ||
          (theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0);
 }
 
-
-
+bool isMetalioOneByOneCarousel(const HomeTheme::Theme& theme, const int slot) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return theme.layout == HomeTheme::Layout::OneByOne && theme.widgets[slot] == HomeTheme::Widget::Carousel;
+#else
+  (void)theme;
+  (void)slot;
+  return false;
+#endif
+}
 
 bool useFourBookCarousel(const HomeTheme::Theme& theme, const int slot) {
   return isCompactLayout(theme.layout) &&
@@ -277,7 +290,8 @@ void HomeWidgetLayout::preloadCarousel(const HomeTheme::Theme& theme, const int 
                       theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot], hideFirst,
                       theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),
                       theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                      useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]));
+                      useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
+                      isMetalioOneByOneCarousel(theme, slot));
   }
 }
 
@@ -528,7 +542,8 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                        theme.carouselShadowStyles[slot], theme.carouselProgress[slot] != 0, hideFirst,
                        theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),
                        theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                       useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]), carousel40 ? 10 : -1);
+                       useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]), carousel40 ? 10 : -1,
+                       isMetalioOneByOneCarousel(theme, slot));
       break;
     case HomeTheme::Widget::Shortcuts:
       shortcut_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout, theme.shortcutItems);
@@ -803,7 +818,8 @@ int HomeWidgetLayout::carouselAt(const HomeTheme::Theme& theme, const int carous
                            hideFirst, theme.carouselFullHeight[slot] != 0,
                            useFourBookCarousel(theme, slot),
                            theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                           useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]));
+                           useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
+                           isMetalioOneByOneCarousel(theme, slot));
 }
 
 bool HomeWidgetLayout::hideFirstCarouselBook(const HomeTheme::Theme& theme) const {

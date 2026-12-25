@@ -437,7 +437,13 @@ void setDefaultLibraryFolders(char (&folders)[3][128]) {
 
 int widgetOptionCount(const HomeTheme::Layout layout, const bool sleepTheme) {
   if (layout == HomeTheme::Layout::Classic) return 1;
-  if (layout == HomeTheme::Layout::OneByOne && !sleepTheme) return 4;
+  if (layout == HomeTheme::Layout::OneByOne && !sleepTheme) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    return 3;
+#else
+    return 4;
+#endif
+  }
   if (sleepTheme) {
 #if FREEINK_DEVICE_STICKY
     return 9;
@@ -477,7 +483,9 @@ HomeTheme::Widget widgetOptionAt(const HomeTheme::Layout layout, const bool slee
       HomeTheme::Widget::RecentGrid,
       HomeTheme::Widget::Flow,
       HomeTheme::Widget::VerticalBookshelf,
+#if !defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) || !FREEINK_DEVICE_METALIO_EINK4_PLUS
       HomeTheme::Widget::Image,
+#endif
   };
   static constexpr HomeTheme::Widget homeOptions[] = {
       HomeTheme::Widget::Empty,

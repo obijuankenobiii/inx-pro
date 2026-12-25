@@ -300,7 +300,7 @@ void ReaderPresetsActivity::render() {
         value = dailyReadingGoalLabel();
         isToggle = false;
       } else if (systemLocalRow == 5) {
-        label = "Hide watermark";
+        label = "Aye, Aye, Captain!";
         isToggle = true;
         toggleChecked = READER_SETTINGS.hideWatermark != 0;
       }

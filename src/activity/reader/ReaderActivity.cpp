@@ -107,7 +107,12 @@ std::unique_ptr<Epub> ReaderActivity::loadEpub(const std::string& path) {
 
   if (hadMetadataCache) {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] epub metadata cache failed, rebuilding path=%s\n", millis(), path.c_str());
-    epub->clearCache();
+    // Epub::load(true) rebuilds book.bin through temporary files and an
+    // atomic replacement. Do not recursively remove the cache directory here:
+    // that would delete valid progress, sections, thumbnails, and image caches
+    // just because source.sig or one metadata file is missing.
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] preserving metadata directory for atomic rebuild cache=%s\n", millis(),
+                      epub->getCachePath().c_str());
   }
 
   if (hadMetadataCache) {

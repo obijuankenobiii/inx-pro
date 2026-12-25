@@ -59,8 +59,17 @@ void titleLines(const GfxRenderer& renderer, const std::string& value, const int
 }
 
 void thumbnailDimensions(const int width, const int height, int& thumbnailWidth, int& thumbnailHeight,
-                         const bool fullHeight) {
+                         const bool fullHeight, const bool wideOneByOne = false) {
   const bool wideLayout = width >= 360;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (wideOneByOne) {
+    const int maxHeight = 390;
+    const int maxWidth = 300;
+    thumbnailHeight = std::min(maxHeight, std::max(40, height - (fullHeight ? 10 : 32)));
+    thumbnailWidth = std::min(maxWidth, std::max(40, thumbnailHeight * 4 / 5));
+    return;
+  }
+#endif
   const int maxHeight = wideLayout ? 300 : 230;
   const int maxWidth = wideLayout ? 200 : 154;
   thumbnailHeight = std::min(maxHeight, std::max(40, height - (fullHeight ? 10 : 32)));
@@ -124,7 +133,8 @@ void Recent::render(const int x, const int y, const int width, const int height,
                     const HomeTheme::CarouselStyle style, const bool showLabel,
                     const HomeTheme::CarouselLabelColor labelColor,
                     const HomeTheme::CarouselShadowStyle shadowStyle, const bool showTitle, const bool showAuthor,
-                    const bool showProgress, const bool showRating, const bool fullHeight) const {
+                    const bool showProgress, const bool showRating, const bool fullHeight,
+                    const bool wideOneByOne) const {
   if (width <= 0 || height <= 0) return;
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
@@ -137,7 +147,7 @@ void Recent::render(const int x, const int y, const int width, const int height,
   constexpr int verticalPadding = UiLayout::WIDGET_VERTICAL_INSET;
   int thumbnailWidth = 0;
   int thumbnailHeight = 0;
-  thumbnailDimensions(width, content.height, thumbnailWidth, thumbnailHeight, fullHeight);
+  thumbnailDimensions(width, content.height, thumbnailWidth, thumbnailHeight, fullHeight, wideOneByOne);
   const bool rightAligned = style == HomeTheme::CarouselStyle::Right;
   const int thumbnailX = rightAligned ? x + width - horizontalPadding - thumbnailWidth : x + horizontalPadding;
   const int thumbnailY = content.y + (content.height - thumbnailHeight) / 2;

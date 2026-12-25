@@ -9,6 +9,7 @@
 
 #include <array>
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -60,6 +61,7 @@ class Section {
   bool progressivePartial_ = false;
   bool progressivePsramMode_ = false;
   bool progressiveWriteFailed_ = false;
+  std::atomic<bool> progressivePumpInFlight_{false};
   int progressiveFontId_ = 0;
   float progressiveLineCompression_ = 1.0f;
   float progressiveWordSpacing_ = 1.0f;

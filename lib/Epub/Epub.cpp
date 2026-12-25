@@ -88,14 +88,34 @@ bool loadEpubSourceSignature(const std::string& path, EpubSourceSignature* signa
 
 bool saveEpubSourceSignature(const std::string& path, const EpubSourceSignature& signature) {
   const std::string tempPath = path + ".tmp";
+  const std::string backupPath = path + ".bak";
   FsFile file;
   if (!SdMan.openFileForWrite("EBP", tempPath, file)) return false;
   const bool written = file.write(reinterpret_cast<const uint8_t*>(&signature), sizeof(signature)) == sizeof(signature);
   file.flush();
   file.close();
-  if (!written) return false;
-  if (SdMan.exists(path.c_str())) SdMan.remove(path.c_str());
-  return SdMan.rename(tempPath.c_str(), path.c_str());
+  if (!written) {
+    SdMan.remove(tempPath.c_str());
+    return false;
+  }
+
+  const bool hadPrevious = SdMan.exists(path.c_str());
+  if (hadPrevious) {
+    SdMan.remove(backupPath.c_str());
+    if (!SdMan.rename(path.c_str(), backupPath.c_str())) {
+      SdMan.remove(tempPath.c_str());
+      return false;
+    }
+  }
+
+  if (SdMan.rename(tempPath.c_str(), path.c_str())) {
+    if (hadPrevious) SdMan.remove(backupPath.c_str());
+    return true;
+  }
+
+  SdMan.remove(tempPath.c_str());
+  if (hadPrevious && !SdMan.exists(path.c_str())) SdMan.rename(backupPath.c_str(), path.c_str());
+  return false;
 }
 
 bool spineHrefLooksLikeRenderableHtml(const std::string& href) {
@@ -1192,7 +1212,6 @@ bool Epub::load(const bool buildIfMissing) {
 
 
 
-  SdMan.remove((cachePath + kBookMetadataCacheFile).c_str());
   bookMetadataCache->cleanupTmpFiles();
   const auto abortBuild = [this]() {
     bookMetadataCache->abortWrite();
@@ -1270,14 +1289,6 @@ bool Epub::load(const bool buildIfMissing) {
   INX_SERIAL.printf("[%lu] [BMC-TIMING] TOC pass elapsed=%lu ms\n", millis(), millis() - tocPassStart);
 
   if (!bookMetadataCache->endWrite()) return abortBuild();
-  if (bookMetadataCache->activateTemporaryCache(meta)) {
-    pendingMetadataBuild_ = true;
-    pendingMetadata_ = meta;
-    pendingSourceSize_ = sourceSignatureReady ? sourceSignature.size : 0;
-    pendingSourceHash_ = sourceSignatureReady ? sourceSignature.hash : 0;
-    INX_SERIAL.printf("[%lu] [BMC] deferred book.bin commit until after first page\n", millis());
-    return true;
-  }
   const unsigned long sizeStart = millis();
   const std::vector<std::string> spineHrefs = bookMetadataCache->spineHrefsForBuild();
   std::vector<ZipFile::SizeTarget> sizeTargets;
@@ -1328,7 +1339,9 @@ bool Epub::load(const bool buildIfMissing) {
 bool Epub::finalizePendingMetadataCache() {
   if (!pendingMetadataBuild_ || !bookMetadataCache) return true;
   const unsigned long start = millis();
-  bookMetadataCache->closeTemporaryCache();
+  // Keep the temporary cache open until the durable book.bin has been
+  // validated and activated. If the commit fails, the parsed TOC/spine data
+  // is still valid and must remain available for this reader session.
   const std::vector<std::string> spineHrefs = bookMetadataCache->spineHrefsForBuild();
   std::vector<ZipFile::SizeTarget> sizeTargets;
   std::vector<uint32_t> spineSizes(spineHrefs.size(), 0);
@@ -1355,9 +1368,13 @@ bool Epub::finalizePendingMetadataCache() {
     }
     return getItemSize(href, size);
   };
-  if (!bookMetadataCache->buildBookBin(pendingMetadata_, sizeLookup)) return false;
-  bookMetadataCache->cleanupTmpFiles();
+  if (!bookMetadataCache->buildBookBin(pendingMetadata_, sizeLookup)) {
+    pendingMetadataBuild_ = false;
+    INX_SERIAL.printf("[%lu] [BMC] deferred metadata commit failed; temporary cache preserved\n", millis());
+    return false;
+  }
   const bool loaded = bookMetadataCache->activateBuiltCache(pendingMetadata_);
+  if (loaded) bookMetadataCache->cleanupTmpFiles();
   if (loaded && pendingSourceSize_ != 0) {
     saveEpubSourceSignature(cachePath + "/source.sig", {pendingSourceSize_, pendingSourceHash_});
   }
@@ -1376,6 +1393,7 @@ bool Epub::isLoaded() const { return bookMetadataCache && bookMetadataCache->isL
  * @return true if the cache was successfully cleared, false otherwise
  */
 bool Epub::clearCache() {
+  EpubImagePrefetch::IoLock ioLock;
   parsedCssParser_.reset();
   parsedCssLoaded_ = false;
   clearCoverJpegPsram();
