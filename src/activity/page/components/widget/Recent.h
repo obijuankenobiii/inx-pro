@@ -15,7 +15,7 @@ class Recent final : public BaseCarousel {
               HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,
               HomeTheme::CarouselShadowStyle shadowStyle = HomeTheme::CarouselShadowStyle::None,
               bool showTitle = true, bool showAuthor = true, bool showProgress = true, bool showRating = true,
-              bool fullHeight = false, bool wideOneByOne = false) const;
+              bool fullHeight = false) const;
   void preview(int x, int y, int width, int height, bool background = true,
                HomeTheme::CarouselStyle style = HomeTheme::CarouselStyle::Left, bool showLabel = true,
                HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,

@@ -339,7 +339,13 @@ void Flow::render(const int x, const int y, const int width, const int height, c
   constexpr int carouselInset = UiLayout::PAGE_INSET;
   const int carouselX = x + std::min(carouselInset, width / 4);
   const int carouselWidth = std::max(1, width - (carouselX - x) * 2);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int centerWidth = oneByOne
+                              ? std::min(carouselWidth, std::max(300, width * 3 / 4))
+                              : std::min(400, std::max(300, carouselWidth * 40 / 100));
+#else
   const int centerWidth = std::min(400, std::max(300, carouselWidth * 40 / 100));
+#endif
   const int sideWidth = std::max(240, centerWidth * 94 / 100);
   const int cardStep = std::max(140, centerWidth * 52 / 100);
   const int centerX = carouselX + (carouselWidth - centerWidth) / 2;
