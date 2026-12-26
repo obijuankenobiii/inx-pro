@@ -39,7 +39,16 @@
 
 class GfxRenderer {
  public:
-  enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB, GRAY2_LSB, GRAY2_MSB };
+  enum RenderMode {
+    BW,
+    GRAYSCALE_LSB,
+    GRAYSCALE_MSB,
+    GRAY2_LSB,
+    GRAY2_MSB,
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    NATIVE_GRAY16,
+#endif
+  };
 
   enum Orientation { Portrait, LandscapeClockwise, PortraitInverted, LandscapeCounterClockwise };
 
@@ -71,6 +80,10 @@ class GfxRenderer {
   uint16_t panelWidthBytes = HalDisplay::DISPLAY_WIDTH_BYTES;
   uint32_t frameBufferSize = HalDisplay::BUFFER_SIZE;
   std::vector<uint8_t*> bwBufferChunks;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t* gray16Buffer_ = nullptr;
+  size_t gray16BufferSize_ = 0;
+#endif
   struct FontSlot {
     int id;
     EpdFontFamily family;
@@ -140,6 +153,8 @@ class GfxRenderer {
   void displayBufferAsync(const HalDisplay::RefreshMode refreshMode = HalDisplay::FAST_REFRESH) const;
   /** Synchronizes the writable framebuffer from the currently displayed frame for partial redraws. */
   void syncWriteBufferFromActive() const;
+  /** Completes an async page refresh before the writable/active buffers are synchronized. */
+  void waitRefreshComplete() const;
   /** True while the panel is still running a refresh started by displayBufferAsync(). */
   bool isRefreshBusy() const;
   void invertScreen() const;
@@ -182,6 +197,7 @@ class GfxRenderer {
   bool supportsWindowedQuality() const;
   void displayGrayscaleBase(HalDisplay::RefreshMode fallback = HalDisplay::HALF_REFRESH,
                             bool turnOffScreen = false) const;
+  void setTextAaAnimation(uint8_t mode, bool reverse = false) const;
   void prepareQualityGrayscale() const;
   void prepareQualityGrayscaleWindow(const DisplayRegion& region) const;
   bool storeBwBuffer();
@@ -191,6 +207,13 @@ class GfxRenderer {
   void freeBwBufferChunks();
   void cleanupGrayscaleWithFrameBuffer() const;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  /** Begin RickyOS-style native 4bpp text rendering from the current B/W frame. */
+  bool beginGrayscale16();
+  /** Paint one logical pixel into the native 4bpp frame (0 white .. 15 black). */
+  void drawGrayscale16Pixel(int x, int y, uint8_t level) const;
+  /** Commit the native 4bpp frame with the Metalio text-turn waveform. */
+  bool commitGrayscale16Text(uint8_t animationMode, bool reverse = false);
+  void cancelGrayscale16();
   bool supportsGray16Image() const { return display.supportsGray16Image(); }
   bool displayGray16Image(const uint8_t* levels, bool turnOffScreen = true, bool fast = false) const {
     return display.displayGray16Image(levels, turnOffScreen, fast);

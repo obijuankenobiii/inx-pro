@@ -595,7 +595,7 @@ bool drawGrayRow(RenderContext& ctx, const uint8_t* grayRow, const uint8_t* alph
 
 
       const bool opaqueWhite = ctx.preserveTransparency && alphaRow && alphaRow[ox] == 255 && q == 255;
-      if (opaqueWhite) {
+      if (opaqueWhite && ctx.renderer->getRenderMode() == GfxRenderer::BW) {
         ctx.renderer->drawPixel(ctx.x + ox, screenY, false);
       } else if (packOneBit) {
         if (q == 0) ctx.packedOneBitRow[ox / 8] |= static_cast<uint8_t>(0x80u >> (ox & 7));

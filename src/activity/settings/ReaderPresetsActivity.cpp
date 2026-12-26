@@ -176,7 +176,11 @@ void ReaderPresetsActivity::onEnter() {
 
 void ReaderPresetsActivity::onExit() { exitActivity(); }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kSystemFixedRowCount = 6;
+#else
 constexpr int kSystemFixedRowCount = 5;
+#endif
 
 bool ReaderPresetsActivity::isSystemSettingRow(const int row) const {
   if (presetsOnly_) return false;
@@ -303,6 +307,16 @@ void ReaderPresetsActivity::render() {
         label = "Aye, Aye, Captain!";
         isToggle = true;
         toggleChecked = READER_SETTINGS.hideWatermark != 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      } else if (systemLocalRow == 6) {
+        label = "Animation";
+        value = READER_SETTINGS.textAaAnimation == ReaderSetting::TEXT_AA_ANIMATION_TOP_TO_BOTTOM
+                    ? "Top to Bottom"
+                    : (READER_SETTINGS.textAaAnimation == ReaderSetting::TEXT_AA_ANIMATION_LEFT_TO_RIGHT
+                           ? "Left to Right"
+                           : "None");
+        isToggle = false;
+#endif
       }
       const char* translatedLabel = LanguageManager::translateText(label);
       const int valueRight = screenW - kRowValueRightInset;
@@ -502,6 +516,16 @@ void ReaderPresetsActivity::openSelectorForRow(const int row) {
     });
     return;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (systemLocalRow == 6) {
+    const std::vector<std::string> options = {"None", "Top to Bottom", "Left to Right"};
+    const int current = std::min<int>(READER_SETTINGS.textAaAnimation, static_cast<int>(options.size()) - 1);
+    openGenericSelector("Animation", options, current, [](const int chosen) {
+      READER_SETTINGS.textAaAnimation = static_cast<uint8_t>(chosen);
+      READER_SETTINGS.saveToFile();
+    });
+  }
+#endif
 }
 
 void ReaderPresetsActivity::handleActionSelectorInput() {

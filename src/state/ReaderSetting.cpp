@@ -73,8 +73,10 @@ constexpr uint8_t READER_SETTINGS_VERSION_14_COUNT = 78;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr uint8_t READER_SETTINGS_VERSION_17 = 17;
 constexpr uint8_t READER_SETTINGS_VERSION_17_COUNT = 83;
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_17;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_17_COUNT;
+constexpr uint8_t READER_SETTINGS_VERSION_18 = 18;
+constexpr uint8_t READER_SETTINGS_VERSION_18_COUNT = 84;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_18;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_18_COUNT;
 #else
 constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_14;
 constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_14_COUNT;
@@ -177,6 +179,9 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
   hashPod(hash, settings.statusBarFullStyle);
   hashPod(hash, settings.extraParagraphSpacing);
   hashPod(hash, settings.textAntiAliasing);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  hashPod(hash, settings.textAaAnimation);
+#endif
   hashString(hash, settings.dictionaryFolder);
   hashPod(hash, settings.btnPowerShortAction);
   hashPod(hash, settings.orientation);
@@ -332,6 +337,9 @@ bool ReaderSetting::saveToFile() const {
   serialization::writePod(outputFile, hapticLookupMode);
 #endif
   serialization::writePod(outputFile, fontWeight);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  serialization::writePod(outputFile, textAaAnimation);
+#endif
 
   outputFile.close();
 
@@ -378,6 +386,7 @@ bool ReaderSetting::loadFromFile() {
   else if (version == READER_SETTINGS_VERSION_10) expectedSettingsCount = READER_SETTINGS_VERSION_10_COUNT;
   else if (version == READER_SETTINGS_VERSION_11) expectedSettingsCount = READER_SETTINGS_VERSION_11_COUNT;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  else if (version == READER_SETTINGS_VERSION_18) expectedSettingsCount = READER_SETTINGS_VERSION_18_COUNT;
   else if (version == READER_SETTINGS_VERSION_12) expectedSettingsCount = READER_SETTINGS_VERSION_12_COUNT;
   else if (version == READER_SETTINGS_VERSION_13) expectedSettingsCount = READER_SETTINGS_VERSION_13_COUNT;
   else if (version == READER_SETTINGS_VERSION_14) expectedSettingsCount = READER_SETTINGS_VERSION_14_COUNT;
@@ -406,6 +415,7 @@ bool ReaderSetting::loadFromFile() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   btnAiAction = SystemSetting::BTN_ACTION_NONE;
   btnSideAction = SystemSetting::BTN_ACTION_NONE;
+  textAaAnimation = 0;
 #endif
 
   do {
@@ -677,7 +687,14 @@ bool ReaderSetting::loadFromFile() {
       if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
       ++settingsRead;
     }
+    // The removed seamless-chapters field exists through Metalio v16, but was
+    // already absent from v17. Do not consume the first bezel-button field
+    // when upgrading an existing v17 file to the v18 animation setting.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (version < READER_SETTINGS_VERSION_17 && settingsRead < fileSettingsCount) {
+#else
     if (version < READER_SETTINGS_FILE_VERSION && settingsRead < fileSettingsCount) {
+#endif
       uint8_t removedSetting = 0;
       serialization::readPod(inputFile, removedSetting);
       ++settingsRead;
@@ -705,6 +722,12 @@ bool ReaderSetting::loadFromFile() {
       serialization::readPod(inputFile, fontWeight);
       ++settingsRead;
     }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (version >= READER_SETTINGS_VERSION_18 && settingsRead < fileSettingsCount) {
+      serialization::readPod(inputFile, textAaAnimation);
+      ++settingsRead;
+    }
+#endif
 
   } while (false);
 
@@ -745,6 +768,7 @@ bool ReaderSetting::loadFromFile() {
   if (disableSwipeHighlight > 1) disableSwipeHighlight = 0;
   if (fontWeight < 10 || fontWeight > 30) fontWeight = 10;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (textAaAnimation > TEXT_AA_ANIMATION_LEFT_TO_RIGHT) textAaAnimation = TEXT_AA_ANIMATION_NONE;
   if (btnAiAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
     btnAiAction = SystemSetting::BTN_ACTION_NONE;
   }

@@ -431,6 +431,28 @@ std::unique_ptr<Section> EpubActivity::loadSection(int spineIndex, const Viewpor
         stopNextChapterPrefetch();
       }
     }
+    // An active prefetch with pages is already a usable current section. Do
+    // not discard it and start a second writer for the same spine: the cache
+    // file is intentionally still unpublished while that progressive section
+    // is in memory, so the replacement loader will report a missing file and
+    // leave page turns waiting forever. Stop only its worker, adopt the live
+    // section, and let the normal initial-section service restart progress
+    // after the first page is presented.
+    if (nextChapterPrefetch_ && nextChapterPrefetchSpine_ == spineIndex && nextChapterPrefetch_->pageCount > 0 &&
+        nextChapterPrefetch_->progressiveActive()) {
+      auto prefetchedSection = std::move(nextChapterPrefetch_);
+      nextChapterPrefetchSpine_ = -1;
+      nextChapterPrefetchFinished_ = false;
+      initialSectionBuildTargetPages_ = 0;
+      initialSectionBuildNextPumpAt_ = 0;
+      initialSectionBuildPauseUntil_ = 0;
+      initialSectionBuildStopRequested_ = false;
+      initialSectionBuildFinished_ = false;
+      initialSectionBuildDeferred_ = true;
+      INX_SERIAL.printf("[%lu] [OPEN-TIME] adopting active next chapter prefetch spine=%d pages=%u\n", millis(),
+                        spineIndex, static_cast<unsigned>(prefetchedSection->pageCount));
+      return prefetchedSection;
+    }
     // A live prefetch still owns parser/stream state. Moving it into the live
     // section and starting another background builder on it can leave the
     // adopted section with an empty source/parser and stall page rendering.
@@ -2906,7 +2928,10 @@ bool EpubActivity::composePreparedForwardPage() {
   const bool automaticHalfRefreshEnabled = refreshFrequency > 0;
   const bool smartRefreshAfterQualityImage =
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-      automaticHalfRefreshEnabled && lastPageHadHighQualityImage;
+      // Metalio needs the cleanup when the next page will use AA.  Do not tie
+      // this to the user's periodic-refresh setting: this is a transition
+      // cleanup for the previous HQ image, not a periodic refresh.
+      lastPageHadHighQualityImage && textAa;
 #else
       lastPageHadHighQualityImage;
 #endif
@@ -2991,6 +3016,14 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
       renderer.text.supportsAntiAliasing(fontId);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Keep native 4-bit text available even when animation is set to None.  The
+  // animation setting selects the presentation waveform; it must not disable
+  // the higher-fidelity text buffer.
+  const bool nativeTextAa = textAa && renderer.supportsGray16Image();
+#else
+  const bool nativeTextAa = false;
+#endif
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
@@ -3024,6 +3057,23 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   }
 
   if (highQuality) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // A native HQ image commit is a separate windowed waveform.  Render the
+    // page text first so its 4-bit AA is not skipped just because the page
+    // also contains a grayscale image; the following image window then
+    // replaces only the image rectangle.
+    if (nativeTextAa) {
+      renderer.waitRefreshComplete();
+      renderer.syncWriteBufferFromActive();
+      if (renderer.beginGrayscale16()) {
+        renderer.copyStoredBwToFramebuffer();
+        page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop,
+                     /*skipImages=*/true, ImageRenderMode::OneBit);
+        renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_);
+        renderer.restoreBwBuffer();
+      }
+    }
+#endif
     const bool metalioUltraQuality =
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
         bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
@@ -3066,28 +3116,42 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
     } else {
       renderer.restoreBwBuffer();
     }
-#if FREEINK_DEVICE_X4PRO
-    constexpr bool kAaAfterHqImage = false;
-#else
-    constexpr bool kAaAfterHqImage = false;
-#endif
-    if (textAa && kAaAfterHqImage) {
-      const bool textBwStored = renderer.storeBwBuffer();
-      if (textBwStored) {
-        renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
-          renderer.clearScreen(0x00);
-          page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop,
-                       /*skipImages=*/true, ImageRenderMode::OneBit);
-        });
+  } else if (textAa && !mediumImageGrayscale) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (nativeTextAa) {
+      if (prepared.refreshMode != HalDisplay::FAST_REFRESH) {
+        // HALF/FULL cleanup swapped the page into the active buffer before
+        // this AA pass.  The native gray16 snapshot must start from that new
+        // page, not the inactive buffer containing the HQ page's text.
+        renderer.waitRefreshComplete();
+        renderer.syncWriteBufferFromActive();
       }
     }
-  } else if (textAa && !mediumImageGrayscale) {
-    renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
-      renderer.clearScreen(0x00);
+    if (nativeTextAa && renderer.beginGrayscale16()) {
+      renderer.copyStoredBwToFramebuffer();
       page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop,
                    /*skipImages=*/true, ImageRenderMode::OneBit);
-    });
+      renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_);
+      renderer.restoreBwBuffer();
+    } else
+#endif
+    {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      renderer.setTextAaAnimation(false);
+#endif
+      renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
+        renderer.clearScreen(0x00);
+        page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop,
+                     /*skipImages=*/true, ImageRenderMode::OneBit);
+      });
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      renderer.setTextAaAnimation(false);
+#endif
+    }
   } else {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    renderer.setTextAaAnimation(textAa);
+#endif
     ImageRender::displayGrayscale(renderer, /*quality=*/false, /*preserveText=*/true, [&] {
       renderer.clearScreen(0x00);
       if (textAa) {
@@ -3098,6 +3162,9 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
         page->renderImages(renderer, fontId, info.totalMarginLeft, info.totalMarginTop, imageMode);
       }
     });
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    renderer.setTextAaAnimation(false);
+#endif
   }
 
   if (highQuality) {
@@ -3132,8 +3199,15 @@ bool EpubActivity::presentPreparedForwardPage() {
   const uint32_t traceId = pageTurnTraceId_;
   const unsigned long traceStart = pageTurnTraceStartedAt_;
   section->currentPage = presented.pageIndex;
+  const bool cleanupAfterQualityImage =
+      lastPageHadHighQualityImage &&
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      presented.textAntiAlias;
+#else
+      true;
+#endif
   const HalDisplay::RefreshMode turnRefresh =
-      lastPageHadHighQualityImage
+      cleanupAfterQualityImage
           ? ((FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? HalDisplay::FULL_REFRESH : HalDisplay::HALF_REFRESH)
           : static_cast<HalDisplay::RefreshMode>(presented.refreshMode);
 
@@ -3476,6 +3550,7 @@ void EpubActivity::restoreSearchOrigin() {
  * @param forward True for forward page turn, false for backward
  */
 bool EpubActivity::pageTurn(bool forward) {
+  lastPageTurnForward_ = forward;
   cancelDeferredSlowImages();
   if (!epub) {
     updateRequired = true;
@@ -3972,6 +4047,14 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
       renderer.text.supportsAntiAliasing(fontId);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Keep native 4-bit text available even when animation is set to None.  The
+  // animation setting selects the presentation waveform; it must not disable
+  // the higher-fidelity text buffer.
+  const bool nativeTextAa = textAa && renderer.supportsGray16Image();
+#else
+  const bool nativeTextAa = false;
+#endif
 
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
@@ -3994,7 +4077,9 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const bool periodicRefreshEnabled = periodicRefreshPages > 0;
   const bool smartRefreshAfterQualityImage =
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-      periodicRefreshEnabled && lastPageHadHighQualityImage;
+      // Clean the previous HQ image before the next AA page even when
+      // periodic refresh is disabled.  This is a one-page transition rule.
+      lastPageHadHighQualityImage && textAa;
 #else
       lastPageHadHighQualityImage;
 #endif
@@ -4100,6 +4185,25 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   }
 
   if (highQuality && bwStored) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // Keep text-AA and the native HQ image as two ordered commits.  The text
+    // commit uses the page-wide 4-bit waveform; the image commit below remains
+    // windowed so it cannot overwrite the surrounding text.
+    if (nativeTextAa) {
+      renderer.waitRefreshComplete();
+      renderer.syncWriteBufferFromActive();
+      if (renderer.beginGrayscale16()) {
+        renderer.copyStoredBwToFramebuffer();
+        bookTextGuard.setEnabled(false);
+        page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop,
+                     /*skipImages=*/true, ImageRenderMode::OneBit);
+        bookTextGuard.setEnabled(true);
+        renderer.commitGrayscale16Text(READER_SETTINGS.textAntiAliasing != 0 ? READER_SETTINGS.textAaAnimation : 0,
+                                       !lastPageTurnForward_);
+        renderer.restoreBwBuffer();
+      }
+    }
+#endif
     const bool metalioUltraQuality =
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
         bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
@@ -4138,32 +4242,46 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
     } else {
       renderer.restoreBwBuffer();
     }
-#if FREEINK_DEVICE_X4PRO
-    constexpr bool kAaAfterHqImage = false;
-#else
-    constexpr bool kAaAfterHqImage = false;
-#endif
-    if (needsTextAntiAliasPass && kAaAfterHqImage) {
-      const bool textBwStored = renderer.storeBwBuffer();
-      if (textBwStored) {
-        renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
-          renderer.clearScreen(0x00);
-          bookTextGuard.setEnabled(false);
-          page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
-                       ImageRenderMode::OneBit);
-          bookTextGuard.setEnabled(true);
-        });
+  } else if (needsTextAntiAliasPass && bwStored && !mediumImageGrayscale) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (nativeTextAa) {
+      if (!combineTextAaBase) {
+        // A normal/cleanup page refresh swaps the new BW page active.  Sync
+        // the writable facade before taking the native AA snapshot so blank
+        // areas cannot inherit text from the preceding HQ page.
+        renderer.waitRefreshComplete();
+        renderer.syncWriteBufferFromActive();
       }
     }
-  } else if (needsTextAntiAliasPass && bwStored && !mediumImageGrayscale) {
-    renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
-      renderer.clearScreen(0x00);
+    if (nativeTextAa && renderer.beginGrayscale16()) {
+      renderer.copyStoredBwToFramebuffer();
       bookTextGuard.setEnabled(false);
       page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
                    ImageRenderMode::OneBit);
       bookTextGuard.setEnabled(true);
-    });
+      renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_);
+      renderer.restoreBwBuffer();
+    } else
+#endif
+    {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      renderer.setTextAaAnimation(false);
+#endif
+      renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
+        renderer.clearScreen(0x00);
+        bookTextGuard.setEnabled(false);
+        page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
+                     ImageRenderMode::OneBit);
+        bookTextGuard.setEnabled(true);
+      });
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      renderer.setTextAaAnimation(false);
+#endif
+    }
   } else if (mediumImageGrayscale || (needsTextAntiAliasPass && bwStored)) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    renderer.setTextAaAnimation(READER_SETTINGS.textAaAnimation != 0 && needsTextAntiAliasPass);
+#endif
     ImageRender::displayGrayscale(renderer, /*quality=*/false, /*preserveText=*/bwStored, [&] {
       renderer.clearScreen(0x00);
       if (needsTextAntiAliasPass && bwStored) {
@@ -4176,6 +4294,9 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
         page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop, imageMode);
       }
     });
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    renderer.setTextAaAnimation(false);
+#endif
 
   } else if (bwStored) {
     renderer.restoreBwBuffer();

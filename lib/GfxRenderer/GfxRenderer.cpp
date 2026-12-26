@@ -56,7 +56,15 @@ GfxRenderer::GfxRenderer(HalDisplay& halDisplay)
       text(*this),
       ui(*this) {}
 
-GfxRenderer::~GfxRenderer() { freeBwBufferChunks(); }
+GfxRenderer::~GfxRenderer() {
+  freeBwBufferChunks();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (gray16Buffer_) {
+    freeBwSnapshotChunk(gray16Buffer_);
+    gray16Buffer_ = nullptr;
+  }
+#endif
+}
 
 void GfxRenderer::begin() {
   panelWidth = display.getDisplayWidth();
@@ -64,6 +72,14 @@ void GfxRenderer::begin() {
   panelWidthBytes = display.getDisplayWidthBytes();
   frameBufferSize = display.getBufferSize();
   bwBufferChunks.assign((frameBufferSize + BW_BUFFER_CHUNK_SIZE - 1) / BW_BUFFER_CHUNK_SIZE, nullptr);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const size_t requiredGray16Bytes = (static_cast<size_t>(panelWidth) * panelHeight + 1u) / 2u;
+  if (requiredGray16Bytes != gray16BufferSize_) {
+    if (gray16Buffer_) freeBwSnapshotChunk(gray16Buffer_);
+    gray16Buffer_ = nullptr;
+    gray16BufferSize_ = requiredGray16Bytes;
+  }
+#endif
 }
 
 void GfxRenderer::insertFont(const int fontId, EpdFontFamily font) {
@@ -158,6 +174,12 @@ bool GfxRenderer::mapDisplayRegion(const DisplayRegion& region, uint16_t* x, uin
 }
 
 __attribute__((optimize("O2"))) void GfxRenderer::drawPixel(const int x, const int y, const bool state) const {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (renderMode == NATIVE_GRAY16 && gray16Buffer_) {
+    drawGrayscale16Pixel(x, y, state ? 15 : 0);
+    return;
+  }
+#endif
   uint8_t* frameBuffer = display.getFrameBuffer();
 
   if (!frameBuffer) {
@@ -436,6 +458,8 @@ void GfxRenderer::syncWriteBufferFromActive() const {
   display.syncWriteBufferFromActive();
 }
 
+void GfxRenderer::waitRefreshComplete() const { display.finishPendingRefresh(); }
+
 void GfxRenderer::clearBothBuffers(const uint8_t color) const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   display.clearBothBuffers(color);
@@ -506,6 +530,72 @@ int GfxRenderer::getFullScreenHeight() const {
 uint8_t* GfxRenderer::getFrameBuffer() const { return display.getFrameBuffer(); }
 
 size_t GfxRenderer::getBufferSize() const { return frameBufferSize; }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool GfxRenderer::beginGrayscale16() {
+  if (!display.supportsGray16Image() || !gray16BufferSize_) return false;
+  if (!gray16Buffer_) {
+    gray16Buffer_ = allocateBwSnapshotChunk(gray16BufferSize_);
+    if (!gray16Buffer_) {
+      gray16BufferSize_ = 0;
+      return false;
+    }
+  }
+  const uint8_t* bw = display.getFrameBuffer();
+  if (!bw) return false;
+
+  // The renderer framebuffer is already panel-native.  Keep the same packing
+  // contract as FreeInkDisplay's absolute image API: high nibble is the left
+  // pixel, 0=paper and 15=ink.
+  for (uint16_t y = 0; y < panelHeight; ++y) {
+    const uint8_t* source = bw + static_cast<size_t>(y) * panelWidthBytes;
+    uint8_t* target = gray16Buffer_ + static_cast<size_t>(y) * ((panelWidth + 1u) / 2u);
+    for (uint16_t x = 0; x < panelWidth; x += 2) {
+      const auto inkAt = [&](const uint16_t px) -> uint8_t {
+        if (px >= panelWidth) return 0;
+        return (source[px / 8u] & static_cast<uint8_t>(0x80u >> (px % 8u))) ? 0u : 15u;
+      };
+      target[x / 2u] = static_cast<uint8_t>((inkAt(x) << 4) | inkAt(static_cast<uint16_t>(x + 1u)));
+    }
+  }
+  renderMode = NATIVE_GRAY16;
+  return true;
+}
+
+void GfxRenderer::drawGrayscale16Pixel(const int x, const int y, uint8_t level) const {
+  if (!gray16Buffer_ || x < 0 || x >= getScreenWidth() || y < 0 || y >= getFullScreenHeight()) return;
+  int rotatedX = 0;
+  int rotatedY = 0;
+  rotateCoordinates(x, y, &rotatedX, &rotatedY);
+  if (rotatedX < 0 || rotatedX >= panelWidth || rotatedY < 0 || rotatedY >= panelHeight) return;
+  level = std::min<uint8_t>(15u, level);
+  uint8_t& packed = gray16Buffer_[static_cast<size_t>(rotatedY) * ((panelWidth + 1u) / 2u) + rotatedX / 2u];
+  if ((rotatedX & 1) == 0) {
+    packed = static_cast<uint8_t>((level << 4) | (packed & 0x0Fu));
+  } else {
+    packed = static_cast<uint8_t>((packed & 0xF0u) | level);
+  }
+}
+
+bool GfxRenderer::commitGrayscale16Text(const uint8_t animationMode, const bool reverse) {
+  if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return false;
+  // Mode 0 keeps the full 4-bit text buffer but uses a non-spatial GL16
+  // presentation. Modes 1/2 select the spatial wipe animation.
+  const uint8_t driverMode = animationMode == 0 ? 3 : animationMode;
+  INX_SERIAL.printf("[%lu] [TEXT-AA] native gray16 commit animation=%s direction=%s\n", millis(),
+                    animationMode == 0 ? "none" : "spatial-wipe",
+                    reverse ? "right-to-left" : "left-to-right");
+  display.setTextAaAnimation(driverMode, reverse);
+  const bool shown = display.displayGray16Image(gray16Buffer_, true, false);
+  display.setTextAaAnimation(false, false);
+  renderMode = BW;
+  return shown;
+}
+
+void GfxRenderer::cancelGrayscale16() {
+  renderMode = BW;
+}
+#endif
 
 void GfxRenderer::copyGrayscaleLsbBuffers() const { composeFrameOverlay(); display.copyGrayscaleLsbBuffers(display.getFrameBuffer()); }
 
@@ -708,6 +798,15 @@ void GfxRenderer::cleanupGrayscaleWithFrameBuffer() const {
   if (frameBuffer) {
     display.cleanupGrayscaleBuffers(frameBuffer);
   }
+}
+
+void GfxRenderer::setTextAaAnimation(const uint8_t mode, const bool reverse) const {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  display.setTextAaAnimation(mode, reverse);
+#else
+  (void)mode;
+  (void)reverse;
+#endif
 }
 
 void GfxRenderer::renderGrayscalePasses(const bool quality, const bool preserveText,

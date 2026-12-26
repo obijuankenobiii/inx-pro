@@ -78,6 +78,17 @@ uint8_t imageLevelFromFontBmpVal(const uint8_t bmpVal) {
   }
 }
 
+uint8_t nativeTextCoverageLevel(const uint8_t coverage) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Mark a native 4-bit coverage value so the native path does not reinterpret
+  // it as one of the legacy four 2-bit levels.
+  return static_cast<uint8_t>(0x80u | (coverage & 0x0Fu));
+#else
+  (void)coverage;
+  return 0;
+#endif
+}
+
 bool mediumTextPlaneShouldClear(const GfxRenderer& gfx, const uint8_t level) {
   const uint8_t code = mediumTextCodeForLevel(level);
   if (gfx.getRenderMode() == GfxRenderer::GRAYSCALE_LSB) {
@@ -90,6 +101,20 @@ bool mediumTextPlaneShouldClear(const GfxRenderer& gfx, const uint8_t level) {
 }
 
 void renderMediumTextPlanePixel(const GfxRenderer& gfx, const int x, const int y, const uint8_t level) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (gfx.getRenderMode() == GfxRenderer::NATIVE_GRAY16) {
+    // Font bitmaps use 0 for paper and 3 for solid ink.  Preserve all four
+    // glyph coverage levels in the native Metalio 4bpp frame instead of
+    // collapsing them into the legacy two-plane overlay.
+    if (level & 0x80u) {
+      gfx.drawGrayscale16Pixel(x, y, static_cast<uint8_t>(level & 0x0Fu));
+      return;
+    }
+    static constexpr uint8_t kNativeTextLevels[4] = {0, 5, 10, 15};
+    gfx.drawGrayscale16Pixel(x, y, kNativeTextLevels[level & 3u]);
+    return;
+  }
+#endif
   if (gfx.getRenderMode() == GfxRenderer::GRAY2_LSB) {
     if ((mapQualityGray2Level(level) & 0b01u) == 0u) {
       gfx.drawPixel(x, y, true);
@@ -280,7 +305,9 @@ bool embeddedGlyphBitmapIsValid(const EpdFontData* fontData, const EpdGlyph* gly
     return false;
   }
   const size_t pixelCount = static_cast<size_t>(glyph->width) * static_cast<size_t>(glyph->height);
-  const size_t requiredBytes = fontData->is2Bit ? (pixelCount + 3u) / 4u : (pixelCount + 7u) / 8u;
+  const size_t requiredBytes = fontData->is4Bit ? (pixelCount + 1u) / 2u
+                                                : (fontData->is2Bit ? (pixelCount + 3u) / 4u
+                                                                     : (pixelCount + 7u) / 8u);
   const size_t offset = glyph->dataOffset;
   const size_t length = glyph->dataLength;
   return offset <= fontData->bitmapSize && requiredBytes <= fontData->bitmapSize - offset && length >= requiredBytes;
@@ -496,7 +523,7 @@ bool TextRender::supportsAntiAliasing(const int fontId) const {
   }
 
   const EpdFontData* regular = family->getData(EpdFontFamily::REGULAR);
-  if (!regular || !regular->is2Bit) {
+  if (!regular || (!regular->is2Bit && !regular->is4Bit)) {
     return false;
   }
 
@@ -694,14 +721,26 @@ void TextRender::rotated90CW(const int fontId, const int x, const int y, const c
     }
 
     if (bitmap != nullptr) {
-      const int is2Bit = fontData->is2Bit;
+      const bool is4Bit = fontData->is4Bit;
+      const bool is2Bit = fontData->is2Bit;
       for (int glyphY = 0; glyphY < glyph->height; glyphY++) {
         for (int glyphX = 0; glyphX < glyph->width; glyphX++) {
           const int pixelPosition = glyphY * glyph->width + glyphX;
           const int screenX = x + (fontData->ascender - glyph->top + glyphY);
           const int screenY = yPos - glyph->left - glyphX;
 
-          if (is2Bit) {
+          if (is4Bit) {
+            const size_t packedRowBytes = (static_cast<size_t>(glyph->width) + 1u) / 2u;
+            const size_t packedOffset = static_cast<size_t>(glyphY) * packedRowBytes +
+                                        static_cast<size_t>(glyphX) / 2u;
+            const uint8_t byte = bitmap[packedOffset];
+            const uint8_t coverage = static_cast<uint8_t>((byte >> ((glyphX & 1) ? 0 : 4)) & 0x0Fu);
+            if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
+              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+            } else if (coverage != 0) {
+              renderSolidTextPixel(gfx, screenX, screenY, black);
+            }
+          } else if (is2Bit) {
             const uint8_t byte = bitmap[pixelPosition / 4];
             const uint8_t bitIndex = (3 - (pixelPosition % 4)) * 2;
             const uint8_t bmpVal = 3 - ((byte >> bitIndex) & 0x3);
@@ -1006,7 +1045,8 @@ void TextRender::renderChar(const EpdFontFamily& fontFamily, const uint32_t cp, 
     }
   }
 
-  const int is2Bit = fontData->is2Bit;
+  const bool is4Bit = fontData->is4Bit;
+  const bool is2Bit = fontData->is2Bit;
   const uint8_t width = glyph->width;
   const uint8_t height = glyph->height;
   const int left = glyph->left;
@@ -1041,7 +1081,9 @@ void TextRender::renderChar(const EpdFontFamily& fontFamily, const uint32_t cp, 
       }
     } else {
       constexpr size_t kMaxRowBytes = 512;
-      const size_t rowBytes = is2Bit ? (static_cast<size_t>(width) + 3u) / 4u : (static_cast<size_t>(width) + 7u) / 8u;
+      const size_t rowBytes = is4Bit ? (static_cast<size_t>(width) + 1u) / 2u
+                                    : (is2Bit ? (static_cast<size_t>(width) + 3u) / 4u
+                                              : (static_cast<size_t>(width) + 7u) / 8u);
       if (rowBytes == 0 || rowBytes > kMaxRowBytes) {
         *x += glyphAdvanceX(*glyph);
         return;
@@ -1060,7 +1102,15 @@ void TextRender::renderChar(const EpdFontFamily& fontFamily, const uint32_t cp, 
         const int screenY = *y - glyph->top + glyphY;
         for (int glyphX = 0; glyphX < width; glyphX++) {
           const int screenX = *x + left + glyphX;
-          if (is2Bit) {
+          if (is4Bit) {
+            const uint8_t byte = rowBuf[glyphX / 2u];
+            const uint8_t coverage = static_cast<uint8_t>((byte >> ((glyphX & 1) ? 0 : 4)) & 0x0Fu);
+            if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
+              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+            } else if (coverage != 0) {
+              renderSolidTextPixel(gfx, screenX, screenY, pixelState);
+            }
+          } else if (is2Bit) {
             const uint8_t bmpVal = 3 - read2BitRowPixel(rowBuf, rowPixelOffset, glyphX);
 
             if (gray && gfx.renderMode == GfxRenderer::BW && bmpVal < 3) {
@@ -1094,7 +1144,18 @@ void TextRender::renderChar(const EpdFontFamily& fontFamily, const uint32_t cp, 
         const int pixelPosition = glyphY * width + glyphX;
         const int screenX = *x + left + glyphX;
 
-        if (is2Bit) {
+        if (is4Bit) {
+          const size_t packedRowBytes = (static_cast<size_t>(width) + 1u) / 2u;
+          const size_t packedOffset = static_cast<size_t>(glyphY) * packedRowBytes +
+                                      static_cast<size_t>(glyphX) / 2u;
+          const uint8_t byte = bitmap[packedOffset];
+          const uint8_t coverage = static_cast<uint8_t>((byte >> ((glyphX & 1) ? 0 : 4)) & 0x0Fu);
+          if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
+            renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+          } else if (coverage != 0) {
+            renderSolidTextPixel(gfx, screenX, screenY, pixelState);
+          }
+        } else if (is2Bit) {
           const uint8_t byte = bitmap[pixelPosition / 4];
           const uint8_t bitIndex = (3 - (pixelPosition % 4)) * 2;
           const uint8_t bmpVal = 3 - ((byte >> bitIndex) & 0x3);
@@ -1158,7 +1219,8 @@ void TextRender::renderScaledChar(const EpdFontFamily& fontFamily, const uint32_
     }
   }
 
-  const int is2Bit = fontData->is2Bit;
+  const bool is4Bit = fontData->is4Bit;
+  const bool is2Bit = fontData->is2Bit;
   const uint8_t width = glyph->width;
   const uint8_t height = glyph->height;
   const int scaledAdvanceX = scaleMetricRound(glyphAdvanceX(*glyph), scalePct);
@@ -1190,7 +1252,9 @@ void TextRender::renderScaledChar(const EpdFontFamily& fontFamily, const uint32_
       }
     } else {
       constexpr size_t kMaxRowBytes = 512;
-      const size_t rowBytes = is2Bit ? (static_cast<size_t>(width) + 3u) / 4u : (static_cast<size_t>(width) + 7u) / 8u;
+      const size_t rowBytes = is4Bit ? (static_cast<size_t>(width) + 1u) / 2u
+                                    : (is2Bit ? (static_cast<size_t>(width) + 3u) / 4u
+                                              : (static_cast<size_t>(width) + 7u) / 8u);
       if (rowBytes == 0 || rowBytes > kMaxRowBytes) {
         *x += scaledAdvanceX;
         return;
@@ -1214,7 +1278,21 @@ void TextRender::renderScaledChar(const EpdFontFamily& fontFamily, const uint32_
           if (sx1 <= sx0) sx1 = sx0 + 1;
           sx1 = std::min<int>(sx1, width);
           const int screenX = *x + scaledLeft + outX;
-          if (is2Bit) {
+          if (is4Bit) {
+            uint16_t rawSum = 0;
+            int sampleCount = 0;
+            for (int sx = sx0; sx < sx1; ++sx) {
+              const uint8_t byte = rowBuf[sx / 2u];
+              rawSum += static_cast<uint8_t>((byte >> ((sx & 1) ? 0 : 4)) & 0x0Fu);
+              ++sampleCount;
+            }
+            const uint8_t coverage = static_cast<uint8_t>((rawSum + sampleCount / 2) / sampleCount);
+            if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
+              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+            } else if (coverage != 0 && (!gray || ((screenX + screenY) & 1) == 0)) {
+              renderSolidTextPixel(gfx, screenX, screenY, pixelState);
+            }
+          } else if (is2Bit) {
             uint16_t rawSum = 0;
             int sampleCount = 0;
             for (int sx = sx0; sx < sx1; ++sx) {
@@ -1269,7 +1347,26 @@ void TextRender::renderScaledChar(const EpdFontFamily& fontFamily, const uint32_
         if (sx1 <= sx0) sx1 = sx0 + 1;
         sx1 = std::min<int>(sx1, width);
         const int screenX = *x + scaledLeft + outX;
-        if (is2Bit) {
+        if (is4Bit) {
+          uint16_t rawSum = 0;
+          int sampleCount = 0;
+          for (int sy = sy0; sy < sy1; ++sy) {
+            for (int sx = sx0; sx < sx1; ++sx) {
+              const size_t packedRowBytes = (static_cast<size_t>(width) + 1u) / 2u;
+              const size_t packedOffset = static_cast<size_t>(sy) * packedRowBytes +
+                                          static_cast<size_t>(sx) / 2u;
+              const uint8_t byte = bitmap[packedOffset];
+              rawSum += static_cast<uint8_t>((byte >> ((sx & 1) ? 0 : 4)) & 0x0Fu);
+              ++sampleCount;
+            }
+          }
+          const uint8_t coverage = static_cast<uint8_t>((rawSum + sampleCount / 2) / sampleCount);
+          if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
+            renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+          } else if (coverage != 0 && (!gray || ((screenX + screenY) & 1) == 0)) {
+            renderSolidTextPixel(gfx, screenX, screenY, pixelState);
+          }
+        } else if (is2Bit) {
           uint16_t rawSum = 0;
           int sampleCount = 0;
           for (int sy = sy0; sy < sy1; ++sy) {

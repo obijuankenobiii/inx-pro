@@ -49,6 +49,13 @@ class ReaderSetting {
 
   uint8_t extraParagraphSpacing = 1;
   uint8_t textAntiAliasing = 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  /** Native Metalio text-AA animation direction. */
+  static constexpr uint8_t TEXT_AA_ANIMATION_NONE = 0;
+  static constexpr uint8_t TEXT_AA_ANIMATION_TOP_TO_BOTTOM = 1;
+  static constexpr uint8_t TEXT_AA_ANIMATION_LEFT_TO_RIGHT = 2;
+  uint8_t textAaAnimation = 0;
+#endif
 
   /** Selected /dictionaries/<folder> for EPUB dictionary lookup. Empty = none selected. */
   char dictionaryFolder[64] = "";

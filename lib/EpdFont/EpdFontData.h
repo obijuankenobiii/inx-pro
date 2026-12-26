@@ -35,4 +35,7 @@ typedef struct {
   int ascender;
   int descender;
   bool is2Bit;
+  // Metalio native text may retain 4-bit coverage for runtime TTF glyphs.
+  // Existing bundled/packed font initializers omit this trailing field.
+  bool is4Bit;
 } EpdFontData;

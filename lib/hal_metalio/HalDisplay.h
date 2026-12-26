@@ -55,6 +55,7 @@ class HalDisplay {
   void prepareQualityGrayscale();
   void prepareQualityGrayscaleWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
   void forceGrayWaveformVariant(uint8_t variant);
+  void setTextAaAnimation(uint8_t mode, bool reverse = false);
   bool supportsGray16Image() const;
   bool displayGray16Image(const uint8_t* levels, bool turnOffScreen = true, bool fast = false);
   bool displayGray16ImageWindow(const uint8_t* levels, uint16_t x, uint16_t y, uint16_t w, uint16_t h,

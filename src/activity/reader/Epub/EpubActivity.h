@@ -165,6 +165,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   uint32_t pageTurnTraceId_ = 0;
   uint32_t pageTurnTraceStartedAt_ = 0;
   volatile bool pageTurnTracePending_ = false;
+  bool lastPageTurnForward_ = true;
   bool deferredSlowImagesPending_ = false;
   bool renderSlowImagesImmediately_ = false;
   int deferredSlowImagesSpine_ = -1;
