@@ -59,7 +59,17 @@ void titleLines(const GfxRenderer& renderer, const std::string& value, const int
 }
 
 void thumbnailDimensions(const int width, const int height, int& thumbnailWidth, int& thumbnailHeight,
-                         const bool fullHeight) {
+                         const bool fullHeight, const bool fitAvailableHeight) {
+  if (fitAvailableHeight) {
+    // Three-row stack layouts use the row's height with a deliberate inset
+    // above and below the thumbnail. Full-height mode tightens that inset.
+    const int verticalPadding = fullHeight ? 10 : 20;
+    const int availableHeight = std::max(40, height - verticalPadding * 2);
+    const int availableWidth = std::max(40, width - (UiLayout::PAGE_INSET * 2) - 18 - 160);
+    thumbnailHeight = availableHeight;
+    thumbnailWidth = std::min(availableWidth, std::max(40, thumbnailHeight * 2 / 3));
+    return;
+  }
   const bool wideLayout = width >= 360;
   const int maxHeight = wideLayout ? 300 : 230;
   const int maxWidth = wideLayout ? 200 : 154;
@@ -99,16 +109,27 @@ void renderThumbnail(GfxRenderer& renderer, const RecentBook& book, const int x,
   }
   for (const std::string& path : paths) {
     if (ImageRender::create(renderer, path).render(x, y, width, height, options)) {
-      if (ditherCorners && rounded) {
-        renderer.bitmap.maskRoundedOutside(x, y, width, height,
-            subtleRounded ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
-                          : BitmapRender::RoundedOutside::SparseInkAlignedOutside);
+      renderer.rectangle.render(x, y, width, height, true, rounded, subtleRounded);
+      if (rounded && (ditherCorners || shadowStyle == HomeTheme::CarouselShadowStyle::Gray)) {
+        if (ditherCorners) {
+          renderer.bitmap.maskRoundedOutside(x, y, width, height,
+              subtleRounded ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
+                            : BitmapRender::RoundedOutside::SparseInkAlignedOutside);
+          BaseCarousel::restoreDitheredCorners(renderer, x, y, width, height);
+        }
+        BaseCarousel::restoreDitheredShadowCorners(renderer, x, y, width, height,
+                                                   shadowStyle != HomeTheme::CarouselShadowStyle::None);
       }
       return;
     }
   }
   renderer.rectangle.render(x, y, width, height, true, SETTINGS.bitmapRoundedCorners != 0,
                            SETTINGS.bitmapRoundedCorners == 2);
+  if (rounded && (ditherCorners || shadowStyle == HomeTheme::CarouselShadowStyle::Gray)) {
+    if (ditherCorners) BaseCarousel::restoreDitheredCorners(renderer, x, y, width, height);
+    BaseCarousel::restoreDitheredShadowCorners(renderer, x, y, width, height,
+                                               shadowStyle != HomeTheme::CarouselShadowStyle::None);
+  }
 }
 
 }
@@ -124,7 +145,8 @@ void Recent::render(const int x, const int y, const int width, const int height,
                     const HomeTheme::CarouselStyle style, const bool showLabel,
                     const HomeTheme::CarouselLabelColor labelColor,
                     const HomeTheme::CarouselShadowStyle shadowStyle, const bool showTitle, const bool showAuthor,
-                    const bool showProgress, const bool showRating, const bool fullHeight) const {
+                    const bool showProgress, const bool showRating, const bool fullHeight,
+                    const bool fitAvailableHeight) const {
   if (width <= 0 || height <= 0) return;
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
@@ -137,20 +159,11 @@ void Recent::render(const int x, const int y, const int width, const int height,
   constexpr int verticalPadding = UiLayout::WIDGET_VERTICAL_INSET;
   int thumbnailWidth = 0;
   int thumbnailHeight = 0;
-  thumbnailDimensions(width, content.height, thumbnailWidth, thumbnailHeight, fullHeight);
+  thumbnailDimensions(width, content.height, thumbnailWidth, thumbnailHeight, fullHeight, fitAvailableHeight);
   const bool rightAligned = style == HomeTheme::CarouselStyle::Right;
   const int thumbnailX = rightAligned ? x + width - horizontalPadding - thumbnailWidth : x + horizontalPadding;
   const int thumbnailY = content.y + (content.height - thumbnailHeight) / 2;
   renderThumbnail(renderer_, book, thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight, shadowStyle, background);
-  renderer_.rectangle.render(thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight, true,
-                             SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
-  if (background && SETTINGS.bitmapRoundedCorners != 0) {
-    renderer_.bitmap.maskRoundedOutside(
-        thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight,
-        SETTINGS.bitmapRoundedCorners == 2
-            ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
-            : BitmapRender::RoundedOutside::SparseInkAlignedOutside);
-  }
 
   const int contentX = rightAligned ? x + horizontalPadding : thumbnailX + thumbnailWidth + 18;
   const int contentWidth = std::max(1, rightAligned ? thumbnailX - contentX - 18 : x + width - contentX - horizontalPadding);
@@ -217,7 +230,8 @@ void Recent::preview(const int x, const int y, const int width, const int height
                      const HomeTheme::CarouselStyle style, const bool showLabel,
                      const HomeTheme::CarouselLabelColor labelColor,
                      const HomeTheme::CarouselShadowStyle shadowStyle, const bool showTitle, const bool showAuthor,
-                     const bool showProgress, const bool showRating, const bool fullHeight) const {
+                     const bool showProgress, const bool showRating, const bool fullHeight,
+                     const bool fitAvailableHeight) const {
   if (width <= 0 || height <= 0) return;
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
@@ -226,7 +240,7 @@ void Recent::preview(const int x, const int y, const int width, const int height
   constexpr int verticalPadding = UiLayout::WIDGET_VERTICAL_INSET;
   int thumbnailWidth = 0;
   int thumbnailHeight = 0;
-  thumbnailDimensions(width, content.height, thumbnailWidth, thumbnailHeight, fullHeight);
+  thumbnailDimensions(width, content.height, thumbnailWidth, thumbnailHeight, fullHeight, fitAvailableHeight);
   const bool rightAligned = style == HomeTheme::CarouselStyle::Right;
   const int thumbnailX = rightAligned ? x + width - horizontalPadding - thumbnailWidth : x + horizontalPadding;
   const int thumbnailY = content.y + (content.height - thumbnailHeight) / 2;
@@ -235,7 +249,11 @@ void Recent::preview(const int x, const int y, const int width, const int height
   renderer_.rectangle.fill(thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight, false);
   renderer_.rectangle.render(thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight, true,
                              SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
-
+  if (background && SETTINGS.bitmapRoundedCorners != 0) {
+    BaseCarousel::restoreDitheredCorners(renderer_, thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight);
+    BaseCarousel::restoreDitheredShadowCorners(renderer_, thumbnailX, thumbnailY, thumbnailWidth, thumbnailHeight,
+                                               shadowStyle != HomeTheme::CarouselShadowStyle::None);
+  }
   const int contentX = rightAligned ? x + horizontalPadding : thumbnailX + thumbnailWidth + 18;
   const int contentWidth = std::max(1, rightAligned ? thumbnailX - contentX - 18 : x + width - contentX - horizontalPadding);
   const int font = systemFontId();

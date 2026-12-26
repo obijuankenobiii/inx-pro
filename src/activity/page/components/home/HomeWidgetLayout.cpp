@@ -165,6 +165,33 @@ bool isHalfStack50Row(const HomeTheme::Layout layout, const int slot) {
   return isHalfStackLayout(layout) && halfStackRowPercent(layout, slot) == 50;
 }
 
+bool metalioRecentFitsRowHeight(const HomeTheme::Layout layout, const int slot) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (layout == HomeTheme::Layout::OneByThree) return true;
+  if (!isHalfStackLayout(layout) && !isFourStackLayout(layout)) return false;
+  const int percent = isFourStackLayout(layout) ? fourStackRowPercent(layout, slot)
+                                                : halfStackRowPercent(layout, slot);
+  return percent == 50 || percent == 20 || percent == 25 || percent == 30 || percent == 40;
+#else
+  (void)layout;
+  (void)slot;
+  return false;
+#endif
+}
+
+bool metalioCarouselFitsRowHeight(const HomeTheme::Layout layout, const int slot) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (layout == HomeTheme::Layout::OneByThree) return true;
+  if (!isHalfStackLayout(layout)) return false;
+  const int percent = halfStackRowPercent(layout, slot);
+  return percent == 30 || percent == 40;
+#else
+  (void)layout;
+  (void)slot;
+  return false;
+#endif
+}
+
 
 
 
@@ -507,16 +534,19 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                           (isHalfStackLayout(theme.layout) || isFourStackLayout(theme.layout)) &&
                           (isFourStackLayout(theme.layout) ? fourStackRowPercent(theme.layout, slot)
                                                            : halfStackRowPercent(theme.layout, slot)) == 40;
-  if (carousel40) {
+  const bool carouselCompactRow = metalioCarouselFitsRowHeight(theme.layout, slot);
+  if (carousel40 || carouselCompactRow) {
     compactInset = 10;
   }
   const bool carouselKeepsInternalInset =
       theme.widgets[slot] == HomeTheme::Widget::Carousel &&
       ((theme.carouselStyles[slot] == HomeTheme::CarouselStyle::Centered && isHalfStack50Row(theme.layout, slot)) ||
-       carousel40);
+       carousel40 || carouselCompactRow);
   const bool widgetKeepsInternalInset = theme.widgets[slot] == HomeTheme::Widget::TodaysReading ||
                                        theme.widgets[slot] == HomeTheme::Widget::TodaysStat ||
                                        theme.widgets[slot] == HomeTheme::Widget::Heatmap ||
+                                       (theme.widgets[slot] == HomeTheme::Widget::Recent &&
+                                        metalioRecentFitsRowHeight(theme.layout, slot)) ||
                                        carouselKeepsInternalInset;
   if (compactInset >= 0 && !widgetKeepsInternalInset) {
     bounds.y += compactInset;
@@ -531,7 +561,10 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                        theme.carouselShadowStyles[slot], theme.carouselProgress[slot] != 0, hideFirst,
                        theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),
                        theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                       useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]), carousel40 ? 10 : -1);
+                       useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
+                       (carousel40 || carouselCompactRow)
+                           ? (theme.carouselFullHeight[slot] != 0 ? 10 : 20)
+                           : -1);
       break;
     case HomeTheme::Widget::Shortcuts:
       shortcut_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout, theme.shortcutItems);
@@ -547,7 +580,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                      theme.carouselStyles[slot], theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot],
                      theme.carouselShadowStyles[slot], theme.recentTitles[slot] != 0, theme.recentAuthors[slot] != 0,
                      theme.recentProgress[slot] != 0, theme.recentRatings[slot] != 0,
-                     theme.carouselFullHeight[slot] != 0);
+                     theme.carouselFullHeight[slot] != 0, metalioRecentFitsRowHeight(theme.layout, slot));
       break;
     case HomeTheme::Widget::RecentGrid:
       recentGrid_.render(bounds.x, bounds.y, bounds.width, bounds.height, recentGridPageIndex);

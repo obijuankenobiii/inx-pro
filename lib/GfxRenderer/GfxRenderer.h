@@ -45,9 +45,7 @@ class GfxRenderer {
     GRAYSCALE_MSB,
     GRAY2_LSB,
     GRAY2_MSB,
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
     NATIVE_GRAY16,
-#endif
   };
 
   enum Orientation { Portrait, LandscapeClockwise, PortraitInverted, LandscapeCounterClockwise };

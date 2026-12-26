@@ -9,6 +9,9 @@ class BaseCarousel {
  public:
   static void renderShadow(GfxRenderer& renderer, int x, int y, int width, int height,
                            HomeTheme::CarouselShadowStyle style);
+  static void restoreDitheredCorners(GfxRenderer& renderer, int x, int y, int width, int height);
+  static void restoreDitheredShadowCorners(GfxRenderer& renderer, int x, int y, int width, int height,
+                                           bool shadowEnabled);
 
  protected:
   struct ContentArea {

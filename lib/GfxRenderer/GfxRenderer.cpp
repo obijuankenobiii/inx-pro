@@ -458,7 +458,13 @@ void GfxRenderer::syncWriteBufferFromActive() const {
   display.syncWriteBufferFromActive();
 }
 
-void GfxRenderer::waitRefreshComplete() const { display.finishPendingRefresh(); }
+void GfxRenderer::waitRefreshComplete() const {
+#if defined(SIMULATOR)
+  display.waitRefreshComplete();
+#else
+  display.finishPendingRefresh();
+#endif
+}
 
 void GfxRenderer::clearBothBuffers(const uint8_t color) const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS

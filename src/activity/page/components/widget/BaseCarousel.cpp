@@ -67,6 +67,41 @@ void BaseCarousel::renderShadow(GfxRenderer& renderer, const int x, const int y,
   }
 }
 
+void BaseCarousel::restoreDitheredCorners(GfxRenderer& renderer, const int x, const int y, const int width,
+                                          const int height) {
+  if (width < 3 || height < 3 || SETTINGS.bitmapRoundedCorners == 0) return;
+  const int minimumDimension = std::min(width, height);
+  int radius = minimumDimension < 5 ? 1 : minimumDimension / 14;
+  if (SETTINGS.bitmapRoundedCorners == 2) {
+    radius = minimumDimension < 5 ? 1 : minimumDimension / 25;
+  }
+  if (radius < 2) radius = 2;
+  if (2 * radius > minimumDimension) radius = minimumDimension / 2;
+
+  for (int cy = 0; cy < radius; ++cy) {
+    const int span = static_cast<int>(std::sqrt(radius * radius - (radius - cy) * (radius - cy)));
+    for (int px = x + width - radius + span; px < x + width; ++px) {
+      renderer.drawPixel(px, y + height - 1 - cy, ((px + y + height - 1 - cy) & 1) == 0);
+    }
+  }
+}
+
+void BaseCarousel::restoreDitheredShadowCorners(GfxRenderer& renderer, const int x, const int y, const int width,
+                                                const int height, const bool shadowEnabled) {
+  if (!shadowEnabled || width < 3 || height < 3 || SETTINGS.bitmapRoundedCorners == 0) return;
+  const int minimumDimension = std::min(width, height);
+  int radius = minimumDimension < 5 ? 1 : minimumDimension / 14;
+  if (SETTINGS.bitmapRoundedCorners == 2) radius = minimumDimension < 5 ? 1 : minimumDimension / 25;
+  if (radius < 2) radius = 2;
+  if (2 * radius > minimumDimension) radius = minimumDimension / 2;
+  for (int cy = 0; cy < radius; ++cy) {
+    const int span = static_cast<int>(std::sqrt(radius * radius - (radius - cy) * (radius - cy)));
+    for (int px = x + width - radius + span; px < x + width; ++px) {
+      renderer.drawPixel(px, y + height - 1 - cy, ((px + y + height - 1 - cy) & 1) == 0);
+    }
+  }
+}
+
 BaseCarousel::ContentArea BaseCarousel::contentArea(const int y, const int height, const bool showLabel,
                                                    const int bottomInset) const {
   if (!showLabel) return {y, std::max(1, height - bottomInset)};

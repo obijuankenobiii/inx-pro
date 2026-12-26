@@ -78,13 +78,18 @@ uint8_t imageLevelFromFontBmpVal(const uint8_t bmpVal) {
   }
 }
 
-uint8_t nativeTextCoverageLevel(const uint8_t coverage) {
+uint8_t nativeTextCoverageLevel(const uint8_t coverage, const bool gray) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Mark a native 4-bit coverage value so the native path does not reinterpret
-  // it as one of the legacy four 2-bit levels.
-  return static_cast<uint8_t>(0x80u | (coverage & 0x0Fu));
+  constexpr uint8_t kGrayTextInkLevel = 8;
+  const uint8_t inkLevel = gray
+                               ? static_cast<uint8_t>((static_cast<uint16_t>(coverage & 0x0Fu) *
+                                                       kGrayTextInkLevel + 7u) /
+                                                      15u)
+                               : static_cast<uint8_t>(coverage & 0x0Fu);
+  return static_cast<uint8_t>(0x80u | inkLevel);
 #else
   (void)coverage;
+  (void)gray;
   return 0;
 #endif
 }
@@ -736,7 +741,7 @@ void TextRender::rotated90CW(const int fontId, const int x, const int y, const c
             const uint8_t byte = bitmap[packedOffset];
             const uint8_t coverage = static_cast<uint8_t>((byte >> ((glyphX & 1) ? 0 : 4)) & 0x0Fu);
             if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
-              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage, false));
             } else if (coverage != 0) {
               renderSolidTextPixel(gfx, screenX, screenY, black);
             }
@@ -1106,7 +1111,7 @@ void TextRender::renderChar(const EpdFontFamily& fontFamily, const uint32_t cp, 
             const uint8_t byte = rowBuf[glyphX / 2u];
             const uint8_t coverage = static_cast<uint8_t>((byte >> ((glyphX & 1) ? 0 : 4)) & 0x0Fu);
             if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
-              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage, gray));
             } else if (coverage != 0) {
               renderSolidTextPixel(gfx, screenX, screenY, pixelState);
             }
@@ -1151,7 +1156,7 @@ void TextRender::renderChar(const EpdFontFamily& fontFamily, const uint32_t cp, 
           const uint8_t byte = bitmap[packedOffset];
           const uint8_t coverage = static_cast<uint8_t>((byte >> ((glyphX & 1) ? 0 : 4)) & 0x0Fu);
           if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
-            renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+            renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage, gray));
           } else if (coverage != 0) {
             renderSolidTextPixel(gfx, screenX, screenY, pixelState);
           }
@@ -1288,7 +1293,7 @@ void TextRender::renderScaledChar(const EpdFontFamily& fontFamily, const uint32_
             }
             const uint8_t coverage = static_cast<uint8_t>((rawSum + sampleCount / 2) / sampleCount);
             if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
-              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+              renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage, gray));
             } else if (coverage != 0 && (!gray || ((screenX + screenY) & 1) == 0)) {
               renderSolidTextPixel(gfx, screenX, screenY, pixelState);
             }
@@ -1362,7 +1367,7 @@ void TextRender::renderScaledChar(const EpdFontFamily& fontFamily, const uint32_
           }
           const uint8_t coverage = static_cast<uint8_t>((rawSum + sampleCount / 2) / sampleCount);
           if (gfx.renderMode == GfxRenderer::NATIVE_GRAY16) {
-            renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage));
+            renderMediumTextPlanePixel(gfx, screenX, screenY, nativeTextCoverageLevel(coverage, gray));
           } else if (coverage != 0 && (!gray || ((screenX + screenY) & 1) == 0)) {
             renderSolidTextPixel(gfx, screenX, screenY, pixelState);
           }

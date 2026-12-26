@@ -421,6 +421,33 @@ bool isHalfStack50Row(const HomeTheme::Layout layout, const int slot) {
   return isHalfStackLayout(layout) && halfStackRowPercent(layout, slot) == 50;
 }
 
+bool metalioRecentFitsRowHeight(const HomeTheme::Layout layout, const int slot) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (layout == HomeTheme::Layout::OneByThree) return true;
+  if (!isHalfStackLayout(layout) && !isFourStackLayout(layout)) return false;
+  const int percent = isFourStackLayout(layout) ? fourStackRowPercent(layout, slot)
+                                                : halfStackRowPercent(layout, slot);
+  return percent == 50 || percent == 20 || percent == 25 || percent == 30 || percent == 40;
+#else
+  (void)layout;
+  (void)slot;
+  return false;
+#endif
+}
+
+bool metalioCarouselFitsRowHeight(const HomeTheme::Layout layout, const int slot) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (layout == HomeTheme::Layout::OneByThree) return true;
+  if (!isHalfStackLayout(layout)) return false;
+  const int percent = halfStackRowPercent(layout, slot);
+  return percent == 30 || percent == 40;
+#else
+  (void)layout;
+  (void)slot;
+  return false;
+#endif
+}
+
 
 
 
@@ -1323,15 +1350,19 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
                           (isHalfStackLayout(layout_) || isFourStackLayout(layout_)) &&
                           (isFourStackLayout(layout_) ? fourStackRowPercent(layout_, layoutSlot)
                                                        : halfStackRowPercent(layout_, layoutSlot)) == 40;
-  if (carousel40) {
+  const bool carouselCompactRow = metalioCarouselFitsRowHeight(layout_, layoutSlot);
+  if (carousel40 || carouselCompactRow) {
     previewInset = 10;
   }
   const bool carouselKeepsInternalInset =
       widget == HomeTheme::Widget::Carousel && style == HomeTheme::CarouselStyle::Centered &&
-      (isHalfStack50Row(layout_, layoutSlot) || carousel40);
+      (isHalfStack50Row(layout_, layoutSlot) || carousel40 || carouselCompactRow);
   const bool widgetKeepsInternalInset = widget == HomeTheme::Widget::TodaysReading ||
                                        widget == HomeTheme::Widget::TodaysStat ||
-                                       widget == HomeTheme::Widget::Heatmap || carouselKeepsInternalInset;
+                                       widget == HomeTheme::Widget::Heatmap ||
+                                       (widget == HomeTheme::Widget::Recent &&
+                                        metalioRecentFitsRowHeight(layout_, layoutSlot)) ||
+                                       carouselKeepsInternalInset;
   if (previewInset >= 0 && !widgetKeepsInternalInset) {
     y += previewInset;
     height = std::max(1, height - previewInset * 2);
@@ -1348,12 +1379,14 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
       carousel_.preview(x, y, width, height, background, style, showLabel, labelColor, shadowStyle,
                         carouselShowProgress, carouselFullHeight,
                         isCompactLayout(layout_) && !largeCenterPreview,
-                        largeCenterPreview, carousel40 ? 10 : -1);
+                        largeCenterPreview,
+                        (carousel40 || carouselCompactRow) ? (carouselFullHeight ? 10 : 20) : -1);
       }
       break;
     case HomeTheme::Widget::Recent:
       recent_.preview(x, y, width, height, background, style, showLabel, labelColor, shadowStyle, recentShowTitle,
-                      recentShowAuthor, recentShowProgress, recentShowRating, carouselFullHeight);
+                      recentShowAuthor, recentShowProgress, recentShowRating, carouselFullHeight,
+                      metalioRecentFitsRowHeight(layout_, layoutSlot));
       break;
     case HomeTheme::Widget::RecentGrid:
       recentGrid_.preview(x, y, width, height);

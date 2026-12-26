@@ -37,9 +37,10 @@ class Carousel final : public BaseCarousel {
 
  private:
   void renderLeft(int index, int x, int y, int width, int height, HomeTheme::CarouselShadowStyle shadowStyle,
-                  bool showProgress, bool hideFirst, bool fullHeight, bool centerNoMenu, bool ditherCorners) const;
+                  bool showProgress, bool hideFirst, bool fullHeight, bool centerNoMenu, bool ditherCorners,
+                  bool fitAvailableHeight) const;
   void previewLeft(int x, int y, int width, int height, HomeTheme::CarouselShadowStyle shadowStyle,
-                   bool showProgress, bool fullHeight, bool ditherCorners) const;
+                   bool showProgress, bool fullHeight, bool ditherCorners, bool fitAvailableHeight) const;
   int hitTestLeft(int index, int count, int x, int y, int areaX, int areaY, int areaW, int areaH, bool hideFirst,
                   bool fullHeight, bool centerNoMenu) const;
 };

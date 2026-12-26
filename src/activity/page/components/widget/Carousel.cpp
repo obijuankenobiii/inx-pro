@@ -105,45 +105,6 @@ struct CoverBounds {
   int x, y, width, height;
 };
 
-void restoreDitheredCarouselCorners(GfxRenderer& renderer, const int x, const int y, const int width,
-                                    const int height) {
-  if (width < 3 || height < 3 || SETTINGS.bitmapRoundedCorners == 0) return;
-  const int minimumDimension = std::min(width, height);
-  int radius = minimumDimension < 5 ? 1 : minimumDimension / 14;
-  if (SETTINGS.bitmapRoundedCorners == 2) {
-    radius = minimumDimension < 5 ? 1 : minimumDimension / 25;
-  }
-  if (radius < 2) radius = 2;
-  if (2 * radius > minimumDimension) radius = minimumDimension / 2;
-
-  auto restore = [&](const int px, const int py) {
-    renderer.drawPixel(px, py, ((px + py) & 1) == 0);
-  };
-  for (int cy = 0; cy < radius; ++cy) {
-    const int span = static_cast<int>(std::sqrt(radius * radius - (radius - cy) * (radius - cy)));
-
-
-    for (int px = x + width - radius + span; px < x + width; ++px)
-      restore(px, y + height - 1 - cy);
-  }
-}
-
-void restoreDitheredCarouselShadowCorners(GfxRenderer& renderer, const int x, const int y, const int width,
-                                          const int height, const bool shadowEnabled) {
-  if (!shadowEnabled || width < 3 || height < 3 || SETTINGS.bitmapRoundedCorners == 0) return;
-  const int minimumDimension = std::min(width, height);
-  int radius = minimumDimension < 5 ? 1 : minimumDimension / 14;
-  if (SETTINGS.bitmapRoundedCorners == 2) radius = minimumDimension < 5 ? 1 : minimumDimension / 25;
-  if (radius < 2) radius = 2;
-  if (2 * radius > minimumDimension) radius = minimumDimension / 2;
-  for (int cy = 0; cy < radius; ++cy) {
-    const int span = static_cast<int>(std::sqrt(radius * radius - (radius - cy) * (radius - cy)));
-    for (int px = x + width - radius + span; px < x + width; ++px) {
-      renderer.drawPixel(px, y + height - 1 - cy, ((px + y + height - 1 - cy) & 1) == 0);
-    }
-  }
-}
-
 CoverBounds fittedCoverBounds(const RecentBook& book, int x, int y, int width, int height) {
   if (book.thumbnailWidth <= 0 || book.thumbnailHeight <= 0) return {x, y, width, height};
   const float scale = std::min(static_cast<float>(width) / book.thumbnailWidth,
@@ -223,10 +184,10 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
             image.x, image.y, image.width, image.height,
             subtleRounded ? BitmapRender::RoundedOutside::SubtleSparseInkAlignedOutside
                           : BitmapRender::RoundedOutside::SparseInkAlignedOutside);
-        restoreDitheredCarouselCorners(renderer, image.x, image.y, image.width, image.height);
+        BaseCarousel::restoreDitheredCorners(renderer, image.x, image.y, image.width, image.height);
         }
-        restoreDitheredCarouselShadowCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight,
-                                             shadowStyle != HomeTheme::CarouselShadowStyle::None);
+        BaseCarousel::restoreDitheredShadowCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight,
+                                                   shadowStyle != HomeTheme::CarouselShadowStyle::None);
       }
       return;
     }
@@ -236,10 +197,10 @@ void renderCover(GfxRenderer& renderer, const RecentBook& book, const int x, con
   renderer.rectangle.render(backgroundX, backgroundY, backgroundWidth, backgroundHeight, true, rounded, subtleRounded);
   if (rounded && (ditherCorners || shadowStyle == HomeTheme::CarouselShadowStyle::Gray)) {
     if (ditherCorners) {
-      restoreDitheredCarouselCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight);
+      BaseCarousel::restoreDitheredCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight);
     }
-    restoreDitheredCarouselShadowCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight,
-                                         shadowStyle != HomeTheme::CarouselShadowStyle::None);
+    BaseCarousel::restoreDitheredShadowCorners(renderer, backgroundX, backgroundY, backgroundWidth, backgroundHeight,
+                                               shadowStyle != HomeTheme::CarouselShadowStyle::None);
   }
   const std::string text = bookTitle(book);
   const int maxTextWidth = std::max(1, backgroundWidth - 8);
@@ -316,10 +277,11 @@ size_t visibleBookIndex(const RecentBookVector& books, const int index, const bo
 }
 
 LeftCardBounds leftCardBounds(const RecentBook& book, const int cardX, const int y, const int width, const int height,
-                              const bool fullHeight, const int alignedBottom = -1) {
+                              const bool fullHeight, const bool fitAvailableHeight = false,
+                              const int alignedBottom = -1) {
   constexpr int horizontalPadding = kLeftCardMargin;
-  const int topPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
-  const int bottomPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
+  const int topPadding = fitAvailableHeight ? 0 : (fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET);
+  const int bottomPadding = fitAvailableHeight ? 0 : (fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET);
   constexpr int gap = kLeftCardGap;
   const int contentHeight = std::max(24, height - topPadding - bottomPadding);
   const int sourceWidth = book.thumbnailWidth > 0 ? book.thumbnailWidth : 2;
@@ -337,9 +299,10 @@ LeftCardBounds leftCardBounds(const RecentBook& book, const int cardX, const int
 
 int leftCardAlignedBottom(const RecentBookVector& books, const int current, const int visible,
                           const bool hideFirst, const int y, const int width, const int height,
-                          const bool fullHeight, const bool centerNoMenu) {
-  const int topPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
-  const int bottomPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
+                          const bool fullHeight, const bool centerNoMenu,
+                          const bool fitAvailableHeight = false) {
+  const int topPadding = fitAvailableHeight ? 0 : (fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET);
+  const int bottomPadding = fitAvailableHeight ? 0 : (fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET);
   const int defaultBottom = y + height - bottomPadding;
   if (!centerNoMenu || visible <= 0) return defaultBottom;
 
@@ -347,14 +310,15 @@ int leftCardAlignedBottom(const RecentBookVector& books, const int current, cons
   for (int offset = 0; offset < visible; ++offset) {
     const size_t bookIndex = visibleBookIndex(books, current + offset, hideFirst);
     maxCardHeight = std::max(maxCardHeight,
-                             leftCardBounds(books[bookIndex], 0, y, width, height, fullHeight).height);
+                             leftCardBounds(books[bookIndex], 0, y, width, height, fullHeight,
+                                            fitAvailableHeight).height);
   }
   const int usableHeight = std::max(0, height - topPadding - bottomPadding);
   return y + topPadding + (usableHeight + maxCardHeight) / 2;
 }
 
 CarouselBounds bounds(const int areaX, const int areaY, const int areaW, const int areaH, const bool fullHeight,
-                      const bool sparse) {
+                      const bool sparse, const bool fitAvailableHeight = false) {
   if (sparse) {
     constexpr int horizontalInset = 20;
     constexpr int verticalInset = 10;
@@ -364,11 +328,11 @@ CarouselBounds bounds(const int areaX, const int areaY, const int areaW, const i
             center.width, center.height, areaX, areaY, 0, 0, 0};
   }
   return centeredCarouselBounds(areaX, areaY, areaW, areaH, fullHeight, 200, 300,
-                                SETTINGS.hiddenMenu != 0 ? 5 : 0);
+                                SETTINGS.hiddenMenu != 0 ? 5 : 0, fitAvailableHeight);
 }
 
 CarouselBounds twoBookBounds(const int areaX, const int areaY, const int areaW, const int areaH,
-                             const bool fullHeight, const bool sparse) {
+                             const bool fullHeight, const bool sparse, const bool fitAvailableHeight = false) {
   const int leftMargin = sparse ? 20 : UiLayout::PAGE_INSET;
   const int gap = 20;
   constexpr int horizontalInset = 20;
@@ -379,7 +343,8 @@ CarouselBounds twoBookBounds(const int areaX, const int areaY, const int areaW, 
   const int centerWidthLimit = sparse
                                    ? std::max(40, (areaW - horizontalInset * 2 - gap) * 10 / 19)
                                    : std::min(204, std::max(40, areaW * 3 / 5));
-  const int centerHeightLimit = sparse ? targetHeight + kCarouselCenterReduction
+  const int centerHeightLimit = fitAvailableHeight ? areaH
+                                                   : sparse ? targetHeight + kCarouselCenterReduction
                                        : std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28)));
 #else
   const int centerWidthLimit = sparse
@@ -388,7 +353,10 @@ CarouselBounds twoBookBounds(const int areaX, const int areaY, const int areaW, 
   const int centerHeightLimit = sparse ? targetHeight + kCarouselCenterReduction
                                        : std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28)));
 #endif
-  const auto center = carouselCoverSize(centerWidthLimit, centerHeightLimit);
+  const int fittedWidthLimit = fitAvailableHeight
+                                   ? std::max(centerWidthLimit, (centerHeightLimit * 2 + 1) / 3)
+                                   : centerWidthLimit;
+  const auto center = carouselCoverSize(fittedWidthLimit, centerHeightLimit);
   const int centerWidth = center.width;
   const int centerHeight = center.height;
   const auto originalSide = carouselCoverSize(centerWidth, centerHeight * 9 / 10);
@@ -522,6 +490,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
     content.y += verticalInset;
     content.height = std::max(1, content.height - verticalInset * 2);
   }
+  const bool fitAvailableHeight = verticalInset >= 0;
   if (showLabel) renderLabel(x, y, "Continue Reading", labelColor);
   const auto& books = RECENT_BOOKS.getBooks();
   const size_t count = visibleBookCount(books, hideFirst);
@@ -538,7 +507,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
       coverWidth = layout.centerWidth;
       coverHeight = layout.centerHeight;
     } else {
-      const CarouselBounds layout = bounds(x, content.y, width, content.height, fullHeight, true);
+      const CarouselBounds layout = bounds(x, content.y, width, content.height, fullHeight, true, fitAvailableHeight);
       coverX = layout.centerX;
       coverY = layout.centerY;
       coverWidth = layout.centerWidth;
@@ -569,7 +538,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
 
   if (style == HomeTheme::CarouselStyle::Left) {
     renderLeft(index, x, content.y, width, content.height, shadowStyle, showProgress, hideFirst, fullHeight,
-               centerLeftNoMenu, background);
+               centerLeftNoMenu, background, fitAvailableHeight);
     return;
   }
 
@@ -599,8 +568,8 @@ void Carousel::render(const int index, const int x, const int y, const int width
 
   const bool sparse = count <= 2;
   const CarouselBounds layout =
-      count == 2 ? twoBookBounds(x, content.y, width, content.height, fullHeight, sparse)
-                 : bounds(x, content.y, width, content.height, fullHeight, sparse);
+      count == 2 ? twoBookBounds(x, content.y, width, content.height, fullHeight, sparse, fitAvailableHeight)
+                 : bounds(x, content.y, width, content.height, fullHeight, sparse, fitAvailableHeight);
   const int current = index;
   if (count == 2) {
     renderCover(renderer_, books[visibleBookIndex(books, 0, hideFirst)], layout.centerX, layout.centerY,
@@ -647,7 +616,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
 void Carousel::renderLeft(const int index, const int x, const int y, const int width, const int height,
                           const HomeTheme::CarouselShadowStyle shadowStyle, const bool showProgress,
                           const bool hideFirst, const bool fullHeight, const bool centerNoMenu,
-                          const bool ditherCorners) const {
+                          const bool ditherCorners, const bool fitAvailableHeight) const {
   const auto& books = RECENT_BOOKS.getBooks();
   const size_t count = visibleBookCount(books, hideFirst);
   if (count == 0) {
@@ -659,11 +628,12 @@ void Carousel::renderLeft(const int index, const int x, const int y, const int w
   const bool even = evenThumbnails();
   const int visible = std::min(4, static_cast<int>(count));
   const int alignedBottom = leftCardAlignedBottom(books, current, visible, hideFirst, y, width, height, fullHeight,
-                                                  centerNoMenu);
+                                                  centerNoMenu, fitAvailableHeight);
   int cardX = x + kLeftCardMargin;
   for (int offset = 0; offset < visible; ++offset) {
     const size_t bookIndex = visibleBookIndex(books, current + offset, hideFirst);
-    const LeftCardBounds card = leftCardBounds(books[bookIndex], cardX, y, width, height, fullHeight, alignedBottom);
+    const LeftCardBounds card = leftCardBounds(books[bookIndex], cardX, y, width, height, fullHeight,
+                                               fitAvailableHeight, alignedBottom);
     if (card.x >= x + width) break;
     const int visibleWidth = std::min(card.width, x + width - card.x);
     if (visibleWidth <= 0) break;
@@ -772,6 +742,7 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
     content.y += verticalInset;
     content.height = std::max(1, content.height - verticalInset * 2);
   }
+  const bool fitAvailableHeight = verticalInset >= 0;
   if (showLabel) renderLabel(x, y, "Continue Reading", labelColor);
 
   if (center50Preview) {
@@ -784,9 +755,9 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
       renderer_.rectangle.render(cardX, cardY, cardWidth, cardHeight, true,
                                  SETTINGS.bitmapRoundedCorners != 0, SETTINGS.bitmapRoundedCorners == 2);
       if (background && SETTINGS.bitmapRoundedCorners != 0) {
-        restoreDitheredCarouselCorners(renderer_, cardX, cardY, cardWidth, cardHeight);
-        restoreDitheredCarouselShadowCorners(renderer_, cardX, cardY, cardWidth, cardHeight,
-                                             shadowStyle != HomeTheme::CarouselShadowStyle::None);
+        BaseCarousel::restoreDitheredCorners(renderer_, cardX, cardY, cardWidth, cardHeight);
+        BaseCarousel::restoreDitheredShadowCorners(renderer_, cardX, cardY, cardWidth, cardHeight,
+                                                   shadowStyle != HomeTheme::CarouselShadowStyle::None);
       }
     };
     renderPreviewCard(layout.leftX, layout.leftY, layout.sideWidth, layout.sideHeight);
@@ -795,10 +766,11 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
     return;
   }
   if (style == HomeTheme::CarouselStyle::Left) {
-    previewLeft(x, content.y, width, content.height, shadowStyle, showProgress, fullHeight, background);
+    previewLeft(x, content.y, width, content.height, shadowStyle, showProgress, fullHeight, background,
+                fitAvailableHeight);
     return;
   }
-  const CarouselBounds layout = bounds(x, content.y, width, content.height, fullHeight, false);
+  const CarouselBounds layout = bounds(x, content.y, width, content.height, fullHeight, false, fitAvailableHeight);
 
   auto renderCoverPlaceholder = [this, shadowStyle, showProgress, background](const int coverX, const int coverY,
                                                                                const int coverWidth,
@@ -810,9 +782,9 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
     renderer_.rectangle.render(coverX, coverY, coverWidth, coverHeight, true, SETTINGS.bitmapRoundedCorners != 0,
                                SETTINGS.bitmapRoundedCorners == 2);
     if (background && SETTINGS.bitmapRoundedCorners != 0) {
-      restoreDitheredCarouselCorners(renderer_, coverX, coverY, coverWidth, coverHeight);
-      restoreDitheredCarouselShadowCorners(renderer_, coverX, coverY, coverWidth, coverHeight,
-                                           shadowStyle != HomeTheme::CarouselShadowStyle::None);
+      BaseCarousel::restoreDitheredCorners(renderer_, coverX, coverY, coverWidth, coverHeight);
+      BaseCarousel::restoreDitheredShadowCorners(renderer_, coverX, coverY, coverWidth, coverHeight,
+                                                 shadowStyle != HomeTheme::CarouselShadowStyle::None);
     }
     if (showProgress && allowProgress) {
       const RecentBook placeholder("", "", "Book title", "Author", 0.65f);
@@ -839,10 +811,11 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
 
 void Carousel::previewLeft(const int x, const int y, const int width, const int height,
                            const HomeTheme::CarouselShadowStyle shadowStyle, const bool showProgress,
-                           const bool fullHeight, const bool ditherCorners) const {
+                           const bool fullHeight, const bool ditherCorners,
+                           const bool fitAvailableHeight) const {
   constexpr int horizontalPadding = kLeftCardMargin;
-  const int topPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
-  const int bottomPadding = fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
+  const int topPadding = fitAvailableHeight ? 0 : (fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET);
+  const int bottomPadding = fitAvailableHeight ? 0 : (fullHeight ? 5 : UiLayout::WIDGET_VERTICAL_INSET);
   constexpr int gap = kLeftCardGap;
   const int cardHeight = std::max(24, height - topPadding - bottomPadding);
   const int naturalWidth = std::max(24, cardHeight * 2 / 3);
@@ -859,9 +832,9 @@ void Carousel::previewLeft(const int x, const int y, const int width, const int 
     renderer_.rectangle.render(cardX, cardY, visibleWidth, cardHeight, true, SETTINGS.bitmapRoundedCorners != 0,
                                SETTINGS.bitmapRoundedCorners == 2);
     if (ditherCorners && SETTINGS.bitmapRoundedCorners != 0) {
-      restoreDitheredCarouselCorners(renderer_, cardX, cardY, visibleWidth, cardHeight);
-      restoreDitheredCarouselShadowCorners(renderer_, cardX, cardY, visibleWidth, cardHeight,
-                                           shadowStyle != HomeTheme::CarouselShadowStyle::None);
+      BaseCarousel::restoreDitheredCorners(renderer_, cardX, cardY, visibleWidth, cardHeight);
+      BaseCarousel::restoreDitheredShadowCorners(renderer_, cardX, cardY, visibleWidth, cardHeight,
+                                                 shadowStyle != HomeTheme::CarouselShadowStyle::None);
     }
     if (showProgress && visibleWidth == cardWidth) {
       const RecentBook placeholder("", "", "Book title", "Author", 0.65f);
