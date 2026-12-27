@@ -166,30 +166,18 @@ bool isHalfStack50Row(const HomeTheme::Layout layout, const int slot) {
 }
 
 bool metalioRecentFitsRowHeight(const HomeTheme::Layout layout, const int slot) {
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (layout == HomeTheme::Layout::OneByThree) return true;
   if (!isHalfStackLayout(layout) && !isFourStackLayout(layout)) return false;
   const int percent = isFourStackLayout(layout) ? fourStackRowPercent(layout, slot)
                                                 : halfStackRowPercent(layout, slot);
   return percent == 50 || percent == 20 || percent == 25 || percent == 30 || percent == 40;
-#else
-  (void)layout;
-  (void)slot;
-  return false;
-#endif
 }
 
 bool metalioCarouselFitsRowHeight(const HomeTheme::Layout layout, const int slot) {
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (layout == HomeTheme::Layout::OneByThree) return true;
   if (!isHalfStackLayout(layout)) return false;
   const int percent = halfStackRowPercent(layout, slot);
   return percent == 30 || percent == 40;
-#else
-  (void)layout;
-  (void)slot;
-  return false;
-#endif
 }
 
 

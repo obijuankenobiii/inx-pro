@@ -10,7 +10,6 @@
 #include "activity/page/SubPage.h"
 #include "activity/page/components/global/Button.h"
 #include "activity/page/components/global/Toggle.h"
-#include "activity/page/components/widget/BaseCarousel.h"
 #include "activity/settings/ReaderFontSettingsDraw.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
@@ -75,6 +74,8 @@ void MetadataGeneratorActivity::onEnter() {
   processedCount = 0;
   totalCount = 0;
   failedBookCount = 0;
+  nextHalfRefreshBook = 5;
+  halfRefreshPending = false;
   currentStage[0] = '\0';
   currentBook[0] = '\0';
   completionSummary[0] = '\0';
@@ -115,6 +116,8 @@ void MetadataGeneratorActivity::startGeneration() {
   processedCount = 0;
   totalCount = 0;
   failedBookCount = 0;
+  nextHalfRefreshBook = 5;
+  halfRefreshPending = false;
   currentStage[0] = '\0';
   currentBook[0] = '\0';
   completionSummary[0] = '\0';
@@ -162,6 +165,10 @@ void MetadataGeneratorActivity::workerTaskLoop() {
             } else if (failed && !existing->failed) {
               existing->failed = true;
               ++failedBookCount;
+            }
+            if (static_cast<int>(processedBooks.size()) >= nextHalfRefreshBook) {
+              halfRefreshPending = true;
+              while (static_cast<int>(processedBooks.size()) >= nextHalfRefreshBook) nextHalfRefreshBook += 5;
             }
           }
         }
@@ -218,8 +225,6 @@ void MetadataGeneratorActivity::render() {
     auto drawBookCard = [&](const ProcessedBook& book) {
       if (cardRow >= visibleCards) return;
       const int cardY = listTop + cardRow * rowStep;
-      BaseCarousel::renderShadow(renderer, cardX + 4, cardY + 4, cardWidth, cardHeight,
-                                 HomeTheme::CarouselShadowStyle::Gray);
       renderer.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false, rounded);
       renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, rounded);
       constexpr int statusWidth = 30;
@@ -354,7 +359,9 @@ void MetadataGeneratorActivity::render() {
     }
     mappedInput.mapLabels("\xC2\xAB Back", "", "", "");
   }
-  renderer.displayBuffer();
+  const bool halfRefresh = halfRefreshPending;
+  halfRefreshPending = false;
+  renderer.displayBuffer(halfRefresh ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   if (renderingMutex) xSemaphoreGive(renderingMutex);
 }
 

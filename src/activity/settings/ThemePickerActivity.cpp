@@ -1355,8 +1355,9 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
     previewInset = 10;
   }
   const bool carouselKeepsInternalInset =
-      widget == HomeTheme::Widget::Carousel && style == HomeTheme::CarouselStyle::Centered &&
-      (isHalfStack50Row(layout_, layoutSlot) || carousel40 || carouselCompactRow);
+      widget == HomeTheme::Widget::Carousel &&
+      ((style == HomeTheme::CarouselStyle::Centered && isHalfStack50Row(layout_, layoutSlot)) || carousel40 ||
+       carouselCompactRow);
   const bool widgetKeepsInternalInset = widget == HomeTheme::Widget::TodaysReading ||
                                        widget == HomeTheme::Widget::TodaysStat ||
                                        widget == HomeTheme::Widget::Heatmap ||

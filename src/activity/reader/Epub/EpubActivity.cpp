@@ -578,7 +578,15 @@ void EpubActivity::initialSectionBuildTaskLoop() {
                       static_cast<unsigned>(section->pageCount));
   }
   initialSectionBuildFinished_ = true;
-  updateRequired = true;
+  // A chapter-boundary turn already presents the first page synchronously.
+  // The progressive worker finishing must not invalidate that same page and
+  // submit a second display refresh.  During the initial open there is no
+  // page on screen yet, so retain the repaint that reveals the first page.
+  if (!firstPagePresented_) {
+    updateRequired = true;
+  } else {
+    INX_SERIAL.printf("[%lu] [OPEN-TIME] progressive complete; first page already presented, no redraw\n", millis());
+  }
   vTaskDeleteWithCaps(nullptr);
 }
 

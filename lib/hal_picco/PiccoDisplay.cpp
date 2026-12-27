@@ -104,6 +104,8 @@ void PiccoDisplay::displayBufferAsync(const RefreshMode mode) {
                     static_cast<unsigned long>(submittedAt - requestedAt));
 }
 
+void PiccoDisplay::finishPendingRefresh() const { const_cast<EInkDisplay&>(display).waitRefreshComplete(); }
+
 void PiccoDisplay::serviceIdle() {
   const auto submitDeferred = [this]() {
     if (!deferredDisplay_) return false;

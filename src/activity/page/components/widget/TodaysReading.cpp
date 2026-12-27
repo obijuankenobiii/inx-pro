@@ -315,13 +315,15 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
   if (compact) {
     constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, width / 2);
-    const int contentInsetY = std::min(verticalInset >= 0 ? verticalInset : UiLayout::WIDGET_VERTICAL_INSET, height / 2);
+    const int contentInsetY = std::min(compact30 ? 20
+                                                 : (verticalInset >= 0 ? verticalInset : UiLayout::WIDGET_VERTICAL_INSET),
+                                       height / 2);
     const int contentX = x + horizontalInset;
     const int contentY = y + contentInsetY;
     const int contentWidth = std::max(1, width - horizontalInset * 2);
     const int contentHeight = std::max(1, height - contentInsetY * 2);
     const int leftWidth = std::max(1, contentWidth * (compact20 ? 40 : 44) / 100);
-    const int detailX = contentX + leftWidth + (compact20 ? 12 : 6);
+    const int detailX = contentX + leftWidth + (compact30 ? horizontalInset : (compact20 ? 12 : 6));
     constexpr int caretSize = 30;
     constexpr int caretGap = 8;
     const int detailWidth = std::max(1, contentX + contentWidth - detailX - (compact20 ? caretSize + caretGap : 0));
@@ -357,10 +359,13 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
     const int compactTitleLine = renderer_.text.getLineHeight(compactTitleFont);
     const int compactGoalLine = renderer_.text.getLineHeight(compactGoalFont);
     const int detailButtonHeight = compact20 ? 0 : readingButtonHeight(renderer_);
-    const int detailStackHeight = compactTitleLine + 8 + compactGoalLine + (compact20 ? 0 : 12 + detailButtonHeight);
+    const int titleGoalGap = compact30 ? 4 : 8;
+    const int goalButtonGap = compact30 ? UiLayout::PAGE_INSET : 12;
+    const int detailStackHeight = compactTitleLine + titleGoalGap + compactGoalLine +
+                                  (compact20 ? 0 : goalButtonGap + detailButtonHeight);
     const int detailTop = contentY + std::max(0, (contentHeight - detailStackHeight) / 2);
     renderer_.text.render(compactTitleFont, detailX, detailTop, "Today's Reading", true, EpdFontFamily::BOLD);
-    const int goalY = detailTop + compactTitleLine + 8;
+    const int goalY = detailTop + compactTitleLine + titleGoalGap;
     const std::string goalDisplay = renderer_.text.truncate(compactGoalFont, goalText, detailWidth);
     renderer_.text.renderGray(compactGoalFont, detailX, goalY, goalDisplay.c_str(), true,
                               EpdFontFamily::REGULAR);
@@ -373,7 +378,8 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
 
     if (!compact20) {
       const std::string bookTitle = sample ? std::string{} : recentBookTitle();
-      const int buttonY = contentY + contentHeight - detailButtonHeight;
+      const int buttonY = compact30 ? goalY + compactGoalLine + goalButtonGap
+                                    : contentY + contentHeight - detailButtonHeight;
       drawReadingButton(renderer_, detailX, buttonY, detailWidth, detailButtonHeight, bookTitle);
     }
     renderedKey_ = static_cast<uint64_t>(status.dateKey) * 100000ULL +

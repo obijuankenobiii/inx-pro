@@ -543,7 +543,8 @@ void Carousel::render(const int index, const int x, const int y, const int width
   }
 
   if (fourBooks && showLabel && count >= 4) {
-    for (const auto& card : fiveBookCarouselLayout(x, content.y, width, content.height, fullHeight)) {
+    for (const auto& card : fiveBookCarouselLayout(x, content.y, width, content.height, fullHeight,
+                                                   fitAvailableHeight)) {
       const RecentBook& book = books[visibleBookIndex(books, index + card.offset, hideFirst)];
       renderCover(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height, systemFontIdForPointSize(12),
                   card.cropAnchor, true, shadowStyle, true, background);
@@ -555,7 +556,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
   }
   if (fourBooks && count >= 4) {
     for (const auto& card : fourBookCarouselLayout(x, content.y, width, content.height, fullHeight,
-                                                SETTINGS.hiddenMenu != 0 ? 5 : 0)) {
+                                                   SETTINGS.hiddenMenu != 0 ? 5 : 0, fitAvailableHeight)) {
       const RecentBook& book = books[visibleBookIndex(books, index + card.offset, hideFirst)];
       renderCover(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height, systemFontIdForPointSize(14),
                   card.cropAnchor, true, shadowStyle, true, background);
@@ -708,7 +709,7 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
   if (fourBooks && count >= 4) {
     forNearbyPositions([&](const int current) {
       for (const auto& card : fourBookCarouselLayout(x, content.y, width, content.height, fullHeight,
-                                                  SETTINGS.hiddenMenu != 0 ? 5 : 0)) {
+                                                     SETTINGS.hiddenMenu != 0 ? 5 : 0)) {
         const auto& book = books[visibleBookIndex(books, current + card.offset, hideFirst)];
         preloadCover(renderer_, book, card.coverX(), card.y, card.coverWidth, card.height, card.cropAnchor, true);
       }
@@ -793,13 +794,14 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
   };
 
   if (fourBooks && showLabel) {
-    for (const auto& card : fiveBookCarouselLayout(x, content.y, width, content.height, fullHeight))
+    for (const auto& card : fiveBookCarouselLayout(x, content.y, width, content.height, fullHeight,
+                                                   fitAvailableHeight))
       renderCoverPlaceholder(card.coverX(), card.y, card.coverWidth, card.height, card.offset == 0 || card.offset == 1);
     return;
   }
   if (fourBooks) {
     for (const auto& card : fourBookCarouselLayout(x, content.y, width, content.height, fullHeight,
-                                                SETTINGS.hiddenMenu != 0 ? 5 : 0))
+                                                   SETTINGS.hiddenMenu != 0 ? 5 : 0, fitAvailableHeight))
       renderCoverPlaceholder(card.coverX(), card.y, card.coverWidth, card.height, card.offset == 0 || card.offset == 1);
     return;
   }
