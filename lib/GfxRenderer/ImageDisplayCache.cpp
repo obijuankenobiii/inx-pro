@@ -1993,7 +1993,11 @@ bool ImageDisplayCache::renderGray16IfAvailable(GfxRenderer& renderer, const std
   }
   file.close();
 
-  const bool displayed = renderer.displayGray16Image(levels.get(), true, fast);
+  const bool fullScreen = x == 0 && y == 0 && width == renderer.getScreenWidth() &&
+                          height == renderer.getFullScreenHeight();
+  const bool displayed = fullScreen
+                             ? renderer.displayGray16Image(levels.get(), true, fast)
+                             : renderer.displayGray16ImageWindow(levels.get(), {x, y, width, height}, true, fast);
   if (displayed) {
     INX_SERIAL.printf("[%lu] [IDC][GRAY16] hit path=%s bytes=%lu\n", millis(), path.c_str(),
                       static_cast<unsigned long>(dataBytes));
@@ -2009,10 +2013,6 @@ bool ImageDisplayCache::storeGray16(GfxRenderer& renderer, const std::string& so
 
   VisibleRect visible;
   if (!visibleBounds(renderer, x, y, width, height, visible)) return false;
-  if (visible.x != 0 || visible.y != 0 || visible.width != renderer.getScreenWidth() ||
-      visible.height != renderer.getFullScreenHeight()) {
-    return false;
-  }
 
   const std::string path = gray16CachePath(renderer, sourcePath, x, y, width, height, options);
   if (path.empty() || !ensureCacheDir(path)) return false;

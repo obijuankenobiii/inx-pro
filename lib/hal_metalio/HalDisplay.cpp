@@ -117,6 +117,7 @@ void HalDisplay::forceGrayWaveformVariant(const uint8_t) {}
 void HalDisplay::setTextAaAnimation(const uint8_t mode, const bool reverse) {
   display.setTextAaAnimation(mode, reverse);
 }
+void HalDisplay::setTextAaAnimationSpeed(const uint8_t speed) { display.setTextAaAnimationSpeed(speed); }
 bool HalDisplay::supportsGray16Image() const { return display.supportsGray16Image(); }
 bool HalDisplay::displayGray16Image(const uint8_t* levels, const bool turnOffScreen, const bool fast) {
   return display.displayGray16Image(levels, turnOffScreen, fast);

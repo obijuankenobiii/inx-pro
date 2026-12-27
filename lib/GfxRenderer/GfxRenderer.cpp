@@ -583,15 +583,16 @@ void GfxRenderer::drawGrayscale16Pixel(const int x, const int y, uint8_t level) 
   }
 }
 
-bool GfxRenderer::commitGrayscale16Text(const uint8_t animationMode, const bool reverse) {
+bool GfxRenderer::commitGrayscale16Text(const uint8_t animationMode, const bool reverse, const uint8_t animationSpeed) {
   if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return false;
   // Mode 0 keeps the full 4-bit text buffer but uses a non-spatial GL16
   // presentation. Modes 1/2 select the spatial wipe animation.
   const uint8_t driverMode = animationMode == 0 ? 3 : animationMode;
-  INX_SERIAL.printf("[%lu] [TEXT-AA] native gray16 commit animation=%s direction=%s\n", millis(),
+  INX_SERIAL.printf("[%lu] [TEXT-AA] native gray16 commit animation=%s direction=%s speed=%u\n", millis(),
                     animationMode == 0 ? "none" : "spatial-wipe",
-                    reverse ? "right-to-left" : "left-to-right");
+                    reverse ? "right-to-left" : "left-to-right", static_cast<unsigned>(animationSpeed));
   display.setTextAaAnimation(driverMode, reverse);
+  display.setTextAaAnimationSpeed(animationSpeed);
   const bool shown = display.displayGray16Image(gray16Buffer_, true, false);
   display.setTextAaAnimation(false, false);
   renderMode = BW;

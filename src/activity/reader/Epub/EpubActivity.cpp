@@ -1356,8 +1356,6 @@ bool EpubActivity::slowPath() {
   INX_SERIAL.printf("[%lu] [OPEN-TIME] slow path progress probe cache=%s exists=%d\n", millis(),
                     epub->getCachePath().c_str(), hasSavedProgress ? 1 : 0);
   if (hasSavedProgress) {
-    // Metadata cache recovery can force the slow path on reopen. Do not lose
-    // the saved location just because the cache has to be rebuilt first.
     loadProgress();
     INX_SERIAL.printf("[%lu] [OPEN-TIME] slow path restored saved location spine=%d page=%d\n", millis(),
                       currentSpineIndex, nextPageNumber + 1);
@@ -1374,19 +1372,12 @@ bool EpubActivity::slowPath() {
   const unsigned long fontStart = millis();
   FontManager::ensureReaderLayoutFonts(calculateViewport().fontId, renderer, false);
   const unsigned long fontMs = millis() - fontStart;
-  // Do not rewrite /.metadata/books.bin while the reader is still opening.
-  // Boot-from-recent can arrive immediately after sleep, when a transient SD
-  // read failure must never be followed by a metadata replacement.  The book
-  // is registered after the reader has shut down cleanly in onExit().
   INX_SERIAL.printf("[%lu] [OPEN-TIME] book-state registration deferred until clean exit\n", millis());
 
   const unsigned long sectionStart = millis();
   bool progressiveStarted = false;
   const int firstProgressiveSpine = currentSpineIndex;
   while (!progressiveStarted && currentSpineIndex < epub->getSpineItemsCount()) {
-    // When the metadata cache is rebuilt, the saved progress is still valid but
-    // the section file is gone. Build far enough to restore that page instead
-    // of creating only page zero and silently falling back to the chapter start.
     const int requestedPage = nextPageNumber;
     progressiveStarted = startInitialSectionBuild(calculateViewport(), std::max(1, requestedPage + 1), true);
     if (progressiveStarted) break;
@@ -1443,14 +1434,6 @@ void EpubActivity::onEnter() {
                     epub->getCachePath().c_str(), hasProgress ? 1 : 0);
   INX_SERIAL.printf("[%lu] [OPEN-TIME] progress direct probe path=%s exists=%d\n", millis(), progressPath.c_str(),
                     directProgressExists ? 1 : 0);
-  // A metadata directory is not enough for fast-path loading: source.sig may
-  // be missing and the cache may need rebuilding. In that state slowPath must
-  // load the EPUB first so progress can be validated against the real spine.
-  // The opening-feedback flag only describes what the caller already showed
-  // on screen. It must not disable the reader fast path. A valid in-memory
-  // EPUB cache plus progress should reopen directly; falling through to
-  // slowPath rebuilds sections and rewrites shared recent-book state while the
-  // book is opening.
   const bool useFastPath = epub->isLoaded() && hasProgress;
   INX_SERIAL.printf("[%lu] [OPEN-TIME] open mode=%s metadata_loaded=%d progress=%d\n", millis(),
                     useFastPath ? "FAST" : "SLOW", epub->isLoaded() ? 1 : 0, hasProgress ? 1 : 0);
@@ -2256,9 +2239,6 @@ void EpubActivity::onExit() {
     endPageTimer();
   }
 
-  // Commit the session-only metadata only after all reader workers have
-  // stopped, and before the final state-write lock is acquired. The commit
-  // takes its own SD mutex and must not be nested inside exitIoLock.
   if (epub && !epub->finalizePendingMetadataCache()) {
     INX_SERIAL.printf("[%lu] [BMC] clean-exit metadata commit failed; active cache was kept in memory\n", millis());
   }
@@ -2267,10 +2247,6 @@ void EpubActivity::onExit() {
   std::string bookStateTitle;
   std::string bookStateAuthor;
   {
-    // No EPUB/ZIP/cache handle may remain open while exit state is committed,
-    // and no background filesystem task may interleave with these writes.
-    // The metadata is already resident in RAM, so closing handles does not
-    // discard the current book state.
     SdIoMutex::Lock exitIoLock;
     if (epub) {
       bookStatePath = epub->getPath();
@@ -2285,9 +2261,6 @@ void EpubActivity::onExit() {
                           section->currentPage + 1, section->pageCount);
       }
 
-      // Progress needs the metadata LUT, so it is committed above while the
-      // cache is readable. Everything after this point runs with EPUB/ZIP
-      // handles closed.
       epub->closeFilesForExit();
       saveBookStats();
       saveReaderTouchSetting();
@@ -2306,19 +2279,11 @@ void EpubActivity::onExit() {
     APP_STATE.saveToFile();
   }
 
-  // Register the book only after all reader workers and EPUB handles have
-  // stopped. This keeps the automatic wake/open path read-only until the
-  // first page is stable and gives the transactional BookState writer a
-  // single, clean-exit point.
   if (!bookStatePath.empty()) {
     BOOK_STATE.addOrUpdateBook(bookStatePath, bookStateTitle, bookStateAuthor);
     INX_SERIAL.printf("[%lu] [OPEN-TIME] book-state registration committed on clean exit\n", millis());
   }
 
-  // All exit-state files are now closed and atomically published. Flush the
-  // FAT directory/FAT metadata before returning to the home activity so a
-  // sleep, reset, or rail shutdown cannot leave the metadata directory in a
-  // partially committed state.
   SdIoMutex::Lock exitSyncLock;
   if (!SdIoMutex::syncFilesystem()) {
     INX_SERIAL.printf("[%lu] [OPEN-TIME] exit filesystem sync failed\n", millis());
@@ -2869,12 +2834,23 @@ bool EpubActivity::composePreparedForwardPage() {
   const bool needsImageGrayscale = mediumImageGrayscale || highQuality;
   const ImageRenderMode imageMode = readerImageTwoBit ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
 
-  constexpr bool skipImagesInBase = false;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool skipNativeUltraImages =
+      highQuality && bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
+#else
+  const bool skipNativeUltraImages = false;
+#endif
 
   renderer.setRenderMode(GfxRenderer::BW);
   renderer.clearScreen(0xFF);
-  page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop, skipImagesInBase, imageMode,
-               /*skipOnlyGrayscaleImages=*/highQuality, /*skipSlowImages=*/hasSlowImages);
+  page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop, skipNativeUltraImages,
+               imageMode, /*skipOnlyGrayscaleImages=*/highQuality || skipNativeUltraImages,
+               /*skipSlowImages=*/hasSlowImages);
+  if (skipNativeUltraImages) {
+    // Keep the fast first page visibly framed while the native Gray16 image is
+    // decoded and presented in its window.
+    page->fillImageRects(renderer, info.totalMarginLeft, info.totalMarginTop, true, /*onlyGrayscale=*/true);
+  }
   if (hasSlowImages) {
     page->fillImageRects(renderer, info.totalMarginLeft, info.totalMarginTop, true, false, true);
   }
@@ -2901,9 +2877,6 @@ bool EpubActivity::composePreparedForwardPage() {
   const bool automaticHalfRefreshEnabled = refreshFrequency > 0;
   const bool smartRefreshAfterQualityImage =
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-      // Metalio needs the cleanup when the next page will use AA.  Do not tie
-      // this to the user's periodic-refresh setting: this is a transition
-      // cleanup for the previous HQ image, not a periodic refresh.
       lastPageHadHighQualityImage && textAa;
 #else
       lastPageHadHighQualityImage;
@@ -2970,9 +2943,6 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
     return false;
   }
 
-  // The prepared page contains placeholders for oversized images.  Do not
-  // decode them during the page-turn presentation; the deferred pass will
-  // re-render the current page after the placeholder is already visible.
   if (prepared.hasSlowImages) {
     return true;
   }
@@ -2989,9 +2959,6 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 && renderer.text.supportsAntiAliasing(fontId);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Keep native 4-bit text available even when animation is set to None.  The
-  // animation setting selects the presentation waveform; it must not disable
-  // the higher-fidelity text buffer.
   const bool nativeTextAa = textAa && renderer.supportsGray16Image();
 #else
   const bool nativeTextAa = false;
@@ -3075,9 +3042,6 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     if (nativeTextAa) {
       if (prepared.refreshMode != HalDisplay::FAST_REFRESH) {
-        // HALF/FULL cleanup swapped the page into the active buffer before
-        // this AA pass.  The native gray16 snapshot must start from that new
-        // page, not the inactive buffer containing the HQ page's text.
         renderer.waitRefreshComplete();
         renderer.syncWriteBufferFromActive();
       }
@@ -3086,7 +3050,8 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
       renderer.copyStoredBwToFramebuffer();
       page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop,
                    /*skipImages=*/true, ImageRenderMode::OneBit);
-      renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_);
+      renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_,
+                                     READER_SETTINGS.textAaAnimationSpeed);
       renderer.restoreBwBuffer();
     } else
 #endif
@@ -3603,11 +3568,6 @@ bool EpubActivity::pageTurn(bool forward) {
   }
 
   if (needSectionReset) {
-    // Keep the currently displayed section until the replacement chapter has
-    // produced a usable page. A non-renderable spine (for example a titlepage
-    // containing only unsupported content) must not leave section == nullptr;
-    // renderScreen would otherwise retry the same spine forever and starve
-    // normal touch/button handling.
     const int previousSpineIndex = currentSpineIndex;
     const int previousPageNumber = section->currentPage;
     auto previousSection = std::move(section);
@@ -3633,10 +3593,6 @@ bool EpubActivity::pageTurn(bool forward) {
       }
     }
 
-    // A prefetch object with no completed section has no usable handoff yet.
-    // Do not leave section null and let renderScreen retry a file that has not
-    // been published. Stop only this incomplete prefetch, then use the normal
-    // first-page builder below.
     if (!loadingPreviousChapter && pendingMatchingPrefetch && !hasMatchingPrefetch) {
       INX_SERIAL.printf("[%lu] [OPEN-TIME] discarding incomplete prefetch at chapter boundary spine=%d\n", millis(),
                         currentSpineIndex);
@@ -3645,9 +3601,6 @@ bool EpubActivity::pageTurn(bool forward) {
     }
 
     if (!loadingPreviousChapter && hasMatchingPrefetch) {
-      // loadSection() owns the completed-prefetch handoff. Adopt it now while
-      // the old section is still retained locally; otherwise the safety guard
-      // below sees section == nullptr and incorrectly restores the old page.
       INX_SERIAL.printf("[%lu] [OPEN-TIME] adopting completed chapter prefetch spine=%d\n", millis(),
                         currentSpineIndex);
       loadCurrentSection(false);
@@ -3675,10 +3628,6 @@ bool EpubActivity::pageTurn(bool forward) {
 
     if (!section && previousSection) {
       if (currentSpineIndex >= epub->getSpineItemsCount()) {
-        // A forward turn past the final spine is a normal end-of-book
-        // transition. Leave the index at the sentinel value so renderScreen()
-        // can show the existing finished-book view instead of restoring the
-        // last page forever.
         previousSection.reset();
         nextPageNumber = 0;
         INX_SERIAL.printf("[%lu] [PAGE-TIMING] final chapter reached after spine=%d\n", millis(), previousSpineIndex);
@@ -3984,9 +3933,6 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 && renderer.text.supportsAntiAliasing(fontId);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // Keep native 4-bit text available even when animation is set to None.  The
-  // animation setting selects the presentation waveform; it must not disable
-  // the higher-fidelity text buffer.
   const bool nativeTextAa = textAa && renderer.supportsGray16Image();
 #else
   const bool nativeTextAa = false;
@@ -4006,6 +3952,12 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const bool imagePageWithAA = pageHasImages && textAa;
 
   const bool needsTextAntiAliasPass = textAa;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool skipNativeUltraImages =
+      highQuality && bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
+#else
+  const bool skipNativeUltraImages = false;
+#endif
 
   const bool smartImageRefreshEnabled =
       readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && !isBookmarking && !annUi_.isActive();
@@ -4013,18 +3965,20 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const bool periodicRefreshEnabled = periodicRefreshPages > 0;
   const bool smartRefreshAfterQualityImage =
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-      // Clean the previous HQ image before the next AA page even when
-      // periodic refresh is disabled.  This is a one-page transition rule.
       lastPageHadHighQualityImage && textAa;
 #else
       lastPageHadHighQualityImage;
 #endif
   const bool smartRefreshAfterLargeImage = periodicRefreshEnabled && lastPageHadImages && lastPageHadLargeImage;
 
-  constexpr bool skipImagesInPageRender = false;
+  const bool skipImagesInPageRender = skipNativeUltraImages;
   const unsigned long baseRenderStart = millis();
   page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, skipImagesInPageRender, imageMode,
-               /*skipOnlyGrayscaleImages=*/highQuality, /*skipSlowImages=*/deferSlowImages);
+               /*skipOnlyGrayscaleImages=*/highQuality || skipNativeUltraImages,
+               /*skipSlowImages=*/deferSlowImages);
+  if (skipNativeUltraImages) {
+    page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, false, /*onlyGrayscale=*/true);
+  }
   if (deferSlowImages) {
     page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, true, false, true);
   }
@@ -4066,6 +4020,18 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const bool skipPiccoBasePageRefresh = false;
 #endif
   const bool smartRefreshThisPageAfterLargeImage = smartImageRefreshEnabled && smartRefreshAfterLargeImage;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Ultra images are committed by the native windowed Gray16 pass below.
+  // When the previous page also contained an Ultra image, the generic
+  // transition cleanup would first run a full-screen HALF refresh and then
+  // the image window refresh, adding a second long waveform. The native
+  // window pass already conditions the image rectangle; keep the normal DU
+  // page presentation for this narrowly defined path.
+  const bool metalioWindowedUltraPage =
+      highQuality && bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA && useWindowedQuality;
+#else
+  const bool metalioWindowedUltraPage = false;
+#endif
   const bool tracePageTurn = pageTurnTracePending_;
   const uint32_t traceId = pageTurnTraceId_;
   const unsigned long traceStart = pageTurnTraceStartedAt_;
@@ -4080,11 +4046,12 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
       false;
 #endif
   auto displayPageBuffer = [this, smartRefreshThisPageAfterLargeImage, smartRefreshAfterQualityImage,
-                            smartImageRefreshEnabled, periodicRefreshEnabled, periodicRefreshPages, tracePageTurn,
-                            traceId, traceStart]() {
+                            metalioWindowedUltraPage, smartImageRefreshEnabled, periodicRefreshEnabled,
+                            periodicRefreshPages, tracePageTurn, traceId, traceStart]() {
     const unsigned long displaySubmitStart = millis();
     int refreshMode = static_cast<int>(HalDisplay::FAST_REFRESH);
-    if (smartRefreshThisPageAfterLargeImage || smartRefreshAfterQualityImage ||
+    if (smartRefreshThisPageAfterLargeImage ||
+        (smartRefreshAfterQualityImage && !metalioWindowedUltraPage) ||
         (periodicRefreshEnabled && pagesUntilFullRefresh <= 1)) {
       const bool afterQualityImage = smartRefreshAfterQualityImage;
       const HalDisplay::RefreshMode mode = ((FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) && afterQualityImage)
@@ -4122,8 +4089,6 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 
   if (highQuality && bwStored) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    // HQ images use the existing windowed image refresh only. Text AA remains
-    // on the text-only path below, avoiding an extra full-page waveform here.
 #endif
     const bool metalioUltraQuality =
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -4167,9 +4132,6 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
     if (nativeTextAa) {
       if (!combineTextAaBase) {
-        // A normal/cleanup page refresh swaps the new BW page active.  Sync
-        // the writable facade before taking the native AA snapshot so blank
-        // areas cannot inherit text from the preceding HQ page.
         renderer.waitRefreshComplete();
         renderer.syncWriteBufferFromActive();
       }
@@ -4180,7 +4142,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
       page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
                    ImageRenderMode::OneBit);
       bookTextGuard.setEnabled(true);
-      renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_);
+      renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_,
+                                     READER_SETTINGS.textAaAnimationSpeed);
       renderer.restoreBwBuffer();
     } else
 #endif

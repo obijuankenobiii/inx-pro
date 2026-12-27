@@ -407,7 +407,7 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
     gray16CacheOptions.cacheNamespace = options.cacheNamespace;
     const bool fullScreenNativeImage = x == 0 && y == 0 && width == renderer_.getScreenWidth() &&
                                        height == renderer_.getFullScreenHeight();
-    if (options.useDisplayCache && fullScreenNativeImage &&
+    if (options.useDisplayCache &&
         ImageDisplayCache::renderGray16IfAvailable(renderer_, path_, x, y, width, height, gray16CacheOptions,
                                                    options.fastQuality)) {
       return true;
@@ -512,7 +512,7 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
           INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] native result=%d captured=%d decoded=%d rect=%d,%d %dx%d fast=%d\n",
                             millis(), shown ? 1 : 0, capturedImage ? 1 : 0, decoded ? 1 : 0, x, y, width, height,
                             options.fastQuality ? 1 : 0);
-          if (shown && options.useDisplayCache && fullScreenNativeImage) {
+          if (shown && options.useDisplayCache) {
             ImageDisplayCache::storeGray16(renderer_, path_, x, y, width, height, gray16CacheOptions, nativeGray16);
           }
         }

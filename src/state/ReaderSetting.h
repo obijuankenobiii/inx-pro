@@ -55,6 +55,10 @@ class ReaderSetting {
   static constexpr uint8_t TEXT_AA_ANIMATION_TOP_TO_BOTTOM = 1;
   static constexpr uint8_t TEXT_AA_ANIMATION_LEFT_TO_RIGHT = 2;
   uint8_t textAaAnimation = 0;
+  static constexpr uint8_t TEXT_AA_ANIMATION_SPEED_SLOW = 0;
+  static constexpr uint8_t TEXT_AA_ANIMATION_SPEED_NORMAL = 1;
+  static constexpr uint8_t TEXT_AA_ANIMATION_SPEED_FAST = 2;
+  uint8_t textAaAnimationSpeed = TEXT_AA_ANIMATION_SPEED_NORMAL;
 #endif
 
   /** Selected /dictionaries/<folder> for EPUB dictionary lookup. Empty = none selected. */

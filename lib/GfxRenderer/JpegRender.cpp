@@ -1004,6 +1004,331 @@ int jpegDecDraw(JPEGDRAW* draw) {
   return 1;
 }
 
+// JPEGDEC delivers grayscale MCU strips in raster order.  Keep only the
+// current strip, resample it directly into the destination rows, and hand
+// those rows to the normal renderer.  The old JPEGDEC path decoded the whole
+// image first and then made a second full pass over it; that was especially
+// expensive for large comic/page images.
+struct JpegDecDirectContext {
+  ProgressiveRenderOutput* output = nullptr;
+  int decodedWidth = 0;
+  int decodedHeight = 0;
+  int cropX = 0;
+  int cropY = 0;
+  int cropWidth = 0;
+  int cropHeight = 0;
+  int outputWidth = 0;
+  int outputHeight = 0;
+  uint32_t xStepFp = 0;
+  uint16_t* yMap = nullptr;
+  uint8_t* strip = nullptr;
+  uint8_t* outputRow = nullptr;
+  int stripY = -1;
+  int stripHeight = 0;
+  int nextOutputRow = 0;
+  bool failed = false;
+
+  bool processStrip() {
+    if (stripY < 0 || stripHeight <= 0) return true;
+    esp_task_wdt_reset();
+    yield();
+    const int firstY = std::max(stripY, cropY);
+    const int lastY = std::min(stripY + stripHeight, cropY + cropHeight);
+    for (int sourceY = firstY; sourceY < lastY; ++sourceY) {
+      const int localY = sourceY - cropY;
+      while (nextOutputRow < outputHeight && yMap[nextOutputRow] < localY) {
+        // A nearest-neighbour map can skip source rows when downscaling.
+        ++nextOutputRow;
+      }
+      if (nextOutputRow >= outputHeight || yMap[nextOutputRow] != localY) continue;
+
+      const uint8_t* sourceRow = strip + static_cast<size_t>(sourceY - stripY) * decodedWidth + cropX;
+      for (int outputX = 0; outputX < outputWidth; ++outputX) {
+        const uint32_t sourcePosition = static_cast<uint32_t>(static_cast<uint64_t>(outputX) * xStepFp);
+        const int lower = std::min(static_cast<int>(sourcePosition >> 16), cropWidth - 1);
+        const int upper = std::min(lower + 1, cropWidth - 1);
+        const uint32_t fraction = sourcePosition & 0xFFFFu;
+        outputRow[outputX] = static_cast<uint8_t>((sourceRow[lower] * (0x10000u - fraction) +
+                                                   sourceRow[upper] * fraction) >> 16);
+      }
+
+      while (nextOutputRow < outputHeight && yMap[nextOutputRow] == localY) {
+        if (!ProgressiveRenderOutput::emit(output, static_cast<uint16_t>(nextOutputRow), outputRow,
+                                           static_cast<uint16_t>(outputWidth))) {
+          failed = true;
+          return false;
+        }
+        ++nextOutputRow;
+      }
+    }
+    return true;
+  }
+};
+
+int jpegDecDrawDirect(JPEGDRAW* draw) {
+  if (!draw || !draw->pUser || !draw->pPixels) return 0;
+  auto* context = static_cast<JpegDecDirectContext*>(draw->pUser);
+  if (context->failed || draw->x < 0 || draw->y < 0 || draw->x >= context->decodedWidth ||
+      draw->y >= context->decodedHeight) {
+    context->failed = true;
+    return 0;
+  }
+
+  if (context->stripY != draw->y) {
+    if (context->stripY >= 0 && !context->processStrip()) return 0;
+    context->stripY = -1;
+    context->stripHeight = 0;
+    context->stripY = draw->y;
+    context->stripHeight = std::max(0, std::min(draw->iHeight, context->decodedHeight - draw->y));
+    if (context->stripHeight <= 0) {
+      context->failed = true;
+      return 0;
+    }
+    memset(context->strip, 255, static_cast<size_t>(context->stripHeight) * context->decodedWidth);
+  }
+
+  const int width = std::max(0, std::min(draw->iWidthUsed, context->decodedWidth - draw->x));
+  const int height = std::max(0, std::min(draw->iHeight, context->stripHeight));
+  if (width <= 0 || height <= 0) {
+    context->failed = true;
+    return 0;
+  }
+  const uint8_t* source = reinterpret_cast<const uint8_t*>(draw->pPixels);
+  for (int row = 0; row < height; ++row) {
+    memcpy(context->strip + static_cast<size_t>(row) * context->decodedWidth + draw->x,
+           source + static_cast<size_t>(row) * draw->iWidth, static_cast<size_t>(width));
+  }
+
+  // JPEGDEC emits all horizontal blocks for a strip before advancing y.
+  // Processing at the right edge keeps the callback streaming and avoids a
+  // second image-sized buffer.
+  if (draw->x + width >= context->decodedWidth) {
+    if (!context->processStrip()) return 0;
+    context->stripY = -1;
+    context->stripHeight = 0;
+  }
+  return 1;
+}
+
+bool renderWithJpegDecDirect(FsFile& file, GfxRenderer& renderer, const int x, const int y, const int targetWidth,
+                             const int targetHeight, const bool cropToFill, const ImageRenderMode mode,
+                             const bool quality, JpegLevelCapture* capture, const float cropAnchorX,
+                             const float cropAnchorY, const bool fastQuality) {
+  constexpr size_t kMaxJpegDecRamSourceBytes = 8u * 1024u * 1024u;
+  constexpr int kMaxDirectDimension = 4096;
+  const uint32_t start = millis();
+  const size_t fileSize = static_cast<size_t>(file.size());
+  ImageServiceBudget imageService;
+  std::unique_ptr<uint8_t, decltype(&heap_caps_free)> compressedSource(
+      fileSize > 0 && fileSize <= kMaxJpegDecRamSourceBytes
+          ? static_cast<uint8_t*>(heap_caps_malloc(fileSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))
+          : nullptr,
+      heap_caps_free);
+  if (compressedSource) {
+    file.seek(0);
+    size_t loaded = 0;
+    while (loaded < fileSize) {
+      const size_t bytesRead = file.read(compressedSource.get() + loaded, fileSize - loaded);
+      if (bytesRead == 0) break;
+      loaded += bytesRead;
+      imageService.service();
+    }
+    if (loaded != fileSize) compressedSource.reset();
+  }
+
+  file.seek(0);
+  void* decoderStorage = heap_caps_malloc(sizeof(JPEGDEC), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!decoderStorage) return false;
+  auto* jpeg = new (decoderStorage) JPEGDEC();
+  bool decoderOpened = false;
+  const auto cleanupDecoder = [&] {
+    if (decoderOpened) jpeg->close();
+    jpeg->~JPEGDEC();
+    heap_caps_free(decoderStorage);
+  };
+  const bool opened = compressedSource
+                          ? jpeg->openRAM(compressedSource.get(), static_cast<int>(fileSize), jpegDecDrawDirect) != 0
+                          : jpeg->open(&file, static_cast<int>(fileSize), nullptr, jpegDecRead, jpegDecSeek,
+                                       jpegDecDrawDirect) != 0;
+  if (!opened) {
+    cleanupDecoder();
+    return false;
+  }
+  decoderOpened = true;
+
+  const int sourceWidth = jpeg->getWidth();
+  const int sourceHeight = jpeg->getHeight();
+  int decodeScale = 1;
+  int decodeOptions = 0;
+  if (sourceWidth >= targetWidth * 8 && sourceHeight >= targetHeight * 8) {
+    decodeScale = 8;
+    decodeOptions = JPEG_SCALE_EIGHTH;
+  } else if (sourceWidth >= targetWidth * 3 && sourceHeight >= targetHeight * 3) {
+    decodeScale = 4;
+    decodeOptions = JPEG_SCALE_QUARTER;
+  } else if (sourceWidth >= targetWidth * 2 && sourceHeight >= targetHeight * 2) {
+    decodeScale = 2;
+    decodeOptions = JPEG_SCALE_HALF;
+  }
+  const int decodedWidth = sourceWidth > 0 ? (sourceWidth + decodeScale - 1) / decodeScale : 0;
+  const int decodedHeight = sourceHeight > 0 ? (sourceHeight + decodeScale - 1) / decodeScale : 0;
+  if (sourceWidth <= 0 || sourceHeight <= 0 || decodedWidth > kMaxDirectDimension ||
+      decodedHeight > kMaxDirectDimension) {
+    cleanupDecoder();
+    return false;
+  }
+
+  int outputWidth = decodedWidth;
+  int outputHeight = decodedHeight;
+  int cropX = 0;
+  int cropY = 0;
+  int cropWidth = decodedWidth;
+  int cropHeight = decodedHeight;
+  const float sx = static_cast<float>(targetWidth) / static_cast<float>(decodedWidth);
+  const float sy = static_cast<float>(targetHeight) / static_cast<float>(decodedHeight);
+  if (cropToFill) {
+    const float scale = std::max(sx, sy);
+    cropWidth = std::max(1, static_cast<int>(decodedWidth * (static_cast<float>(targetWidth) /
+                                                             (scale * decodedWidth))));
+    cropHeight = std::max(1, static_cast<int>(decodedHeight * (static_cast<float>(targetHeight) /
+                                                               (scale * decodedHeight))));
+    const float anchorX = std::max(0.0f, std::min(1.0f, cropAnchorX));
+    const float anchorY = std::max(0.0f, std::min(1.0f, cropAnchorY));
+    cropX = std::max(0, static_cast<int>((decodedWidth - cropWidth) * anchorX));
+    cropY = std::max(0, static_cast<int>((decodedHeight - cropHeight) * anchorY));
+    outputWidth = targetWidth;
+    outputHeight = targetHeight;
+  } else {
+    const float scale = std::min(sx, sy);
+    outputWidth = std::max(1, static_cast<int>(std::lround(decodedWidth * scale)));
+    outputHeight = std::max(1, static_cast<int>(std::lround(decodedHeight * scale)));
+  }
+  if (outputWidth <= 0 || outputHeight <= 0 || outputWidth > 65535 || outputHeight > 65535) {
+    cleanupDecoder();
+    return false;
+  }
+
+  ProgressiveRenderOutput output{renderer,
+                                 x + (targetWidth - outputWidth) / 2,
+                                 y + (targetHeight - outputHeight) / 2,
+                                 mode,
+                                 quality,
+                                 fastQuality,
+                                 nullptr,
+                                 nullptr,
+                                 capture,
+                                 nullptr};
+  output.yieldDuringEmit = true;
+  std::unique_ptr<FourToneImageDitherer> twoBitDitherer;
+  std::unique_ptr<Atkinson1BitDitherer> oneBitDitherer;
+  if (mode == ImageRenderMode::TwoBit) {
+    twoBitDitherer.reset(new (std::nothrow) FourToneImageDitherer(outputWidth));
+    if (!twoBitDitherer || !twoBitDitherer->ok()) {
+      cleanupDecoder();
+      return false;
+    }
+    output.twoBitDitherer = twoBitDitherer.get();
+  } else {
+    oneBitDitherer.reset(new (std::nothrow) Atkinson1BitDitherer(outputWidth));
+    if (!oneBitDitherer) {
+      cleanupDecoder();
+      return false;
+    }
+    output.oneBitDitherer = oneBitDitherer.get();
+  }
+  std::unique_ptr<uint8_t[]> packedOneBitRow;
+  if (mode == ImageRenderMode::OneBit) {
+    packedOneBitRow.reset(new (std::nothrow) uint8_t[(static_cast<size_t>(outputWidth) + 7u) / 8u]);
+    if (!packedOneBitRow) {
+      cleanupDecoder();
+      return false;
+    }
+    output.packedOneBitRow = packedOneBitRow.get();
+  }
+
+  if (capture && mode == ImageRenderMode::TwoBit) {
+    const size_t pixels = static_cast<size_t>(outputWidth) * outputHeight;
+    const size_t needed = (pixels + 3u) / 4u;
+    if (needed > 0 && needed <= capture->capacity) {
+      capture->width = outputWidth;
+      capture->height = outputHeight;
+      capture->drawOffsetX = output.drawX;
+      capture->drawOffsetY = output.drawY;
+      capture->captured = true;
+      memset(capture->values, 0, needed);
+    } else {
+      output.capture = nullptr;
+    }
+  }
+  if (capture && capture->gray16Values) {
+    const size_t pixels = static_cast<size_t>(outputWidth) * outputHeight;
+    const size_t needed = (pixels + 1u) / 2u;
+    if (needed > 0 && needed <= capture->gray16Capacity) {
+      capture->width = outputWidth;
+      capture->height = outputHeight;
+      capture->drawOffsetX = output.drawX;
+      capture->drawOffsetY = output.drawY;
+      capture->gray16Captured = true;
+      memset(capture->gray16Values, 0, needed);
+    } else {
+      output.capture = nullptr;
+    }
+  }
+
+  std::unique_ptr<uint16_t[]> yMap(new (std::nothrow) uint16_t[outputHeight]);
+  std::unique_ptr<uint8_t[]> strip(new (std::nothrow) uint8_t[static_cast<size_t>(decodedWidth) * 16u]);
+  std::unique_ptr<uint8_t[]> outputRow(new (std::nothrow) uint8_t[outputWidth]);
+  if (!yMap || !strip || !outputRow) {
+    cleanupDecoder();
+    return false;
+  }
+  const uint32_t xStepFp = static_cast<uint32_t>((static_cast<uint64_t>(cropWidth) << 16) /
+                                                  static_cast<uint32_t>(outputWidth));
+  const uint32_t yStepFp = static_cast<uint32_t>((static_cast<uint64_t>(cropHeight) << 16) /
+                                                  static_cast<uint32_t>(outputHeight));
+  for (int outputY = 0; outputY < outputHeight; ++outputY) {
+    const uint32_t sourcePosition = static_cast<uint32_t>(static_cast<uint64_t>(outputY) * yStepFp);
+    yMap[outputY] = static_cast<uint16_t>(std::min(static_cast<int>(sourcePosition >> 16), cropHeight - 1));
+  }
+
+  JpegDecDirectContext context{&output,
+                               decodedWidth,
+                               decodedHeight,
+                               cropX,
+                               cropY,
+                               cropWidth,
+                               cropHeight,
+                               outputWidth,
+                               outputHeight,
+                               xStepFp,
+                               yMap.get(),
+                               strip.get(),
+                               outputRow.get()};
+  jpeg->setPixelType(EIGHT_BIT_GRAYSCALE);
+  jpeg->setUserPointer(&context);
+  const uint32_t decodeStart = millis();
+  const bool decoded = jpeg->decode(0, 0, decodeOptions) != 0;
+  const uint32_t decodeMs = millis() - decodeStart;
+  bool rendered = decoded && !context.failed;
+  if (rendered && context.stripY >= 0 && context.nextOutputRow < outputHeight) {
+    rendered = context.processStrip() && context.nextOutputRow == outputHeight;
+  }
+  const int error = jpeg->getLastError();
+  cleanupDecoder();
+  if (!decoded || !rendered) {
+    INX_SERIAL.printf("[%lu] [JPEGDEC-DIRECT] failed decode=%d rendered=%d error=%d source=%dx%d decoded=%dx%d\n",
+                      millis(), decoded ? 1 : 0, rendered ? 1 : 0, error, sourceWidth, sourceHeight, decodedWidth,
+                      decodedHeight);
+    return false;
+  }
+  INX_SERIAL.printf("[%lu] [JPEGDEC-DIRECT] source=%s bytes=%lu decode+render=%lums source=%dx%d decoded=%dx%d "
+                    "output=%dx%d scale=%d mode=%d quality=%d\n",
+                    millis(), compressedSource ? "ram" : "file", static_cast<unsigned long>(fileSize),
+                    static_cast<unsigned long>(millis() - start), sourceWidth, sourceHeight, decodedWidth,
+                    decodedHeight, outputWidth, outputHeight, decodeScale, static_cast<int>(mode), quality ? 1 : 0);
+  return true;
+}
+
 bool renderWithJpegDec(FsFile& file, GfxRenderer& renderer, const int x, const int y, const int targetWidth,
                        const int targetHeight, const bool cropToFill, const ImageRenderMode mode, const bool quality,
                        JpegLevelCapture* capture, const float cropAnchorX, const float cropAnchorY,
@@ -1897,6 +2222,23 @@ bool JpegRender::render(FsFile& jpegFile, int x, int y, int targetWidth, int tar
   bool progressive = false;
   const bool haveHeader = scanJpegHeader(jpegFile, &sourceWidth, &sourceHeight, &progressive);
   if (progressive) {
+    // Native Metalio image windows are commonly much smaller than the source
+    // JPEG.  The old order decoded the entire progressive image with stb_image
+    // first, then fell back to the existing DC-only decoder.  That made a
+    // small window wait several seconds before its first Gray16 presentation.
+    // Use the progressive DC pass first when the image is being downscaled;
+    // keep the full decode for near-native-size images where its detail matters.
+    const bool downscaled = sourceWidth >= targetWidth * 2 || sourceHeight >= targetHeight * 2;
+    if (downscaled) {
+      const bool dc = renderProgressiveJpegDc(jpegFile, &renderer_, x, y, targetWidth, targetHeight, cropToFill,
+                                              mode, quality, capture, nullptr, nullptr, cropAnchorX, cropAnchorY,
+                                              fastQuality);
+      if (dc) {
+        EPUB_PERF_LOG("[%lu] [IMG-TIMING] progressive JPEG DC-first render=%lums\n", millis(),
+                      static_cast<unsigned long>(millis() - tRenderStart));
+        return true;
+      }
+    }
     const bool usedFull = renderProgressiveJpegFull(jpegFile, renderer_, x, y, targetWidth, targetHeight, cropToFill,
                                                     mode, quality, capture, cropAnchorX, cropAnchorY, fastQuality);
     bool ok = usedFull;
@@ -1910,6 +2252,10 @@ bool JpegRender::render(FsFile& jpegFile, int x, int y, int targetWidth, int tar
   }
   const bool haveHeaderDimensions = haveHeader && sourceWidth > 0 && sourceHeight > 0;
   const uint32_t tAfterHeaderScan = millis();
+  if (renderWithJpegDecDirect(jpegFile, renderer_, x, y, targetWidth, targetHeight, cropToFill, mode, quality,
+                              capture, cropAnchorX, cropAnchorY, fastQuality)) {
+    return true;
+  }
   if (renderWithJpegDec(jpegFile, renderer_, x, y, targetWidth, targetHeight, cropToFill, mode, quality, capture,
                         cropAnchorX, cropAnchorY, fastQuality)) {
     return true;

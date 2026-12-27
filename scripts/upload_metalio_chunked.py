@@ -79,7 +79,6 @@ def run_chunked_firmware_flash(port: str, baud: str, firmware: Path) -> None:
             "--baud", baud,
             "--before", "default-reset",
             "--after", "no-reset",
-            "--no-compress",
             "write-flash",
         ]
         for index, chunk_path in enumerate(chunks):

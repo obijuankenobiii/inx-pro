@@ -210,7 +210,7 @@ class GfxRenderer {
   /** Paint one logical pixel into the native 4bpp frame (0 white .. 15 black). */
   void drawGrayscale16Pixel(int x, int y, uint8_t level) const;
   /** Commit the native 4bpp frame with the Metalio text-turn waveform. */
-  bool commitGrayscale16Text(uint8_t animationMode, bool reverse = false);
+  bool commitGrayscale16Text(uint8_t animationMode, bool reverse = false, uint8_t animationSpeed = 1);
   void cancelGrayscale16();
   bool supportsGray16Image() const { return display.supportsGray16Image(); }
   bool displayGray16Image(const uint8_t* levels, bool turnOffScreen = true, bool fast = false) const {

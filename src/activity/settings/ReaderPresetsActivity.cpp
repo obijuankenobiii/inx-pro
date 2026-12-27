@@ -21,6 +21,7 @@
 #include "images/LibraryFilterRight.h"
 #include "ReaderFontSettingsDraw.h"
 #include "ReaderPresetEditorActivity.h"
+#include "ReaderAnimationActivity.h"
 #include "ButtonMappingActivity.h"
 #include "FontManagerActivity.h"
 #include "state/ReaderPreset.h"
@@ -289,6 +290,7 @@ void ReaderPresetsActivity::render() {
       const char* label = "Text Anti-Aliasing";
       const char* value = nullptr;
       bool isToggle = true;
+      bool isNavigation = false;
       bool toggleChecked = READER_SETTINGS.textAntiAliasing != 0;
       const int systemLocalRow = systemSettingLocalRow(rowIndex);
       if (systemLocalRow == 2) {
@@ -310,19 +312,19 @@ void ReaderPresetsActivity::render() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
       } else if (systemLocalRow == 6) {
         label = "Animation";
-        value = READER_SETTINGS.textAaAnimation == ReaderSetting::TEXT_AA_ANIMATION_TOP_TO_BOTTOM
-                    ? "Top to Bottom"
-                    : (READER_SETTINGS.textAaAnimation == ReaderSetting::TEXT_AA_ANIMATION_LEFT_TO_RIGHT
-                           ? "Left to Right"
-                           : "None");
+        isNavigation = true;
         isToggle = false;
 #endif
       }
       const char* translatedLabel = LanguageManager::translateText(label);
+      const bool animationEnabled = READER_SETTINGS.textAntiAliasing != 0;
+      const bool animationDisabled = isNavigation && !animationEnabled;
       const int valueRight = screenW - kRowValueRightInset;
       int labelRight = valueRight;
       std::string shownValue;
-      if (isToggle) {
+      if (isNavigation) {
+        labelRight = screenW - kNavigationRightInset - 32 - 20;
+      } else if (isToggle) {
         labelRight = valueRight - Toggle::width;
       } else {
         const char* translatedValue = LanguageManager::translateText(value);
@@ -334,11 +336,18 @@ void ReaderPresetsActivity::render() {
       const std::string shownLabel = renderer.text.truncate(
           systemFontId(), translatedLabel ? translatedLabel : "", std::max(8, labelRight - 20 - 20),
           EpdFontFamily::REGULAR);
-      renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, textY, shownLabel.c_str(),
-                           isSelected ? 0 : 1);
+      if (animationDisabled) {
+        renderer.text.renderGray(systemFontId(), SettingsListLayout::kDividerInset, textY, shownLabel.c_str(), true,
+                                 EpdFontFamily::REGULAR);
+      } else {
+        renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, textY, shownLabel.c_str(),
+                             isSelected ? 0 : 1);
+      }
       if (isToggle) {
         ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenW - kRowValueRightInset, itemY, listItemHeight_,
                                                    isSelected, toggleChecked);
+      } else if (isNavigation && animationEnabled) {
+        renderOpenNavigationIcon(renderer, screenW, itemY, listItemHeight_, isSelected);
       } else {
         const int valueW = renderer.text.getWidth(systemFontId(), shownValue.c_str(), EpdFontFamily::REGULAR);
         renderer.text.render(systemFontId(), valueRight - valueW, textY, shownValue.c_str(),
@@ -518,12 +527,8 @@ void ReaderPresetsActivity::openSelectorForRow(const int row) {
   }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (systemLocalRow == 6) {
-    const std::vector<std::string> options = {"None", "Top to Bottom", "Left to Right"};
-    const int current = std::min<int>(READER_SETTINGS.textAaAnimation, static_cast<int>(options.size()) - 1);
-    openGenericSelector("Animation", options, current, [](const int chosen) {
-      READER_SETTINGS.textAaAnimation = static_cast<uint8_t>(chosen);
-      READER_SETTINGS.saveToFile();
-    });
+    if (READER_SETTINGS.textAntiAliasing == 0) return;
+    enterNewActivity(new ReaderAnimationActivity(renderer, mappedInput, [this]() { subFinished_ = true; }));
   }
 #endif
 }
@@ -685,7 +690,7 @@ void ReaderPresetsActivity::activateSelectedRow() {
       return;
     }
     openSelectorForRow(selectedRow_);
-    renderActionSelectorOverlay();
+    if (actionSelectorOpen_) renderActionSelectorOverlay();
     return;
   }
   if (isButtonMappingRow(selectedRow_)) {
