@@ -2835,8 +2835,7 @@ bool EpubActivity::composePreparedForwardPage() {
   const ImageRenderMode imageMode = readerImageTwoBit ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  const bool skipNativeUltraImages =
-      highQuality && bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
+  const bool skipNativeUltraImages = false;
 #else
   const bool skipNativeUltraImages = false;
 #endif
@@ -2844,7 +2843,7 @@ bool EpubActivity::composePreparedForwardPage() {
   renderer.setRenderMode(GfxRenderer::BW);
   renderer.clearScreen(0xFF);
   page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop, skipNativeUltraImages,
-               imageMode, /*skipOnlyGrayscaleImages=*/highQuality || skipNativeUltraImages,
+               imageMode, /*skipOnlyGrayscaleImages=*/skipNativeUltraImages,
                /*skipSlowImages=*/hasSlowImages);
   if (skipNativeUltraImages) {
     // Keep the fast first page visibly framed while the native Gray16 image is
@@ -2982,9 +2981,9 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
 
   const bool combinedTextAaBase =
 #if FREEINK_DEVICE_PICCO
-      !prepared.highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias;
+      !highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias;
 #elif FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
-      !prepared.highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias &&
+      !pageHasImages && !highQuality && !prepared.mediumImageGrayscale && prepared.textAntiAlias &&
       prepared.refreshMode == HalDisplay::FAST_REFRESH;
 #else
       false;
@@ -2996,6 +2995,24 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   }
 
   if (highQuality) {
+    if (textAa) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      if (nativeTextAa && renderer.copyStoredBwToFramebuffer() && renderer.beginGrayscale16()) {
+        page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop,
+                     /*skipImages=*/true, ImageRenderMode::OneBit);
+        renderer.commitGrayscale16Text(pageHasImages ? 0 : READER_SETTINGS.textAaAnimation, !lastPageTurnForward_,
+                                       READER_SETTINGS.textAaAnimationSpeed);
+        renderer.restoreBwBuffer();
+      } else
+#endif
+      {
+        renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
+          renderer.clearScreen(0x00);
+          page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop,
+                       /*skipImages=*/true, ImageRenderMode::OneBit);
+        });
+      }
+    }
     const bool metalioUltraQuality =
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
         bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
@@ -3046,11 +3063,10 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
         renderer.syncWriteBufferFromActive();
       }
     }
-    if (nativeTextAa && renderer.beginGrayscale16()) {
-      renderer.copyStoredBwToFramebuffer();
+    if (nativeTextAa && renderer.copyStoredBwToFramebuffer() && renderer.beginGrayscale16()) {
       page->render(renderer, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop,
                    /*skipImages=*/true, ImageRenderMode::OneBit);
-      renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_,
+      renderer.commitGrayscale16Text(pageHasImages ? 0 : READER_SETTINGS.textAaAnimation, !lastPageTurnForward_,
                                      READER_SETTINGS.textAaAnimationSpeed);
       renderer.restoreBwBuffer();
     } else
@@ -3098,7 +3114,15 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
       drawBookmarkIndicator();
     }
     page->fillImageRects(renderer, info.totalMarginLeft, info.totalMarginTop, false, /*onlyGrayscale=*/true);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (textAa) {
+      INX_SERIAL.printf("[%lu] [EPUB][IMAGE-QUALITY] skip post-cleanup: Metalio Gray16 text-AA active\n", millis());
+    } else {
+      renderer.cleanupGrayscaleWithFrameBuffer();
+    }
+#else
     renderer.cleanupGrayscaleWithFrameBuffer();
+#endif
   }
 
   return true;
@@ -3131,7 +3155,10 @@ bool EpubActivity::presentPreparedForwardPage() {
           : static_cast<HalDisplay::RefreshMode>(presented.refreshMode);
 
   const bool combineTextAaBase =
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
+      !presented.hasImages && !presented.highQuality && !presented.mediumImageGrayscale && presented.textAntiAlias &&
+      turnRefresh == HalDisplay::FAST_REFRESH;
+#elif FREEINK_DEVICE_PICCO
       !presented.highQuality && !presented.mediumImageGrayscale && presented.textAntiAlias &&
       turnRefresh == HalDisplay::FAST_REFRESH;
 #else
@@ -3860,7 +3887,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   FontManager::ensureReaderLayoutFonts(fontId, renderer, false);
   const int headerFontId = FontManager::getNextFont(fontId);
   const bool pageHasImages = page->hasImages();
-  const bool deferSlowImages = !renderSlowImagesImmediately_ && page->hasSlowImages(renderer);
+  const bool pageHasSlowImages = page->hasSlowImages(renderer);
+  const bool deferSlowImages = !renderSlowImagesImmediately_ && pageHasSlowImages;
 
   annUi_.ensureDiskListLoaded(*this);
 
@@ -3953,8 +3981,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 
   const bool needsTextAntiAliasPass = textAa;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  const bool skipNativeUltraImages =
-      highQuality && bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA;
+  const bool skipNativeUltraImages = false;
 #else
   const bool skipNativeUltraImages = false;
 #endif
@@ -3974,7 +4001,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const bool skipImagesInPageRender = skipNativeUltraImages;
   const unsigned long baseRenderStart = millis();
   page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, skipImagesInPageRender, imageMode,
-               /*skipOnlyGrayscaleImages=*/highQuality || skipNativeUltraImages,
+               /*skipOnlyGrayscaleImages=*/skipNativeUltraImages,
                /*skipSlowImages=*/deferSlowImages);
   if (skipNativeUltraImages) {
     page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, false, /*onlyGrayscale=*/true);
@@ -4005,7 +4032,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   }
 
   const bool bwStored = !deferSlowImages &&
-                        (highQuality || mediumImageGrayscale || (needsTextAntiAliasPass && !highQuality)) &&
+                        (highQuality || mediumImageGrayscale ||
+                         (needsTextAntiAliasPass && !highQuality)) &&
                         renderer.storeBwBuffer();
   const bool displayWithQualityPass = highQuality && bwStored;
   GfxRenderer::DisplayRegion imageRegion{};
@@ -4028,7 +4056,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   // window pass already conditions the image rectangle; keep the normal DU
   // page presentation for this narrowly defined path.
   const bool metalioWindowedUltraPage =
-      highQuality && bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA && useWindowedQuality;
+      highQuality && bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_ULTRA &&
+      useWindowedQuality;
 #else
   const bool metalioWindowedUltraPage = false;
 #endif
@@ -4039,7 +4068,8 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 #if FREEINK_DEVICE_PICCO
       needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale;
 #elif FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
-      !deferSlowImages && needsTextAntiAliasPass && bwStored && !highQuality && !mediumImageGrayscale &&
+      !deferSlowImages && !pageHasImages && needsTextAntiAliasPass && bwStored && !highQuality &&
+      !mediumImageGrayscale &&
       !smartRefreshThisPageAfterLargeImage && !smartRefreshAfterQualityImage &&
       !(periodicRefreshEnabled && pagesUntilFullRefresh <= 1);
 #else
@@ -4088,6 +4118,28 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   }
 
   if (highQuality && bwStored) {
+    if (textAa) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      if (nativeTextAa && renderer.copyStoredBwToFramebuffer() && renderer.beginGrayscale16()) {
+        bookTextGuard.setEnabled(false);
+        page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
+                     ImageRenderMode::OneBit);
+        bookTextGuard.setEnabled(true);
+        renderer.commitGrayscale16Text(pageHasImages ? 0 : READER_SETTINGS.textAaAnimation, !lastPageTurnForward_,
+                                       READER_SETTINGS.textAaAnimationSpeed);
+        renderer.restoreBwBuffer();
+      } else
+#endif
+      {
+        renderer.renderGrayscalePasses(/*quality=*/false, /*preserveText=*/true, [&] {
+          renderer.clearScreen(0x00);
+          bookTextGuard.setEnabled(false);
+          page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
+                       ImageRenderMode::OneBit);
+          bookTextGuard.setEnabled(true);
+        });
+      }
+    }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 #endif
     const bool metalioUltraQuality =
@@ -4136,13 +4188,12 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
         renderer.syncWriteBufferFromActive();
       }
     }
-    if (nativeTextAa && renderer.beginGrayscale16()) {
-      renderer.copyStoredBwToFramebuffer();
+    if (nativeTextAa && renderer.copyStoredBwToFramebuffer() && renderer.beginGrayscale16()) {
       bookTextGuard.setEnabled(false);
       page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
                    ImageRenderMode::OneBit);
       bookTextGuard.setEnabled(true);
-      renderer.commitGrayscale16Text(READER_SETTINGS.textAaAnimation, !lastPageTurnForward_,
+      renderer.commitGrayscale16Text(pageHasImages ? 0 : READER_SETTINGS.textAaAnimation, !lastPageTurnForward_,
                                      READER_SETTINGS.textAaAnimationSpeed);
       renderer.restoreBwBuffer();
     } else
@@ -4214,7 +4265,15 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
       }
 
       page->fillImageRects(renderer, orientedMarginLeft, orientedMarginTop, false, /*onlyGrayscale=*/true);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      if (textAa) {
+        INX_SERIAL.printf("[%lu] [EPUB][IMAGE-QUALITY] skip post-cleanup: Metalio Gray16 text-AA active\n", millis());
+      } else {
+        renderer.cleanupGrayscaleWithFrameBuffer();
+      }
+#else
       renderer.cleanupGrayscaleWithFrameBuffer();
+#endif
     }
 
     if (!annUi_.storedRanges().empty()) {

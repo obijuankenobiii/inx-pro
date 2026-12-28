@@ -49,6 +49,10 @@ class JpegRender {
                 ImageRenderMode mode = ImageRenderMode::OneBit, bool quality = false,
                 JpegLevelCapture* capture = nullptr, float cropAnchorX = 0.5f, float cropAnchorY = 0.5f,
                 bool fastQuality = false) const;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool fromPathNativeGray16(const std::string& path, int x, int y, int targetWidth, int targetHeight,
+                            bool cropToFill = false, float cropAnchorX = 0.5f, float cropAnchorY = 0.5f) const;
+#endif
 
   void replayCapture(const JpegLevelCapture& capture, ImageRenderMode mode) const;
 

@@ -413,6 +413,35 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
       return true;
     }
 
+    // JPEGDEC already has a streaming grayscale decoder.  Write those rows
+    // directly into the native framebuffer instead of capturing an image-sized
+    // buffer and rotating a second full-screen buffer afterward.
+    if (format_ == Format::Jpeg && renderer_.beginGrayscale16()) {
+      JpegRender jpeg(renderer_);
+      const bool decoded = jpeg.fromPathNativeGray16(path_, x, y, width, height, options.cropToFill,
+                                                     options.cropAnchorX, options.cropAnchorY);
+      bool shown = false;
+      if (decoded) {
+        const uint8_t* nativeGray16 = renderer_.getGrayscale16Buffer();
+        if (nativeGray16) {
+          const bool fullScreenNativeImage = x == 0 && y == 0 && width == renderer_.getScreenWidth() &&
+                                             height == renderer_.getFullScreenHeight();
+          shown = fullScreenNativeImage
+                      ? renderer_.displayGray16Image(nativeGray16, true, options.fastQuality)
+                      : renderer_.displayGray16ImageWindow(nativeGray16, {x, y, width, height}, true,
+                                                           options.fastQuality);
+          INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] direct-native result=%d decoded=%d rect=%d,%d %dx%d\n",
+                            millis(), shown ? 1 : 0, decoded ? 1 : 0, x, y, width, height);
+          if (shown && options.useDisplayCache) {
+            ImageDisplayCache::storeGray16(renderer_, path_, x, y, width, height, gray16CacheOptions,
+                                           nativeGray16);
+          }
+        }
+      }
+      renderer_.cancelGrayscale16();
+      if (shown) return true;
+    }
+
     const size_t logicalPixels = static_cast<size_t>(width) * height;
     const size_t logicalBytes = (logicalPixels + 1u) / 2u;
     auto* logicalGray16 =

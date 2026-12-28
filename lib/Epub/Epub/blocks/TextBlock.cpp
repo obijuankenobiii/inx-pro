@@ -304,6 +304,7 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
   const auto* wordImagePaths = extra ? &extra->wordImagePaths : nullptr;
   const auto* wordImageW = extra ? &extra->wordImageW : nullptr;
   const auto* wordImageH = extra ? &extra->wordImageH : nullptr;
+  const auto* wordFootnoteTargets = extra ? &extra->wordFootnoteTargets : nullptr;
 
   const size_t wordCount = wordSlots.size();
   if ((wordStyles && wordCount != wordStyles->size()) ||
@@ -311,7 +312,8 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
       (wordSmallCaps && !wordSmallCaps->empty() && wordSmallCaps->size() != wordCount) ||
       (wordUnderline && !wordUnderline->empty() && wordUnderline->size() != wordCount) ||
       (wordVerticalAlign && !wordVerticalAlign->empty() && wordVerticalAlign->size() != wordCount) ||
-      (wordImagePaths && !wordImagePaths->empty() && wordImagePaths->size() != wordCount)) {
+      (wordImagePaths && !wordImagePaths->empty() && wordImagePaths->size() != wordCount) ||
+      (wordFootnoteTargets && !wordFootnoteTargets->empty() && wordFootnoteTargets->size() != wordCount)) {
     INX_SERIAL.printf("[%lu] [TXB] Render skipped: size mismatch (words=%u, xpos=%u, styles=%u, bionic=%u, sc=%u, va=%u)\n",
                   millis(), (uint32_t)wordCount, (uint32_t)wordCount, (uint32_t)(wordStyles ? wordStyles->size() : 0),
                   (uint32_t)(bionicPrefixBytes ? bionicPrefixBytes->size() : 0),
@@ -325,6 +327,7 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
   const bool hasUnderlineVector = wordUnderline && !wordUnderline->empty();
   const bool hasVerticalAlignVector = wordVerticalAlign && !wordVerticalAlign->empty();
   const bool hasImages = wordImagePaths && !wordImagePaths->empty();
+  const bool hasLinkTargets = wordFootnoteTargets && !wordFootnoteTargets->empty();
 
   bool rtl = false;
   for (const auto& slot : wordSlots) {
@@ -352,6 +355,8 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
     const bool smallCaps = hasSmallCapsVector ? ((*wordSmallCaps)[dataIndex] != 0) : (smallCapsDefault != 0);
     const bool underline = hasUnderlineVector ? ((*wordUnderline)[dataIndex] != 0) : (underlineDefault != 0);
     const uint8_t verticalAlign = hasVerticalAlignVector ? (*wordVerticalAlign)[dataIndex] : verticalAlignDefault;
+    const std::string* linkTarget =
+        hasLinkTargets && dataIndex < wordFootnoteTargets->size() ? &(*wordFootnoteTargets)[dataIndex] : nullptr;
 
 
     const int startX = wordSlots[placementIndex].xpos + x;
@@ -386,6 +391,17 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
     }
     if (underline && endX <= startX) {
       endX = startX + measureWordSegment(renderer, fontId, slot.text, wordStyle, smallCaps, verticalAlign);
+    }
+    // An EPUB anchor is a phrase, not a collection of isolated word links. Extend
+    // each linked word to the next linked word on this line so the whitespace
+    // between words is visibly underlined as part of the same anchor.
+    if (underline && linkTarget != nullptr && !linkTarget->empty() && placementIndex + 1 < wordCount) {
+      const size_t nextDataIndex = rtl ? dataIndex - 1 : dataIndex + 1;
+      if (nextDataIndex < wordCount && nextDataIndex < wordFootnoteTargets->size() &&
+          (*wordFootnoteTargets)[nextDataIndex] == *linkTarget) {
+        const int nextX = wordSlots[placementIndex + 1].xpos + x;
+        if (nextX > endX) endX = nextX;
+      }
     }
     if (underline && endX > startX) {
       renderer.line.render(startX, underlineY, endX - 1, underlineY, black);

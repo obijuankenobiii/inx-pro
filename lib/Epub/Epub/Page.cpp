@@ -500,6 +500,12 @@ void PageDropCap::render(GfxRenderer& renderer, const int fontId, const int xOff
   } else {
     renderer.text.renderUntranslated(renderDropCapFontId, xPos + xOffset, alignY, text.c_str(), textTone != 0, style);
   }
+  if (underlined) {
+    const int startX = xPos + xOffset;
+    const int endX = startX + renderer.text.getUntranslatedWidth(renderDropCapFontId, text.c_str(), style);
+    renderer.line.render(startX, alignY + renderer.text.getFontAscenderSize(renderDropCapFontId) + 1, endX - 1,
+                         alignY + renderer.text.getFontAscenderSize(renderDropCapFontId) + 1, true);
+  }
 }
 
 /**
@@ -514,7 +520,8 @@ bool PageDropCap::serialize(FsFile& file) {
   serialization::writePod(file, dropCapFontId);
   serialization::writePod(file, inlineFirstLine);
   serialization::writePod(file, static_cast<uint8_t>(style));
-  serialization::writePod(file, textTone);
+  const uint8_t serializedTone = static_cast<uint8_t>((textTone & 0x03) | (underlined ? 0x80 : 0));
+  serialization::writePod(file, serializedTone);
   serialization::writeString(file, text);
   return true;
 }
@@ -539,11 +546,12 @@ std::unique_ptr<PageDropCap> PageDropCap::deserialize(FsFile& file) {
   uint8_t textTone = 1;
   serialization::readPod(file, textTone);
   serialization::readString(file, text);
+  const bool underlined = (textTone & 0x80) != 0;
   const auto style = styleValue <= static_cast<uint8_t>(EpdFontFamily::BOLD_ITALIC)
                          ? static_cast<EpdFontFamily::Style>(styleValue)
                          : EpdFontFamily::BOLD;
   return std::unique_ptr<PageDropCap>(new PageDropCap(text, x, y, dcFontId, inlineFirstLine, style,
-                                                       textTone <= 2 ? textTone : 1));
+                                                       (textTone & 0x03) <= 2 ? (textTone & 0x03) : 1, underlined));
 }
 
 void PageListMarker::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,

@@ -53,7 +53,9 @@ bool sleepTwoBitEnabled() { return SETTINGS.sleepImageQuality != SystemSetting::
 #define INX_GRAY_OVERLAY 0
 #endif
 
-bool sleepImageQualityEnabled() { return SETTINGS.sleepImageQuality == SystemSetting::SLEEP_IMAGE_HIGH; }
+bool sleepImageQualityEnabled() {
+  return SETTINGS.sleepImageQuality == SystemSetting::SLEEP_IMAGE_HIGH;
+}
 
 HalDisplay::RefreshMode sleepScreenRefreshMode() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -105,13 +107,13 @@ void prepareSleepImageBuffer(GfxRenderer& renderer) {
 void submitSleepBitmapBase(GfxRenderer& renderer, const bool hasTwoBit) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (hasTwoBit && sleepImageQualityEnabled()) {
-    renderer.displayGrayscaleBase(HalDisplay::MANUAL_REFRESH);
+    renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
     return;
   }
 #else
   (void)hasTwoBit;
 #endif
-  renderer.displayBuffer();
+  renderer.displayBuffer(sleepImageQualityEnabled() ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
 }
 
 void runSleepImageTwoBitPasses(GfxRenderer& renderer, const std::string& imagePath,
@@ -137,7 +139,13 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
   const bool cropToFill = SETTINGS.sleepScreenCoverMode == SystemSetting::SLEEP_SCREEN_COVER_MODE::FIT;
   PngRender png(renderer);
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Transparent pixels are skipped by the PNG renderer. Start Metalio from
+  // paper so they cannot retain gray from the previous page or image.
+  renderer.clearScreen(0xFF);
+#else
   renderer.syncWriteBufferFromActive();
+#endif
 
   renderer.setRenderMode(GfxRenderer::BW);
   if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
@@ -146,11 +154,11 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
   }
 
   if (!sleepTwoBitEnabled()) {
-    renderer.displayBuffer();
+    renderer.displayBuffer(sleepScreenRefreshMode());
     return true;
   }
 
-  renderer.displayGrayscaleBase();
+  renderer.displayGrayscaleBase(sleepImageQualityEnabled() ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
 
   renderer.clearScreen(0x00);
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
@@ -388,7 +396,7 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
   return coverPath;
 }
 
-}  // namespace
+}
 
 /**
  * @brief Initializes and renders the sleep screen when activity becomes active.
@@ -410,14 +418,14 @@ void SleepActivity::onEnter() {
 #if defined(SIMULATOR)
                                    false) &&
 #else
-                                   false) &&
+                                   BoardConfig::isMetalioEInk4Plus()) &&
 #endif
                                   (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
                                    SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
   if (preclearSleepImage) {
     prepareSleepImageBuffer(renderer);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    renderer.displayBuffer(HalDisplay::MANUAL_REFRESH);
+    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
 #else
     renderer.displayBuffer();
 #endif
@@ -498,7 +506,7 @@ void SleepActivity::renderCustomSleepScreen() const {
       ImageRender::Options options = sleepImageOptions();
       if (ImageRender::create(renderer, imagePath)
               .render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-         if (!sleepImageQualityEnabled()) renderer.displayBuffer(sleepScreenRefreshMode());
+        if (!sleepImageQualityEnabled()) renderer.displayBuffer(sleepScreenRefreshMode());
         runSleepImageTwoBitPasses(renderer, imagePath, options);
         return;
       }
@@ -549,7 +557,7 @@ void SleepActivity::renderTransparentSleepScreen() const {
       }
       if (ImageRender::create(renderer, imagePath)
               .render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-        renderer.displayBuffer();
+        renderer.displayBuffer(sleepScreenRefreshMode());
         runSleepImageTwoBitPasses(renderer, imagePath, options, /*allowQuality=*/false);
         return;
       }
@@ -562,7 +570,7 @@ void SleepActivity::renderTransparentSleepScreen() const {
           renderer.clearScreen();
         }
         renderer.bitmap.transparent(bitmap, 0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), 1);
-        renderer.displayBuffer();
+        renderer.displayBuffer(sleepScreenRefreshMode());
         return;
       }
     }
@@ -600,7 +608,7 @@ void SleepActivity::renderCoverSleepScreen() const {
         return;
       }
     } else if (image.render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-      renderer.displayBuffer();
+      renderer.displayBuffer(sleepScreenRefreshMode());
       return;
     }
     return renderCustomSleepScreen();

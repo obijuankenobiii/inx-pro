@@ -1026,6 +1026,9 @@ struct JpegDecDirectContext {
   int stripY = -1;
   int stripHeight = 0;
   int nextOutputRow = 0;
+  GfxRenderer* nativeRenderer = nullptr;
+  int nativeX = 0;
+  int nativeY = 0;
   bool failed = false;
 
   bool processStrip() {
@@ -1053,12 +1056,24 @@ struct JpegDecDirectContext {
       }
 
       while (nextOutputRow < outputHeight && yMap[nextOutputRow] == localY) {
-        if (!ProgressiveRenderOutput::emit(output, static_cast<uint16_t>(nextOutputRow), outputRow,
-                                           static_cast<uint16_t>(outputWidth))) {
-          failed = true;
-          return false;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        if (nativeRenderer) {
+          for (int outputX = 0; outputX < outputWidth; ++outputX) {
+            nativeRenderer->drawGrayscale16Pixel(nativeX + outputX, nativeY + nextOutputRow,
+                                                 gray16Level(outputRow[outputX]));
+          }
+          ++nextOutputRow;
+        } else {
+#endif
+          if (!ProgressiveRenderOutput::emit(output, static_cast<uint16_t>(nextOutputRow), outputRow,
+                                             static_cast<uint16_t>(outputWidth))) {
+            failed = true;
+            return false;
+          }
+          ++nextOutputRow;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
         }
-        ++nextOutputRow;
+#endif
       }
     }
     return true;
@@ -1113,7 +1128,7 @@ int jpegDecDrawDirect(JPEGDRAW* draw) {
 bool renderWithJpegDecDirect(FsFile& file, GfxRenderer& renderer, const int x, const int y, const int targetWidth,
                              const int targetHeight, const bool cropToFill, const ImageRenderMode mode,
                              const bool quality, JpegLevelCapture* capture, const float cropAnchorX,
-                             const float cropAnchorY, const bool fastQuality) {
+                             const float cropAnchorY, const bool fastQuality, GfxRenderer* nativeRenderer) {
   constexpr size_t kMaxJpegDecRamSourceBytes = 8u * 1024u * 1024u;
   constexpr int kMaxDirectDimension = 4096;
   const uint32_t start = millis();
@@ -1303,7 +1318,13 @@ bool renderWithJpegDecDirect(FsFile& file, GfxRenderer& renderer, const int x, c
                                xStepFp,
                                yMap.get(),
                                strip.get(),
-                               outputRow.get()};
+                               outputRow.get(),
+                               -1,
+                               0,
+                               0,
+                               nativeRenderer,
+                               output.drawX,
+                               output.drawY};
   jpeg->setPixelType(EIGHT_BIT_GRAYSCALE);
   jpeg->setUserPointer(&context);
   const uint32_t decodeStart = millis();
@@ -2253,7 +2274,7 @@ bool JpegRender::render(FsFile& jpegFile, int x, int y, int targetWidth, int tar
   const bool haveHeaderDimensions = haveHeader && sourceWidth > 0 && sourceHeight > 0;
   const uint32_t tAfterHeaderScan = millis();
   if (renderWithJpegDecDirect(jpegFile, renderer_, x, y, targetWidth, targetHeight, cropToFill, mode, quality,
-                              capture, cropAnchorX, cropAnchorY, fastQuality)) {
+                              capture, cropAnchorX, cropAnchorY, fastQuality, nullptr)) {
     return true;
   }
   if (renderWithJpegDec(jpegFile, renderer_, x, y, targetWidth, targetHeight, cropToFill, mode, quality, capture,
@@ -2674,6 +2695,20 @@ bool JpegRender::fromPath(const std::string& path, int x, int y, int targetWidth
                 static_cast<unsigned long>(tOpenEnd - tOpenStart), static_cast<unsigned long>(millis() - tOpenEnd));
   return ok;
 }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool JpegRender::fromPathNativeGray16(const std::string& path, const int x, const int y, const int targetWidth,
+                                      const int targetHeight, const bool cropToFill, const float cropAnchorX,
+                                      const float cropAnchorY) const {
+  FsFile file;
+  if (!SdMan.openFileForRead("JRG", path, file)) return false;
+  const bool ok = renderWithJpegDecDirect(file, renderer_, x, y, targetWidth, targetHeight, cropToFill,
+                                          ImageRenderMode::OneBit, false, nullptr, cropAnchorX, cropAnchorY, false,
+                                          &renderer_);
+  file.close();
+  return ok;
+}
+#endif
 
 void JpegRender::replayCapture(const JpegLevelCapture& capture, const ImageRenderMode mode) const {
   if (!capture.captured || !capture.values) {

@@ -213,6 +213,7 @@ class GfxRenderer {
   bool commitGrayscale16Text(uint8_t animationMode, bool reverse = false, uint8_t animationSpeed = 1);
   void cancelGrayscale16();
   bool supportsGray16Image() const { return display.supportsGray16Image(); }
+  const uint8_t* getGrayscale16Buffer() const { return gray16Buffer_; }
   bool displayGray16Image(const uint8_t* levels, bool turnOffScreen = true, bool fast = false) const {
     return display.displayGray16Image(levels, turnOffScreen, fast);
   }

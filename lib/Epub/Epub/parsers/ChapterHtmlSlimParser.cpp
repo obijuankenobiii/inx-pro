@@ -1195,7 +1195,7 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
                       dropCapInfo ? dropCapInfo->size : 0);
     currentPage->elements.emplace_back(
         new PageDropCap(dropCapText, 0, currentPageNextY, dropCapFontId, inlineFirstLine, dropCapStyle,
-                        dropCapTextTone));
+                        dropCapTextTone, underlineUntilDepth < depth));
 
     int dropCapWidth = renderer.text.getUntranslatedWidth(dropCapFontId, dropCapText.c_str(), dropCapStyle) + 3;
 
@@ -1677,7 +1677,15 @@ void ChapterHtmlSlimParser::applyInlineFormattingTags(const XML_Char* name, cons
   if (matches(name, BOLD_TAGS, NUM_BOLD_TAGS)) {
     boldUntilDepth = depth;
   }
-  if (strcmp(name, "a") == 0) {
+  if (equalsAsciiInsensitive(name, "a")) {
+    // An anchor can begin immediately after punctuation (for example: “<a>all...)
+    // or after another inline element. Finish that preceding token before the
+    // link state is enabled so punctuation is not accidentally underlined or
+    // merged into the link's first word.
+    if (partWordBufferIndex > 0) {
+      flushPartWordBuffer();
+      nextWordJoinsPrevious = true;
+    }
     underlineUntilDepth = depth;
     const std::string footnoteTarget = classifyFootnoteLink(atts);
     if (!footnoteTarget.empty()) {
@@ -2732,7 +2740,8 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
   }
 
   if (self->partWordBufferIndex > 0) {
-    if (matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS) || matches(name, HEADER_TAGS, NUM_HEADER_TAGS) ||
+    if (equalsAsciiInsensitive(name, "a") || matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS) ||
+        matches(name, HEADER_TAGS, NUM_HEADER_TAGS) ||
         matches(name, BOLD_TAGS, NUM_BOLD_TAGS) || matches(name, ITALIC_TAGS, NUM_ITALIC_TAGS) || self->depth == 1) {
       self->flushPartWordBuffer();
     }
