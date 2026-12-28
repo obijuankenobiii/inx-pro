@@ -12,6 +12,7 @@
 #include "state/ReadingGoal.h"
 #include "state/Statistics.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
 #include "system/UiLayout.h"
 
 namespace {
@@ -53,13 +54,14 @@ std::string formatReadingDuration(const uint32_t readingTimeMs) {
   const uint32_t totalMinutes = (readingTimeMs + 30000UL) / 60000UL;
   const uint32_t hours = totalMinutes / 60U;
   const uint32_t minutes = totalMinutes % 60U;
-  char text[24];
+  char text[64];
   if (hours > 0 && minutes > 0) {
-    std::snprintf(text, sizeof(text), "%uh %um", static_cast<unsigned>(hours), static_cast<unsigned>(minutes));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%uh %um"), static_cast<unsigned>(hours),
+                  static_cast<unsigned>(minutes));
   } else if (hours > 0) {
-    std::snprintf(text, sizeof(text), "%uh", static_cast<unsigned>(hours));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%uh"), static_cast<unsigned>(hours));
   } else {
-    std::snprintf(text, sizeof(text), "%um", static_cast<unsigned>(minutes));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%um"), static_cast<unsigned>(minutes));
   }
   return text;
 }
@@ -137,7 +139,8 @@ void WeeklyStatistics::renderContent(const int x, const int y, const int width, 
   int plotTop = y + verticalPadding + 8;
   if (renderSummary) {
     renderer_.text.renderGray(headerFont, left, y + verticalPadding, "This week", true, EpdFontFamily::REGULAR);
-    const std::string goalText = "Goal · " + formatReadingDuration(goalMs);
+    const std::string goalText =
+        std::string(LanguageManager::translateText("Goal")) + " · " + formatReadingDuration(goalMs);
     const int goalWidth = renderer_.text.getWidth(headerFont, goalText.c_str(), EpdFontFamily::REGULAR);
     renderer_.text.renderGray(headerFont, right - goalWidth, y + verticalPadding, goalText.c_str(), true,
                               EpdFontFamily::REGULAR);

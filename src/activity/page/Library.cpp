@@ -584,8 +584,8 @@ void Library::onEnter() {
       view = View::Thumb3x2;
       break;
     default:
-      view = View::Grid;
-      SETTINGS.libraryMode = SystemSetting::LIBRARY_GRID;
+      view = View::ListThumb;
+      SETTINGS.libraryMode = SystemSetting::LIBRARY_LIST_THUMBNAIL;
       SETTINGS.saveToFile();
       break;
   }

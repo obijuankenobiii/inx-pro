@@ -117,13 +117,14 @@ std::string formatReadingDuration(const uint32_t readingTimeMs) {
   const uint32_t totalMinutes = (readingTimeMs + 30000UL) / 60000UL;
   const uint32_t hours = totalMinutes / 60U;
   const uint32_t minutes = totalMinutes % 60U;
-  char text[24];
+  char text[64];
   if (hours > 0 && minutes > 0) {
-    std::snprintf(text, sizeof(text), "%uh %um", static_cast<unsigned>(hours), static_cast<unsigned>(minutes));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%uh %um"), static_cast<unsigned>(hours),
+                  static_cast<unsigned>(minutes));
   } else if (hours > 0) {
-    std::snprintf(text, sizeof(text), "%uh", static_cast<unsigned>(hours));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%uh"), static_cast<unsigned>(hours));
   } else {
-    std::snprintf(text, sizeof(text), "%um", static_cast<unsigned>(minutes));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%um"), static_cast<unsigned>(minutes));
   }
   return text;
 }
@@ -154,9 +155,9 @@ std::string formatBookHistoryDate(const uint32_t dateKey) {
                                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
   const unsigned month = static_cast<unsigned>((dateKey / 100U) % 100U);
   const unsigned day = static_cast<unsigned>(dateKey % 100U);
-  char text[16];
+  char text[64];
   if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-    std::snprintf(text, sizeof(text), "%s %u", kMonths[month], day);
+    std::snprintf(text, sizeof(text), "%s %u", LanguageManager::translateText(kMonths[month]), day);
   } else {
     std::snprintf(text, sizeof(text), "--");
   }
@@ -1615,7 +1616,7 @@ int Statistics::renderCalendar(const int y, const int innerLeft, const int inner
 
     char dayLabel[24];
     const uint32_t dateKey = readingDayToDate(calendarWeekStartDay_ + day);
-    snprintf(dayLabel, sizeof(dayLabel), "%s %02lu", weekdays[day],
+    snprintf(dayLabel, sizeof(dayLabel), "%s %02lu", LanguageManager::translateText(weekdays[day]),
              static_cast<unsigned long>(dateKey % 100UL));
     const int dayLabelY = cellY + (cellHeight - smallLine) / 2;
     renderer.text.render(smallFont, innerLeft + 4, dayLabelY, dayLabel, true, EpdFontFamily::BOLD);
@@ -2182,7 +2183,8 @@ void Statistics::renderWeeklyChart(const int chartTop, const int chartBottom) co
 
   renderer.text.renderGray(headerFont, left, chartTop, "This week", true, EpdFontFamily::REGULAR);
   drawStatisticsChartPeriodButton(renderer, chartTop);
-  const std::string goalText = "Goal · " + formatReadingDuration(weeklyGoalTimeMs_);
+  const std::string goalText =
+      std::string(LanguageManager::translateText("Goal")) + " · " + formatReadingDuration(weeklyGoalTimeMs_);
   const int goalWidth = renderer.text.getWidth(headerFont, goalText.c_str(), EpdFontFamily::REGULAR);
   renderer.text.renderGray(headerFont, right - goalWidth, chartTop, goalText.c_str(), true,
                            EpdFontFamily::REGULAR);
@@ -2246,11 +2248,13 @@ void Statistics::renderWeeklyChart(const int chartTop, const int chartBottom) co
   }
 
   const uint32_t averageMinutes = (weeklyTotalReadingTimeMs_ + 210000UL) / (7UL * 60000UL);
-  char averageText[32];
-  std::snprintf(averageText, sizeof(averageText), "Avg · %um/day", static_cast<unsigned>(averageMinutes));
+  char averageText[96];
+  std::snprintf(averageText, sizeof(averageText), LanguageManager::translateText("Avg · %um/day"),
+                static_cast<unsigned>(averageMinutes));
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
-  const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " + kWeekdays[peakIndex];
+  const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " +
+                               LanguageManager::translateText(kWeekdays[peakIndex]);
   const int peakWidth = renderer.text.getWidth(smallFont, peakText.c_str());
   renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText.c_str(), true);
 }
@@ -2273,7 +2277,8 @@ void Statistics::renderMonthlyChart(const int chartTop, const int chartBottom) c
 
   renderer.text.renderGray(headerFont, left, chartTop, "This month", true, EpdFontFamily::REGULAR);
   drawStatisticsChartPeriodButton(renderer, chartTop);
-  const std::string goalText = "Goal · " + formatReadingDuration(monthlyGoalTimeMs_);
+  const std::string goalText =
+      std::string(LanguageManager::translateText("Goal")) + " · " + formatReadingDuration(monthlyGoalTimeMs_);
   const int goalWidth = renderer.text.getWidth(headerFont, goalText.c_str(), EpdFontFamily::REGULAR);
   renderer.text.renderGray(headerFont, right - goalWidth, chartTop, goalText.c_str(), true,
                            EpdFontFamily::REGULAR);
@@ -2364,8 +2369,9 @@ void Statistics::renderMonthlyChart(const int chartTop, const int chartBottom) c
                                       ? 0
                                       : (monthlyTotalReadingTimeMs_ + static_cast<uint32_t>(plottedCount) * 30000UL) /
                                             (static_cast<uint32_t>(plottedCount) * 60000UL);
-  char averageText[32];
-  std::snprintf(averageText, sizeof(averageText), "Avg · %um/day", static_cast<unsigned>(averageMinutes));
+  char averageText[96];
+  std::snprintf(averageText, sizeof(averageText), LanguageManager::translateText("Avg · %um/day"),
+                static_cast<unsigned>(averageMinutes));
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
   if (!plottedDays.empty()) {
@@ -2398,7 +2404,8 @@ void Statistics::renderYearlyChart(const int chartTop, const int chartBottom) co
 
   renderer.text.renderGray(headerFont, left, chartTop, "This year", true, EpdFontFamily::REGULAR);
   drawStatisticsChartPeriodButton(renderer, chartTop);
-  const std::string goalText = "Goal · " + formatReadingDuration(yearlyGoalTimeMs_);
+  const std::string goalText =
+      std::string(LanguageManager::translateText("Goal")) + " · " + formatReadingDuration(yearlyGoalTimeMs_);
   const int goalWidth = renderer.text.getWidth(headerFont, goalText.c_str(), EpdFontFamily::REGULAR);
   renderer.text.renderGray(headerFont, right - goalWidth, chartTop, goalText.c_str(), true,
                            EpdFontFamily::REGULAR);
@@ -2471,12 +2478,14 @@ void Statistics::renderYearlyChart(const int chartTop, const int chartBottom) co
   }
 
   const uint32_t averageMinutes = (yearlyTotalReadingTimeMs_ + 6UL * 30000UL) / (12UL * 60000UL);
-  char averageText[32];
-  std::snprintf(averageText, sizeof(averageText), "Avg · %um/month", static_cast<unsigned>(averageMinutes));
+  char averageText[96];
+  std::snprintf(averageText, sizeof(averageText), LanguageManager::translateText("Avg · %um/month"),
+                static_cast<unsigned>(averageMinutes));
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
   if (hasReading) {
-    const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " + kMonths[peakMonth];
+    const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " +
+                                 LanguageManager::translateText(kMonths[peakMonth]);
     const int peakWidth = renderer.text.getWidth(smallFont, peakText.c_str());
     renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText.c_str(), true);
   }

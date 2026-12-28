@@ -111,7 +111,7 @@ class Library final : public UiPage {
   views::library::ThumbnailList listThumb;
   views::library::Thumb thumb;
   Sort sort = Sort::TitleAZ;
-  View view = View::Grid;
+  View view = View::ListThumb;
   std::bitset<26> titleFilters_;
   std::bitset<6> typeFilters_;
   std::array<MetadataFilterSelection, 3> metadataFilters_{{

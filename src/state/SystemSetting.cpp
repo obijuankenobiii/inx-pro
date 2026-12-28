@@ -297,7 +297,7 @@ bool SystemSetting::saveToFile() const {
   {
     SystemSetting* mut = const_cast<SystemSetting*>(this);
     if (mut->librarySortMode > 7) mut->librarySortMode = 0;
-    if (mut->libraryMode >= LIBRARY_MODE_COUNT) mut->libraryMode = LIBRARY_GRID;
+    if (mut->libraryMode >= LIBRARY_MODE_COUNT) mut->libraryMode = LIBRARY_LIST_THUMBNAIL;
     if (mut->libraryViewMode >= LIBRARY_VIEW_MODE_COUNT)
       mut->libraryViewMode = LIBRARY_VIEW_FOLDERS;
     if (mut->sleepClockStyle >= SLEEP_CLOCK_STYLE_COUNT) mut->sleepClockStyle = CLOCK_CENTERED_DATE;
@@ -739,7 +739,7 @@ bool SystemSetting::loadFromFile() {
   if (timeZoneQuarterOffset > 104) timeZoneQuarterOffset = 80;
   if (timeZoneAutoDetectEnabled > 1) timeZoneAutoDetectEnabled = 1;
   sanitizeTimeZoneId(timeZoneId);
-  if (libraryMode >= LIBRARY_MODE_COUNT) libraryMode = LIBRARY_GRID;
+  if (libraryMode >= LIBRARY_MODE_COUNT) libraryMode = LIBRARY_LIST_THUMBNAIL;
   if (libraryViewMode >= LIBRARY_VIEW_MODE_COUNT) {
     libraryViewMode = LIBRARY_VIEW_FOLDERS;
   }

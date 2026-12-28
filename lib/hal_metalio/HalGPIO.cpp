@@ -320,16 +320,10 @@ void HalGPIO::startDeepSleep() {
 
 
   inputMgr.endBufferedTouch();
-
-
-
-  freeink::metalioplus::holdPanelBusForSleep();
   if (sleepUntilMetalioPowerButton()) {
     INX_SERIAL.println("[METALIO_PLUS][SLEEP] short wake received; restarting runtime");
     esp_restart();
   }
-
-
 
   INX_SERIAL.println("[METALIO_PLUS][SLEEP] light sleep unavailable; using hard-off fallback");
   freeink::metalioplus::powerOff();
@@ -340,7 +334,6 @@ void HalGPIO::startPowerOff() {
 
 
   inputMgr.endBufferedTouch();
-  freeink::metalioplus::holdPanelBusForSleep();
   INX_SERIAL.println("[METALIO_PLUS][SLEEP] deep sleep: vendor hard power-off");
   freeink::metalioplus::powerOff();
 }

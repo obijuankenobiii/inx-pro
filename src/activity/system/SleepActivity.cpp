@@ -59,7 +59,7 @@ bool sleepImageQualityEnabled() {
 
 HalDisplay::RefreshMode sleepScreenRefreshMode() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return HalDisplay::MANUAL_REFRESH;
+  return HalDisplay::FAST_REFRESH;
 #else
   return HalDisplay::HALF_REFRESH;
 #endif
@@ -424,11 +424,7 @@ void SleepActivity::onEnter() {
                                    SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
   if (preclearSleepImage) {
     prepareSleepImageBuffer(renderer);
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
-#else
     renderer.displayBuffer();
-#endif
   }
 
   switch (SETTINGS.sleepScreen) {

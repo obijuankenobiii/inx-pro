@@ -42,9 +42,7 @@ void HalDisplay::drawImage(const uint8_t* imageData, const uint16_t x, const uin
 
 void HalDisplay::displayBuffer(const RefreshMode mode) {
   if (mode == MANUAL_REFRESH) {
-
     if (display.refreshRetainedFrame()) return;
-
     display.syncWriteBufferFromActive();
     display.requestResync();
   }

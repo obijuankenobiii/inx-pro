@@ -446,7 +446,7 @@ class SystemSetting {
   uint8_t refreshOnLoadSettings = 0;
   uint8_t refreshOnLoadSync = 0;
   uint8_t refreshOnLoadStatistics = 0;
-  uint8_t libraryMode = LIBRARY_LIST;
+  uint8_t libraryMode = LIBRARY_LIST_THUMBNAIL;
   uint8_t libraryViewMode = LIBRARY_VIEW_FOLDERS;
   /** Library sort mode persisted when leaving Library (0=Title A–Z … 7=Rating 10–1). */
   uint8_t librarySortMode = 0;
