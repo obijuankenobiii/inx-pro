@@ -2822,12 +2822,17 @@ bool EpubActivity::composePreparedForwardPage() {
   }
 
   const bool pageHasImages = page->hasImages();
-  const bool hasSlowImages = page->hasSlowImages(renderer);
   const bool textAa =
       bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 && renderer.text.supportsAntiAliasing(fontId);
   const bool readerImageTwoBit = bookSettings.readerImageGrayscale != 0 && pageHasImages;
   const bool highImageMode = readerImageUsesHighQuality(bookSettings.readerImageGrayscale) && pageHasImages;
   const bool highQuality = highImageMode && page->anyImageNeedsGrayscale();
+  const bool hasSlowImages = page->hasSlowImages(renderer) &&
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      !(textAa && highQuality && renderer.supportsGray16Image());
+#else
+      true;
+#endif
   const bool mediumImageGrayscale =
       (bookSettings.readerImageGrayscale == SystemSetting::READER_IMAGE_MEDIUM && page->hasNonPngImages()) ||
       (highImageMode && !highQuality && textAa);
@@ -2835,7 +2840,7 @@ bool EpubActivity::composePreparedForwardPage() {
   const ImageRenderMode imageMode = readerImageTwoBit ? ImageRenderMode::TwoBit : ImageRenderMode::OneBit;
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  const bool skipNativeUltraImages = false;
+  const bool skipNativeUltraImages = textAa && highQuality && renderer.supportsGray16Image();
 #else
   const bool skipNativeUltraImages = false;
 #endif
@@ -2937,6 +2942,29 @@ void EpubActivity::runIdleSecondNextPage() {
   yield();
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool EpubActivity::renderCombinedQualityPage(Page* page, const int fontId, const int headerFontId,
+                                            const int xOffset, const int yOffset) {
+  if (!renderer.copyStoredBwToFramebuffer() || !renderer.beginGrayscale16()) return false;
+  {
+    TextTranslationGuard bookTextGuard(renderer.text, false);
+    page->render(renderer, fontId, headerFontId, xOffset, yOffset, /*skipImages=*/true, ImageRenderMode::OneBit);
+  }
+  if (!page->renderNativeQualityImages(renderer, fontId, xOffset, yOffset, /*onlyGrayscale=*/true, false)) {
+    renderer.cancelGrayscale16();
+    renderer.copyStoredBwToFramebuffer();
+    return false;
+  }
+  if (!annUi_.storedRanges().empty()) annUi_.drawStoredOverlay(*this);
+  if (searchNavigationActive_) ScreenComponents::drawReaderSearchButtons(renderer);
+  const bool shown = renderer.commitGrayscale16Page();
+  INX_SERIAL.printf("[%lu] [EPUB][GRAY16-PAGE] text_aa=1 hq_images=1 window=0 shown=%d\n", millis(), shown ? 1 : 0);
+  if (shown) renderer.freeBwBufferChunks();
+  else renderer.copyStoredBwToFramebuffer();
+  return shown;
+}
+#endif
+
 bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
   if (!section || section->currentPage != prepared.pageIndex) {
     return false;
@@ -2988,11 +3016,21 @@ bool EpubActivity::finishPreparedPageGrayscale(const PreparedPage& prepared) {
 #else
       false;
 #endif
-  if (!combinedTextAaBase) renderer.syncWriteBufferFromActive();
+  const bool combineNativeQualityPage = FREEINK_DEVICE_METALIO_EINK4_PLUS && nativeTextAa && highQuality;
+  if (!combinedTextAaBase && !combineNativeQualityPage) renderer.syncWriteBufferFromActive();
   const bool bwStored = renderer.storeBwBuffer();
   if (!bwStored) {
     return false;
   }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (combineNativeQualityPage) {
+    if (renderCombinedQualityPage(page, fontId, headerFontId, info.totalMarginLeft, info.totalMarginTop)) return true;
+    // No waveform was submitted while composing. Restore the ordinary base
+    // before falling back to the existing grayscale rendering path.
+    renderer.displayBufferAsync(static_cast<HalDisplay::RefreshMode>(prepared.refreshMode));
+  }
+#endif
 
   if (highQuality) {
     if (textAa) {
@@ -3170,7 +3208,9 @@ bool EpubActivity::presentPreparedForwardPage() {
                     internalLinkBackActive_ ? 1 : 0, ScreenComponents::readerLinkBackButtonVisible() ? 1 : 0);
 
   const unsigned long displaySubmitStart = millis();
-  if (combineTextAaBase) {
+  if (FREEINK_DEVICE_METALIO_EINK4_PLUS && presented.highQuality && presented.textAntiAlias && !presented.hasSlowImages) {
+    // The text and image pixels are composed before their single full-page run.
+  } else if (combineTextAaBase) {
     renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
   } else {
     renderer.displayBufferAsync(turnRefresh);
@@ -3888,7 +3928,14 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   const int headerFontId = FontManager::getNextFont(fontId);
   const bool pageHasImages = page->hasImages();
   const bool pageHasSlowImages = page->hasSlowImages(renderer);
-  const bool deferSlowImages = !renderSlowImagesImmediately_ && pageHasSlowImages;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool composeHqImages = bookSettings.darkMode == 0 && READER_SETTINGS.textAntiAliasing != 0 &&
+      renderer.text.supportsAntiAliasing(fontId) && renderer.supportsGray16Image() &&
+      readerImageUsesHighQuality(bookSettings.readerImageGrayscale);
+#else
+  const bool composeHqImages = false;
+#endif
+  const bool deferSlowImages = !renderSlowImagesImmediately_ && pageHasSlowImages && !composeHqImages;
 
   annUi_.ensureDiskListLoaded(*this);
 
@@ -3981,7 +4028,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 
   const bool needsTextAntiAliasPass = textAa;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  const bool skipNativeUltraImages = false;
+  const bool skipNativeUltraImages = nativeTextAa && highQuality;
 #else
   const bool skipNativeUltraImages = false;
 #endif
@@ -4109,7 +4156,15 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
     ScreenComponents::resetPageHeaderBackButton();
   }
 
-  if (skipBasePageRefresh || skipPiccoBasePageRefresh) {
+  bool combinedQualityPage = false;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (nativeTextAa && displayWithQualityPass) {
+    combinedQualityPage = renderCombinedQualityPage(page, fontId, headerFontId, orientedMarginLeft, orientedMarginTop);
+  }
+#endif
+  if (combinedQualityPage) {
+    pagesUntilFullRefresh = periodicRefreshPages;
+  } else if (skipBasePageRefresh || skipPiccoBasePageRefresh) {
     INX_SERIAL.printf("[%lu] [HQ-WINDOW] skipping Sticky/Murphy full page refresh\n", millis());
   } else if (combineTextAaBase) {
     renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
@@ -4117,7 +4172,9 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
     displayPageBuffer();
   }
 
-  if (highQuality && bwStored) {
+  if (combinedQualityPage) {
+    // The full native page already contains AA text, images and stored marks.
+  } else if (highQuality && bwStored) {
     if (textAa) {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
       if (nativeTextAa && renderer.copyStoredBwToFramebuffer() && renderer.beginGrayscale16()) {
@@ -4248,7 +4305,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   } else if (footnoteBody_.isActive()) {
     footnoteBody_.drawUiOverlay(*this);
   } else {
-    if (highQuality && bwStored) {
+    if (highQuality && bwStored && !combinedQualityPage) {
       renderer.clearScreen();
       bookTextGuard.setEnabled(false);
       page->render(renderer, fontId, headerFontId, orientedMarginLeft, orientedMarginTop, /*skipImages=*/true,
@@ -4276,7 +4333,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
 #endif
     }
 
-    if (!annUi_.storedRanges().empty()) {
+    if (!annUi_.storedRanges().empty() && !combinedQualityPage) {
       renderer.syncWriteBufferFromActive();
       annUi_.drawStoredOverlay(*this);
     }
@@ -4287,7 +4344,7 @@ void EpubActivity::renderContents(Page* page, const int orientedMarginTop, const
   } else {
     ScreenComponents::resetReaderSearchButtons();
   }
-  if (searchNavigationActive_ || !annUi_.storedRanges().empty()) {
+  if ((searchNavigationActive_ || !annUi_.storedRanges().empty()) && !combinedQualityPage) {
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   }
 

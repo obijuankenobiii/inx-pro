@@ -52,6 +52,7 @@ class HalGPIO {
   enum class MotionGesture : uint8_t { None, Previous, Next };
   MotionGesture readMotionGesture(uint8_t orientation, uint8_t mode, uint8_t sensitivity);
 
+  void prepareForSleep();
   void startDeepSleep();
   /** Turn off the board rails using the vendor hard power-off pulse sequence. */
   void startPowerOff();

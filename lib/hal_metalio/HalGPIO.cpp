@@ -310,6 +310,8 @@ HalGPIO::MotionGesture HalGPIO::readMotionGesture(const uint8_t orientation, con
   return MotionGesture::None;
 }
 
+void HalGPIO::prepareForSleep() { inputMgr.endBufferedTouch(); }
+
 void HalGPIO::startDeepSleep() {
 
 

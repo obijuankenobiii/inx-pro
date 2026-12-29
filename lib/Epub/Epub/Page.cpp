@@ -715,7 +715,8 @@ bool PageImage::renderNativeQualityWindow(GfxRenderer& renderer, const int fontI
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
   const bool shown = ImageRender::create(renderer, cachePath).displayGrayscale(
       renderX, renderY, width, height, options, /*quality=*/true);
-  INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] native-window path=%s rect=%d,%d %dx%d fast=%d shown=%d\n", millis(),
+  INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] native-%s path=%s rect=%d,%d %dx%d fast=%d shown=%d\n", millis(),
+                    renderer.getRenderMode() == GfxRenderer::NATIVE_GRAY16 ? "compose" : "window",
                     cachePath.c_str(), renderX, renderY, width, height, fastQuality ? 1 : 0, shown ? 1 : 0);
   return shown;
 }
@@ -1373,13 +1374,16 @@ void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffs
 bool Page::renderNativeQualityImages(GfxRenderer& renderer, const int fontId, const int xOffset,
                                      const int yOffset, const bool onlyGrayscale, const bool fastQuality) const {
   bool rendered = false;
+  bool allRendered = true;
   for (const auto& element : elements) {
     if (element->getTag() != TAG_PageImage) continue;
     const auto* image = static_cast<const PageImage*>(element.get());
     if (onlyGrayscale && !needsGrayscalePass(*image)) continue;
-    rendered = image->renderNativeQualityWindow(renderer, fontId, xOffset, yOffset, fastQuality) || rendered;
+    const bool shown = image->renderNativeQualityWindow(renderer, fontId, xOffset, yOffset, fastQuality);
+    rendered = rendered || shown;
+    allRendered = allRendered && shown;
   }
-  return rendered;
+  return rendered && allRendered;
 }
 #endif
 

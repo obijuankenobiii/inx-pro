@@ -600,8 +600,14 @@ void enterDeepSleep() {
   frontlight.off();
 #endif
   switchTo<SleepActivity>(render, input);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  gpio.prepareForSleep();
+  SdMan.shutdown();
+  display.deepSleep();
+#else
   display.deepSleep();
   SdMan.shutdown();
+#endif
   if (SETTINGS.powerOffMode == SystemSetting::POWER_OFF_DEEP_SLEEP) {
     INX_SERIAL.println("[INPUT][POWER] mode=deep-sleep");
     DeviceRuntime::startPowerOff(gpio);
@@ -724,8 +730,14 @@ void setup() {
 
   switch (gpio.getWakeupReason()) {
     case HalGPIO::WakeupReason::AfterUSBPower:
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      gpio.prepareForSleep();
+      SdMan.shutdown();
+      display.deepSleep();
+#else
       display.deepSleep();
       SdMan.shutdown();
+#endif
       gpio.startDeepSleep();
       break;
     default:

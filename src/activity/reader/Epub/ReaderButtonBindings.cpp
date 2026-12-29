@@ -297,11 +297,12 @@ void ReaderButtonBindings::dispatch(EpubActivity& act, const uint8_t action) {
       break;
     case SystemSetting::BTN_ACTION_PAGE_REFRESH:
       act.invalidatePreparedPage();
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
       act.renderer.syncWriteBufferFromActive();
+#endif
       act.renderer.displayBuffer(FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4
                                      ? HalDisplay::FULL_REFRESH
-                                     : FREEINK_DEVICE_METALIO_EINK4_PLUS ? HalDisplay::HALF_REFRESH
-                                                                         : HalDisplay::MANUAL_REFRESH);
+                                     : HalDisplay::MANUAL_REFRESH);
 #if !FREEINK_DEVICE_METALIO_EINK4_PLUS
       act.updateRequired = true;
 #endif

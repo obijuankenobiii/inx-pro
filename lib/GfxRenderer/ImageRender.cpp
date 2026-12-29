@@ -379,16 +379,68 @@ bool ImageRender::hasCachedGrayscale(int x, int y, int width, int height, const 
   return ImageDisplayCache::hasCombinedTwoBit(renderer_, path_, x, y, width, height, cacheOptions);
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool ImageRender::composeNativeGrayscale(const int x, const int y, const int width, const int height,
+                                         const Options& options) const {
+  if (renderer_.getRenderMode() != GfxRenderer::NATIVE_GRAY16 || width <= 0 || height <= 0 ||
+      (format_ != Format::Jpeg && format_ != Format::Png)) return false;
+  ImageDisplayCacheOptions cacheOptions;
+  cacheOptions.cropToFill = options.cropToFill;
+  cacheOptions.cropAnchor = cacheCropAnchor(options.cropAnchorX);
+  cacheOptions.cropAnchorY = cacheCropAnchor(options.cropAnchorY);
+  cacheOptions.roundedOutside = options.roundedOutside;
+  cacheOptions.cacheVariant = options.cacheVariant;
+  cacheOptions.quality = true;
+  cacheOptions.cacheNamespace = options.cacheNamespace;
+  if (options.useDisplayCache &&
+      ImageDisplayCache::renderGray16IfAvailable(renderer_, path_, x, y, width, height, cacheOptions,
+                                                false, /*compose=*/true)) return true;
+
+  renderer_.rectangle.fill(x, y, width, height, false);
+  bool decoded = format_ == Format::Jpeg &&
+      JpegRender(renderer_).fromPathNativeGray16(path_, x, y, width, height, options.cropToFill,
+                                                options.cropAnchorX, options.cropAnchorY);
+  if (!decoded) {
+    const size_t bytes = (static_cast<size_t>(width) * height + 1u) / 2u;
+    auto* levels = static_cast<uint8_t*>(heap_caps_calloc(bytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!levels) return false;
+    JpegLevelCapture capture;
+    capture.gray16Values = levels;
+    capture.gray16Capacity = bytes;
+    Options decodeOptions = options;
+    decodeOptions.mode = ImageRenderMode::OneBit;
+    decodeOptions.quality = decodeOptions.fastQuality = decodeOptions.useDisplayCache = false;
+    decoded = render(x, y, width, height, decodeOptions, &capture);
+    const int offsetX = capture.drawOffsetX - x, offsetY = capture.drawOffsetY - y;
+    decoded = decoded && capture.gray16Captured && capture.width > 0 && capture.height > 0 &&
+              offsetX >= 0 && offsetY >= 0 && offsetX + capture.width <= width && offsetY + capture.height <= height;
+    if (decoded) {
+      for (int row = 0; row < capture.height; ++row) {
+        for (int col = 0; col < capture.width; ++col) {
+          const size_t pixel = static_cast<size_t>(row) * capture.width + col;
+          const uint8_t value = (levels[pixel / 2u] >> ((pixel & 1u) ? 0 : 4)) & 15;
+          renderer_.drawGrayscale16Pixel(capture.drawOffsetX + col, capture.drawOffsetY + row, value);
+        }
+      }
+    }
+    heap_caps_free(levels);
+  }
+  if (decoded && options.useDisplayCache)
+    ImageDisplayCache::storeGray16(renderer_, path_, x, y, width, height, cacheOptions,
+                                   renderer_.getGrayscale16Buffer());
+  return decoded;
+}
+#endif
+
 bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Options& options,
                                    const bool quality, const std::function<void()>& overlay) const {
   ImageRenderScope imageScope(renderer_);
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-
-
-
-
-
+  // During page composition this decodes/copies pixels only. The page owns
+  // the single full-screen commit after all AA text and images are ready.
+  if (renderer_.getRenderMode() == GfxRenderer::NATIVE_GRAY16)
+    return composeNativeGrayscale(x, y, width, height, options);
   const bool nativeGray16Eligible = quality && !options.fastQuality && !overlay && renderer_.supportsGray16Image() &&
                                     (format_ == Format::Jpeg || format_ == Format::Png);
   if (quality) {

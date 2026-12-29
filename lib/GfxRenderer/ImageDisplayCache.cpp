@@ -1950,7 +1950,7 @@ bool ImageDisplayCache::hasCached(GfxRenderer& renderer, const std::string& sour
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 bool ImageDisplayCache::renderGray16IfAvailable(GfxRenderer& renderer, const std::string& sourcePath, const int x,
                                                 const int y, const int width, const int height,
-                                                const ImageDisplayCacheOptions& options, const bool fast) {
+                                                const ImageDisplayCacheOptions& options, const bool fast, const bool compose) {
   SdIoMutex::Lock ioLock;
   if (!renderer.supportsGray16Image()) return false;
 
@@ -1993,6 +1993,7 @@ bool ImageDisplayCache::renderGray16IfAvailable(GfxRenderer& renderer, const std
   }
   file.close();
 
+  if (compose) return renderer.composeGrayscale16Image(levels.get(), {x, y, width, height});
   const bool fullScreen = x == 0 && y == 0 && width == renderer.getScreenWidth() &&
                           height == renderer.getFullScreenHeight();
   const bool displayed = fullScreen

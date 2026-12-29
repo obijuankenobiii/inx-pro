@@ -459,7 +459,10 @@ void EpubAnnotationUi::drawStoredOverlay(EpubActivity& act) {
   if (storedRanges_.empty()) {
     return;
   }
-  act.renderer.setRenderMode(GfxRenderer::BW);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (act.renderer.getRenderMode() != GfxRenderer::NATIVE_GRAY16)
+#endif
+    act.renderer.setRenderMode(GfxRenderer::BW);
   for (const auto& pr : storedRanges_) {
     drawLatticeHighlightForWordIndexRange(act, pr.first, pr.second);
   }

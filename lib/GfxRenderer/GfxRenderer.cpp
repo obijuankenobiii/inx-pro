@@ -602,6 +602,48 @@ bool GfxRenderer::commitGrayscale16Text(const uint8_t animationMode, const bool 
 void GfxRenderer::cancelGrayscale16() {
   renderMode = BW;
 }
+
+bool GfxRenderer::commitGrayscale16Page() {
+  if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return false;
+  display.setTextAaAnimation(0, false);
+  const bool shown = display.displayGray16Image(gray16Buffer_, true, false);
+  renderMode = BW;
+  if (shown) {
+    // Keep the facade's B/W baseline on this page as well. Otherwise a later
+    // overlay sync could restore the blank image placeholder from before HQ.
+    uint8_t* bw = display.getFrameBuffer();
+    if (bw) {
+      for (size_t byte = 0; byte < frameBufferSize; ++byte) {
+        uint8_t pixels = 0;
+        for (unsigned bit = 0; bit < 8; ++bit) {
+          const size_t pixel = byte * 8u + bit;
+          const uint8_t level = (gray16Buffer_[pixel / 2u] >> ((pixel & 1u) ? 0 : 4)) & 15;
+          if (level < 8) pixels |= 0x80u >> bit;
+        }
+        bw[byte] = pixels;
+      }
+      display.cleanupGrayscaleBuffers(bw);
+    }
+  }
+  return shown;
+}
+
+bool GfxRenderer::composeGrayscale16Image(const uint8_t* levels, const DisplayRegion& region) {
+  if (!levels || !gray16Buffer_ || renderMode != NATIVE_GRAY16 || region.width <= 0 || region.height <= 0) return false;
+  const int right = std::min(getScreenWidth(), region.x + region.width);
+  const int bottom = std::min(getFullScreenHeight(), region.y + region.height);
+  if (std::max(0, region.x) >= right || std::max(0, region.y) >= bottom) return false;
+  for (int y = std::max(0, region.y); y < bottom; ++y) {
+    for (int x = std::max(0, region.x); x < right; ++x) {
+      int nx = 0, ny = 0;
+      rotateCoordinates(x, y, &nx, &ny);
+      const size_t pixel = static_cast<size_t>(ny) * panelWidth + nx;
+      const uint8_t mask = (pixel & 1u) ? 0x0F : 0xF0;
+      gray16Buffer_[pixel / 2u] = (gray16Buffer_[pixel / 2u] & ~mask) | (levels[pixel / 2u] & mask);
+    }
+  }
+  return true;
+}
 #endif
 
 void GfxRenderer::copyGrayscaleLsbBuffers() const { composeFrameOverlay(); display.copyGrayscaleLsbBuffers(display.getFrameBuffer()); }
@@ -653,8 +695,19 @@ bool GfxRenderer::displayGray16ImageWindow(const uint8_t* levels, const DisplayR
   uint16_t y = 0;
   uint16_t width = 0;
   uint16_t height = 0;
+  if (!levels) return false;
   if (!mapDisplayRegion(region, &x, &y, &width, &height)) return false;
-  return display.displayGray16ImageWindow(levels, x, y, width, height, turnOffScreen, fast);
+  // Callers hold a full panel-native image. The driver window API consumes a
+  // tightly packed rectangle, not rows with the full-panel stride.
+  const size_t rowBytes = width / 2u;
+  uint8_t* window = allocateBwSnapshotChunk(rowBytes * height);
+  if (!window) return false;
+  for (uint16_t row = 0; row < height; ++row) {
+    memcpy(window + row * rowBytes, levels + (static_cast<size_t>(y + row) * panelWidth + x) / 2u, rowBytes);
+  }
+  const bool shown = display.displayGray16ImageWindow(window, x, y, width, height, turnOffScreen, fast);
+  freeBwSnapshotChunk(window);
+  return shown;
 }
 #endif
 

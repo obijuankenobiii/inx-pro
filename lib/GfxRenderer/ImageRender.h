@@ -65,6 +65,9 @@ class ImageRender {
 
   static Format detectFormat(const std::string& path);
   static bool getDimensionsForFormat(const std::string& path, Format format, int* outW, int* outH);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool composeNativeGrayscale(int x, int y, int width, int height, const Options& options) const;
+#endif
 
   GfxRenderer& renderer_;
   const std::string& path_;

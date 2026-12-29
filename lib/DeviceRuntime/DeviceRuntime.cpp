@@ -119,7 +119,7 @@ void refreshAfterPowerButton(HalDisplay& display, GfxRenderer& renderer) {
 #if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4
   display.displayBuffer(HalDisplay::FULL_REFRESH);
 #elif FREEINK_DEVICE_METALIO_EINK4_PLUS
-  display.displayBuffer(HalDisplay::HALF_REFRESH);
+  display.displayBuffer(HalDisplay::MANUAL_REFRESH);
 #else
   display.displayBuffer(HalDisplay::HALF_REFRESH);
 #endif
