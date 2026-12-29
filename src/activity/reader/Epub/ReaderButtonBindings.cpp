@@ -140,6 +140,21 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
     }
   }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool frontLeft = gpio.isFrontLeftPressed();
+  bool frontRight = gpio.isFrontRightPressed();
+  if (act.mappedInput.invertDirectionalAxes180()) std::swap(frontLeft, frontRight);
+  if (handlePress(act, frontLeft, upState_, READER_SETTINGS.btnLeftAction, READER_SETTINGS.btnLeftLongAction))
+    return true;
+  if (handlePress(act, frontRight, downState_, READER_SETTINGS.btnRightAction, READER_SETTINGS.btnRightLongAction))
+    return true;
+  if (handlePress(act, gpio.isVolumeUpPressed(), sideUpState_, READER_SETTINGS.btnSideUpAction,
+                  READER_SETTINGS.btnSideUpAction))
+    return true;
+  if (handlePress(act, gpio.isVolumeDownPressed(), sideDownState_, READER_SETTINGS.btnSideDownAction,
+                  READER_SETTINGS.btnSideDownAction))
+    return true;
+#else
   if (handleButton(act, MappedInputManager::Button::Up, upState_, READER_SETTINGS.btnLeftAction,
                    READER_SETTINGS.btnLeftLongAction)) {
     return true;
@@ -148,6 +163,7 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
                    READER_SETTINGS.btnRightLongAction)) {
     return true;
   }
+#endif
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (handleButton(act, MappedInputManager::Button::Ai, aiState_, READER_SETTINGS.btnAiAction,
                    READER_SETTINGS.btnAiAction)) {
@@ -163,7 +179,11 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
 
 bool ReaderButtonBindings::handleButton(EpubActivity& act, const MappedInputManager::Button button,
                                         PressState& state, const uint8_t shortAction, const uint8_t longAction) {
-  const bool isPressed = act.mappedInput.isPressed(button);
+  return handlePress(act, act.mappedInput.isPressed(button), state, shortAction, longAction);
+}
+
+bool ReaderButtonBindings::handlePress(EpubActivity& act, const bool isPressed, PressState& state,
+                                       const uint8_t shortAction, const uint8_t longAction) {
   const unsigned long now = millis();
 
   if (isPressed && !state.active) {
@@ -196,6 +216,10 @@ void ReaderButtonBindings::reset() {
   downState_ = PressState{};
   aiState_ = PressState{};
   sideState_ = PressState{};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  sideUpState_ = PressState{};
+  sideDownState_ = PressState{};
+#endif
   pendingDoubleTap_ = false;
   pendingDoubleTapAction_ = SystemSetting::BTN_ACTION_NONE;
   pendingDoubleTapZone_ = 0;

@@ -46,6 +46,7 @@ bool readRtcDate(uint32_t& outDateKey) {
 }
 
 void load() {
+  SdIoMutex::Lock ioLock;
   if (loaded) return;
   loaded = true;
 
@@ -148,6 +149,7 @@ void save() {
 }
 
 void clear() {
+  SdIoMutex::Lock ioLock;
   load();
   storedDateKey = 0;
   storedReadingTimeMs = 0;

@@ -591,7 +591,7 @@ bool GfxRenderer::commitGrayscale16Text(const uint8_t animationMode, const bool 
   INX_SERIAL.printf("[%lu] [TEXT-AA] native gray16 commit animation=%s direction=%s speed=%u\n", millis(),
                     animationMode == 0 ? "none" : "spatial-wipe",
                     reverse ? "right-to-left" : "left-to-right", static_cast<unsigned>(animationSpeed));
-  display.setTextAaAnimation(driverMode, reverse);
+  setTextAaAnimation(driverMode, reverse);
   display.setTextAaAnimationSpeed(animationSpeed);
   const bool shown = display.displayGray16Image(gray16Buffer_, true, false);
   display.setTextAaAnimation(false, false);
@@ -809,7 +809,12 @@ void GfxRenderer::cleanupGrayscaleWithFrameBuffer() const {
 
 void GfxRenderer::setTextAaAnimation(const uint8_t mode, const bool reverse) const {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  display.setTextAaAnimation(mode, reverse);
+  uint8_t driverMode = mode;
+  if ((orientation == LandscapeClockwise || orientation == LandscapeCounterClockwise) && (mode == 1 || mode == 2)) {
+    // The panel's portrait-based wipe axes are perpendicular in landscape.
+    driverMode = mode == 1 ? 2 : 1;
+  }
+  display.setTextAaAnimation(driverMode, reverse);
 #else
   (void)mode;
   (void)reverse;

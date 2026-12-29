@@ -36,6 +36,36 @@ simulated idle task at 100 Hz and 1000 Hz ticks. It verifies bounded idle
 service during sustained work, unchanged pixel buffers, timer rollover, and
 no scheduling calls on the Metalio configuration.
 
+SD task ownership regression (host):
+
+    python3 test/sd_task_ownership/run.py
+
+Exercises production statistics loaders/savers, reading-goal persistence, and
+incremental EPUB stream destruction while a second thread pumps a chapter.
+Checks shared SD lock ownership through file close, serialization round trips,
+and retryable failed writes under ASan/UBSan. This models the ownership boundary;
+FreeRTOS/SPI behavior still needs an EEGO page-turn test with prefetch active.
+
+Metalio reader side-button mapping (host):
+
+    python3 test/metalio_button_mapping/run.py
+
+Checks independent bezel/side-key action dispatch, held and simultaneous presses,
+rotation, and scrolled selector hit targets. Compiles the real reader-settings
+serializer for Metalio and other profiles, covering v17/v18/v19 migration, v20
+round trips, changed-action hashes, invalid values, and preservation of custom
+v19 tap zones. Physical key timing still needs a Metalio device check.
+
+EPUB landscape TOC and text-AA rotation (host):
+
+    python3 test/epub_landscape/run.py
+
+Compiles production TOC geometry and Metalio animation dispatch for all four
+orientations, three device profiles, and normal/reserved reading viewports.
+Checks the 82% landscape TOC height, existing portrait heights, and final-row/footer bounds,
+both animated axes, native-gray16 commits, and disabled
+animation. The animation's appearance still needs a Metalio device check.
+
 Metalio Bluetooth audio (vendor UART protocol and real SDK audio ownership):
 
     python3 test/metalio_bluetooth_audio/run.py

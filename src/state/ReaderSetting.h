@@ -130,6 +130,9 @@ class ReaderSetting {
   uint8_t btnAiAction = SystemSetting::BTN_ACTION_NONE;
   /** Metalio physical BOOT/Confirm side button action while an EPUB reader is active. */
   uint8_t btnSideAction = SystemSetting::BTN_ACTION_NONE;
+  /** Independent actions for the physical side Up/Down keys in the EPUB reader. */
+  uint8_t btnSideUpAction = SystemSetting::BTN_ACTION_PAGE_PREVIOUS;
+  uint8_t btnSideDownAction = SystemSetting::BTN_ACTION_PAGE_NEXT;
   uint8_t hapticPageTurns = 0;
   uint8_t hapticNewChapters = 0;
   uint8_t hapticLookupMode = 0;

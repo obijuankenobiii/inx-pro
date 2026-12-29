@@ -26,7 +26,7 @@ class ButtonMappingActivity final : public ActivityWithSubactivity {
 
  private:
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  static constexpr int kButtonCount = 7;
+  static constexpr int kButtonCount = 9;
 #else
   static constexpr int kButtonCount = 5;
 #endif
@@ -87,11 +87,13 @@ class ButtonMappingActivity final : public ActivityWithSubactivity {
   int itemRowAtY(int tapY) const;
   int itemY(int row) const;
   int sectionRowCount() const;
+  int sectionVisibleRows() const;
   int sectionItemY(int row) const;
 
   std::function<void()> onDone_;
   Section section_ = Section::Main;
   int selectedRow_ = 0;
+  int sectionScroll_ = 0;
   bool selectorOpen_ = false;
   bool tapGridOpen_ = false;
   bool swipeGridOpen_ = false;

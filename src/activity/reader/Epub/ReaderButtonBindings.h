@@ -45,11 +45,16 @@ class ReaderButtonBindings {
 
   bool handleButton(EpubActivity& act, MappedInputManager::Button button, PressState& state, uint8_t shortAction,
                     uint8_t longAction);
+  bool handlePress(EpubActivity& act, bool isPressed, PressState& state, uint8_t shortAction, uint8_t longAction);
 
   PressState upState_;
   PressState downState_;
   PressState aiState_;
   PressState sideState_;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  PressState sideUpState_;
+  PressState sideDownState_;
+#endif
   bool pendingDoubleTap_ = false;
   uint8_t pendingDoubleTapAction_ = SystemSetting::BTN_ACTION_NONE;
   uint8_t pendingDoubleTapZone_ = 0;

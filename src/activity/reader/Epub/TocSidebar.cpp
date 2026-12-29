@@ -88,6 +88,10 @@ int TocSidebar::width() const {
 int TocSidebar::top() const { return std::max(0, renderer.getScreenHeight() - UiLayout::PAGE_INSET - height()); }
 
 int TocSidebar::height() const {
+  const auto orientation = renderer.getOrientation();
+  if (orientation == GfxRenderer::LandscapeClockwise || orientation == GfxRenderer::LandscapeCounterClockwise) {
+    return renderer.getScreenHeight() * 85 / 100;
+  }
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   return renderer.getScreenHeight() * 84 / 100;
 #else

@@ -80,6 +80,7 @@ class FileGuard {
 };
 
 void loadReadingTimeOfDay() {
+  SdIoMutex::Lock ioLock;
   if (readingTimeOfDayLoaded) return;
   readingTimeOfDayLoaded = true;
   readingTimeOfDay.clear();
@@ -122,6 +123,7 @@ void loadReadingTimeOfDay() {
 }
 
 void saveReadingTimeOfDay() {
+  SdIoMutex::Lock ioLock;
   if (!readingTimeOfDayDirty) return;
   SdMan.mkdir(STATS_DIR);
 
@@ -228,6 +230,7 @@ uint32_t dayToCivil(const int64_t day) {
 }
 
 bool loadGlobalFile(GlobalReadingStats& stats) {
+  SdIoMutex::Lock ioLock;
   memset(&stats, 0, sizeof(stats));
   readingHistory.clear();
 
@@ -265,6 +268,7 @@ bool loadGlobalFile(GlobalReadingStats& stats) {
 }
 
 void loadReadingHistoryBooks() {
+  SdIoMutex::Lock ioLock;
   if (readingHistoryBooksLoaded) return;
   readingHistoryBooksLoaded = true;
   readingHistoryBooks.clear();
@@ -309,6 +313,7 @@ void loadReadingHistoryBooks() {
 }
 
 void saveReadingHistoryBooks() {
+  SdIoMutex::Lock ioLock;
   if (!readingHistoryBooksDirty) return;
   SdMan.mkdir(STATS_DIR);
 
@@ -350,6 +355,7 @@ void saveReadingHistoryBooks() {
 }
 
 std::vector<BookListMetadata> loadBookListMetadata() {
+  SdIoMutex::Lock ioLock;
   std::vector<BookListMetadata> books;
   FsFile file;
   FileGuard guard(file);
@@ -383,6 +389,7 @@ std::vector<BookListMetadata> loadBookListMetadata() {
 }
 
 bool saveBookListMetadata(const std::vector<BookListMetadata>& books) {
+  SdIoMutex::Lock ioLock;
   SdMan.mkdir(STATS_DIR);
 
   FsFile file;
@@ -598,6 +605,7 @@ namespace {
 
 void appendStatsFromCacheDir(std::vector<BookReadingStats>& result, const char* rootDir,
                              bool (*acceptName)(const char* name)) {
+  SdIoMutex::Lock ioLock;
   FsFile root;
   FileGuard rootGuard(root);
 
@@ -690,6 +698,7 @@ bool loadGlobalStats(GlobalReadingStats& stats) {
  * @param stats Global statistics to save
  */
 void saveGlobalStats(const GlobalReadingStats& stats) {
+  SdIoMutex::Lock ioLock;
   if (!globalStatsLoaded) {
     GlobalReadingStats existing;
     loadGlobalFile(existing);
@@ -813,6 +822,9 @@ void recordReadingHistoryMs(const uint32_t elapsedMs, const std::string& bookPat
 }
 
 void saveReadingHistory() {
+  // Keep the complete statistics batch serialized with background EPUB I/O.
+  // The individual loaders/savers also lock so direct callers are safe.
+  SdIoMutex::Lock ioLock;
   if (readingHistoryDirty) {
     if (!globalStatsLoaded) {
       GlobalReadingStats ignored;

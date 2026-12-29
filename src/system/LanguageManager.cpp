@@ -89,6 +89,8 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Power", "settings.power"},
     {"Up", "settings.up"},
     {"Down", "settings.down"},
+    {"Side Up", "settings.side_up"},
+    {"Side Down", "settings.side_down"},
     {"Left", "settings.left"},
     {"Right", "settings.right"},
     {"Up (Short)", "settings.up_short"},

@@ -530,7 +530,12 @@ struct Epub::ItemStream::Impl {
 
 Epub::ItemStream::ItemStream(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
-Epub::ItemStream::~ItemStream() = default;
+Epub::ItemStream::~ItemStream() {
+  // Reset while the lock is alive: Impl's members close their ZIP/FsFile
+  // handles after its destructor body, including on cancellation/failure.
+  EpubImagePrefetch::IoLock ioLock;
+  impl_.reset();
+}
 
 Epub::ItemStream::Result Epub::ItemStream::pump(Print& out, const size_t maxOutputBytes) {
   if (!impl_ || !impl_->stream) {

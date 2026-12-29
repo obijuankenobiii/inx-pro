@@ -14,7 +14,8 @@ def method(text, signature):
 hal=(root/'lib/hal_metalio/HalGPIO.cpp').read_text()
 reader=(root/'src/activity/reader/Mp3ReaderActivity.cpp').read_text()
 start=reader.index('void Mp3ReaderActivity::loop() {')
-start=reader.index('#if FREEINK_DEVICE_METALIO_EINK4_PLUS',start)
+key=reader.index('const bool frontRightHeld = gpio.isFrontRightPressed();',start)
+start=reader.rfind('#if FREEINK_DEVICE_METALIO_EINK4_PLUS\n',start,key)
 prefix='void Mp3ReaderActivity::loop() {\n'+reader[start:reader.index('#endif',start)+len('#endif')]
 code=r'''
 #include <algorithm>
@@ -36,6 +37,7 @@ struct Mp3ReaderActivity {
   bool frontRightHeld_=false,metadataVisible_=true,volumePopupVisible_=true,tocDrawerVisible_=false,embeddedToc_=true;
   int tocScroll_=0;unsigned renders=0,fallsThrough=0;
   int currentEmbeddedChapter()const{return 7;}
+  int currentTocEntry()const{return 7;}
   void renderTocDrawer(){++renders;}
   void loop();
 };

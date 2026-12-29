@@ -77,8 +77,10 @@ constexpr uint8_t READER_SETTINGS_VERSION_18 = 18;
 constexpr uint8_t READER_SETTINGS_VERSION_18_COUNT = 84;
 constexpr uint8_t READER_SETTINGS_VERSION_19 = 19;
 constexpr uint8_t READER_SETTINGS_VERSION_19_COUNT = 85;
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_19;
-constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_19_COUNT;
+constexpr uint8_t READER_SETTINGS_VERSION_20 = 20;
+constexpr uint8_t READER_SETTINGS_VERSION_20_COUNT = 87;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_20;
+constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_20_COUNT;
 #else
 constexpr uint8_t READER_SETTINGS_FILE_VERSION = READER_SETTINGS_VERSION_14;
 constexpr uint8_t READER_SETTINGS_COUNT = READER_SETTINGS_VERSION_14_COUNT;
@@ -232,6 +234,8 @@ uint32_t readerSettingsHash(const ReaderSetting& settings, const uint8_t fontFam
   hashPod(hash, settings.hapticPageTurns);
   hashPod(hash, settings.hapticNewChapters);
   hashPod(hash, settings.hapticLookupMode);
+  hashPod(hash, settings.btnSideUpAction);
+  hashPod(hash, settings.btnSideDownAction);
 #endif
   return hash;
 }
@@ -343,6 +347,8 @@ bool ReaderSetting::saveToFile() const {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   serialization::writePod(outputFile, textAaAnimation);
   serialization::writePod(outputFile, textAaAnimationSpeed);
+  serialization::writePod(outputFile, btnSideUpAction);
+  serialization::writePod(outputFile, btnSideDownAction);
 #endif
 
   outputFile.close();
@@ -390,6 +396,8 @@ bool ReaderSetting::loadFromFile() {
   else if (version == READER_SETTINGS_VERSION_10) expectedSettingsCount = READER_SETTINGS_VERSION_10_COUNT;
   else if (version == READER_SETTINGS_VERSION_11) expectedSettingsCount = READER_SETTINGS_VERSION_11_COUNT;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  else if (version == READER_SETTINGS_VERSION_17)
+    expectedSettingsCount = READER_SETTINGS_VERSION_17_COUNT;
   else if (version == READER_SETTINGS_VERSION_18) expectedSettingsCount = READER_SETTINGS_VERSION_18_COUNT;
   else if (version == READER_SETTINGS_VERSION_19) expectedSettingsCount = READER_SETTINGS_VERSION_19_COUNT;
   else if (version == READER_SETTINGS_VERSION_12) expectedSettingsCount = READER_SETTINGS_VERSION_12_COUNT;
@@ -420,6 +428,8 @@ bool ReaderSetting::loadFromFile() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   btnAiAction = SystemSetting::BTN_ACTION_NONE;
   btnSideAction = SystemSetting::BTN_ACTION_NONE;
+  btnSideUpAction = SystemSetting::BTN_ACTION_PAGE_PREVIOUS;
+  btnSideDownAction = SystemSetting::BTN_ACTION_PAGE_NEXT;
   textAaAnimation = 0;
   textAaAnimationSpeed = TEXT_AA_ANIMATION_SPEED_NORMAL;
 #endif
@@ -737,6 +747,14 @@ bool ReaderSetting::loadFromFile() {
       serialization::readPod(inputFile, textAaAnimationSpeed);
       ++settingsRead;
     }
+    if (version >= READER_SETTINGS_VERSION_20 && settingsRead < fileSettingsCount) {
+      readAndValidate(inputFile, btnSideUpAction, SystemSetting::READER_BUTTON_ACTION_COUNT);
+      ++settingsRead;
+    }
+    if (version >= READER_SETTINGS_VERSION_20 && settingsRead < fileSettingsCount) {
+      readAndValidate(inputFile, btnSideDownAction, SystemSetting::READER_BUTTON_ACTION_COUNT);
+      ++settingsRead;
+    }
 #endif
 
   } while (false);
@@ -785,6 +803,17 @@ bool ReaderSetting::loadFromFile() {
   }
   if (btnSideAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
     btnSideAction = SystemSetting::BTN_ACTION_NONE;
+  }
+  if (version < READER_SETTINGS_VERSION_20) {
+    // Older files used the same actions for the bezel and physical side keys.
+    btnSideUpAction = btnLeftAction;
+    btnSideDownAction = btnRightAction;
+  }
+  if (btnSideUpAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
+    btnSideUpAction = SystemSetting::BTN_ACTION_PAGE_PREVIOUS;
+  }
+  if (btnSideDownAction >= SystemSetting::READER_BUTTON_ACTION_COUNT) {
+    btnSideDownAction = SystemSetting::BTN_ACTION_PAGE_NEXT;
   }
   if (hapticPageTurns > 1) hapticPageTurns = 1;
   if (hapticNewChapters > 1) hapticNewChapters = 1;
@@ -846,7 +875,10 @@ bool ReaderSetting::loadFromFile() {
   marginBottom = std::min<uint8_t>(marginBottom, 80);
 
   if (version < READER_SETTINGS_FILE_VERSION) {
-    tapZoneActions[1] = SystemSetting::BTN_ACTION_TABLE_OF_CONTENTS;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (version < READER_SETTINGS_VERSION_19)
+#endif
+      tapZoneActions[1] = SystemSetting::BTN_ACTION_TABLE_OF_CONTENTS;
     saveToFile();
   }
 

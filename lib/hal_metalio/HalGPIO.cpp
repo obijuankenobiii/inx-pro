@@ -224,6 +224,7 @@ bool HalGPIO::wasTouchTap(float& x, float& y) const {
 }
 unsigned long HalGPIO::lastTouchHeldMs() const { return inputMgr.lastTouchHeldMs(); }
 bool HalGPIO::wasHomeKeyTapped() const { return inputMgr.wasHomeKeyTapped(); }
+bool HalGPIO::isFrontLeftPressed() const { return (inputMgr.capacitivePageButtonMask() & (1u << BTN_UP)) != 0; }
 bool HalGPIO::isFrontRightPressed() const {
   return (inputMgr.capacitivePageButtonMask() & (1u << BTN_DOWN)) != 0;
 }
