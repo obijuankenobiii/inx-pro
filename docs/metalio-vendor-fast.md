@@ -799,3 +799,85 @@ backtraces. Post-draw snapshots retain ENABLE=0x20, PG=0x00 and actual TPS contr
 inputs=0x0000. The successful visual result is the user's observation; this
 capture includes further browsing and does not itself prove an uninterrupted
 two-minute idle interval. No additional firmware changes follow that result.
+
+## Rebase text-AA animation speeds after clean-retention confirmation
+
+The user confirms clean operation without gray drift and requests the current
+Fast animation become Slow, with quicker Normal and Fast. The three profiles
+now share the previous Fast wipe: 8 DU erase phases followed by the same trimmed
+37-phase from-white GL sequence. Slow keeps all 45 local phases exactly (54
+scans including the nine-band delay). The GL sequence begins with 11 phases
+where every target's from-white action is neutral. Normal omits six of those
+empty phases and Fast omits all eleven, yielding 39/34 local phases and 48/43
+total scans. Every nonzero erase/gray action, all 16 distinct target sequences
+and the three ending hold phases are retained. Spatial band/direction behavior,
+per-phase scan timing, native quality-image profiles and Fast B/W cleanup do
+not change. Neutral-gap compression is confined to animated GL profiles.
+
+The new Slow LUT is frozen against the previously working Fast hash:
+`64d3ed230f72d0418452332e1439c90e45332b1b637082ce689cbddfc9a9eaa4`.
+The speed test verifies that byte match, exact skipped-neutral positions,
+all 256 transitions' driving-action order, 16 target sequences and ending holds.
+The cached spatial tests exercise all new profiles in both axes/directions.
+Source hashes confirm board shutdown, LCD GPIO parking, spatial conversion,
+driver mode selection and HAL sleep are unchanged. The existing old-cleanup
+LUT frozen-hash test remains in place.
+
+All EPDiy host suites pass, including prepared spatial pixels in both axes and
+directions, pad parking and the new speed checks. The Metalio build passes
+(52.578 seconds). Build log:
+`/tmp/inx-metalio-animation-rebase-build.log`. App:
+`/tmp/inx-metalio-animation-rebase.bin` (6086560 bytes), SHA256
+`81a396da500203b2830c45b525abb021953de9ef84831c6f91a0fedee129ce63`.
+App-only flash at `0x10000` completed and the written hash verified. Flash log:
+`/tmp/inx-metalio-animation-rebase-flash.log`. Live capture is running in
+`/tmp/inx-metalio-animation-rebase-live.log`. The known clean-retention build is retained at
+`/tmp/inx-metalio-pad-before-power.bin` for rollback if needed.
+
+The first speed revision's Fast setting completes eight animated page updates
+at 1474–1475 ms including shutdown, without driver faults, but the user requests
+more speed. The next revision keeps Slow exactly as the old Fast and removes
+the full eleven-phase neutral GL gap for both Normal and Fast. Fast shortens
+its initial DU erase to four phases (Normal/Slow retain eight). Local phase
+counts become 45/34/30. Speed flags select 10/6/4 sweep bands, reducing the
+staggering overhead to nine/five/three scans, for 54/39/33 scans total.
+
+Every gray drawing action and all three ending holds remain intact. The Fast
+erase is intentionally shorter, so previous-page clearing must be checked
+visually. The ordinary strong B/W Fast cleanup and all idle/power-off code remain
+unchanged. Spatial host tests cover each profile's actual band count on both
+axes/directions, comparing all prepared pixels against scalar waveform actions.
+Driver tests verify the speed flags reach the spatial render request. Slow's
+old-Fast hash, all 16 gray sequences, gray-action order and unchanged Fast B/W
+cleanup hash are checked independently.
+
+The EPDiy/display host suites pass except the known unrelated A4 mocks missing
+`micros`/`Serial`. The speed flags are explicitly enumerated in EpdDrawMode;
+the driver-call harness passes with UBSan set to halt on errors. The final
+Metalio build passes (47.831 seconds). Build log:
+`/tmp/inx-metalio-animation-quicker-final-build.log`. App:
+`/tmp/inx-metalio-animation-quicker.bin` (6086576 bytes), SHA256
+`8cfa3beb964aa42b6e1df9448c9a8eb1cf71fc0d0f172481585b7dbc64816167`.
+App-only USB flash is in progress.
+
+The user reports excessive text ghosting on the shorter-erase/wider-band trial
+and explicitly requests the previous faster animation version. That trial is
+reverted. The exact first animation-rebase app has been reflashed:
+`/tmp/inx-metalio-animation-rebase.bin`, SHA256
+`81a396da500203b2830c45b525abb021953de9ef84831c6f91a0fedee129ce63`.
+Its hash is verified before flash. Slow/Normal/Fast return to 45/39/34 local
+phases (54/48/43 scans), eight erase phases and the original ten sweep bands.
+All actual erase/gray pulses and ending holds are retained at every speed.
+The larger speed-trial flags, band-count changes and shortened erase are
+removed from source; shutdown and GPIO parking remain unchanged.
+
+App-only rollback at `0x10000` completed and the written hash verified. Log:
+`/tmp/inx-metalio-animation-rollback-flash.log`. Restored speed/pixel equivalence,
+original cleanup hash, source provenance and strict driver-call checks pass.
+The restored board shutdown, LCD pad parking, spatial helper, driver and HAL
+source hashes match the working baseline saved before the animation changes.
+The startup capture records successful boot GC16 at 1041 ms with all shutdown
+readbacks matching the previous state, then USB disconnects before an animated
+page submission. Log: `/tmp/inx-metalio-animation-rollback-live.log`. The flashed
+app is byte-identical to the earlier first-rebase artifact already measured at
+1474–1475 ms for Fast. No further speed changes are made.
