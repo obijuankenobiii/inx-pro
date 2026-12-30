@@ -119,3 +119,37 @@ The PCM suite runs AudioManager's real resampler/I2S write path at 0.5-3.0x,
 checks exact output-frame counts and changing speed during a stream. The SDL
 suite taps the real chapter and speed controls and captures the author/chapter
 row and speed indicator. Speed changes the sample playback rate, including pitch.
+
+Metalio native 4-bit text overlap (host):
+
+    python3 test/metalio_gray16_page/text_overlap.py
+    python3 test/metalio_gray16_page/run.py
+    python3 test/metalio_gray16_page/pipeline.py
+
+Reproduces an italic negative-bearing f erasing its predecessor with the old
+absolute glyph writes. Compiles production glyph/pixel rendering and verifies
+native AA union coverage, all 16 levels, embedded/streamed/oversized glyphs,
+rotations, original advances, per-page reset, absolute white/image painting and
+allocation-failure fallback under ASan/UBSan. The compositor must replace the
+initial B/W placeholder before combining later glyph coverage. Native images
+without a text layer allocate no text mask. Hardware text appearance still
+requires a device check.
+
+Metalio GIF native-image capture (host, Pillow and PlatformIO stb dependency):
+
+    python3 test/metalio_gray16_page/gif_native.py
+    python3 test/metalio_gray16_page/gif_native.py --epub /path/to/user-provided.epub
+
+The synthetic palette fixture and optional user-provided GIF entries run the
+production GifRender dispatch, FsFile callbacks, stb decode-task body, scaler,
+ImageRender dispatch and native page composition. Checks light/dark content,
+exact original-size native levels, scaled/cropped placement, packed nibble
+bounds, replacement of a black placeholder and preservation outside the image
+under ASan/UBSan. The host executes the decode task synchronously and disables
+the display cache; device scheduling and physical display output require a
+hardware check. The separate composition pipeline test uses cache/decoder
+doubles to cover Medium/Ultra AA, cache hit/miss and prepared/normal pages.
+The Metalio task harness rejects internal stack allocation and requires the
+48 KiB PSRAM stack, private completion semaphore and caps-aware task deletion;
+it also checks clean failure when task creation fails.
+Optional book assets stay in temporary storage.

@@ -922,3 +922,1205 @@ animation and text AA are correct on the supplied prologue. Serial capture
 `/tmp/inx-metalio-mixed-page-aa-live.log` records native spatial AA at speed 2
 and successful single-page `hq_images=0 window=0 shown=1` submissions on both
 forward and backward turns. No panic/assert/backtrace appears in this capture.
+
+## Strong cleanup for animated and None text AA
+
+The user reports retained text in both AA presentations. Animated AA used an
+eight-phase white erase, left white-to-white undriven and explicitly masked
+white-to-white actions in spatial conversion. None used differential full GL,
+which could omit unchanged rows/columns and did not rebase to a clean white
+state before drawing gray.
+
+Both now include the existing conditioned DU20 white transition inside their
+single GL16 run. Every old gray receives the proven white transition, including
+ten white-to-white pulses. Spatial conversion honors those waveform actions;
+None uses full coverage without a dirty mask. Animated gray drawing pulses and
+three ending holds remain byte-identical; its local phases become 57/51/46
+(Slow/Normal/Fast), twelve more than before. None preserves the full vendor GL
+from-white gray actions, removes only its neutral lead-in and appends three
+neutral release frames, for 53 phases. No additional GC16/black reset or second
+submission is added. Ordinary Fast conditioning and all PMIC/LCD pad parking,
+rail discharge and sleep behavior remain unchanged.
+
+Mixed/spacer pages explicitly identify native AA even when animation is None,
+while HQ image composition retains its existing behavior. Both legacy image/AA
+fallback routes also select the non-spatial AA mode instead of turning AA mode
+off. The pending Statistics close-button fix is included in this app build.
+
+Host checks cover all old/target levels and speeds, complete cleanup prefix,
+all 16 distinct gray targets and neutral release holds. Reconstructing the old
+eight-phase prefix plus the preserved gray suffix still matches the frozen
+pre-change animation hash. Full-panel spatial output matches scalar waveform
+actions in both axes/directions, including white-to-white; adapter tests verify
+one GL16 run and matching baseline on success, no appended GC16 on failure,
+and boot-only cleanup. Native mixed-page/None and retained-frame tests pass.
+The SDK suites pass except the existing unrelated A4 harness, which lacks
+Serial/micros stubs. Details: `/tmp/inx-aa-cleanup-host-tests.log`.
+Physical cleanup and retention still require a Metalio device check.
+
+Final app build passes (`/tmp/inx-metalio-aa-cleanup-final-build.log`,
+50.098 seconds). Artifact `/tmp/inx-metalio-aa-cleanup.bin`: 6,086,384 bytes,
+SHA-256 `7c940eb0a1a796739ad560f482fbe35813bc60073df1e9c118c3ac69d89e2f36`.
+
+App-only installation at `0x10000` completed and its written hash verified.
+Flash log: `/tmp/inx-metalio-aa-cleanup-flash.log`. A single serial capture is
+running in `/tmp/inx-metalio-aa-cleanup-live.log` for animated/None comparison.
+
+Startup capture records the expected single boot GC16 (1041 ms, result 0),
+then successful book loading/statistics persistence with no panic/assert or
+backtrace. No post-boot AA turns were captured before closing the serial port;
+physical animated/None cleanup confirmation is pending.
+
+## Concurrent AA cleanup without the initial white stage
+
+The user confirms that DU20 rebasing cleans better, but it is too slow and
+asks to remove the initial white transition. AA now applies the existing
+conditioned DU20 transitions only to target white/black endpoint pixels,
+concurrently with the existing trimmed GL transitions for native gray pixels.
+Gray transitions use the actual retained old level instead of assuming the
+entire page was first erased white. Unchanged black is never pushed white;
+white-to-white still receives all ten conditioning pulses.
+
+The separate 20-phase all-white erase is removed. Slow/Normal retain their
+existing 11/5 neutral pacing frames; Fast/None start immediately. Local phase
+counts are 48/42/37/37 and animated totals with nine stagger scans are 57/51/46,
+compared with 66/60/55 previously. None drops from 53 to 37. All profiles retain
+at least three neutral closing frames. None uses the same 16-level gray curve
+as animated AA, without spatial staggering. Ordinary Fast, HQ images, boot/
+manual GC16 and PMIC/bus shutdown are unchanged. This changes the AA transition
+composition, not the source vendor waveform tables.
+
+ASan/UBSan checks cover every actual old/target transition in each profile,
+all ten white-to-white pulses, stable black never receiving the former white
+prepass, distinct gray levels, release holds and identical Fast/None tables.
+The unmodified source tables still reconstruct the frozen original animation
+hash. Prepared spatial output matches scalar waveform actions in every axis/
+direction, including unchanged white. The vendor-call test verifies one GL16
+submission and unchanged boot/recovery behavior.
+
+Metalio build passes (`/tmp/inx-metalio-aa-direct-build.log`, 47.178 seconds).
+App artifact `/tmp/inx-metalio-aa-direct.bin`: 6,086,464 bytes, SHA-256
+`956b9cfcb037a9445b02124cbdc2a41cf2db8fb696c0130bf0b5497f85542797`.
+All EPDiy host suites pass; log `/tmp/inx-aa-direct-host-tests.log` records
+the remaining closure, conditioning, provenance, S31, idle-pad and clear tests.
+USB installation and physical speed/cleanup comparison are pending.
+
+App-only USB installation at `0x10000` completed and the written hash verified.
+Log: `/tmp/inx-metalio-aa-direct-flash.log`. A single serial capture is running
+in `/tmp/inx-metalio-aa-direct-live.log` for physical speed/cleanup comparison.
+
+The 120-second capture completed and released USB. It records 18 successful
+GL16 turns at 1795–1807 ms including driver shutdown, with no display
+panic/assert/backtrace. Ordinary Fast also completes normally. No None-mode
+commit was captured. Visual initial-white/speed/cleanup confirmation is pending;
+these logs verify submissions, not physical image appearance.
+
+After the capture, the user confirms: faster page turns, no initial white
+stage, and good cleanup when comparing Fast animation and None. This supplies
+the physical validation missing from the serial log.
+
+## Retention trial: final white pulse aligned with gray drawing
+
+After initially confirming speed/cleanup, the user reports faint idle graying
+again in AA. Fast and AA already call the same board power-off function; the
+previous capture records identical TPS controls/readbacks for both: STV is
+explicitly low, VCOM/PWRUP/WAKEUP controls are zero, PG is zero, down-sequence
+wait is 201 ms, and LCD pads are parked. Those are software/register checks,
+not measurements or proof of physical rail voltages.
+
+One waveform difference is that AA's white-ending DU conditioning stops at
+local phase 18 while native-gray actions continue through phase 33. The trial
+moves only that final white pulse from 18 to 33, directly before the same three
+neutral closing phases. Every earlier white pulse, every black and native-gray
+action, immediate text onset, pulse count and total scan count remain unchanged.
+There is no added scan, full-screen white stage, GC16 run or shutdown change.
+This is a bounded retention hypothesis, not an established cause of the drift.
+
+ASan/UBSan tests cover all old/target pairs: white histories keep their exact
+white-driving dose and first pulses, their last pulse reaches the final drive
+phase, native gray/black actions and all speed lengths are unchanged, and
+release holds remain neutral. Prepared output still matches the scalar table
+in both axes/directions. Source provenance and unchanged Fast waveform hashes
+are checked alongside the existing power/sleep tests.
+
+The final Metalio build passes (47.568 seconds), log
+`/tmp/inx-metalio-aa-endpoint-settle-final-build.log`. Artifact
+`/tmp/inx-metalio-aa-endpoint-settle.bin`: 6,086,544 bytes, SHA-256
+`d7132c59c2678b106045934b69b9931e8e0bedd8c334a0b074ff5e4aef0b1fb9`.
+All EPDiy host checks plus vendor-call and board shutdown/sleep tests pass;
+log `/tmp/inx-aa-endpoint-settle-host-tests.log`. Physical retention is pending.
+
+App-only installation at `0x10000` completed and the written hash verified.
+Flash log: `/tmp/inx-metalio-aa-endpoint-settle-flash.log`. A single five-minute
+serial capture is running in `/tmp/inx-metalio-aa-endpoint-settle-live.log`.
+The user has been asked to compare repeated animated/None turns followed by
+two full minutes idle in each mode. Retention remains unconfirmed.
+
+The user reports that animated AA still drifts. The capture ended when USB
+disconnected after repeated successful AA updates at 1797–1807 ms; no software
+fault was reported. This trial did not resolve animated retention.
+
+## Animated-only retention trial: synchronize the final white pulse
+
+The user selects "Animated AA still drifts" after the previous trial. The
+spatial scheduler adds zero to nine phases of delay per band; even with the
+local white pulse at phase 33, early bands therefore finish white earlier
+than the last band. None has no such staggered finish.
+
+Spatial conversion now moves only each band's existing final white-target
+action to the common last-drive scan (waveform's final active phase plus nine).
+For Fast animation this is scan 42, followed by the existing three neutral
+scans. Earlier white cleanup and every black/gray drawing action retain their
+original band-local timing. White drive counts and action order are unchanged.
+No extra scan, white prepass, GC16 run, pulse or power-handling change is added.
+Non-spatial None and ordinary Fast are untouched. Whether this resolves the
+physical drift remains unconfirmed until the next idle check.
+
+The host test directly collects production spatial LUT output for every band,
+all 256 old/target pairs and all speeds. It verifies original action counts,
+exact black/gray timing, simultaneous final white actions across all histories,
+and neutral release scans. Prepared panel-size pixels match an independent
+scalar schedule in both axes/directions, including repeated/reversed frames.
+The AA table, Fast frozen hashes, provenance, S31, clear and idle-pad suites
+also pass; log `/tmp/inx-aa-spatial-finish-host-tests.log`.
+
+Metalio build passes (48.546 seconds):
+`/tmp/inx-metalio-aa-spatial-finish-build.log`. App
+`/tmp/inx-metalio-aa-spatial-finish.bin`: 6,086,864 bytes, SHA-256
+`f1e086956b96c3354dfe4e485afaa8819f8e94f006ae178c1e25b5b924a57844`.
+USB installation and physical animated-AA retention check are pending.
+
+App-only installation at `0x10000` completed and the written hash verified;
+log `/tmp/inx-metalio-aa-spatial-finish-flash.log`. A single three-minute serial
+capture is running in `/tmp/inx-metalio-aa-spatial-finish-live.log` while the
+user checks repeated Fast animated turns followed by two minutes idle.
+
+The user confirms that animated AA stays clear white for two full minutes
+after repeated Fast animated turns. Serial records 13 successful GL16
+updates at 1847–1861 ms with no panic/assert/backtrace or stream fault.
+The capture is closed and the USB port released. The synchronized spatial
+white finish is retained; None and ordinary Fast are unchanged.
+
+## Combine the visible wipe, AA settle and cleanup finish
+
+The user describes three visible stages: a wipe, then AA settling, then a
+cleanup flash. Previously endpoint DU text drawing finished around local phase
+17, while native-gray actions continued through 33; unchanged paper received
+early conditioning and then waited for its synchronized final pulse.
+
+Animated endpoint DU20 driving is now right-aligned by 15 phases so the main
+text and changed-paper cleanup finish in the same native-AA window. Native
+gray actions are unchanged. Unchanged white background uses its complete
+existing conditioning sequence at the final-band timebase, overlapping that
+window uniformly across bands rather than leaving a long gap before the final
+white pulse. Changed-to-white histories retain the animated cleanup and the
+same synchronized final pulse. The drift fix's common final white action and
+three neutral release scans are retained. Every action count/order is retained,
+all speed/scan lengths are unchanged, and no new draw/GC16/white prepass is
+added. None and ordinary Fast keep their existing behavior.
+
+Host checks verify all old/target histories and speeds, complete endpoint dose
+and order, delayed endpoint onset overlapping native AA, identical native-gray
+actions, and unchanged None timing. Production spatial LUT checks verify all
+bands' white-background schedule agrees, final paper actions remain simultaneous,
+and per-pixel counts/order and neutral release scans remain correct. Prepared
+pixels match the scalar schedule in both axes/directions. All EPDiy closure,
+conditioning, provenance, S31, clear and idle-pad suites pass; log
+`/tmp/inx-aa-combined-wipe-host-tests.log`.
+
+Final Metalio build passes (24.359 seconds):
+`/tmp/inx-metalio-aa-combined-wipe-final-build.log`. Artifact
+`/tmp/inx-metalio-aa-combined-wipe.bin`: 6,086,976 bytes, SHA-256
+`66b74827629ecd78dd5394eb9b4f064d9347a0654c0c23e9fcf9c2326025b6b0`.
+Whether the three stages now appear as one continuous wipe, and whether idle
+retention remains clear, require the physical check on this installed trial.
+The prior confirmed drift-free app remains `/tmp/inx-metalio-aa-spatial-finish.bin`.
+
+App-only installation at `0x10000` completed and the written hash verified;
+log `/tmp/inx-metalio-aa-combined-wipe-flash.log`. A single three-minute capture
+is running in `/tmp/inx-metalio-aa-combined-wipe-live.log` for physical visible-
+transition and idle-retention checks. No visual result is assumed from host
+checks or successful driver submissions.
+
+The user reports improvement from three visible stages to two, but the one-
+transition goal is not yet met. Capture records 8 successful GL16 updates
+at 2018–2032 ms. Serial capture is closed before any further flash.
+The remaining visual stage is being identified; idle retention has not yet
+been physically confirmed for this particular scheduling change.
+
+## Remove the remaining DU-timed new-text reveal
+
+The user clarifies the remaining two stages as a text animation followed by
+the AA-text animation, rather than a paper cleanup flash. Capture confirms
+one GL16 submission per turn, so this is waveform timing within one run.
+Inspection finds new solid-black strokes still used the DU endpoint curve
+(18 black drives starting at local phase 15), while gray edge pixels used GL.
+
+For animated new-black pixels only (target 0, old level not 0), the table now
+uses the original trimmed native GL transition, matching the curve family
+used for AA edges. A white-to-black new stroke therefore uses the vendor's
+13 black drives at phases 21–33. Retained black keeps its existing five black
+conditioning pulses and is not cleared white by the vendor black-to-black
+cycle. Paper conditioning, every mid-gray curve, uniform white-background
+schedule, synchronized final white action, neutral release holds and total
+scan counts remain unchanged. None and ordinary Fast are unchanged. No gray
+calibration values or source vendor tables are replaced.
+
+Host checks cover exact vendor GL action/dose/order for every new-black
+history, unchanged retained-black/paper dose, identical gray curves, stable
+None timing, all spatial pixel schedules and the common white finish. The
+remaining EPDiy suites pass; `/tmp/inx-aa-native-ink-wipe-host-tests.log`.
+Metalio build passes (24.242 seconds):
+`/tmp/inx-metalio-aa-native-ink-wipe-build.log`. App
+`/tmp/inx-metalio-aa-native-ink-wipe.bin`: 6,087,008 bytes, SHA-256
+`909b4caab550e67e3540ae112cf21cb097682ca7fdce1ef1098d68684e8bfc22`.
+The one-visible-transition and idle-retention result require the device check.
+
+App-only installation completed and its written hash verified; log
+`/tmp/inx-metalio-aa-native-ink-wipe-flash.log`. The user still reports two
+text animations. Capture `/tmp/inx-metalio-aa-native-ink-wipe-live.log` records
+9 successful GL16 submissions at 2018–2032 ms. Page-timing and button
+logs correlate normal and prepared turns with one native AA submission per
+page, including one held-button repeat to a subsequent page; no duplicate
+base/AA hardware submission is present within those page turns.
+
+The one-visible-transition goal is unresolved. A short video of a single page
+turn is needed to correlate the remaining visible fronts with internal phase
+timing before further gray-curve changes. Serial capture is closed. No new
+calibration curve has been introduced or declared validated. The current
+native-ink trial remains installed; the confirmed drift-free app remains saved
+at `/tmp/inx-metalio-aa-spatial-finish.bin` for rollback.
+
+## Wider spatial spacing to avoid multiple full-page text fronts
+
+The user corrects the last trial: three visible animations remain. No physical
+one-wipe improvement is claimed for the native-ink trial. The next trial keeps
+that table's exact drive sequence but doubles the delay between spatial bands
+to two phases. Total stagger becomes 18 phases. The first band completes its
+new black/AA drawing before the last band begins new black text; the previous
+nine-phase span allowed all bands to expose intermediate text before the first
+band finished AA. This is a scheduling hypothesis for the reported multiple
+visible fronts, requiring physical verification.
+
+The synchronized final white action, uniform white-background conditioning,
+all per-pixel actions/counts/order, native gray curve and three neutral release
+scans remain retained. None, ordinary Fast and shutdown are unchanged. Animated
+totals become 66/60/55 scans for Slow/Normal/Fast, adding nine scans and some
+animation duration. No extra hardware submission or GC16 is added.
+
+ASan/UBSan checks verify first-band completion precedes last-band new-black
+onset, all production spatial LUT actions across every old/target pair/band,
+unchanged doses and order, common final white drive, and neutral final scans.
+Prepared pixels match the scalar schedule for both axes/directions and repeated/
+reversed phase progression. All EPDiy waveform, provenance, packing, idle-pad
+and clear suites pass; `/tmp/inx-aa-moving-front-host-tests.log`.
+Metalio build passes (25.414 seconds): `/tmp/inx-metalio-aa-moving-front-build.log`.
+App `/tmp/inx-metalio-aa-moving-front.bin`: 6,086,976 bytes, SHA-256
+`2f9184131bc978239c72092244efec5191a3c46cb3c4f636b93b7dbdc921703a`.
+
+App-only USB installation at `0x10000` completed and its written hash verified;
+log `/tmp/inx-metalio-aa-moving-front-flash.log`. One serial capture is open in
+`/tmp/inx-metalio-aa-moving-front-live.log`. Physical one-transition verification
+is pending; no optical result is inferred from passing host checks.
+
+## Rejected wider-spacing trial and rollback
+
+The user reports the wider-spacing trial is very slow and still shows three
+animations. It is rejected. No single-transition success is claimed. The
+combined-window, native-ink and wider-spacing experiments are removed from
+working source by restoring the user's already-staged stable EPDiy files;
+the stage/index itself is preserved. Rejected source/tests are saved in
+`/tmp/inx-aa-rejected-animation-trials`. SDK test documentation is restored
+to the staged stable version too. Earlier trial sections above are history,
+not the current implementation.
+
+Rollback installs the exact app previously confirmed clear for two minutes:
+`/tmp/inx-metalio-aa-spatial-finish.bin`, SHA-256
+`f1e086956b96c3354dfe4e485afaa8819f8e94f006ae178c1e25b5b924a57844`.
+Its hash was checked before flashing. Current source retains one-phase band
+spacing, the stable DU endpoint curve and synchronized final white pulse.
+The multiple-visible-transitions request remains unresolved. Further gray-
+curve or timing trials are paused rather than treating successful driver
+submissions as a successful optical result.
+
+App-only rollback completed, written hash verified and device reset. Log:
+`/tmp/inx-metalio-aa-single-wipe-rollback-flash.log`. Restored waveform, spatial
+output and provenance checks pass. No serial port is left open.
+
+## Single-window animated AA waveform trial
+
+The user explicitly requires one visible animation after the rejected timing
+trials. The new change addresses the waveform's darken-then-pullback staging:
+animated AA now redistributes every transition's existing black and white
+pulses across one common 34-phase pulse-density drawing window, rather than
+presenting a dark intermediate glyph followed by a white correction stage.
+The number of each drive polarity for every old/target pair is exactly the
+same as the confirmed stable AA table. Target-dependent interleave offsets
+preserve distinct sequences where two targets have identical pulse totals.
+This reorders driving and does not establish optical/calibration equivalence;
+tone, cleanup, visibility and retention require device validation.
+
+None, source vendor tables, ordinary Fast, HQ and board power handling remain
+unchanged. One-phase band spacing is restored. Local phases are 48/42/37 for
+Slow/Normal/Fast (57/51/46 scans including stagger), with the synchronized final
+white action and three neutral release scans. White-to-white retains ten
+conditioning pulses. No full-page white prepass or second submission is added.
+Tests verify cumulative pulse density, exact black/white totals for all 256
+transitions, all 16 distinct from-white targets, unchanged None actions,
+common final paper drive and neutral holds. Spatial cached pixels match the
+independent scalar action schedule in both axes/directions. Source gray tables
+still reconstruct the frozen vendor-derived animation hash. Other EPDiy
+suites are logged in `/tmp/inx-aa-interleaved-host-tests.log`.
+
+Metalio build passes (26.239 seconds), log
+`/tmp/inx-metalio-aa-interleaved-build.log`. Artifact
+`/tmp/inx-metalio-aa-interleaved.bin`: 6,087,056 bytes, SHA-256
+`1529e7f5c4daf0a93c6dd62f629f32575d2e4eade415397cec72491dc2e69614`.
+
+App-only installation at `0x10000` completed and the written hash verified;
+log `/tmp/inx-metalio-aa-interleaved-flash.log`. Serial capture is running in
+`/tmp/inx-metalio-aa-interleaved-live.log`. A physical one-visible-animation
+and tone/cleanup check is pending.
+
+The user reports the interleaved waveform has better animation but unacceptable
+text appearance. It is not accepted as a solution. Pulse-count equivalence did
+not preserve optical gray, as anticipated in the validation limits.
+
+## Restore native AA edge curves, retain endpoint animation change
+
+Only animated intermediate-gray targets 1..14 return to the original stable
+ordered sequences, byte-for-byte for every old level and phase. Black/white
+endpoints retain the single-window pulse-density trial, and synchronized final
+white conditioning and release holds remain. None, HQ, ordinary Fast and board
+shutdown are unchanged. Tests now explicitly compare every gray drive action
+against the source GL sequence, while separately checking binary endpoint
+pulse density/dose. Physical text, motion, cleanup and retention remain pending.
+Other EPDiy suites pass: `/tmp/inx-aa-native-gray-restore-host-tests.log`.
+
+Build passes (25.004 seconds), `/tmp/inx-metalio-aa-native-gray-restore-build.log`.
+App `/tmp/inx-metalio-aa-native-gray-restore.bin`: 6,087,072 bytes, SHA-256
+`30ce0b87649ef3b13bf16eed82877dd819dbc097f3c7ec868b9d2c3b544038ec`.
+
+App-only flash completed and written hash verified;
+`/tmp/inx-metalio-aa-native-gray-restore-flash.log`. One serial capture is
+running in `/tmp/inx-metalio-aa-native-gray-restore-live.log`. Physical text
+quality and transition count are pending.
+
+The user confirms text looks correct with native gray sequences restored, but
+multiple visible transitions returned. Therefore the request remains unresolved.
+Capture records 4 successful GL16 submissions at 1935–1948 ms; it is closed.
+The current correct-text trial remains installed. Changing only endpoint timing
+does not remove the native gray darken/pullback fronts; reordering intermediate-
+gray drive previously damaged the text. A close-up photo of the current text
+has been requested as the physical reference needed to calibrate a one-transition
+gray waveform. No successful calibration or optical equivalence is claimed.
+
+## Direct one-polarity animated AA
+
+The user rejects pausing the one-animation task for a photo and explicitly
+reiterates the single-animation goal. Animated AA now changes each gray pixel
+using only one drive polarity toward its target. It cannot show a black
+overshoot followed by a separate white correction. A common 20-phase window
+uses an 18-drive black/white span with 16 distinct target doses; intermediate
+transitions use the difference between old/target doses. Unchanged gray is held.
+Target white retains exactly the stable conditioned white pulse count for each
+old level, including ten white-to-white pulses; retained black keeps its five
+conditioning pulses. These one-way sequences differ optically from source GL
+and have not been calibrated; no text-quality equivalence is assumed.
+
+The same one-phase spatial bands, synchronized final white action and three
+neutral release scans remain. Animated local phases are 34/28/23 for Slow/
+Normal/Fast, and total scans 43/37/32. None remains its exact stable 37-phase
+sequence, and ordinary Fast, HQ and board shutdown are unchanged. No source
+vendor table or persistent user setting is edited.
+
+ASan/UBSan checks verify one polarity for every animated old/target pair,
+proper direction, unchanged-gray hold, exact endpoint conditioning doses,
+16 distinct target patterns, cumulative drive scheduling and release holds.
+Spatial prepared pixels match scalar actions across all bands, axes/directions
+and repeated/reversed frames. Other EPDiy suites pass; log
+`/tmp/inx-aa-direct-oneway-host-tests.log`. Physical one-animation, text,
+cleanup and retention checks are required before this is accepted.
+
+Metalio build passes (23.947 seconds):
+`/tmp/inx-metalio-aa-direct-oneway-build.log`. App
+`/tmp/inx-metalio-aa-direct-oneway.bin`: 6,087,088 bytes, SHA-256
+`ecfcb8422637273a9ab0270449ede3666c98b06bd3fd861a6479a709b7dbfb0c`.
+
+App-only installation completed with written hash verified;
+`/tmp/inx-metalio-aa-direct-oneway-flash.log`. One capture is running in
+`/tmp/inx-metalio-aa-direct-oneway-live.log`. User has been asked to verify
+one visible animation and text appearance on the installed trial.
+
+The user confirms the direct one-way build produces one animation, but AA edges
+look rough or uneven. This is the first physically confirmed single-transition
+result. It remains installed until the edge-tone follow-up completes; the
+transition structure is retained.
+
+## Direct AA edge-tone transfer adjustment
+
+The linear direct dose is replaced for intermediate gray targets by the original
+trimmed GL from-white net-drive curve. Its ink-dose vector is
+`0,3,5,6,7,8,8,9,9,10,10,10,11,11,12,18`, with stable black endpoints retained.
+This compresses mid-tones relative to the linear 18-drive ramp, rather than
+returning to native GL's black-overshoot/white-correction stages. Shared-dose
+codes have different pulse placement in the 19 interior slots and a common last
+drive, retaining distinguishable input-code sequences; this does not assert
+16 measured distinct optical shades. Every pixel remains one polarity only.
+Endpoint black/white pulse timing, synchronized white finish, scan counts,
+None/HQ/Fast-BW and board shutdown remain unchanged.
+
+Checks cover the specified edge transfer for every history, held unchanged
+gray, monotonic direction, exact binary timing, cumulative drive counts,
+distinct input-code patterns and release holds. Spatial preparation remains
+scalar-equivalent; other EPDiy suites are logged in
+`/tmp/inx-aa-direct-edge-tones-host-tests.log`. This is an optical tone trial;
+physical edge quality and retention are still unconfirmed.
+
+Final build passes (23.971 seconds), log
+`/tmp/inx-metalio-aa-direct-edge-tones-final-build.log`. App
+`/tmp/inx-metalio-aa-direct-edge-tones.bin`: 6,087,248 bytes, SHA-256
+`8ecba8b1e18a77ca30185cfee0ba918d320bd40b2a98bde92de0767ab1972153`.
+
+App-only installation completed with written hash verified;
+`/tmp/inx-metalio-aa-direct-edge-tones-flash.log`. Serial capture is running
+in `/tmp/inx-metalio-aa-direct-edge-tones-live.log` for physical edge-tone
+comparison while preserving the user-confirmed single-animation structure.
+
+The user reports AA edges remain rough on the net-drive transfer follow-up.
+It is not accepted as a text-quality fix; one-animation structure is retained.
+
+## Continuous direct-gray intervals
+
+Intermediate-gray drive changes from a fragmented pulse train to one continuous
+one-polarity interval ending at the common local final phase. Strictly ordered
+ink doses `0,2,3,4,5,6,7,8,9,10,11,12,13,14,16,18` retain distinct coverage
+patterns without duplicated intermediate dose values. Binary endpoint timing,
+white-conditioning dose, synchronized final white pulse, one-phase bands and
+three neutral holds remain unchanged, as do scan counts and None/HQ/Fast-BW.
+No overshoot/pullback or second AA submission is reintroduced. Optical tone
+accuracy and edge improvement remain trial results requiring device feedback.
+
+Tests verify each intermediate transition is exactly one contiguous block,
+proper polarity, held unchanged gray, expected dose and distinguishable target
+patterns; endpoints retain their exact prior scheduling. Spatial pixels match
+scalar output across histories, axes/directions and repeats/reversal. Other
+EPDiy checks pass in `/tmp/inx-aa-contiguous-gray-host-tests.log`.
+Metalio build passes (24.029 seconds): `/tmp/inx-metalio-aa-contiguous-gray-build.log`.
+App `/tmp/inx-metalio-aa-contiguous-gray.bin`: 6,087,216 bytes, SHA-256
+`7fadf17a8a4a969a3248b506f4462692ef4e5003ba1cc174cbb7c8124052d352`.
+
+App-only installation completed with written hash verified;
+`/tmp/inx-metalio-aa-contiguous-gray-flash.log`. One serial capture is running
+in `/tmp/inx-metalio-aa-contiguous-gray-live.log`. Physical edge quality and
+continued single-animation behavior are pending user feedback.
+
+## Restore native multi-stage AA; optimize preparation speed
+
+The user accepts that correct text may require multiple transitions and asks
+for speed instead. All direct/interleaved gray waveform trials are removed
+from working source and tests by restoring the already-staged confirmed
+native-AA waveform/test files. The stage/index is preserved; rejected direct
+trials are saved in `/tmp/inx-aa-rejected-direct-gray`. The current implementation
+again uses the original gray curves, original drive order/counts, 37-phase
+Fast table, ten bands and synchronized final white pulse that stayed clear
+for two minutes. It does not attempt to force one visible transition.
+
+The optimization is in spatial conversion, not panel driving. Per-band pair
+presence masks avoid reconverting output when LUT actions change only for
+old/target pairs absent from that page. Pages below 20% non-background density
+also use a per-draw PSRAM index of non-0xFF pixels: fill unchanged paper, then
+apply indexed ink, batching updates to the same packed output byte. Denser
+pages retain the existing converter with presence filtering. Metadata allocation
+failure retains the unfiltered original path; ink-index allocation failure
+retains dense conversion with presence masks. Index allocations are released
+only after all feeders stop. The new context field/preparation branches are
+S31-guarded, with no added context storage on other targets.
+
+Host benchmarks with observable outputs find indexed conversion beneficial
+at 0–10% density, near parity at 20%, slower at 30–40%; selection is capped
+below 20% accordingly. Those CPU/cache results do not predict Metalio PSRAM
+performance. Log: `/tmp/inx-aa-indexed-speed-host-benchmark.log`.
+
+ASan/UBSan comparisons verify original dense, presence-filtered dense and
+indexed output byte-for-byte on dense, sparse and all-white pages, every speed,
+both axes/directions, all animation frames including release, plus existing
+panel-size repeated/reversed-frame checks. Native waveform, frozen Fast cleanup,
+provenance, S31 packing, LCD idle-pad and recovery suites pass; log
+`/tmp/inx-aa-indexed-speed-host-tests.log`. No waveform pulse, phase timing,
+scan count, band spacing, or board power/sleep change is introduced by this
+speed optimization. Physical speed/text/retention validation is pending.
+
+Release build passes (24.826 seconds), log
+`/tmp/inx-metalio-aa-indexed-speed-release-build.log`. App
+`/tmp/inx-metalio-aa-indexed-speed.bin`: 6,087,520 bytes, SHA-256
+`0e647174c6ca234c98e6fd9721615c042f24c37677db7af923e98c57d05fe870`.
+
+App-only USB flash completed with written hash verified;
+`/tmp/inx-metalio-aa-indexed-speed-flash.log`. A single capture is running in
+`/tmp/inx-metalio-aa-indexed-speed-live.log` for native text/speed comparison.
+
+## Restore the previously confirmed two-transition native-AA build
+
+The user now requests reducing visible animation to two transitions. Restore
+the exact saved combined-wipe app they previously described as "only 2" and
+"better", with native GL gray curves rather than the rejected single-transition
+direct gray values. Artifact `/tmp/inx-metalio-aa-combined-wipe.bin`, SHA-256
+`66b74827629ecd78dd5394eb9b4f064d9347a0654c0c23e9fcf9c2326025b6b0`, was checked
+before the app-only flash. Its historical native GL timings were 2018–2032 ms;
+no new speed claim is made.
+
+Working source matches that schedule: original vendor intermediate-gray actions,
+binary DU endpoint actions shifted 15 local phases to overlap AA, unchanged
+white conditioning on the final-band timebase, common final white pulse and
+three neutral release scans. None/Fast-BW/HQ/board shutdown are unchanged.
+The user's staged stable version/index is preserved. The interrupted preparation-
+speed experiment is absent from current working source, which was already back
+to the staged stable source when this turn began. Direct-gray and wider-spacing
+experiments are not retained. Native waveform, spatial equivalence and vendor
+provenance checks pass for the restored two-stage schedule.
+
+App-only restoration completed and the written hash verified;
+`/tmp/inx-metalio-aa-two-transition-flash.log`. All EPDiy host suites pass,
+including `/tmp/inx-aa-two-transition-host-tests.log`. This is byte-identical
+to the saved build previously reported as two visible transitions; no new
+optical result or speed improvement is claimed for the restore.
+
+Startup capture `/tmp/inx-metalio-aa-two-transition-live.log` records
+successful boot GC16 (1040 ms, result 0), with no panic/assert/backtrace.
+Serial capture is closed and the USB port released.
+
+## Speed the accepted two-transition animation's first stage
+
+The user accepts the restored two-transition native-AA build and asks to speed
+its first visible stage. Keep its exact waveform, endpoint overlap, native gray
+curves, drive order/counts, phase pacing, ten-band schedule, common final white
+pulse and shutdown behavior. Optimize only spatial packing: unchanged-white
+four-pixel words use one repeated action lookup; wholly white 16-pixel blocks
+reuse that packed action rather than performing sixteen gray-pair lookups.
+The fast path uses the current waveform's white-to-white action, including
+conditioning pulses; it never assumes white is undriven. No extra allocation,
+calibration value, data cache or user setting is introduced.
+
+Host tests compare every prepared output pixel with the independent scalar
+waveform schedule on dense, text-like and entirely white inputs, all speeds,
+both axes/directions and release scans. Panel-size repeat/reverse tests,
+native waveform checks, frozen Fast cleanup, provenance, S31 packing, idle-pad
+and recovery suites pass. Remaining-suite log:
+`/tmp/inx-aa-white-span-speed-host-tests.log`.
+
+An observable-output CPU benchmark compares the original four-word unrolled
+packer, the new word/block paths and a block-only variant. The shortcut helps
+25–100% white-word test inputs on this host but can cost time on entirely dense
+input. These figures are advisory and not a prediction of S31 PSRAM timing;
+`/tmp/inx-aa-white-span-speed-host-benchmark.log`. Device timings decide whether
+to retain this change. Physical text/cleanup retention is also checked.
+
+Metalio build passes (102.386 seconds), log
+`/tmp/inx-metalio-aa-white-span-speed-build.log`. App
+`/tmp/inx-metalio-aa-white-span-speed.bin`: 6,087,280 bytes, SHA-256
+`65505401a2f2b6b56e26ae4742abde8acd62e44724cacfd776c497b0f3531323`.
+
+App-only flash completed with written hash verified;
+`/tmp/inx-metalio-aa-white-span-speed-flash.log`. The completed serial capture
+`/tmp/inx-metalio-aa-white-span-speed-live.log` records four successful Fast
+animated-AA updates: 1587, 1576, 1608 and 1633 ms (mean 1601 ms), compared with
+2018–2032 ms for the accepted two-transition baseline: approximately 21% less
+driver time on these pages. Boot GC16 succeeds in 1041 ms. No stream fault,
+assert, panic or backtrace is recorded. Capture is closed and the serial port
+released. These are whole-update timings, not a separate measurement of the
+first visible stage; the user's visual check of speed, text and retention is
+still pending. Retain the packing optimization on the basis of this measured
+improvement without changing the accepted waveform or shutdown.
+
+## Revert white-span acceleration after reported minor gray drift
+
+The user reports minor gray drift on the 1.58–1.63 second packing-speed build.
+This optical failure overrides the successful scalar equivalence, host tests and
+serial results. Packing changes shortened actual phase cadence even though drive
+values/counts were identical; timing sensitivity is a possible cause, not a
+confirmed electrical diagnosis. Remove only the white-word/block shortcuts and
+restore the accepted two-transition packer. Retain the waveform, common white
+finish, release scans and board shutdown. Keep the expanded sparse/all-white
+regression coverage. Do not add an extra clear or an unmeasured delay.
+
+The scalar spatial equivalence, native-AA profile and 81-file provenance tests
+pass; `/tmp/inx-aa-white-span-revert-tests.log`. Root, SDK and EPDiy whitespace
+checks also pass. Restored the exact saved 6,086,976-byte combined-wipe app,
+SHA-256 `66b74827629ecd78dd5394eb9b4f064d9347a0654c0c23e9fcf9c2326025b6b0`.
+App-only USB flash verified the written hash and rebooted successfully;
+`/tmp/inx-metalio-aa-white-span-revert-flash.log`. Gray retention still needs the
+user's repeat-turn/idle check; neither rollback nor successful flashing proves
+that physical result. The first-stage speed request remains unresolved because
+the packing acceleration failed that retention check.
+
+Completed startup/page-turn capture
+`/tmp/inx-metalio-aa-white-span-revert-live.log` records successful AA updates
+at 2032 and 2033 ms, confirming return to the original cadence, with no stream
+fault/assert/panic/backtrace. Serial capture is closed and the port released.
+
+## Early-wipe speed trial with original finishing path
+
+The user reports that reverting full-run white shortcuts removes the minor gray
+drift, but the original animation is too slow. Apply shortcuts only before the
+first native gray-from-white lightening action. The actual tables place this at
+local scan 24 for Fast, 29 Normal and 35 Slow. For Fast, the first shared
+unchanged-white conditioning action is also global scan 24. From that boundary
+through native tone formation, the common final white pulse and neutral release,
+use the original scalar conversion. This preserves the original finishing work,
+without adding a cleanup pass or guessing a millisecond delay. Only S31 selects
+the early path; other targets retain the original converter. Keep every waveform
+action/count, band schedule and shutdown unchanged. This is a retention trial;
+successful host equivalence does not establish physical white retention.
+
+Host validation passes: both packers independently and the phase-dependent
+selection match scalar expected output on dense, text-like and white pages,
+all speeds and both axes/directions. No shared white-conditioning pulse occurs
+in the accelerated prefix. Native-AA waveform, ordinary Fast frozen tables,
+S31 packing, pad parking, provenance and recovery suites pass. Logs:
+`/tmp/inx-aa-early-packing-tests.log` and
+`/tmp/inx-aa-early-packing-other-tests.log`. Metalio build passes in 210.535 s;
+`/tmp/inx-metalio-aa-early-packing-build.log`. App
+`/tmp/inx-metalio-aa-early-packing.bin`: 6,088,000 bytes, SHA-256
+`868184689d6d17ba936103f35941c7ca5fab9d5612f6deca7843fbadb1763e6d`.
+The S31 early-packer code grows the accepted app by 1024 bytes; no new buffers
+or context fields are added. Non-S31 selection is compile-time zero.
+
+App-only flash completed with written hash verified;
+`/tmp/inx-metalio-aa-early-packing-flash.log`. A single serial connection is
+capturing startup/page-turn timing in
+`/tmp/inx-metalio-aa-early-packing-live.log`. The user is asked to compare the
+first wipe and watch white retention for two minutes after repeated turns.
+
+The 90-second capture completed and released USB. Boot GC16 succeeds in 1041 ms,
+with no stream fault/assert/panic/backtrace. No animated page turns occurred in
+that capture, so no page-turn speed comparison can be reported for this trial.
+The user's timing/retention check remains pending. No physical success is claimed.
+
+## Non-animated AA intermittently stops with mixed old/new text
+
+The user reports intermittent incomplete non-animated AA transitions. Unlike
+animated AA, the None path was still doing pair-LUT conversion while the LCD
+stream drained. This is a potential starvation path, not a captured root cause:
+USB was absent when investigating. Move only non-animated text AA onto explicitly
+prepared full-screen GL rows. Reuse the existing packed-frame storage and copying
+feeders, with no spatial staggering or extra scans. Validate full-screen/difference
+GL inputs and report allocation failure instead of silently reverting to live
+conversion. Preserve the original 37 native phases, waveform tones, unchanged
+conditioning, successful-only back-buffer update and shutdown. Do not append a
+GC16 clear/retry. Existing animated speed/retention work is preserved.
+
+USB returned during the build, enabling a single 60-second capture of the old
+None path: `/tmp/inx-metalio-aa-none-before-live.log`. It reproduced the failure:
+`stream fault reason=2 phase=2/37 line=679/688 owner=1 ready=0 q0=88/84 q1=83/83
+prefill=192 eof_gap=137us eof_work=30us`, followed by GL16 `result=0x400` after
+301 ms. Earlier successful None updates measured 867–872 ms. This confirms an
+LCD feeder underrun/aborted waveform in the reported path, rather than merely
+insufficient cleaning. The failed phase's source row was not queued when needed.
+Capture completed and released the port before flashing.
+
+All EPDiy and adapter suites pass, including the new full-panel preparation
+check: `/tmp/inx-aa-none-prepared-tests.log`. Root/SDK/core whitespace checks pass.
+The Metalio build passes in 49.383 seconds;
+`/tmp/inx-metalio-aa-none-prepared-build.log`. App
+`/tmp/inx-metalio-aa-none-prepared.bin`: 6,088,272 bytes, SHA-256
+`fa00666a33e8e04126e64342e04329170ab3ad7652be71e9e50578e843ac8761`.
+Compared with the early-packing app, this S31-only path adds 272 bytes of flash
+and a temporary 207,936-byte packed phase buffer during a None-AA draw, released
+after scan/feeder completion. Other draws do not request this allocation.
+
+App-only flash verified its written hash and rebooted;
+`/tmp/inx-metalio-aa-none-prepared-flash.log`. The optional render branch was then
+moved wholly inside the S31/LCD compile guard to avoid adding a flag check on
+other targets. Rebuild passes in
+`/tmp/inx-metalio-aa-none-prepared-guard-build.log`. Comparing all six app segments
+against the flashed artifact shows identical code/data except the 32-byte ELF
+hash in the app descriptor (first segment offsets 144–175). No second flash is
+needed for this guard-only change; installed executable code/data are identical.
+Single-connection verification capture is running in
+`/tmp/inx-metalio-aa-none-prepared-live.log`; physical result remains pending.
+
+The 120-second prepared-None trial capture completed and released USB. Five None
+updates succeeded at 1583, 1583, 1612, 1607 and 1605 ms with no underrun/assert/
+panic. The user reports controls becoming slow/unresponsive, including while
+idle. Later in the capture another page turn and Ai/Home action were handled,
+so a permanent global deadlock is not demonstrated; do not dismiss the user's
+input failure. Full-frame preparation nearly doubles the prior 867–872 ms None
+latency and is rejected.
+
+Remove full-frame None preparation. Instead select the existing S31 1KB phase
+builder/lookup with a temporary 1024-byte internal-RAM table for None AA only.
+The previous shared 64KB pair table was in PSRAM, so live random LUT reads
+contended with other external-memory work. Keeping the small existing table
+on-chip avoids that traffic without adding a full-panel preparation pause.
+Restore the shared lookup pointer and free the temporary table only after both
+feeders acknowledge completion/cancellation. No new waveform phases, tones,
+cleanup, pacing delay or shutdown change is introduced. This is a new trial:
+serial and input verification must establish its throughput/responsiveness.
+
+The new `test_none_internal_lut.py` passes under ASan/UBSan: production native
+1KB builder and S31 aligned/wrapper lookup match all 37 None phases on full-panel
+all-pair and mixed-margin inputs without modifying the source. Only 1024 bytes
+are allocated for the tested LUT, catching accidental 64KB writes. All adapter,
+spatial/native AA, original Fast table, idle-pad, provenance and recovery suites
+pass; `/tmp/inx-aa-none-internal-tests.log`. Root/SDK/core whitespace checks pass.
+Metalio build passes in 47.896 s;
+`/tmp/inx-metalio-aa-none-internal-build.log`. App
+`/tmp/inx-metalio-aa-none-internal.bin`: 6,088,240 bytes, SHA-256
+`c000b21e5dfd38812f9acf734adc3aea6cd0e5fc766b9179a24dbe30989bad8e`.
+None requests a temporary 1KB of internal RAM instead of the rejected ~203KB
+phase frame. Allocation failure returns before scanning, with no unsafe fallback.
+All new allocation/selection/restoration code is S31/LCD guarded; no new context
+field is added.
+
+The user reports mixed text again on the internal-1KB trial. Capture
+`/tmp/inx-metalio-aa-none-internal-live.log` confirms repeated phase-1/37 underruns
+at line 447/688, owner 1, ending with `result=0x400` after 285–286 ms. The internal
+streaming trial is removed, not retained as a fix.
+
+Replace it with parallel whole-phase preparation using the existing two feeder
+cores and a 256-byte compact internal action lookup. Workers process alternating
+rows into the packed phase frame. The controller waits for both preparation
+acknowledgements, then sends normal scan jobs, whose DMA feeders only copy rows.
+Use notification value 2 for preparation and normal value 1 for scan jobs;
+completion is acknowledged through the existing per-worker semaphores. On prep
+timeout, cancel and wait for both owners before any storage is freed. No context
+field or third task is added. Preserve 37 native None phases, exact tones/actions,
+unchanged conditioning, 192-row scan prefill and existing bus/power-off. Unlike
+the rejected sequential preparation, there is no 64KB pair-table expansion or
+full-panel conversion in the controller task. Latency and input behavior remain
+to be measured on the real device.
+
+Final parallel preparation uses disjoint whole cache-line-aligned row blocks,
+not alternating individual rows: Metalio's 304-byte packed row stride requires
+four-row blocks. The packed frame is 64-byte aligned. The concurrent host test
+tracks every output cache line and rejects cross-core writers to the same line.
+All 37 phases/all old-target pairs and margin patterns match scalar output;
+preparation barriers, cancellation and both timeout acknowledgements pass under
+ASan/UBSan. Expanded test log `/tmp/inx-aa-none-parallel-test.log`; remaining
+adapter/core suites `/tmp/inx-aa-none-parallel-tests.log`. Final vendor provenance
+and root/SDK/core whitespace checks pass. Final Metalio build passes in 47.232 s;
+`/tmp/inx-metalio-aa-none-parallel-final-build.log`. App
+`/tmp/inx-metalio-aa-none-parallel.bin`: 6,089,376 bytes, SHA-256
+`3277d9cf97829d419aaa9ab0af451d1a7b2c3ed3e59e476f25ff46abe627a371`.
+The path uses 256 bytes internal RAM and a temporary 207,936-byte packed frame;
+no additional task or render-context field is added.
+
+Parallel app-only flash completed with written hash verified;
+`/tmp/inx-metalio-aa-none-parallel-flash.log`. Completed 120-second single-port
+capture `/tmp/inx-metalio-aa-none-parallel-live.log` records ten successful native
+None-AA updates at 1293–1294 ms (mean 1293.7 ms), with no underrun, timeout,
+assertion, panic or backtrace. This is ~19% less driver time than the rejected
+sequential preparation (1583–1612 ms), but slower than the unreliable original
+streaming path (867–872 ms). Do not present it as matching that original speed.
+Serial capture is closed and USB released. The user has been asked whether page
+completion and input responsiveness are now correct; no answer yet. Physical
+success and idle gray retention are not established by the successful captures.
+
+## Withdraw the non-animated AA experiments
+
+The user rejects the parallel trial as too slow and buggy. Serial success alone
+was insufficient to establish an acceptable fix. Remove all changes introduced
+for this None-AA investigation: preparation flags/allocation, two-job worker
+protocol, preparation barrier and internal-LUT trials. Restore the pre-None
+source and exact early-packing firmware that was installed before these trials.
+Preserve the preceding animation work, waveform/power state, user index and
+unrelated reader changes. Copy the rejected implementation/test under
+`/tmp/inx-aa-none-rejected-source` for diagnosis; it is not active source.
+The rollback restores the previous behavior and latency, not a resolution of the
+original intermittent None-AA underrun. That original defect remains open.
+
+Rollback artifact verified before flashing:
+`/tmp/inx-metalio-aa-early-packing.bin`, 6,088,000 bytes, SHA-256
+`868184689d6d17ba936103f35941c7ca5fab9d5612f6deca7843fbadb1763e6d`.
+Restored adapter/vendor provenance checks and root/SDK/core whitespace checks
+pass. App-only rollback flash is logged in
+`/tmp/inx-metalio-aa-none-rollback-flash.log`.
+
+App-only rollback completed with written hash verified and device rebooted.
+A fresh build of the restored source passes in 47.912 seconds;
+`/tmp/inx-metalio-aa-none-rollback-build.log`. Its output matches the restored app byte for byte.
+The build directory therefore also contains the restored implementation. No
+serial capture is left open. The None-AA slowdown experiments are withdrawn;
+the original intermittent underrun remains unresolved.
+
+## Continue the actual None-AA underrun repair: balance feeder load
+
+The user correctly rejects stopping at rollback. Re-examine the captured fault:
+one per-core queue is empty while the other still has committed rows. Fixed
+odd/even ownership prevents the faster core helping the core burdened by LCD
+interrupt work. Keep the proven bounded 192-row prefill fixed at 96 rows/core;
+thereafter claim the next row through the existing atomic counter. Publish the
+owner before its FIFO commit, and initialize unclaimed owners to 255 so the ISR
+cannot consume from stale parity. Every producer's row claims remain monotonic,
+so each FIFO head still matches the global scan row. Restrict this scheduling
+flag to S31 full-screen non-animated AA. No phase-frame preparation, buffer/task
+allocation, waveform/scan/phase-count/pacing or power change is introduced.
+A post-power-off diagnostic reports per-core row ownership for verification.
+
+The production queue/ISR discrete-event test reproduces asymmetric fixed-owner
+underruns and validates shared claims without wrong/duplicate/reordered rows.
+It tests extreme prefill skew for deadlocks and confirms genuine aggregate
+under-capacity still fails. The modeled row costs are synthetic test scenarios;
+they do not prove a hardware throughput result. This design removes the observed
+load imbalance without the rejected additional preparation latency.
+
+The extended scheduler test covers a 19×19 grid of post-start per-core costs;
+where fixed ownership completes, shared ownership must also complete. All rows
+are checked through actual queue and ISR routines. Adapter, native/spatial AA,
+Fast waveform, pad parking, S31 packing, provenance and recovery suites pass;
+`/tmp/inx-aa-balanced-feed-tests.log`. Extended queue test:
+`/tmp/inx-aa-balanced-feed-test.log`. Root/SDK/core whitespace checks pass.
+Metalio build passes in 208.293 s;
+`/tmp/inx-metalio-aa-balanced-feed-build.log`. App
+`/tmp/inx-metalio-aa-balanced-feed.bin`: 6,088,416 bytes, SHA-256
+`2592afc9ec163b0bab45cae7c3505224f967f6e2a5cd60c83097b2416aa431cc`.
+This adds 416 bytes to the pre-experiment app, using existing queues, counters
+and row metadata without new allocation, task or context field.
+
+App-only flash verified its written hash and rebooted;
+`/tmp/inx-metalio-aa-balanced-feed-flash.log`. Completed single-port capture
+`/tmp/inx-metalio-aa-balanced-feed-live.log` records ten balanced native None-AA
+updates at 868–878 ms. Pair each timing with its preceding METALIO-FEED line;
+the separate HQ cover GL16 update at 1037 ms is not a None-AA timing. Core 0
+supplies 374–381 rows and core 1 supplies 307–314 (total 688), demonstrating
+real redistribution from the previous fixed 344/344 split. No underrun, timeout,
+assertion, panic or backtrace is recorded. The original ~0.87-second update time
+is preserved, unlike the rejected preparation builds. Captured activity spans
+two books and next-chapter prefetch. USB capture is closed without another reset.
+User confirmation of clean completion and responsive controls is still pending;
+serial success does not establish the physical result.
+
+The scheduler test also compiles without the S31 flag under strict unused-argument
+warnings, confirming other LCD targets retain fixed ownership. The helper's
+configuration-dependent argument is annotated unused on the same source line;
+this has no runtime effect. Rebuild passes in
+`/tmp/inx-metalio-aa-balanced-feed-config-build.log`; all app code/data segments
+are unchanged except possible ELF-hash metadata. No additional flash/reset is
+performed. The fast balanced build remains installed; physical clean-page/input
+confirmation is pending, so the issue is not marked resolved.
+
+## Native 4-bit italic f cuts into the preceding character
+
+The user reports italic f clipping the preceding letter. The native text path
+writes every glyph-bitmap pixel absolutely, including paper and light coverage.
+A negative left bearing therefore overwrites already-rasterized neighboring
+text. A simple MAX against the initial native page is incorrect because that
+page was seeded with B/W text: it would retain black placeholders at AA edges.
+Add a text-only per-pixel seen mask. The first glyph write replaces its B/W
+placeholder; later writes to that pixel combine coverage with MAX. All coverage
+levels and font bearings/advances are preserved. Image and explicit-white pixel
+writes retain absolute semantics. Every native-AA reader entry opts into the
+text layer; image-only entry does not allocate it. Metadata is reset per page
+and freed with the renderer/geometry change. Cost when text AA is used: one
+103,968-byte PSRAM bitmask and one Metalio-only pointer; no display waveform,
+scan, queue or animation changes.
+
+The host regression reproduces the old e/f cutoff using production renderChar
+and checks the fixed result against an independent glyph-coverage union. It
+covers embedded/streamed glyphs, oversized streamed row fallback, odd glyph
+widths, every rotation/coverage pair, original advances, page reset, absolute
+painting and safe mask-allocation failure. Image-window and combined-page suites
+pass. The separate landscape TOC geometry suite fails identically against the
+pre-change staged renderer (`/tmp/inx-native-text-landscape-baseline.log`), so
+that pre-existing unrelated height assertion is not altered here.
+
+Metalio build passes in 129.217 s; `/tmp/inx-native-text-overlap-build.log`.
+App `/tmp/inx-native-text-overlap.bin`: 6,088,800 bytes, SHA-256
+`168c8563339bda8ee032eec44010237ec409a765045407540fa2bb7d492ab01a`.
+The overlap, image-window and combined-page tests pass under ASan/UBSan;
+logs `/tmp/inx-native-text-overlap-test.log`, `/tmp/inx-native-text-image-test.log`
+and `/tmp/inx-native-text-pipeline-test.log`. Root whitespace checks pass. The
+current USB inventory has no Metalio port; the user has been asked to wake and
+reconnect it. This image is built but not yet installed or physically verified.
+
+## Animated AA slight gray drift after early-prefix acceleration
+
+The user reports slight gray drift with text-AA animation. The early-only
+packing shortcut still shortened the first spatial scan intervals; preserving
+only later finishing conversion did not establish retention. Remove all
+remaining animated white-word shortcuts and the early-selection helper. The
+spatial header now hashes to Git blob
+`cfb005f5cac37c28bd2c4db6285526b42871a9b9`, exactly matching the original scalar
+packer restored after the first acceleration caused gray drift. Preserve the
+accepted two-transition native waveform, synchronized final-white scan and
+neutral release. No added GC16, extra cleanup/drive scans, guessed delay or
+shutdown change. Animated cadence returns to the slower unaccelerated baseline;
+no speed improvement is claimed. Keep the independent None-AA queue balancing
+and the pending native-italic overlap fix in the same build.
+
+All EPDiy, balanced feeder, native/spatial waveform, italic-overlap and image
+pipeline host checks pass; `/tmp/inx-aa-animated-retention-tests.log`.
+Root/SDK/core whitespace checks pass. USB reappeared during compilation, so a
+single prior-build capture is running in
+`/tmp/inx-aa-animated-retention-before-live.log` before the combined app flash.
+Physical retention still requires a repeated-turn/idle check after installation.
+
+The prior-build capture completed with only the boot spatial-AA submission and
+boot GC16 visible; it provides no animation-turn timing comparison. The combined
+Metalio build passes in 205.031 s;
+`/tmp/inx-aa-animated-retention-build.log`. App
+`/tmp/inx-aa-animated-retention.bin`: 6,087,776 bytes, SHA-256
+`c5cddd51fb2ae452b548a5c8178a2cdc5c973f0e6e1a96097167e446c56bbbe5`.
+This app includes the preserved None-AA balancing and the previously uninstalled
+italic-glyph compositing repair. App-only flash log:
+`/tmp/inx-aa-animated-retention-flash.log`.
+
+Combined app-only flash completed with written hash verified and reboot;
+`/tmp/inx-aa-animated-retention-flash.log`. This supersedes the italic-fix entry's
+previous "not installed" status: the glyph repair is now installed in this app.
+The completed 180-second capture
+`/tmp/inx-aa-animated-retention-live.log` records successful boot GC16 at 1037 ms
+and no underrun/timeout/assert/panic/backtrace, but no native-AA page submissions.
+It therefore does not verify animated turn timing or physical gray retention.
+Serial capture is closed. The user has been asked to perform ten Fast animated
+turns followed by two minutes idle, and separately to check italic f overlap.
+Both physical answers remain pending; do not mark retention or glyph appearance
+verified on the device yet. The acknowledged cost is restoring unaccelerated
+animation cadence; the independent fast None-AA feeder fix is retained.
+
+## Restore animated speed and test scan-boundary output blanking
+
+The user rejects the animation slowdown. The scalar rollback is withdrawn;
+restore the fast white-word/block packer, retaining native waveform actions,
+conditioning values, two-transition schedule and current None-AA/glyph fixes.
+Inspect the LCD electrical control lifetime: lcd_do_update enabled XOE for the
+whole cycle, including preparation gaps between scans. The vendor I2S end-frame
+path disables output at frame boundaries. This is an observed backend difference,
+not proof that it caused the reported drift.
+
+Trial Metalio spatial-only frame output blanking: after epd_set_mode(1), configure
+blanking and drive XOE low through a GPIO-only board hook. Actual full/window
+scan start enables XOE immediately before LCD start. Frame finish stops LCD and
+GDMA, then disables XOE before publishing completion to the controller task.
+Abort follows the same ordering. After epd_set_mode(0), disable blanking without
+re-enabling the pin. No ISR I2C, task APIs, allocations, guessed sleeps or extra
+waveform scans. Rails, 201ms discharge/parking, all native gray tables and the
+common final-white/release scans are unchanged. None/Fast/HQ-only modes keep the
+original output handling. Code is guarded by the Metalio board flag so unrelated
+LCD builds do not gain a board hook dependency. This is an electrical-boundary
+trial needing hardware verification, not an established solution.
+
+The production GPIO/scan-end test passes: output gating, late-IRQ idempotence,
+completion ordering and aborts; both physical start sites checked. All waveform,
+queue, adapter, board shutdown, native italic and image-pipeline suites pass;
+`/tmp/inx-aa-frame-output-tests.log`. Root/SDK/core whitespace checks pass.
+Metalio build passes in 48.714 s; `/tmp/inx-aa-frame-blanking-build.log`.
+App `/tmp/inx-aa-frame-output.bin`: 6,088,176 bytes, SHA-256
+`3ffa9748211fdd457bc5ecc2fcd5aea5080ff47615c91af44d9b44be214e90a7`.
+No new frame allocation, buffer, task or render-context field. Ordinary modes
+remain covered by their existing host checks; hardware speed/retention and
+optical text appearance are still pending. App-only flash log:
+`/tmp/inx-aa-frame-output-flash.log`.
+
+Frame-blanking app flash verified. The completed capture
+`/tmp/inx-aa-frame-output-live.log` records ten successful spatial AA updates
+at roughly 1.50–1.66 s (the initial nine average 1596.7 ms). The board hook and
+frame-finish routine are in IRAM; disassembly resolves the hook to a ROM GPIO
+output write. The user still rejects the latency. This capture also contains
+I2C ESP_ERR_INVALID_STATE errors after manual refresh and ends after a page-turn
+commit without a completion record; do not describe the entire run as fault-free
+or establish retention/input stability from it. No physical gray-retention
+answer was provided.
+
+Continue speed work by splitting spatial phase packing across both existing
+feeder tasks. LUT changes are built in the controller; only cached changed bands
+are packed, with each worker owning a contiguous range aligned to 64-byte output
+cache lines. The existing phase frame becomes 64-byte aligned. Both prep owners
+must acknowledge before scan jobs start; DMA still only copies rows. Abort on
+prep timeout cancels and waits for both owners before releasing storage. Preserve
+the native waveform, output blanking, fast packing, None queue balance and italic
+fix. No third task, second frame buffer, guessed delays or waveform trimming.
+Physical speed/retention still require validation.
+
+All spatial concurrent/scalar output, prep-job barrier/timeout, frame output,
+queue, waveform, board shutdown, glyph and image suites pass;
+`/tmp/inx-aa-spatial-workers-tests.log`. Root/SDK/core whitespace checks pass.
+Metalio build passes in 47.558 s;
+`/tmp/inx-aa-spatial-workers-build.log`. App
+`/tmp/inx-aa-spatial-workers.bin`: 6,088,480 bytes, SHA-256
+`c5093a33af3ef43bd4f3e856535510638221c0eb8a57d53c8dc3319278a09575`.
+The changed-band value occupies previous alignment padding; render_context
+remains 252 bytes on S31. Existing packed phase storage is reused, now 64-byte
+aligned. App-only flash log `/tmp/inx-aa-spatial-workers-flash.log`.
+
+App-only parallel-spatial flash completed with written hash verified and reboot;
+`/tmp/inx-aa-spatial-workers-flash.log`. Serial log
+`/tmp/inx-aa-spatial-workers-live.log` records 9 successful animated
+GL16 turns at 1234–1301 ms (mean 1281.3 ms).
+The user confirms: "Speed is good; text stays clean and white" after the
+Fast-animation/repeated-turn/two-minute-idle check. Keep this implementation.
+That observed check supports speed, text and short idle retention on this device;
+it is not a general long-term guarantee. The task serial capture is closed
+without another device reset. No more waveform/animation experiments are added.
+Separate I2C invalid-state errors remain present in the capture; they are not
+claimed repaired by the animation change.
+
+## Longer test reports gray drift on all screens, including library Fast
+
+The user reports that the current build still drifts gray on all screens and
+confirms library browsing/idle reproduces it. This overrides the prior short
+"stays clean and white" acceptance; do not label overall retention fixed.
+Keep the speed/glyph/None fixes. Do not change another waveform on an assumption
+that AA is the only cause. Current code scopes frame-output blanking to animated
+spatial GL; plain Fast still uses the frozen conditioned DU20 table and shared
+pad/PMIC shutdown. New capture `/tmp/inx-fast-aa-isolation-live.log` records five
+successful animated turns at 1256–1275 ms, followed by Home composition, but no
+plain-Fast completion at that point. The user's library observation is valid;
+this capture does not yet establish the exact failing boundary or causal mode.
+
+Add diagnostic-only draw request/lock/power-on boundary events, plus idle-state
+snapshots at 15/60/180 seconds after a completed draw. The idle poll takes the
+display lock with zero timeout; PMIC ENABLE/PG, TCA inputs/output/config registers
+and GPIO output latch/direction bits are read without writing pins, rails or
+frames. A new draw resets the age. This can reveal unexpected retained controls,
+new requests or a blocked refresh without rolling animation speed back. Snapshot
+readbacks are not actual voltages and cannot prove optical retention.
+
+The production idle-poll/snapshot test verifies deadlines, display-lock scope,
+read-only operation, restart schedule and read failures; board sleep and adapter
+suites pass. Logs `/tmp/inx-fast-gray-idle-diagnostics-test.log`,
+`/tmp/inx-fast-gray-isolation-adapter-tests.log`,
+`/tmp/inx-fast-gray-isolation-board-tests.log`. Metalio build passes in 48.009 s;
+`/tmp/inx-fast-gray-isolation-build.log`. App
+`/tmp/inx-fast-gray-isolation.bin`: 6,089,568 bytes, SHA-256
+`6ee0b24a5a0ecd3e77300be70acdea315b2c89e21ba843b5d5cf7d6a28725fd4`.
+Prior serial connection was closed before app-only flash;
+`/tmp/inx-fast-gray-isolation-flash.log`. This is a diagnostic, not a new claimed
+retention fix; waveform values, scan scheduling and shutdown are unchanged.
+
+Diagnostic app-only flash verified its written hash. Capture
+`/tmp/inx-fast-gray-isolation-live.log` records 13 plain Fast-DU20Clean requests
+with aa=0, 590–610 ms, normal immediate shutdown readbacks and no scan faults.
+It then enters sleep before an idle snapshot. A second single-port capture
+`/tmp/inx-fast-gray-isolation-idle2-live.log` includes more library Fast draws,
+a normal light-sleep wake/restart, and idle snapshots showing TCA latch=0x1420,
+config=0xe3c0, requested=000, monitored panel output latch bits=0. The TPS does
+not acknowledge at those delayed idle checks; its zero placeholder register
+values are not successful reads or measured voltages. Output-latch state does
+not establish analog rail discharge/optical retention.
+
+The user reports no gray after the isolated three-minute library test, and
+"Library still stays white" after the requested AA-to-library sequence. These
+controlled outcomes do not invalidate the prior intermittent all-screen report.
+They do not isolate a root cause; no corrective waveform/rail change is made.
+The actual second capture contains only 15-second idle snapshots because new
+updates/wake reset the age; do not claim logged 60/180-second snapshots.
+
+Remove sleeping-TPS I2C probes from the diagnostics: only read its registers
+if WAKEUP is already requested, otherwise read the expander/GPIO state without
+waking it. The idle host suite now verifies three reads while asleep versus five
+while awake and still forbids writes. This avoids provoking asleep-chip NACKs;
+it is not a display-drift fix. Keep fast animation, balanced None-AA, glyph fix
+and all current waveform/shutdown behavior.
+
+Asleep-probe adjustment rebuild passes in 49.134 s;
+`/tmp/inx-fast-gray-isolation-final-build.log`. App
+`/tmp/inx-fast-gray-isolation-final.bin`: 6,089,584 bytes, SHA-256
+`18727e9fa450ebccd9a6db959d03795ed88dc2c5248f26412a7e6f8d044d3d55`.
+The updated idle host check passes along with adapter handoff/submission,
+board shutdown and whitespace checks. App-only flash:
+`/tmp/inx-fast-gray-isolation-final-flash.log`. Display rendering/scan timings,
+waveforms, power sequence, optical gray values and user settings remain as in
+the fast parallel-spatial app. Do not claim a new gray-drift repair from this
+diagnostic-only change.
+
+Final diagnostic-only app flash completed with written hash verified and reboot.
+The 35-second verification capture
+`/tmp/inx-fast-gray-isolation-final-live.log` records boot GC16 success (1041 ms)
+and a 15-second idle snapshot: TCA reads succeed, latch=0x1420, config=0xe3c0,
+monitored GPIO output latches all low, requested=000. TPS asleep probes are now
+skipped; the displayed zero TPS register placeholders are unavailable readings,
+not proof of zero physical voltage. No I2C error/scan fault/panic is recorded in
+that short verification. Capture is closed and port released. The previous
+reported intermittent drift remains open despite the two user-confirmed clean
+three-minute comparisons; diagnostic installation is not a claimed optical fix.
+
+## The Butterfly Garden opening illustrations render black
+
+The user's uploaded EPUB contains a JPEG cover and then two palette GIF
+illustrations: images/00002.gif (628×457) and images/00003.gif (628×872).
+The source files decode normally; stb grayscale extrema are 3–254 and 2–254,
+with means 244.74/245.36. They are mostly white-background artwork, not black
+source images. The native Metalio compose/quality eligibility checks excluded
+GIF, even though GIF already uses the shared stb decoder and supports native
+capture. The combined AA/image path therefore rejected GIF native composition.
+The effect on the physical display remains unverified because this patch has
+not yet been installed on Metalio.
+
+Extend both native eligibility checks to GIF, using the existing decoder's
+16-level capture. Keep JPEG's direct streaming optimization exclusive to JPEG;
+GIF follows the generic validated capture/copy path, preserving offsets/packing.
+No display driver, waveform, refresh speed, gray calibration or book contents
+are changed. Previously unsupported GIFs had no native Gray16 caches, so native
+composition bypasses old legacy-plane entries without deleting unrelated caches.
+
+The regression compiles actual stb decode, production grayscale scaler and
+native capture emitter. Both supplied GIFs retain white and dark image content
+at original size/downscale/cropped placement with valid packed bounds and no
+partial-frame drawing; `/tmp/inx-butterfly-gif-native-test.log`. The composition
+suite now covers GIF normal/prepared pages, cache hit/miss and Medium/Ultra AA;
+`/tmp/inx-butterfly-gif-pipeline-test.log`. Copyrighted book assets are not added
+to the repository; optional fixture extraction exists only in a temporary folder.
+Physical image verification is still required after installing the app.
+
+Metalio build passes in 103.428 s; `/tmp/inx-butterfly-gif-build.log`.
+App `/tmp/inx-butterfly-gif.bin`: 6,089,584 bytes, SHA-256
+`60da67d65ebabad9cf1efcfc0367bf477c8efb44dff3bcb4c1bef39a8023b987`.
+Synthetic GIF capture, image-window, glyph overlap and combined pipeline suites
+pass; the optional book test passes on both actual GIF assets. Running the new
+pipeline regression against the pre-change staged ImageRender.cpp fails at the
+GIF submission assertion (`/tmp/inx-butterfly-old-gif-pipeline.log`), establishing
+that the new test catches the missing eligibility route. The unrelated EEGO
+watchdog test cannot compile because EegoImageWorkBudget.h is absent in the
+current tree; neither that test nor its production callback code is changed by
+this patch. Root whitespace checks pass.
+
+USB is currently absent. The user has been asked to wake/reconnect for the
+already-authorized app-only flash. This app is ready but not yet installed;
+no physical success is claimed. User index/staged changes are preserved.
+
+Follow-up after the user reported no improvement: confirmed the GIF app above
+was never flashed (USB remained absent). Expanded gif_native.py beyond the
+previous decoded-buffer test: it now runs actual GifRender, StbImageDecode,
+FsFile callbacks, decode-task body, renderProgressiveJpegFull, ImageRender::render
+and composeNativeGrayscale together. Both original GIFs pass byte/pixel checks
+for Medium/Ultra, original/downscaled/cropped placement, replacing an initially
+black image rectangle and leaving outside pixels unchanged; ASan/UBSan enabled.
+Task execution is synchronous on the host and cache storage is stubbed; this
+is not physical display verification. Log: /tmp/inx-butterfly-full-gif-test.log.
+The production C++ diff remains the two GIF eligibility additions above; no
+new waveform or driver changes were introduced.
+
+The first GIF eligibility build was subsequently flashed and hash-verified.
+Hardware capture /tmp/inx-butterfly-full-live.log showed the actual remaining
+failure: the source GIF opens with its expected 46,330-byte size, but native
+composition returns immediately with shown=0 and window capture reports
+decoded=0/captured=0. The legacy display cache is then replayed; its shown=1
+means waveform submission, not successful decoding. User confirmed both
+illustrations remained black. Thus the eligibility-only patch was insufficient.
+
+Metalio's stb worker requested a contiguous 48 KiB internal stack. Change this
+worker to xTaskCreatePinnedToCoreWithCaps using PSRAM and matching
+vTaskDeleteWithCaps, keeping other boards' allocation unchanged. Use a private
+static binary semaphore on Metalio instead of the caller's shared task
+notification, so display notifications cannot release a stack-local decode job
+early. Add explicit worker-allocation, stb failure-reason and successful decoded
+size logging. No waveform changes. Regression rejects internal-stack creation,
+requires the PSRAM API/private completion/caps deletion, and tests failed
+creation. Both actual GIFs and a synthetic palette GIF pass. With the previous
+JpegRender.cpp, this same constrained-allocation test fails at GifRender::render
+(/tmp/inx-butterfly-stb-before-test.log).
+
+Build /tmp/inx-butterfly-stb-build.log passes in 101.939 s. App:
+/tmp/inx-butterfly-stb.bin, 6,090,288 bytes; SHA-256
+5b6f39a434d2e62e37a01fcceee7b305208a67bc81d402a0b538edcddab90f53.
+Second app installed and flash hash verified: /tmp/inx-butterfly-stb-flash.log.
+On-device capture /tmp/inx-butterfly-stb-live.log now confirms:
+- 00002.gif decodes 628x457, components=4, 841 ms; native composition shown=1.
+- 00003.gif decodes 628x872, components=4, 1695 ms; native composition shown=1.
+- Both submit the combined AA/image page successfully; revisiting the first
+  image also succeeds through the new native cache.
+No assert/Guru/Backtrace appears in this capture. The user explicitly confirmed
+"Both display correctly" on this installed build. Serial capture is closed.
+Changes remain uncommitted and the user's existing index is preserved.

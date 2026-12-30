@@ -112,11 +112,11 @@ void renderMediumTextPlanePixel(const GfxRenderer& gfx, const int x, const int y
     // glyph coverage levels in the native Metalio 4bpp frame instead of
     // collapsing them into the legacy two-plane overlay.
     if (level & 0x80u) {
-      gfx.drawGrayscale16Pixel(x, y, static_cast<uint8_t>(level & 0x0Fu));
+      gfx.drawGrayscale16TextPixel(x, y, static_cast<uint8_t>(level & 0x0Fu));
       return;
     }
     static constexpr uint8_t kNativeTextLevels[4] = {0, 5, 10, 15};
-    gfx.drawGrayscale16Pixel(x, y, kNativeTextLevels[level & 3u]);
+    gfx.drawGrayscale16TextPixel(x, y, kNativeTextLevels[level & 3u]);
     return;
   }
 #endif
@@ -138,6 +138,12 @@ void renderMediumTextPlanePixel(const GfxRenderer& gfx, const int x, const int y
 }
 
 void renderSolidTextPixel(const GfxRenderer& gfx, const int x, const int y, const bool pixelState) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (gfx.getRenderMode() == GfxRenderer::NATIVE_GRAY16 && !pixelState) {
+    gfx.drawGrayscale16Pixel(x, y, 0);
+    return;
+  }
+#endif
   if (gfx.getRenderMode() == GfxRenderer::BW) {
     gfx.drawPixel(x, y, pixelState);
     return;

@@ -63,6 +63,8 @@ GfxRenderer::~GfxRenderer() {
     freeBwSnapshotChunk(gray16Buffer_);
     gray16Buffer_ = nullptr;
   }
+  freeBwSnapshotChunk(gray16TextMask_);
+  gray16TextMask_ = nullptr;
 #endif
 }
 
@@ -77,6 +79,8 @@ void GfxRenderer::begin() {
   if (requiredGray16Bytes != gray16BufferSize_) {
     if (gray16Buffer_) freeBwSnapshotChunk(gray16Buffer_);
     gray16Buffer_ = nullptr;
+    freeBwSnapshotChunk(gray16TextMask_);
+    gray16TextMask_ = nullptr;
     gray16BufferSize_ = requiredGray16Bytes;
   }
 #endif
@@ -538,7 +542,7 @@ uint8_t* GfxRenderer::getFrameBuffer() const { return display.getFrameBuffer(); 
 size_t GfxRenderer::getBufferSize() const { return frameBufferSize; }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-bool GfxRenderer::beginGrayscale16() {
+bool GfxRenderer::beginGrayscale16(const bool textLayer) {
   if (!display.supportsGray16Image() || !gray16BufferSize_) return false;
   if (!gray16Buffer_) {
     gray16Buffer_ = allocateBwSnapshotChunk(gray16BufferSize_);
@@ -549,6 +553,11 @@ bool GfxRenderer::beginGrayscale16() {
   }
   const uint8_t* bw = display.getFrameBuffer();
   if (!bw) return false;
+  if (textLayer && !gray16TextMask_) {
+    gray16TextMask_ = allocateBwSnapshotChunk(frameBufferSize);
+    if (!gray16TextMask_) return false;
+  }
+  if (gray16TextMask_) memset(gray16TextMask_, 0, frameBufferSize);
 
   // The renderer framebuffer is already panel-native.  Keep the same packing
   // contract as FreeInkDisplay's absolute image API: high nibble is the left
@@ -583,6 +592,28 @@ void GfxRenderer::drawGrayscale16Pixel(const int x, const int y, uint8_t level) 
   }
 }
 
+void GfxRenderer::drawGrayscale16TextPixel(const int x, const int y, uint8_t level) const {
+  if (!gray16TextMask_) {
+    drawGrayscale16Pixel(x, y, level);
+    return;
+  }
+  if (!gray16Buffer_ || x < 0 || x >= getScreenWidth() || y < 0 || y >= getFullScreenHeight()) return;
+  int nx = 0, ny = 0;
+  rotateCoordinates(x, y, &nx, &ny);
+  if (nx < 0 || nx >= panelWidth || ny < 0 || ny >= panelHeight) return;
+  const size_t pixel = static_cast<size_t>(ny) * panelWidth + nx;
+  uint8_t& seen = gray16TextMask_[pixel / 8u];
+  const uint8_t bit = static_cast<uint8_t>(0x80u >> (pixel & 7u));
+  uint8_t& packed = gray16Buffer_[static_cast<size_t>(ny) * ((panelWidth + 1u) / 2u) + nx / 2u];
+  const unsigned shift = (nx & 1) ? 0u : 4u;
+  level = std::min<uint8_t>(15u, level);
+  // First coverage replaces the B/W glyph underneath, preserving AA edges.
+  // Later overlapping glyph rectangles must not whiten an earlier glyph.
+  if (seen & bit) level = std::max<uint8_t>(level, (packed >> shift) & 15u);
+  seen |= bit;
+  packed = static_cast<uint8_t>((packed & ~(15u << shift)) | (level << shift));
+}
+
 bool GfxRenderer::commitGrayscale16Text(const uint8_t animationMode, const bool reverse, const uint8_t animationSpeed) {
   if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return false;
   // Mode 0 keeps the full 4-bit text buffer but uses a non-spatial GL16
@@ -603,10 +634,11 @@ void GfxRenderer::cancelGrayscale16() {
   renderMode = BW;
 }
 
-bool GfxRenderer::commitGrayscale16Page(const uint8_t animationMode, const bool reverse, const uint8_t animationSpeed) {
+bool GfxRenderer::commitGrayscale16Page(const uint8_t animationMode, const bool reverse, const uint8_t animationSpeed,
+                                         const bool textAa) {
   if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return false;
   bool shown = false;
-  if (animationMode != 0) {
+  if (textAa || animationMode != 0) {
     shown = commitGrayscale16Text(animationMode, reverse, animationSpeed);
   } else {
     display.setTextAaAnimation(0, false);

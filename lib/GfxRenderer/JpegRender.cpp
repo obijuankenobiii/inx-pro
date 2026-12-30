@@ -24,6 +24,9 @@
 #include <esp_task_wdt.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <freertos/semphr.h>
+#endif
 static void* stbiTransientAlloc(const size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
 static void* stbiTransientRealloc(void* pointer, const size_t bytes) {
   return heap_caps_realloc(pointer, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -690,7 +693,11 @@ int stbiEof(void* user);
 
 struct ProgressiveDecodeJob {
   FsFile* file = nullptr;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  SemaphoreHandle_t completion = nullptr;
+#else
   TaskHandle_t waiter = nullptr;
+#endif
   stbi_uc* pixels = nullptr;
   int width = 0;
   int height = 0;
@@ -709,10 +716,15 @@ void decodeProgressiveJpegTask(void* argument) {
     job->pixels = stbi_load_from_callbacks(&callbacks, &context, &job->width, &job->height, &job->components, 1);
     job->ok = job->pixels != nullptr && job->width > 0 && job->height > 0;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (job && job->completion) xSemaphoreGive(job->completion);
+  vTaskDeleteWithCaps(nullptr);
+#else
   if (job && job->waiter) {
     xTaskNotifyGive(job->waiter);
   }
   vTaskDelete(nullptr);
+#endif
 }
 
 int stbiRead(void* user, char* data, const int size) {
@@ -1469,23 +1481,54 @@ bool renderProgressiveJpegFull(FsFile& file, GfxRenderer& renderer, int x, int y
                                const bool fastQuality = false) {
   ProgressiveDecodeJob job;
   job.file = &file;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The reader may not have a contiguous 48 KiB of internal RAM left. GIF
+  // decoding needs the large stack, but it does not need DMA-capable memory.
+  // Keep completion private: display notifications must not wake this waiter
+  // before the decoder has finished using the stack-local job and file.
+  StaticSemaphore_t completionStorage;
+  job.completion = xSemaphoreCreateBinaryStatic(&completionStorage);
+  if (!job.completion) return false;
+#else
   job.waiter = xTaskGetCurrentTaskHandle();
+#endif
   TaskHandle_t worker = nullptr;
+  const uint32_t decodeStartedAt = millis();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const BaseType_t created =
+      xTaskCreatePinnedToCoreWithCaps(decodeProgressiveJpegTask, "StbDecode", kStbDecodeTaskStackBytes, &job, 0,
+                                      &worker, ARDUINO_RUNNING_CORE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
   const BaseType_t created =
       xTaskCreatePinnedToCore(decodeProgressiveJpegTask, "StbDecode", kStbDecodeTaskStackBytes, &job, 0, &worker,
                               ARDUINO_RUNNING_CORE);
+#endif
   if (created != pdPASS) {
+    INX_SERIAL.printf("[IMAGE][STB] decoder task allocation failed stack=%lu internal_largest=%u psram_largest=%u\n",
+                      static_cast<unsigned long>(kStbDecodeTaskStackBytes),
+                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
     return false;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  xSemaphoreTake(job.completion, portMAX_DELAY);
+  vSemaphoreDelete(job.completion);
+#else
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+#endif
 
   stbi_uc* decoded = job.pixels;
   const int sourceWidth = job.width;
   const int sourceHeight = job.height;
   if (!job.ok || !decoded || sourceWidth <= 0 || sourceHeight <= 0) {
+    INX_SERIAL.printf("[IMAGE][STB] decode failed reason=%s elapsed=%lu\n",
+                      stbi_failure_reason() ? stbi_failure_reason() : "decoder did not complete",
+                      static_cast<unsigned long>(millis() - decodeStartedAt));
     if (decoded) stbi_image_free(decoded);
     return false;
   }
+  INX_SERIAL.printf("[IMAGE][STB] decoded=%dx%d components=%d elapsed=%lu\n", sourceWidth, sourceHeight,
+                    job.components, static_cast<unsigned long>(millis() - decodeStartedAt));
 
   int outputWidth = sourceWidth;
   int outputHeight = sourceHeight;

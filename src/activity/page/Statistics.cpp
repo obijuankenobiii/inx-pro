@@ -1418,7 +1418,7 @@ bool Statistics::handleControlDrawerInput() {
   const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
   const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
   const int drawerWidth = Sidebar::width(renderer);
-  if (tapX >= drawerWidth) {
+  if (tapX >= drawerWidth || Sidebar::closeHitTest(renderer, tapX, tapY)) {
     controlDrawerOpen_ = false;
     updateRequired = true;
     renderPage();
@@ -2803,7 +2803,7 @@ void Statistics::loop() {
       closeStatsTab();
       return;
     }
-  } else if (closeInput()) {
+  } else if (SubPage::closeInput(renderer, mappedInput, [this] { dismiss(); })) {
     return;
   } else if (mappedInput.hasTouch() && mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
     dismiss();

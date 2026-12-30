@@ -80,6 +80,7 @@ class GfxRenderer {
   std::vector<uint8_t*> bwBufferChunks;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   uint8_t* gray16Buffer_ = nullptr;
+  uint8_t* gray16TextMask_ = nullptr;
   size_t gray16BufferSize_ = 0;
 #endif
   struct FontSlot {
@@ -206,13 +207,16 @@ class GfxRenderer {
   void cleanupGrayscaleWithFrameBuffer() const;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   /** Begin RickyOS-style native 4bpp text rendering from the current B/W frame. */
-  bool beginGrayscale16();
+  bool beginGrayscale16(bool textLayer = false);
   /** Paint one logical pixel into the native 4bpp frame (0 white .. 15 black). */
   void drawGrayscale16Pixel(int x, int y, uint8_t level) const;
+  /** Replace B/W placeholders once, then combine overlapping glyph coverage. */
+  void drawGrayscale16TextPixel(int x, int y, uint8_t level) const;
   /** Commit the native 4bpp frame with the Metalio text-turn waveform. */
   bool commitGrayscale16Text(uint8_t animationMode, bool reverse = false, uint8_t animationSpeed = 1);
   /** Commit composed AA text and HQ images together using one full-page quality waveform. */
-  bool commitGrayscale16Page(uint8_t animationMode = 0, bool reverse = false, uint8_t animationSpeed = 1);
+  bool commitGrayscale16Page(uint8_t animationMode = 0, bool reverse = false, uint8_t animationSpeed = 1,
+                             bool textAa = false);
   /** Keep Medium images at four tones inside a native-AA page. */
   void quantizeGrayscale16Image(const DisplayRegion& region);
   /** Copy only this image rectangle from a full native cache into the composed page. */

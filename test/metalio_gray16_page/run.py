@@ -54,9 +54,9 @@ struct GfxRenderer {
  bool mapDisplayRegion(const DisplayRegion&,uint16_t*,uint16_t*,uint16_t*,uint16_t*) const;
  bool displayGray16ImageWindow(const uint8_t*,const DisplayRegion&,bool,bool) const;
  bool composeGrayscale16Image(const uint8_t*,const DisplayRegion&);
- bool commitGrayscale16Page(uint8_t animationMode=0,bool reverse=false,uint8_t animationSpeed=1);
- uint8_t animatedMode=0,animatedSpeed=0;bool animatedReverse=false;
- bool commitGrayscale16Text(uint8_t mode,bool reverse,uint8_t speed){animatedMode=mode;animatedSpeed=speed;animatedReverse=reverse;display.aa=0;bool shown=display.displayGray16Image(gray16Buffer_,true,false);renderMode=BW;return shown;}
+ bool commitGrayscale16Page(uint8_t animationMode=0,bool reverse=false,uint8_t animationSpeed=1,bool textAa=false);
+ uint8_t animatedMode=0,animatedSpeed=0;bool animatedReverse=false;int textCommits=0;
+ bool commitGrayscale16Text(uint8_t mode,bool reverse,uint8_t speed){++textCommits;animatedMode=mode;animatedSpeed=speed;animatedReverse=reverse;display.aa=0;bool shown=display.displayGray16Image(gray16Buffer_,true,false);renderMode=BW;return shown;}
  void drawGrayscale16Pixel(int x,int y,uint8_t value)const {int nx,ny;rotateCoordinates(x,y,&nx,&ny);auto& b=gray16Buffer_[ny*16+nx/2];b=(nx&1)?uint8_t((b&240)|value):uint8_t((b&15)|(value<<4));}
  void quantizeGrayscale16Image(const DisplayRegion&);
 };
@@ -127,6 +127,10 @@ int main() {
    assert(renderer.commitGrayscale16Page(2,true,2));
    assert(renderer.animatedMode==2 && renderer.animatedSpeed==2 && renderer.animatedReverse);
    assert(renderer.display.full==2 && renderer.display.cleanups==2);
+   renderer.renderMode=GfxRenderer::NATIVE_GRAY16;
+   assert(renderer.commitGrayscale16Page(0,false,1,true));
+   assert(renderer.animatedMode==0 && renderer.textCommits==2);
+   assert(renderer.display.full==3 && renderer.display.cleanups==3);
  }
  GfxRenderer renderer;allocationFails=true;
  assert(!renderer.displayGray16ImageWindow(image.data(),{3,2,9,7},true,false) && renderer.display.windows==0);

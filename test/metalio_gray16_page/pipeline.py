@@ -50,14 +50,14 @@ struct GfxRenderer {
  struct Rect {GfxRenderer* owner;void fill(int,int,int,int,bool){assert(owner->state==NATIVE_GRAY16);}} rectangle{this};
  Mode getRenderMode()const{return state;}
  bool copyStoredBwToFramebuffer(){++copied;return snapshot;}
- bool beginGrayscale16(){if(!canBegin)return false;state=NATIVE_GRAY16;return true;}
+ bool beginGrayscale16(bool=false){if(!canBegin)return false;state=NATIVE_GRAY16;return true;}
  void cancelGrayscale16(){state=BW;}
  void drawGrayscale16Pixel(int x,int y,uint8_t level){assert(state==NATIVE_GRAY16);if(x>=0&&x<16&&y>=0&&y<16)native[(y*16+x)/2]=level;}
  const uint8_t* getGrayscale16Buffer()const{return native;}
- uint8_t animation=0,speed=0;bool reverse=false;
+ uint8_t animation=0,speed=0;bool reverse=false,pageTextAa=false;
  struct DisplayRegion{int x,y,width,height;};int quantized=0;
  void quantizeGrayscale16Image(DisplayRegion){++quantized;}
- bool commitGrayscale16Page(uint8_t mode=0,bool rev=false,uint8_t rate=1){animation=mode;reverse=rev;speed=rate;assert(state==NATIVE_GRAY16);++full;state=BW;events+='Q';return canCommit;}
+ bool commitGrayscale16Page(uint8_t mode=0,bool rev=false,uint8_t rate=1,bool textAa=false){animation=mode;pageTextAa=textAa;reverse=rev;speed=rate;assert(state==NATIVE_GRAY16);++full;state=BW;events+='Q';return canCommit;}
  void freeBwBufferChunks(){snapshot=false;++freed;}
  bool storeBwBuffer(){return snapshot=true;}
  void syncWriteBufferFromActive(){++syncs;}
@@ -90,7 +90,7 @@ struct JpegRender {
  }
 };
 struct ImageRender {
- enum class Format{Jpeg,Png,Bitmap};
+ enum class Format{Jpeg,Png,Gif,Bitmap};
  struct Options {
    bool cropToFill=false,quality=true,fastQuality=false,useDisplayCache=true;
    ImageRenderMode mode=ImageRenderMode::TwoBit;float cropAnchorX=0.5,cropAnchorY=0.5;
@@ -188,7 +188,7 @@ int main() {
    EpubActivity::Prepared medium;medium.highQuality=false;medium.mediumImageGrayscale=true;
    assert(prepared?activity.prepared(&page,medium):activity.normal(&page,true,true));
    assert(activity.renderer.full==1 && !activity.renderer.base && !activity.renderer.window);
-   assert(activity.renderer.animation==style && activity.renderer.speed==speed && activity.renderer.reverse);
+   assert(activity.renderer.pageTextAa && activity.renderer.animation==style && activity.renderer.speed==speed && activity.renderer.reverse);
    assert(activity.renderer.quantized==1 && activity.renderer.native[0]==5);
    assert(activity.renderer.state==GfxRenderer::BW && activity.renderer.freed==1);
  }
@@ -201,6 +201,18 @@ int main() {
    assert(prepared?activity.prepared(&spacer,medium):activity.normal(&spacer,true,true));
    assert(activity.renderer.full==1 && !activity.renderer.base && activity.renderer.animation==2);
    assert(activity.renderer.native[0]==5 && activity.renderer.quantized==0);
+ }
+ // Palette GIF illustrations must use the same native capture/composition
+ // route, including cached redraws and prepared Medium/Ultra AA pages.
+ for(int prepared=0;prepared<2;++prepared)for(int cached=0;cached<2;++cached)
+ for(int quality=0;quality<2;++quality) {
+   Page gifs;auto gif=new PageImage;gif->format=ImageRender::Format::Gif;gifs.elements.emplace_back(gif);
+   cacheHit=cached;directOk=true;decodeOk=true;
+   EpubActivity activity;EpubActivity::Prepared options;options.highQuality=quality;options.mediumImageGrayscale=!quality;
+   assert(prepared?activity.prepared(&gifs,options):activity.normal(&gifs,true,!quality));
+   assert(activity.renderer.full==1 && !activity.renderer.base && !activity.renderer.window);
+   assert(cached || activity.renderer.events.find('P')!=std::string::npos);
+   assert(activity.renderer.events.find('J')==std::string::npos);
  }
  cacheHit=false;directOk=false;decodeOk=true;
  EpubActivity progressive;assert(progressive.normal(&page,true) && progressive.renderer.full==1);

@@ -383,7 +383,7 @@ bool ImageRender::hasCachedGrayscale(int x, int y, int width, int height, const 
 bool ImageRender::composeNativeGrayscale(const int x, const int y, const int width, const int height,
                                          const Options& options) const {
   if (renderer_.getRenderMode() != GfxRenderer::NATIVE_GRAY16 || width <= 0 || height <= 0 ||
-      (format_ != Format::Jpeg && format_ != Format::Png)) return false;
+      (format_ != Format::Jpeg && format_ != Format::Png && format_ != Format::Gif)) return false;
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = options.cropToFill;
   cacheOptions.cropAnchor = cacheCropAnchor(options.cropAnchorX);
@@ -446,7 +446,7 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
   if (renderer_.getRenderMode() == GfxRenderer::NATIVE_GRAY16)
     return composeNativeGrayscale(x, y, width, height, options);
   const bool nativeGray16Eligible = quality && !options.fastQuality && !overlay && renderer_.supportsGray16Image() &&
-                                    (format_ == Format::Jpeg || format_ == Format::Png);
+                                    (format_ == Format::Jpeg || format_ == Format::Png || format_ == Format::Gif);
   if (quality) {
     INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] attempt path=%s format=%d eligible=%d fast=%d window=%d\n", millis(),
                       path_.c_str(), static_cast<int>(format_), nativeGray16Eligible ? 1 : 0,

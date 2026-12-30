@@ -2,6 +2,7 @@
 
 #include <BoardConfig.h>
 #include <HalGPIO.h>
+#include <driver/EpdiyDriver.h>
 
 namespace {
 EInkDisplay::RefreshMode convertMode(const HalDisplay::RefreshMode mode) {
@@ -65,6 +66,7 @@ void HalDisplay::displayBufferAsync(const RefreshMode mode) {
 }
 
 void HalDisplay::serviceIdle() {
+  static_cast<freeink::EpdiyDriver&>(freeink::epdiyDriver()).pollIdleDiagnostics();
   if (!display.isRefreshPending() || millis() - asyncRefreshStartedAt < 30 || display.refreshBusy()) return;
   const unsigned long refreshAge = millis() - asyncRefreshStartedAt;
   const unsigned long finishStartedAt = millis();
