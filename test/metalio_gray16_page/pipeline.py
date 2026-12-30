@@ -16,7 +16,7 @@ def function(source, signature):
 
 normal=epub[epub.index('  bool combinedQualityPage = false;'):]
 normal=normal[:normal.index('  if (combinedQualityPage) {\n    // The full native page')]
-present=epub[epub.index('  if (FREEINK_DEVICE_METALIO_EINK4_PLUS && presented.highQuality'):]
+present=epub[epub.index('  if (FREEINK_DEVICE_METALIO_EINK4_PLUS && (presented.highQuality'):]
 present=present[:present.index('  if (tracePageTurn)')]
 finish=epub[epub.index('  const bool combinedTextAaBase ='):]
 finish=finish[:finish.index('  if (highQuality) {')]
@@ -54,7 +54,10 @@ struct GfxRenderer {
  void cancelGrayscale16(){state=BW;}
  void drawGrayscale16Pixel(int x,int y,uint8_t level){assert(state==NATIVE_GRAY16);if(x>=0&&x<16&&y>=0&&y<16)native[(y*16+x)/2]=level;}
  const uint8_t* getGrayscale16Buffer()const{return native;}
- bool commitGrayscale16Page(){assert(state==NATIVE_GRAY16);++full;state=BW;events+='Q';return canCommit;}
+ uint8_t animation=0,speed=0;bool reverse=false;
+ struct DisplayRegion{int x,y,width,height;};int quantized=0;
+ void quantizeGrayscale16Image(DisplayRegion){++quantized;}
+ bool commitGrayscale16Page(uint8_t mode=0,bool rev=false,uint8_t rate=1){animation=mode;reverse=rev;speed=rate;assert(state==NATIVE_GRAY16);++full;state=BW;events+='Q';return canCommit;}
  void freeBwBufferChunks(){snapshot=false;++freed;}
  bool storeBwBuffer(){return snapshot=true;}
  void syncWriteBufferFromActive(){++syncs;}
@@ -109,23 +112,28 @@ struct ImageRender {
 };
 '''+function(image,'bool ImageRender::composeNativeGrayscale(')+r'''
 struct Element {virtual ~Element()=default;virtual int getTag()const{return TAG_PageImage;}};
+namespace StringUtils {bool checkFileExtension(const std::string& path,const char* ext){return path==ext;}}
 struct PageImage:Element {
  bool gray=true;ImageRender::Format format=ImageRender::Format::Jpeg;
- bool renderNativeQualityWindow(GfxRenderer& renderer,int,int,int,bool)const {
-   return ImageRender{renderer,"fixture",format}.composeNativeGrayscale(1,2,6,5,{});
+ std::string getPath()const{return format==ImageRender::Format::Png?".png":".jpg";}
+ bool renderNativeQualityWindow(GfxRenderer& renderer,int,int,int,bool,bool quality=true)const {
+   ImageRender::Options options;options.quality=quality;
+   return ImageRender{renderer,"fixture",format}.composeNativeGrayscale(1,2,6,5,options);
  }
 };
-bool needsGrayscalePass(const PageImage& image){return image.gray;}
+bool needsGrayscalePass(const PageImage& image){return image.gray && image.format!=ImageRender::Format::Png;}
 struct Page {
  std::vector<std::unique_ptr<Element>> elements;
  void render(GfxRenderer& renderer,int,int,int,int,bool skip,ImageRenderMode) {
    assert(skip && renderer.state==GfxRenderer::NATIVE_GRAY16);renderer.native[0]=5;renderer.events+='T';
  }
- bool renderNativeQualityImages(GfxRenderer&,int,int,int,bool,bool)const;
+ bool renderNativeQualityImages(GfxRenderer&,int,int,int,bool,bool,bool=true)const;
 };
 '''+function(page,'bool Page::renderNativeQualityImages(')+r'''
 struct TextTranslationGuard {TextTranslationGuard(GfxRenderer::Text&,bool){}~TextTranslationGuard(){}};
+struct {uint8_t textAaAnimation=2,textAaAnimationSpeed=2;}READER_SETTINGS;
 struct EpubActivity {
+ bool lastPageTurnForward_=true;
  GfxRenderer renderer;
  struct Annotation {
    std::vector<int> ranges;
@@ -134,9 +142,9 @@ struct EpubActivity {
  }annUi_;
  bool searchNavigationActive_=false;
  int pagesUntilFullRefresh=0;
- bool renderCombinedQualityPage(Page*,int,int,int,int);
- bool normal(Page* page,bool enabled) {
-   const bool nativeTextAa=enabled,displayWithQualityPass=enabled;
+ bool renderCombinedQualityPage(Page*,int,int,int,int,bool=true);
+ bool normal(Page* page,bool enabled,bool medium=false) {
+   const bool nativeTextAa=enabled,displayWithQualityPass=enabled&&!medium,bwStored=true,mediumImageGrayscale=medium,highQuality=enabled&&!medium;
    const bool skipBasePageRefresh=false,skipPiccoBasePageRefresh=false,combineTextAaBase=false;
    const int fontId=0,headerFontId=0,orientedMarginLeft=0,orientedMarginTop=0,periodicRefreshPages=10;
    auto displayPageBuffer=[&]{renderer.displayBufferAsync(HalDisplay::FAST_REFRESH);};
@@ -151,7 +159,7 @@ struct EpubActivity {
    const auto turnRefresh=HalDisplay::FAST_REFRESH;const bool combineTextAaBase=false;
 '''+present+r'''
    const Prepared& prepared=presented;
-   const bool highQuality=prepared.highQuality,nativeTextAa=prepared.textAntiAlias;
+   const bool highQuality=prepared.highQuality,nativeTextAa=prepared.textAntiAlias,mediumImageGrayscale=prepared.mediumImageGrayscale;
    const bool pageHasImages=true;
    const int fontId=0,headerFontId=0;
    struct {int totalMarginLeft=0,totalMarginTop=0;}info;
@@ -170,6 +178,29 @@ int main() {
    assert(activity.renderer.native[0]==5 && activity.renderer.native[1]==8 && activity.renderer.native[2]==15);
    assert(activity.renderer.freed==1 && !activity.renderer.snapshot && activity.renderer.syncs==0);
    assert(activity.renderer.events.back()=='Q');
+ }
+ // Mixed Medium image page must keep native AA and the selected style/rate,
+ // on direct and prepared paths, with and without a cached ornament.
+ for(int prepared=0;prepared<2;++prepared)for(int cached=0;cached<2;++cached)
+ for(uint8_t style=0;style<=2;++style)for(uint8_t speed=0;speed<=2;++speed) {
+   cacheHit=cached;READER_SETTINGS.textAaAnimation=style;READER_SETTINGS.textAaAnimationSpeed=speed;
+   EpubActivity activity;activity.lastPageTurnForward_=false;
+   EpubActivity::Prepared medium;medium.highQuality=false;medium.mediumImageGrayscale=true;
+   assert(prepared?activity.prepared(&page,medium):activity.normal(&page,true,true));
+   assert(activity.renderer.full==1 && !activity.renderer.base && !activity.renderer.window);
+   assert(activity.renderer.animation==style && activity.renderer.speed==speed && activity.renderer.reverse);
+   assert(activity.renderer.quantized==1 && activity.renderer.native[0]==5);
+   assert(activity.renderer.state==GfxRenderer::BW && activity.renderer.freed==1);
+ }
+ // Prologue regression: a JPEG spacer with no grayscale pass still retains
+ // the page's native AA and chosen left-to-right animation, in both paths.
+ for(int prepared=0;prepared<2;++prepared) {
+   Page spacer;auto tiny=new PageImage;tiny->gray=false;spacer.elements.emplace_back(tiny);
+   EpubActivity activity;EpubActivity::Prepared medium;medium.highQuality=false;medium.mediumImageGrayscale=true;
+   READER_SETTINGS.textAaAnimation=2;READER_SETTINGS.textAaAnimationSpeed=1;
+   assert(prepared?activity.prepared(&spacer,medium):activity.normal(&spacer,true,true));
+   assert(activity.renderer.full==1 && !activity.renderer.base && activity.renderer.animation==2);
+   assert(activity.renderer.native[0]==5 && activity.renderer.quantized==0);
  }
  cacheHit=false;directOk=false;decodeOk=true;
  EpubActivity progressive;assert(progressive.normal(&page,true) && progressive.renderer.full==1);

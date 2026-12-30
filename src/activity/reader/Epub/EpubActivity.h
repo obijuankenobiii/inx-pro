@@ -300,7 +300,8 @@ class EpubActivity final : public ActivityWithSubactivity {
   void renderContents(Page* page, int orientedMarginTop, int orientedMarginRight,
                       int orientedMarginBottom, int orientedMarginLeft);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  bool renderCombinedQualityPage(Page* page, int fontId, int headerFontId, int xOffset, int yOffset);
+  bool renderCombinedQualityPage(Page* page, int fontId, int headerFontId, int xOffset, int yOffset,
+                                 bool highQuality = true);
 #endif
 
   /**

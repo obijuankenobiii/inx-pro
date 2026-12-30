@@ -14,6 +14,7 @@ def function(source, signature):
     return source[begin:end]+'\n'
 
 code=r'''
+#define FREEINK_DEVICE_METALIO_EINK4_PLUS 1
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -49,15 +50,21 @@ struct GfxRenderer {
  int getScreenWidth() const { return orientation==Portrait || orientation==PortraitInverted?panelHeight:panelWidth; }
  int getFullScreenHeight() const { return orientation==Portrait || orientation==PortraitInverted?panelWidth:panelHeight; }
  void rotateCoordinates(int,int,int*,int*) const;
+ void setTextAaAnimation(uint8_t,bool=false)const;
  bool mapDisplayRegion(const DisplayRegion&,uint16_t*,uint16_t*,uint16_t*,uint16_t*) const;
  bool displayGray16ImageWindow(const uint8_t*,const DisplayRegion&,bool,bool) const;
  bool composeGrayscale16Image(const uint8_t*,const DisplayRegion&);
- bool commitGrayscale16Page();
+ bool commitGrayscale16Page(uint8_t animationMode=0,bool reverse=false,uint8_t animationSpeed=1);
+ uint8_t animatedMode=0,animatedSpeed=0;bool animatedReverse=false;
+ bool commitGrayscale16Text(uint8_t mode,bool reverse,uint8_t speed){animatedMode=mode;animatedSpeed=speed;animatedReverse=reverse;display.aa=0;bool shown=display.displayGray16Image(gray16Buffer_,true,false);renderMode=BW;return shown;}
+ void drawGrayscale16Pixel(int x,int y,uint8_t value)const {int nx,ny;rotateCoordinates(x,y,&nx,&ny);auto& b=gray16Buffer_[ny*16+nx/2];b=(nx&1)?uint8_t((b&240)|value):uint8_t((b&15)|(value<<4));}
+ void quantizeGrayscale16Image(const DisplayRegion&);
 };
 '''
 for signature in ['void GfxRenderer::rotateCoordinates(', 'bool GfxRenderer::mapDisplayRegion(',
                   'bool GfxRenderer::displayGray16ImageWindow(', 'bool GfxRenderer::composeGrayscale16Image(',
-                  'bool GfxRenderer::commitGrayscale16Page(']:
+                  'bool GfxRenderer::commitGrayscale16Page(', 'void GfxRenderer::quantizeGrayscale16Image(',
+                  'void GfxRenderer::setTextAaAnimation(']:
     code+=function(source,signature)
 code+=r'''
 struct EpdBus{};struct DisplayPmLock{DisplayPmLock(){}~DisplayPmLock(){}};
@@ -80,6 +87,12 @@ int main() {
  std::vector<uint8_t> image(256);for(size_t i=0;i<image.size();++i)image[i]=uint8_t(i*7+3);
  for(int rotation=0;rotation<4;++rotation)for(auto region : {GfxRenderer::DisplayRegion{3,2,9,7},{-2,-1,11,9},{0,0,1,1}}) {
    GfxRenderer renderer;renderer.orientation=static_cast<GfxRenderer::Orientation>(rotation);
+   for(uint8_t style=0;style<=3;++style){
+     renderer.setTextAaAnimation(style,true);
+     const bool landscape=rotation==GfxRenderer::LandscapeClockwise || rotation==GfxRenderer::LandscapeCounterClockwise;
+     const int expected=landscape && (style==1 || style==2)?3-style:style;
+     assert(renderer.display.aa==expected);
+   }
    assert(renderer.displayGray16ImageWindow(image.data(),region,true,false));
    const auto& d=renderer.display;
    assert(d.windows==1 && d.full==0 && d.shown.size()==size_t(d.w/2*d.h));
@@ -102,6 +115,18 @@ int main() {
      assert(bool(renderer.display.bw[pixel/8]&(0x80>>(pixel&7)))==(ink<8));
    }
    assert(!renderer.commitGrayscale16Page() && renderer.display.full==1);
+   renderer.renderMode=GfxRenderer::NATIVE_GRAY16;renderer.native=expected;
+   renderer.quantizeGrayscale16Image(region);
+   for(int y=0;y<renderer.getFullScreenHeight();++y)for(int x=0;x<renderer.getScreenWidth();++x) {
+     int nx=0,ny=0;renderer.rotateCoordinates(x,y,&nx,&ny);const int pixel=ny*32+nx,shift=(pixel&1)?0:4;
+     int want=(expected[pixel/2]>>shift)&15;
+     const bool inside=x>=region.x && y>=region.y && x<region.x+region.width && y<region.y+region.height;
+     if(inside)want=((want*3+7)/15)*5;
+     assert(((renderer.native[pixel/2]>>shift)&15)==want);
+   }
+   assert(renderer.commitGrayscale16Page(2,true,2));
+   assert(renderer.animatedMode==2 && renderer.animatedSpeed==2 && renderer.animatedReverse);
+   assert(renderer.display.full==2 && renderer.display.cleanups==2);
  }
  GfxRenderer renderer;allocationFails=true;
  assert(!renderer.displayGray16ImageWindow(image.data(),{3,2,9,7},true,false) && renderer.display.windows==0);

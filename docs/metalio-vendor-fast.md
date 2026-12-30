@@ -881,3 +881,44 @@ readbacks matching the previous state, then USB disconnects before an animated
 page submission. Log: `/tmp/inx-metalio-animation-rollback-live.log`. The flashed
 app is byte-identical to the earlier first-rebase artifact already measured at
 1474–1475 ms for Fast. No further speed changes are made.
+
+## Native AA and selected animation on mixed/spacer image pages
+
+The supplied EPUB's prologue is `I_am_Malala__The_Story_of_the_G_split_005.html`;
+its only image is `images/00021.jpg`, a 53-by-1-pixel spacer. A non-PNG image
+can select the medium-image pass even when it does not need grayscale itself
+(including High/Ultra mode when no image qualifies for the HQ pass). That path
+used a two-plane text fallback and passed a boolean instead of the selected
+animation style: Left to Right (2) became true (1), selecting the wrong axis.
+This explains the page-specific behavior without changing the user's EPUB.
+
+Both normal and prepared Metalio turns now compose these mixed/medium pages
+using native Gray16 text, retain the selected style/reverse/speed, and submit
+one page run. Tiny spacers, B/W artwork and PNGs remain on the stored B/W base;
+they do not force a decode/grayscale pass. Images that need Medium tones are
+composed and reduced to four tones only inside their rectangles, including
+cache hits. Image quantization is rotation/clipping aware and never touches
+text outside the image. High/Ultra native composition retains its existing
+quality/full-page behavior. Incomplete composition restores the existing
+fallback buffers. Remaining legacy fallbacks pass the actual style rather than
+a boolean.
+
+Regression checks cover spacer-only and mixed-image pages on both normal and
+prepared routes; every style, speed and backward turn; cached and decoded JPEG
+and PNG paths; AA/annotation/search pixels; a single page submission; all four
+rotations, image-only quantization and orientation mapping; and failed decode/
+allocation/submission fallback. Manual retained-frame and board shutdown checks
+also pass. The working animation tables, driver waveform selection, bus parking
+and discharge handling are unchanged.
+
+The final Metalio app build succeeds (`/tmp/inx-metalio-mixed-page-aa-final-build.log`).
+App artifact: `/tmp/inx-metalio-mixed-page-aa.bin`, 6,086,976 bytes, SHA-256
+`d04ebef4d596a1b20799daaad54f54373355970d195a431380a6a36c4fc5e619`.
+Both native-page regression suites pass after the orientation coverage was added.
+
+App-only installation at `0x10000` completed and the written hash verified;
+flash log: `/tmp/inx-metalio-mixed-page-aa-flash.log`. The user confirmed both Left to Right
+animation and text AA are correct on the supplied prologue. Serial capture
+`/tmp/inx-metalio-mixed-page-aa-live.log` records native spatial AA at speed 2
+and successful single-page `hq_images=0 window=0 shown=1` submissions on both
+forward and backward turns. No panic/assert/backtrace appears in this capture.

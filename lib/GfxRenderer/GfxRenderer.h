@@ -212,7 +212,9 @@ class GfxRenderer {
   /** Commit the native 4bpp frame with the Metalio text-turn waveform. */
   bool commitGrayscale16Text(uint8_t animationMode, bool reverse = false, uint8_t animationSpeed = 1);
   /** Commit composed AA text and HQ images together using one full-page quality waveform. */
-  bool commitGrayscale16Page();
+  bool commitGrayscale16Page(uint8_t animationMode = 0, bool reverse = false, uint8_t animationSpeed = 1);
+  /** Keep Medium images at four tones inside a native-AA page. */
+  void quantizeGrayscale16Image(const DisplayRegion& region);
   /** Copy only this image rectangle from a full native cache into the composed page. */
   bool composeGrayscale16Image(const uint8_t* levels, const DisplayRegion& region);
   void cancelGrayscale16();

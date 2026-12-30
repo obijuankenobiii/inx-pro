@@ -264,7 +264,7 @@ class PageImage final : public PageElement {
                    bool quality, bool fastQuality = true);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   bool renderNativeQualityWindow(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
-                                 bool fastQuality = false) const;
+                                 bool fastQuality = false, bool quality = true) const;
 #endif
   bool warmDisplayCache(GfxRenderer& renderer, int xOffset, int yOffset, ImageRenderMode imageMode, bool quality) const;
   bool hasCachedTwoBitImage(GfxRenderer& renderer, int xOffset, int yOffset, bool quality) const;
@@ -467,7 +467,7 @@ class Page {
                     bool onlyGrayscale = false, bool fastQuality = true, bool onlySlow = false) const;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   bool renderNativeQualityImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
-                                 bool onlyGrayscale = true, bool fastQuality = false) const;
+                                 bool onlyGrayscale = true, bool fastQuality = false, bool quality = true) const;
 #endif
   int warmImageDisplayCache(GfxRenderer& renderer, int xOffset, int yOffset,
                             ImageRenderMode imageMode = ImageRenderMode::OneBit, bool quality = false) const;

@@ -390,11 +390,14 @@ bool ImageRender::composeNativeGrayscale(const int x, const int y, const int wid
   cacheOptions.cropAnchorY = cacheCropAnchor(options.cropAnchorY);
   cacheOptions.roundedOutside = options.roundedOutside;
   cacheOptions.cacheVariant = options.cacheVariant;
-  cacheOptions.quality = true;
+  cacheOptions.quality = options.quality;
   cacheOptions.cacheNamespace = options.cacheNamespace;
   if (options.useDisplayCache &&
       ImageDisplayCache::renderGray16IfAvailable(renderer_, path_, x, y, width, height, cacheOptions,
-                                                false, /*compose=*/true)) return true;
+                                                false, /*compose=*/true)) {
+    if (!options.quality) renderer_.quantizeGrayscale16Image({x, y, width, height});
+    return true;
+  }
 
   renderer_.rectangle.fill(x, y, width, height, false);
   bool decoded = format_ == Format::Jpeg &&
@@ -425,6 +428,7 @@ bool ImageRender::composeNativeGrayscale(const int x, const int y, const int wid
     }
     heap_caps_free(levels);
   }
+  if (decoded && !options.quality) renderer_.quantizeGrayscale16Image({x, y, width, height});
   if (decoded && options.useDisplayCache)
     ImageDisplayCache::storeGray16(renderer_, path_, x, y, width, height, cacheOptions,
                                    renderer_.getGrayscale16Buffer());

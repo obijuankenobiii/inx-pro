@@ -697,7 +697,7 @@ void PageImage::renderImage(GfxRenderer& renderer, const int fontId, const int x
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 bool PageImage::renderNativeQualityWindow(GfxRenderer& renderer, const int fontId, const int xOffset,
-                                           const int yOffset, const bool fastQuality) const {
+                                           const int yOffset, const bool fastQuality, const bool quality) const {
   (void)fontId;
   (void)xOffset;
   const int screenW = renderer.getScreenWidth();
@@ -709,12 +709,12 @@ bool PageImage::renderNativeQualityWindow(GfxRenderer& renderer, const int fontI
 
   ImageRender::Options options;
   options.mode = ImageRenderMode::TwoBit;
-  options.quality = true;
+  options.quality = quality;
   options.fastQuality = fastQuality;
-  options.cacheVariant = fastQuality ? 0 : 1;
+  options.cacheVariant = quality && !fastQuality ? 1 : 0;
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
   const bool shown = ImageRender::create(renderer, cachePath).displayGrayscale(
-      renderX, renderY, width, height, options, /*quality=*/true);
+      renderX, renderY, width, height, options, quality);
   INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] native-%s path=%s rect=%d,%d %dx%d fast=%d shown=%d\n", millis(),
                     renderer.getRenderMode() == GfxRenderer::NATIVE_GRAY16 ? "compose" : "window",
                     cachePath.c_str(), renderX, renderY, width, height, fastQuality ? 1 : 0, shown ? 1 : 0);
@@ -1372,18 +1372,21 @@ void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffs
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 bool Page::renderNativeQualityImages(GfxRenderer& renderer, const int fontId, const int xOffset,
-                                     const int yOffset, const bool onlyGrayscale, const bool fastQuality) const {
+                                     const int yOffset, const bool onlyGrayscale, const bool fastQuality,
+                                     const bool quality) const {
   bool rendered = false;
   bool allRendered = true;
   for (const auto& element : elements) {
     if (element->getTag() != TAG_PageImage) continue;
     const auto* image = static_cast<const PageImage*>(element.get());
-    if (onlyGrayscale && !needsGrayscalePass(*image)) continue;
-    const bool shown = image->renderNativeQualityWindow(renderer, fontId, xOffset, yOffset, fastQuality);
+    // PNGs, tiny separators and B/W artwork already live on the base frame.
+    // Their presence must not force native-AA text into the two-plane path.
+    if ((onlyGrayscale || !quality) && !needsGrayscalePass(*image)) continue;
+    const bool shown = image->renderNativeQualityWindow(renderer, fontId, xOffset, yOffset, fastQuality, quality);
     rendered = rendered || shown;
     allRendered = allRendered && shown;
   }
-  return rendered && allRendered;
+  return allRendered && (rendered || !quality);
 }
 #endif
 

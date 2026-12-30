@@ -603,10 +603,15 @@ void GfxRenderer::cancelGrayscale16() {
   renderMode = BW;
 }
 
-bool GfxRenderer::commitGrayscale16Page() {
+bool GfxRenderer::commitGrayscale16Page(const uint8_t animationMode, const bool reverse, const uint8_t animationSpeed) {
   if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return false;
-  display.setTextAaAnimation(0, false);
-  const bool shown = display.displayGray16Image(gray16Buffer_, true, false);
+  bool shown = false;
+  if (animationMode != 0) {
+    shown = commitGrayscale16Text(animationMode, reverse, animationSpeed);
+  } else {
+    display.setTextAaAnimation(0, false);
+    shown = display.displayGray16Image(gray16Buffer_, true, false);
+  }
   renderMode = BW;
   if (shown) {
     // Keep the facade's B/W baseline on this page as well. Otherwise a later
@@ -626,6 +631,19 @@ bool GfxRenderer::commitGrayscale16Page() {
     }
   }
   return shown;
+}
+
+void GfxRenderer::quantizeGrayscale16Image(const DisplayRegion& region) {
+  if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return;
+  const size_t rowBytes = (panelWidth + 1u) / 2u;
+  for (int y = std::max(0, region.y); y < std::min(getFullScreenHeight(), region.y + region.height); ++y) {
+    for (int x = std::max(0, region.x); x < std::min(getScreenWidth(), region.x + region.width); ++x) {
+      int nx = 0, ny = 0;
+      rotateCoordinates(x, y, &nx, &ny);
+      const uint8_t value = (gray16Buffer_[static_cast<size_t>(ny) * rowBytes + nx / 2u] >> ((nx & 1) ? 0 : 4)) & 15;
+      drawGrayscale16Pixel(x, y, static_cast<uint8_t>(((value * 3u + 7u) / 15u) * 5u));
+    }
+  }
 }
 
 bool GfxRenderer::composeGrayscale16Image(const uint8_t* levels, const DisplayRegion& region) {
