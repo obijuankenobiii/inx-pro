@@ -44,6 +44,11 @@ class GfxRenderer {public:
 #include <set>
 bool texture(int offset,int x,int y,int w,int h){return x==0||y==0||x==w-1||y==h-1||((x/3+y/5+offset+20)%3)==0;}
 int main(){
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+ constexpr bool eego=true;
+#else
+ constexpr bool eego=false;
+#endif
  unsigned cases=0;
  for(int width:{48,200,480,800})for(int height:{28,90,340})for(int books:{0,1,2,3,4,5,10})
  for(bool full:{false,true})for(int rounding:{0,1,2})for(bool dark:{false,true})for(bool three:{false,true})for(bool front:{false,true}){
@@ -54,7 +59,7 @@ int main(){
   std::set<int> offsets;
   for(int i=0;i<layout.count;++i){
    const auto& c=layout.cards[i];assert(offsets.insert(c.offset).second);
-   if(!front||c.offset==0)assert(c.x>=13&&c.x+c.width<=13+width);
+   if((!front&&!eego)||c.offset==0)assert(c.x>=13&&c.x+c.width<=13+width);
    assert(c.y>=27&&c.y+c.height<=27+height);
    int sx,sy;
    assert(c.sourceAt(c.x+c.width/2,c.y+c.height/2,sx,sy,rounding));
@@ -66,7 +71,7 @@ int main(){
     assert(c.sourceAt(c.tilt>0?c.x:c.x+c.width-1,c.y,sx,sy));
    }
   }
-  assert(layout.count==(books==0?0:books==1?1:books==2?2:books<5||three||front?3:5));
+  assert(layout.count==(books==0?0:books==1?1:books==2?2:books<5||(three&&!eego)||front?3:5));
   if(front&&books>=3){
    const auto& left=layout.cards[0];const auto& right=layout.cards[1];const auto& center=layout.cards[2];
    assert(left.offset==-1&&center.offset==0&&right.offset==1);
@@ -98,7 +103,21 @@ int main(){
  }
  auto five=slideCarouselLayout(0,0,480,700,10,false);
  auto three=slideCarouselLayout(0,0,480,700,10,false,true);
- assert(three.count==3&&three.cards[2].width>five.cards[4].width);
+ if(eego) {
+  assert(three.count==5&&three.cards[4].width==five.cards[4].width);
+  for(int height:{230,276,552})for(bool full:{false,true}) {
+   auto wide=slideCarouselLayout(0,0,768,height,10,full,true);
+   assert(wide.count==5);
+   for(int i=0;i<wide.count;++i){const auto& c=wide.cards[i];
+    assert(c.x<768&&c.x+c.width>0); // Every cover has a visible portion.
+   }
+  }
+  auto wide=slideCarouselLayout(0,0,768,552,10,true,true);
+  assert(wide.cards[0].x<0&&wide.cards[1].x+wide.cards[1].width>768);
+  assert(SlideCarousel::hitTest(wide,1,276,0)==-2);
+  assert(SlideCarousel::hitTest(wide,766,276,0)==2);
+  assert(SlideCarousel::hitTest(wide,-1,276,0)==100&&SlideCarousel::hitTest(wide,768,276,0)==100);
+ } else assert(three.count==3&&three.cards[2].width>five.cards[4].width);
  for(int width:{48,200,480,684,960})for(int height:{90,340,700,1216})for(bool full:{false,true}){
   auto front=slideCarouselLayout(13,27,width,height,10,full,false,true);
   assert(front.count==3);
@@ -123,9 +142,11 @@ int main(){
  printf("%u Slide cases: perspective, unique sparse books, rounding settings, layering/taps, background preservation, dark mode and allocation failure passed\n",cases);
 }
 ''')
-    executable = p / "slide"
-    subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-                    "-fsanitize=address,undefined", "-I" + str(p), "-I" + str(widget),
-                    "-I" + str(root / "src"), str(widget / "SlideCarousel.cpp"),
-                    str(p / "main.cpp"), "-o", str(executable)], check=True)
-    subprocess.run([str(executable)], check=True)
+    for eego in (0, 1):
+        executable = p / f"slide-{eego}"
+        subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
+                        f"-DFREEINK_DEVICE_EEGO_A4={eego}",
+                        "-fsanitize=address,undefined", "-I" + str(p), "-I" + str(widget),
+                        "-I" + str(root / "src"), str(widget / "SlideCarousel.cpp"),
+                        str(p / "main.cpp"), "-o", str(executable)], check=True)
+        subprocess.run([str(executable)], check=True)

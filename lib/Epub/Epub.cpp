@@ -14,6 +14,7 @@
 #include <FsHelpers.h>
 #include <HardwareSerial.h>
 #include <JpegToBmpConverter.h>
+#include <ProgressiveCoverCache.h>
 #include <PngToBmpConverter.h>
 #include <SDCardManager.h>
 #include <ZipFile.h>
@@ -1231,6 +1232,7 @@ bool Epub::load(const bool buildIfMissing) {
   // the old cover's prepared baseline thumbnail.
   {
     SdIoMutex::Lock ioLock;
+    ProgressiveCoverCache::invalidate(cachePath);
     SdMan.remove((cachePath + "/thumb-detail-v1.jpg").c_str());
     SdMan.remove((cachePath + "/thumb-detail-v1.jpg.tmp").c_str());
   }
@@ -1393,6 +1395,7 @@ bool Epub::isLoaded() const { return bookMetadataCache && bookMetadataCache->isL
  */
 bool Epub::clearCache() {
   EpubImagePrefetch::IoLock ioLock;
+  ProgressiveCoverCache::invalidate(cachePath);
   parsedCssParser_.reset();
   parsedCssLoaded_ = false;
   clearCoverJpegPsram();

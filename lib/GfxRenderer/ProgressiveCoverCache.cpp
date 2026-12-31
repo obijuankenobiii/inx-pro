@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <SDCardManager.h>
+#include <array>
 #include <memory>
 #include <new>
 #include "JpegRender.h"
@@ -9,6 +10,14 @@
 
 namespace {
 constexpr const char* kSharpThumbnail = "thumb-detail-v1.jpg";
+struct SourceEntry {
+  std::string thumbnail;
+  std::string source;
+};
+// Protected by the recursive SD lock, including metadata invalidation. Cache
+// negative/baseline classifications too: most library covers need no upgrade.
+std::array<SourceEntry, 64> sources;
+size_t nextSource = 0;
 class BufferedOutput final : public Print {
  public:
   explicit BufferedOutput(FsFile& file) : file_(file), buffer_(new (std::nothrow) uint8_t[4096]) {}
@@ -58,11 +67,28 @@ namespace ProgressiveCoverCache {
 std::string sourceForThumbnail(const std::string& path) {
   if (!epubAsset(path, "/thumb.jpg")) return path;
   SdIoMutex::Lock lock;
+  for (const auto& entry : sources) {
+    if (entry.thumbnail == path) return entry.source;
+  }
   const std::string sharp = sharpPath(path);
-  // Once upgraded, no original-cover open/header scan is needed on redraws.
-  if (SdMan.exists(sharp.c_str())) return sharp;
   const std::string original = path.substr(0, path.size() - 9) + "cover.jpg";
-  return SdMan.exists(original.c_str()) && JpegRender::isProgressive(original) ? original : path;
+  // Use the same display-cache identity before and after preparing the JPEG.
+  // prepare() selects the sharp file for decoding; changing identity to that
+  // path here would strand the display cache already stored under cover.jpg.
+  const bool upgraded = SdMan.exists(sharp.c_str());
+  const std::string source = upgraded || (SdMan.exists(original.c_str()) && JpegRender::isProgressive(original))
+                                 ? original : path;
+  sources[nextSource] = {path, source};
+  nextSource = (nextSource + 1) % sources.size();
+  return source;
+}
+
+void invalidate(const std::string& metadataDirectory) {
+  SdIoMutex::Lock lock;
+  const std::string thumbnail = metadataDirectory + "/thumb.jpg";
+  for (auto& entry : sources) {
+    if (entry.thumbnail == thumbnail) entry = {};
+  }
 }
 
 std::string prepare(const std::string& source, int width, int height) {

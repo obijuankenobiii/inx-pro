@@ -38,13 +38,13 @@ struct Serial{template<class... A>void printf(const char*,A...){};};inline Seria
 #include <map>
 inline std::map<std::string,std::string> files;
 inline bool failWrite=false,failSync=false,failPublish=false,failEncode=false,failOutput=false;
-inline int reads=0,probes=0,decodes=0;
+inline int reads=0,probes=0,decodes=0,stats=0;
 struct Print{virtual ~Print()=default;virtual size_t write(uint8_t)=0;};
 struct FsFile:Print{std::string path;bool sync(){return !failSync;}size_t size()const{return files.at(path).size();}void close(){}
  size_t write(uint8_t byte)override{if(failOutput)return 0;files[path].push_back(byte);return 1;}
  size_t write(const uint8_t* bytes,size_t count){if(failOutput)return 0;files[path].append(reinterpret_cast<const char*>(bytes),count);return count;}};
 struct Files{
- bool exists(const char* p){return files.count(p);}
+ bool exists(const char* p){++stats;return files.count(p);}
  void remove(const char* p){files.erase(p);}
  bool openFileForRead(const char*,const std::string& p,FsFile& f){++reads;if(!files.count(p))return false;f.path=p;return true;}
  bool openFileForWrite(const char*,const std::string& p,FsFile& f){if(failWrite)return false;f.path=p;files[p]="";return true;}
@@ -94,9 +94,13 @@ int main(){
  assert(prepare(folder+"images/cover.jpg",200,300)==folder+"images/cover.jpg"&&decodes==0);
  assert(sourceForThumbnail(folder+"images/thumb.jpg")==folder+"images/thumb.jpg");
  assert(prepare(original,0,200)==original&&decodes==0);
- files[original]="BASELINE";assert(sourceForThumbnail(thumb)==thumb);
+ files[original]="BASELINE";invalidate(folder.substr(0,folder.size()-1));assert(sourceForThumbnail(thumb)==thumb);
+ int baselineStats=stats,baselineProbes=probes;
+ for(int i=0;i<100;++i)assert(sourceForThumbnail(thumb)==thumb);
+ assert(stats==baselineStats&&probes==baselineProbes);
  assert(prepare(original,200,300)==original&&decodes==0);
  files[original]="PROGRESSIVE";
+ invalidate(folder.substr(0,folder.size()-1));assert(sourceForThumbnail(thumb)==original);
  for(int failure=0;failure<5;++failure){
   failWrite=failure==0;failEncode=failure==1;failSync=failure==2;failPublish=failure==3;
   failOutput=failure==4;
@@ -107,16 +111,36 @@ int main(){
  failWrite=failEncode=failSync=failPublish=failOutput=false;
  assert(prepare(original,200,300)==sharp&&files[sharp]=="SHARP-BASELINE");
  int coldDecodes=decodes,coldReads=reads,coldProbes=probes;
+ int coldStats=stats;
  for(int i=0;i<100;++i){
-  assert(ImageRender::create(renderer,thumb).path_==sharp);
-  assert(prepare(original,200+i,300+i)==sharp);
+  assert(ImageRender::create(renderer,thumb).path_==original);
  }
- assert(decodes==coldDecodes&&reads==coldReads&&probes==coldProbes);
+ assert(decodes==coldDecodes&&reads==coldReads&&probes==coldProbes&&stats==coldStats);
+ // A cold resolution after restart/invalidation must retain the same display
+ // cache key as the first decode, even with a prepared JPEG now on disk.
+ invalidate(folder.substr(0,folder.size()-1));
+ assert(sourceForThumbnail(thumb)==original&&probes==coldProbes);
+ assert(prepare(original,200,300)==sharp&&decodes==coldDecodes);
  assert(sourceForThumbnail("/.metadata/pdf/123/thumb.jpg")=="/.metadata/pdf/123/thumb.jpg");
  assert(sourceForThumbnail("/.metadata/epub/123/thumb.png")=="/.metadata/epub/123/thumb.png");
  assert(sourceForThumbnail("/books/thumb.jpg")=="/books/thumb.jpg");
- files.erase(original);files.erase(sharp);assert(sourceForThumbnail(thumb)==thumb);
- puts("Owned factory/temporary/caller paths; one-time full-detail cover preparation; 100 warm redraws use zero source opens/probes/decodes; failure cleanup and unrelated images passed");
+ files.erase(original);files.erase(sharp);invalidate(folder.substr(0,folder.size()-1));
+ assert(sourceForThumbnail(thumb)==thumb);
+ int missingStats=stats;
+ for(int i=0;i<100;++i)assert(sourceForThumbnail(thumb)==thumb);
+ assert(stats==missingStats);
+ // Bounded replacement must reclassify evicted entries rather than aliasing
+ // another book, and invalidating one book must preserve all others.
+ for(int i=0;i<70;++i){
+  std::string p="/.metadata/epub/"+std::to_string(i)+"/thumb.jpg";
+  assert(sourceForThumbnail(p)==p);
+ }
+ const std::string newest="/.metadata/epub/69/thumb.jpg";
+ invalidate("/.metadata/epub/68");missingStats=stats;
+ assert(sourceForThumbnail(newest)==newest&&stats==missingStats);
+ files[original]="PROGRESSIVE";
+ assert(sourceForThumbnail(thumb)==original&&stats>missingStats);
+ puts("Owned paths; stable display-cache identity before/after preparation; 100 warm progressive/baseline/missing redraws use zero SD probes; bounded classification and book invalidation; failure cleanup passed");
 }
 '''
     (lib / 'main.cpp').write_text(main)

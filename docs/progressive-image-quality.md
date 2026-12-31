@@ -28,6 +28,14 @@ source. Metadata rebuilding invalidates the prepared cover. Large cover draws
 and embedded page images still use their source. Raw EPUB section images need
 no cache migration.
 
+Thumbnail resolution keeps `cover.jpg` as the display-cache identity before
+and after generating the prepared JPEG; only the decode source changes.
+Previously, switching identity to `thumb-detail-v1.jpg` stranded the existing
+display cache and caused repeated failed lookups and sibling-file fallbacks.
+A bounded 64-book source classification cache also avoids repeated SD existence
+and JPEG-header probes for progressive, baseline and missing covers. Metadata
+rebuilding and book-cache removal invalidate that book's classification.
+
 `ImageRender` owns its source path. The original factory fix constructed a local
 replacement path but stored a reference to it, leaving cache lookups with a
 dangling string after the factory returned. The ownership regression test uses
@@ -53,6 +61,8 @@ on white or recolor neighboring text. Legacy overlay composition is retained.
   preparation, zero original-source opens/probes/decodes across 100 warm draws,
   protected embedded images and cleanup after open/encode/write/sync/publish
   failure, under ASan/UBSan.
+  It also checks stable cache identity across preparation/restart, zero SD
+  probes across 100 warm classifications, bounded replacement and invalidation.
 - `test/progressive_images/simulator_cover_speed.py` upgrades a deliberately
   blurred old thumbnail, verifies a sharp baseline JPEG, then forces a fresh
   size decode and a display-cache hit. Warm runs must perform no progressive

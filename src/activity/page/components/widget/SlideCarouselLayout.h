@@ -62,6 +62,14 @@ inline SlideCarouselLayout slideCarouselLayout(int x, int y, int width, int heig
   result.clipTop = y;
   result.clipRight = x + width;
   result.clipBottom = y + height;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  const bool wideSlide = !front;
+#else
+  constexpr bool wideSlide = false;
+#endif
+  // EEGO has room for five Slide covers even in the 50% widget rows.
+  // Slide Front keeps its separate three-cover layout.
+  if (wideSlide) threeCards = false;
   const int inset = std::min(20, width / 24);
   const int available = width - inset * 2;
   const int cardHeight = std::max(4, height - (fullHeight ? 8 : 20));
@@ -89,7 +97,7 @@ inline SlideCarouselLayout slideCarouselLayout(int x, int y, int width, int heig
     return result;
   }
   const int centerWidth = std::max(4, std::min(cardHeight * 2 / 3,
-                                             available * (books == 1 ? 70 : threeCards ? 52 : 38) / 100));
+                                             available * (books == 1 ? 70 : threeCards ? 52 : wideSlide ? 42 : 38) / 100));
   const int centerHeight = std::min(cardHeight, centerWidth * 3 / 2);
   const int centerX = x + (width - centerWidth) / 2;
   const int centerY = y + (height - centerHeight) / 2;
@@ -104,8 +112,10 @@ inline SlideCarouselLayout slideCarouselLayout(int x, int y, int width, int heig
   };
   // Painter order also defines tap priority: nearer cards cover farther cards.
   if (books >= 5 && !threeCards) {
-    add(x + inset, -2);
-    add(x + width - inset - sideWidth, 2);
+    // Continue the near-card spacing on EEGO instead of squeezing both ends
+    // inside the viewport. The compositor and hit test clip the outer covers.
+    add(wideSlide ? centerX - 2 * (sideWidth - overlap) : x + inset, -2);
+    add(wideSlide ? centerX + centerWidth + sideWidth - 2 * overlap : x + width - inset - sideWidth, 2);
   }
   if (books >= 3) add(centerX - sideWidth + overlap, -1);
   if (books >= 2) add(centerX + centerWidth - overlap, 1);

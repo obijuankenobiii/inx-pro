@@ -340,15 +340,15 @@ bool ThumbnailList::renderThumbnail(const LibraryIndex::Book& book, const int x,
 
   bool rendered = false;
   const auto renderCandidate = [&](const std::string& candidate) {
-    if (ImageRender::create(renderer, candidate).renderDisplayCacheOnly(imageX, imageY, imageWidth, imageHeight,
-                                                                         options)) {
+    const auto image = ImageRender::create(renderer, candidate);
+    if (image.renderDisplayCacheOnly(imageX, imageY, imageWidth, imageHeight, options)) {
       return true;
     }
     if (ImageDisplayCache::renderResizedFromCache(renderer, candidate, candidate, imageX, imageY, imageWidth,
                                                    imageHeight, sourceOptions, targetOptions, true)) {
       return true;
     }
-    return ImageRender::create(renderer, candidate).render(imageX, imageY, imageWidth, imageHeight, options);
+    return image.render(imageX, imageY, imageWidth, imageHeight, options);
   };
 
   if (!path.empty()) rendered = renderCandidate(path);

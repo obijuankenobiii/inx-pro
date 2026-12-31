@@ -223,7 +223,11 @@ Slide enum through the normal home-theme loader. Output defaults to
 /tmp/inx-slide-simulator; the supplied book remains outside the repository.
 Slide shows three larger cards in 1x2 rows and the 50% row of 1x3 layouts.
 Other rows keep five cards when enough books exist. The same sizing policy is
-used by rendering, preloading, previews and taps. Pass --layout 8, 9 or 10 to
+used by rendering, preloading, previews and taps. EEGO uses five Slide cards
+in every row size when enough books exist, with larger covers and outer cards
+allowed beyond the viewport. The host suite compiles both EEGO and other-device
+policies, including clipped outer-cover taps and unchanged Slide Front sizing.
+Pass --layout 8, 9 or 10 to
 simulator_slide.py to capture top/middle/bottom 50% rows, and --rounding 1 to
 capture just the existing Rounded setting.
 Use --front to capture Slide Front's forward perspective and separated cards.
