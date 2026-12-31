@@ -225,7 +225,7 @@ void BackgroundAudio::leavePlayer() {
 
 void BackgroundAudio::loopPlayer() { if (player_ && view_ == View::Player) player_->loop(); }
 
-void BackgroundAudio::stop() {
+void BackgroundAudio::stop(const bool redraw) {
   const bool hadAudioUi = player_ != nullptr || view_ != View::None;
   if (hasModal()) closeOverlay(false);
   view_ = View::None;
@@ -234,7 +234,7 @@ void BackgroundAudio::stop() {
   if (renderer_) renderer_->setFrameOverlay(nullptr, nullptr);
   if (renderer_) renderer_->setReservedBottomInset(0);
   if (player_) { player_->onExit(); player_.reset(); }
-  if (hadAudioUi && renderer_) {
+  if (redraw && hadAudioUi && renderer_) {
     renderer_->clearScreen(0xFF);
     if (redraw_) redraw_();
     renderer_->displayBuffer();
@@ -286,7 +286,8 @@ void BackgroundAudio::tick() {
     const bool drawer = lightDrawerOpen(*renderer_);
     if (active() && drawer &&
         (lastMiniRenderMs_ == 0 || miniPaused_ != player_->paused_.load() ||
-         (drawer && millis() - lastMiniRenderMs_ >= 1000)) && !renderer_->isRefreshBusy()) refreshMini();
+         (!player_->paused_.load() && millis() - lastMiniRenderMs_ >= Mp3ReaderActivity::kProgressRefreshIntervalMs)) &&
+        !renderer_->isRefreshBusy()) refreshMini();
   };
   if (stable_) stable_(update);
   else update();
@@ -434,7 +435,8 @@ void BackgroundAudio::refreshMini() {
   const auto layout = miniLayout(r, compact);
   const int top = compact ? layout.y : layout.coverY - UiLayout::PAGE_INSET - 1;
   r.displayWindow({compact ? layout.x : 0, top, compact ? layout.width : r.getScreenWidth(),
-                   compact ? layout.height : r.getFullScreenHeight() - top}, HalDisplay::FAST_REFRESH);
+                   compact ? layout.height : r.getFullScreenHeight() - top},
+                  player_->useHalfRefreshForProgress() ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   std::memcpy(r.getFrameBuffer(), saved.get(), r.getBufferSize());
 }
 
@@ -640,7 +642,9 @@ void BackgroundAudio::closeMini() {
   const auto orientation = renderer_->getOrientation();
   const bool invert = input_->invertDirectionalAxes180();
   if (suspend_) suspend_(true);
-  stop();
+  // This path composes the restored drawer/page below. Do not present the
+  // cleared teardown frame before that finished replacement is ready.
+  stop(/*redraw=*/false);
   renderer_->setOrientation(orientation);
   input_->setInvertDirectionalAxes180(invert);
   if (reading_ && viewportChanged_) viewportChanged_();

@@ -29,7 +29,7 @@ class BackgroundAudio {
   void tick();
   bool interceptSleep();
   void beforeNavigation();
-  void stop();
+  void stop(bool redraw = true);
   bool active() const;
   bool isSoftLocked() const;
   bool keepsAwake() const;

@@ -91,6 +91,29 @@ M4B embedded metadata and chapter navigation:
     python3 test/m4b_metadata/run.py
     python3 test/m4b_metadata/test_reader.py
 
+Audio progress refresh scheduling:
+
+    python3 test/audiobook_controls/progress_refresh.py
+    python3 test/audiobook_controls/display_contention.py
+    python3 test/audiobook_controls/mini_close.py
+
+Progress polls every five seconds; every tenth actual progress refresh uses
+Half refresh. Unchanged elapsed time does not redraw or advance the counter.
+The TOC and background mini-player share the cadence; controls remain immediate.
+The host test covers timing boundaries, clock rollover, paused progress,
+chapter changes, visible TOC percentages and mini-player display-busy handling.
+Ordinary player progress updates use the timer/track window; the tenth Half
+refresh remains a whole-panel update. A visible volume popup is included in a
+full Fast update. The scheduling check compiles the production task startup for
+Metalio and other boards, then models I2S writer eligibility during continuous
+highest-priority display work while keeping the buffered decoder below the
+feeder. Real audio continuity and display quality need
+simultaneous playback/page-turn checks on Metalio.
+The mini-close test runs production teardown and close handlers against a frame
+recorder: the open drawer gets one completed replacement without a cleared
+intermediate frame. It also checks reader/page redraw ownership, playback
+cleanup, orientation restoration and the ordinary stop redraw policy.
+
 Optionally set M4B_SAMPLE to the Project Hail Mary sample path to compare all 30
 chapter titles/timestamps against ffprobe and verify title, author, narrator,
 publisher, and the 59,965-byte JPEG. The file stays outside the repository.

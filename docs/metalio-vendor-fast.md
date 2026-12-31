@@ -2124,3 +2124,466 @@ On-device capture /tmp/inx-butterfly-stb-live.log now confirms:
 No assert/Guru/Backtrace appears in this capture. The user explicitly confirmed
 "Both display correctly" on this installed build. Serial capture is closed.
 Changes remain uncommitted and the user's existing index is preserved.
+
+
+## Fast gray drift recurs after repeated updates: scan output boundary
+
+The user reports gray drift again after multiple Fast refreshes. This overrides
+previous clean short observations; do not label overall retention fixed.
+The currently installed GIF/decoder app remains the baseline. A single serial
+capture /tmp/inx-fast-gray-recurrence-live.log records repeated plain Fast
+updates at 590–599 ms, result=0, with completed power-down and low requested
+TPS control/GPIO latch bits at the delayed idle checks. These readbacks do not
+measure panel voltages or establish optical white retention.
+
+Code inspection finds the Metalio scan-boundary XOE blanking introduced for
+spatial animated GL is disabled for ordinary Fast, full GC16 and non-spatial GL.
+Those paths leave output enabled between stopped scans, through feeder drain
+and before PMIC shutdown begins. The existing I2S frame-end path disables
+output each frame. Extend the LCD hook to every Metalio lcd_do_update cycle: it
+blanks during prep/prefill, enables immediately before physical LCD start and
+blanks after LCD/GDMA stop before completion publication. Final phase output
+is therefore already disabled before the task starts PMIC reads/shutdown.
+No ISR I2C, new delays/scans, waveform values, phase counts, animation timing,
+GPIO-parking order or discharge waits change. This is a targeted output-boundary
+trial, not a confirmed optical root cause.
+
+The expanded test executes the production mode-selection prefix and ISR/hook
+functions for Fast/GC16/GL16/spatial GL, repeated scans, abort and late IRQs. It
+fails on the old Fast selection (/tmp/inx-fast-all-mode-blanking-before-test.log)
+and passes with the fix. All 14 EPDiy host suites, the three EPDiy display-adapter
+suites and the two board suites pass; individual logs /tmp/inx-fast-blanking-*.log.
+The source manifest hash is updated only for render_lcd.c. The original Fast
+cleanup, animation and native gray tables remain frozen by their passing tests.
+
+Build passes in 24.923 s: /tmp/inx-fast-all-mode-blanking-build.log.
+App /tmp/inx-fast-all-mode-blanking.bin: 6090288 bytes; SHA-256
+c301e380b2184425e1c5065552f4cc901b478fceec7fbe13568d2d5cdda34f42.
+Baseline idle comparison is still in progress; the new app is not installed yet.
+
+The app installation initially lost USB repeatedly during long ROM and RAM
+flasher transfers, leaving no bootable app. Raw boot output confirmed invalid
+app magic; bootloader/partitions were not modified. Reconnection did not make
+long transfers reliable. Recovery split the exact app into 24 sector-aligned
+256 KiB sections (short final section), wrote each with Espressif's S31 RAM
+flasher and verified its hash before proceeding. All 24 sections succeeded.
+Then verify-flash checked all 6,090,288 bytes against the original app in one
+operation: "Verification successful (digest matched)." The device was reset
+afterward. Log: /tmp/inx-fast-all-mode-blanking-full-verify.log; section logs
+/tmp/inx-fast-blanking-chunk-*.log and
+/tmp/inx-fast-blanking-recovery-first-chunk.log.
+
+Single-connection capture /tmp/inx-fast-all-mode-blanking-live.log is running.
+The user has been asked for 20 Fast library updates and three minutes idle;
+physical retention and Fast appearance are pending. No commit/push of this
+trial has been made. Previous GIF decoder/image fixes remain in the app.
+
+
+## Scan blanking rejected; isolate panel-logic switch without teardown
+
+The user reports "Gray returns while idle" on the all-mode scan-blanking app.
+The capture records successful Fast shutdowns and low GPIO/TPS requests, so
+blanking is not sufficient. Revert render_lcd.c, its mode test and manifest to
+the committed baseline. Animated blanking remains unchanged.
+
+Rechecked TI TPS65185 sections 8.3.1/8.4: WAKEUP low completes the configured
+discharge before sleep, so no speculative WAKEUP-delay change is made. Section
+8.3.6 says the V3P3 logic switch is disabled/discharged in sleep. Immediate
+post-shutdown readback on this device repeatedly remains ENABLE=0x20. The
+earlier logic-cut trial also tore down LCD resources and reconnected pads only
+after HV power-good, and failed on restart. It did not isolate logic cutoff.
+
+New board-only trial: after the existing complete discharge and pad parking,
+read ENABLE/PG. Clear only V3P3_EN when all HV/VCOM enable and monitored PG bits
+are zero. Failed reads or live-HV state leave the switch alone. An already
+sleeping/unresponsive TPS receives no write. On restart, keep the bus parked
+through standby, explicitly restore V3P3, reconnect retained LCD/RMT routes,
+then start HV. Peripherals are never deinitialized between draws; full sleep
+keeps its existing teardown. No pulse-table, refresh-count, animation-speed or
+VCOM calibration change. This is an isolated logic-supply trial, not a claimed
+optical root cause.
+
+Production board harness checks 25 cycles, full discharge/all-low before
+cutoff, logic/pads-before-HV restoration, failed read/write/live-rail guards,
+sleep-only teardown and repeat power-off. Log:
+/tmp/inx-fast-logic-off-board-test.log. Driver submission/handoff, idle
+diagnostics, unchanged Fast conditioning, animation, pad parking and original
+animated frame-output tests pass. The epdiy submodule has no local changes.
+
+Logic-only build passes in 102.515 s: /tmp/inx-fast-logic-off-build.log. App
+/tmp/inx-fast-logic-off.bin: 6,090,576 bytes, SHA-256
+b38a6c03525259407c4553d89ab7210706ac52d9d005298d666e9cd47ae1e7b4.
+Installation uses short verified app sections after the earlier USB issue;
+no bootloader, partition or SD changes. Hardware restart and retention are
+still pending at this point.
+
+All 24 short app writes succeeded, and whole-app verify-flash reports digest
+matched: /tmp/inx-fast-logic-off-full-verify.log. The first live capture
+/tmp/inx-fast-logic-off-live.log shows boot GC16 and subsequent spatial GL16
+refreshes successfully powering up after shutdown. Each logged shutdown now
+reads ENABLE=0x00, PG=0x00, controls=0x0000, rather than the previous ENABLE=0x20.
+This verifies the new requested logic-off state and successful restart on this
+device, not the optical outcome. Repeated Fast/three-minute idle feedback is
+pending.
+
+
+## AA-off comparison and animated final-white ordering trial
+
+On the logic-off app the user still reports slight gray and emphasizes Fast
+refresh graying. The requested AA-off/manual-refresh/text-only comparison is
+answered "AA off stays white". Treat both observations as valid: ordinary
+Fast must remain under investigation, and AA-enabled state/its preceding
+history needs comparison. Do not declare either overall drift resolved or
+AA definitively causal from this report. Native AA mode reset and B/W/gray
+framebuffer conversion/history were inspected; no software handoff mismatch
+was identified. No driver history is falsified/rebased.
+
+The animated schedule currently moves the existing final white-target pulse
+to the same global scan as the last gray drive (lastDrive+9). New Metalio-only
+trial moves this pulse to lastDrive+10 and adds one cycle so the existing three
+neutral release scans remain intact. It is a finish-order hypothesis, not
+proof of optical cause. All earlier white actions/pulse counts/order and every
+gray/black action keep their timing. Native gray calibration, local animation
+speed profiles, packing, DU20 B/W Fast and non-animated AA remain unchanged.
+No added full clear or whole-page white prepass. Non-Metalio schedules remain
+on +9. Panel-logic shutdown remains the preceding installed trial.
+
+The spatial host suite compares every target/old pair, all bands, both axes/
+directions, all three profiles, parallel/scalar packed output and total pulse
+counts/order. It independently requires final white after all gray/black drive
+and three neutral release scans. The old +9 schedule fails the same output
+comparison (/tmp/inx-aa-old-white-finish-test.log); new code passes
+(/tmp/inx-aa-after-gray-finish-test.log). All 19 EPDiy/adapter/board suites pass;
+individual logs /tmp/inx-aa-after-gray-*.log. Source manifest hashes updated
+for render.c and output_common/spatial_wipe.h only.
+
+Build passes in 24.087 s: /tmp/inx-aa-after-gray-finish-build.log.
+App /tmp/inx-aa-after-gray-finish.bin: 6,090,576 bytes, SHA-256
+c33fee9bc181870eeaed7599747b07b524aff3afb149115fc7eb5291303d3fdc.
+App installation is underway through short verified sections. No commit/push.
+
+The first installation attempts could not synchronize before any erase/write.
+The preceding capture ends in Quick Wake light sleep. After the user's wake
+confirmation, the retained /dev/cu.usbmodem1101 still returned zero bytes and
+ROM synchronization received no data. Asked for physical USB reconnect while
+awake. The logic-off app remains installed; the AA finish-order trial is not
+yet installed and no physical success is claimed.
+
+
+## User steers back to plain Fast: isolate unchanged-white reinforcement
+
+The user reports "looks like fast refresh is the actual issue". The earlier
+AA-off white result does not rule out intermittent plain Fast drift. Withdraw
+the uninstalled AA finish-order trial: spatial_wipe.h, render.c, its test and
+manifest were restored to committed baseline. Saved its patch only in
+/tmp/inx-uninstalled-aa-finish.patch; do not install its app. No AA timing
+change remains in the working source.
+
+Prepare a Fast-only diagnostic relative to the currently installed logic-off
+app. That baseline has ENABLE=0x00 and successful restart but no established
+long-duration optical fix. Current preferred DU20 drives unchanged white ten
+times per update. Test this one variable in a separate lazily allocated Metalio
+PSRAM copy of the frozen preferred table: clear only (old=15,target=15) actions
+for all twenty phases. All other 255 transitions, including every changed-pixel
+cleanup and unchanged-black reinforcement, stay byte-identical. AA continues
+using the immutable preferred reference, not the diagnostic copy. This is not
+a claimed cause/fix or a permanent cleanup preference change. No GC16 prepass,
+extra render, new pulse, gray calibration, phase count or power policy change
+is introduced relative to the installed logic-off app.
+
+Driver selects my_waveform_fast_no_white_repeat() for ordinary Fast and logs
+Fast-DU20NoWhiteRepeat. Allocation failure returns the original profile, whose
+actual selection is logged Fast-DU20Clean. On non-Metalio builds the function
+aliases the original without allocation. The dedicated test compares every
+action, checks reference immutability after AA initialization, both device
+flags, cached allocation and failed-allocation fallback. The adapter checks
+one DU submission and the actual selected pointer, boot-only GC16, unchanged
+AA/image dispatch and recovery boundaries. USB is absent; requested wake and
+direct reconnect while the build/tests proceed.
+
+Fast-only build passes in 50.728 s: /tmp/inx-fast-white-repeat-build.log.
+App /tmp/inx-fast-white-repeat.bin: 6,090,784 bytes; SHA-256
+2aaab86ffd1f82900447f470327dc05256afcdddf1ac38bc6dcb1a963dccc8f7.
+All 20 EPDiy/adapter/board suites pass, logs /tmp/inx-fast-white-repeat-*.log.
+After the user confirmed direct USB reconnection, all 24 short app sections
+were written and hash verified. Whole-image verify-flash reports digest
+matched: /tmp/inx-fast-white-repeat-full-verify.log. No bootloader/partition
+or SD write was used. Single serial capture /tmp/inx-fast-white-repeat-live.log
+is recording. User asked for a library manual refresh, at least 20 plain Fast
+updates and three minutes idle, with both retention and cleanup feedback.
+Physical results are pending. Changes remain uncommitted/unpushed.
+
+
+## Zero-repeat stays white but cleanup weak: four-pulse paper finish
+
+User feedback on the installed no-repeat control: "Stays white; cleanup is too
+weak". This supports the unchanged-white reinforcement tradeoff on this run;
+it is not an indefinite retention guarantee or proof that all prior graying
+shares this cause. The control capture contains 41 successful plain Fast
+completions, 591–616 ms; its recorded idle checks reach 60 seconds after a draw.
+I2C invalid-response/state errors remain in the capture, so it is not described
+as entirely error-free. No scan failure/panic was observed.
+
+Next Fast-only trial restores four unchanged-white actions at existing phases
+12/14/16/18, instead of the old ten or the control's zero. It adds no phase or
+extra full refresh. Every other old/target transition remains byte-identical
+to preferred cleanup, including changed text/gray to white and black drive.
+The API is renamed my_waveform_fast_paper_finish; the actual selected profile
+is logged Fast-DU20Paper4 (or the original Fast-DU20Clean on allocation failure).
+AA retains its original source/reference and schedule. Board logic-off remains
+the installed baseline. These are binary paper-cleanup actions, not changes to
+16-level gray calibration or source gray curves.
+
+The detailed test verifies exactly four actions at their specified phases,
+all other 255 transitions/20 phases unchanged, immutable AA reference, both
+device flags and allocation/cache/failure behavior. All 20 relevant suites pass.
+Build /tmp/inx-fast-paper4-build.log passes in 47.595 s. App
+/tmp/inx-fast-paper4.bin: 6,090,784 bytes; SHA-256
+0c67fa3e205f3774f25292bc3c7758b2272f33f9c795d15970e843109f6b9fa1.
+Installation in progress through short verified app sections. Physical cleanup
+and idle feedback pending; no commit/push. The zero-repeat app remains saved
+for comparison/rollback.
+
+All 24 four-pulse app sections were written and individually verified.
+Whole-app verify-flash reports digest matched:
+/tmp/inx-fast-paper4-full-verify.log. Single serial capture
+/tmp/inx-fast-paper4-live.log records actual Fast-DU20Paper4 selection, repeated
+successful power-up/DU completion and ENABLE=0x00/PG=0x00 on shutdown.
+User asked for at least 20 library Fast updates and three minutes idle, comparing
+cleanup and white stability. Feedback is pending. I2C response/state errors
+remain present; no claim is made to have fixed those.
+
+Final user feedback on the four-pulse build: "Cleanup is good and it stays
+white". Keep the installed four-pulse Fast version. This confirms the user's
+observed cleanup/retention comparison; do not claim indefinite retention or a
+logged three-minute idle interval unless the capture actually contains one.
+Final capture records 36 Fast-DU20Paper4 completions, timing range
+(591, 603) ms, statuses ['0x0']. No captured scan fault, assertion,
+Guru Meditation or result=0x400. Existing I2C errors are not claimed repaired.
+The serial capture was closed without another device reset. No more waveform
+trials are added. Working-tree and index changes remain uncommitted/unpushed;
+the user staged files during this task and that index is preserved.
+
+
+## Audio player progress refresh cadence
+
+The user reports continuous Fast updates make the audio player display buggy,
+then explicitly requests progress every five seconds and Half refresh on every
+ten updates. Mp3ReaderActivity now shares a 5000-ms progress poll between its
+main screen and visible TOC. The counter advances only when actual progress
+is drawn: nine Fast draws then one Half, reset on player entry. An unchanged
+elapsed second does not repaint/count (including paused playback). Full progress
+redraws for chapter changes also follow the counter, while user controls render
+immediately. The background mini-player uses the same five-second interval and
+shared progress cleanup counter; pause/resume stays immediate and paused idle
+mini updates stop. Playback tasks, speed and save-progress cadence are unchanged.
+
+New host test compiles the production poll, progress renderer and counter, plus
+the mini refresh predicate. It covers 4999/5000 ms boundaries, clock wrap, three
+ten-update cycles, unchanged position, controls, chapter fallback, visible TOC
+percentages and paused/busy mini behavior. Existing background ownership test
+needed stale fake fields/methods updated to the already-existing drawer-only
+viewport contract; no corresponding product change was made. All ten relevant
+audio/navigation/accounting/ownership checks pass. Metalio build passes in
+50.709 s: /tmp/inx-audio-progress-refresh-build.log. App
+/tmp/inx-audio-progress-refresh.bin: 6,091,088 bytes; SHA-256
+77cd8190f4e76fe20b86e5cca476eba2d343080feec1aa6bc7d756459f178093.
+App installation is underway through short verified sections. The accepted
+four-pulse Fast driver and existing user index changes are preserved. No
+commit/push of this player change. Hardware cadence verification is pending.
+
+Audio progress app installation completed: all 24 sections hash-verified, then
+whole-app verify-flash digest matched:
+/tmp/inx-audio-progress-refresh-full-verify.log. User opened an M4B and confirmed
+"Yes, timing and controls are correct". In the single live capture
+/tmp/inx-audio-progress-refresh-live.log, the first ten progress requests after
+the playback screen are at 28105, 33109, 38118, 43119, 48122, 53121, 58130,
+63139, 68139 and 73140 ms. First nine are Fast; the tenth is full=1 from the
+requested HalDisplay::HALF_REFRESH, completing its driver GC16 at 74268 ms.
+Request spacing is 4999–5009 ms; the next update returns to Fast. No captured
+scan fault/panic follows playback start. Existing I2C errors elsewhere in the
+capture are not claimed fixed. The capture was closed without another reset.
+The accepted player scheduling change is installed, and all changes remain
+uncommitted/unpushed with the user's index preserved.
+
+## Audio-player bounded progress and simultaneous AA playback
+
+The user reports a roughly one-second whole-screen gray pulse at irregular
+intervals, including between scheduled progress draws. The original 180-second
+capture ended before their "gray now" marker, so that marker is not correlated
+to a particular refresh or TPS event. The extended capture restarted the device
+into its saved EPUB; it later entered Quick Wake. No physical cause is inferred
+from those logs. Existing intermittent I2C failures remain a separate observation.
+
+The timer-only draw was still submitted as whole-panel Fast, and Metalio's HAL
+ignored every displayWindow rectangle. EpdiyDriver now implements the existing
+native epd_hl_update_window API: patch only the requested BW pixels into the
+retained native front image, preserve gray pixels outside it, and scan the dirty
+window with the accepted Fast waveform. Abandoned staged gray bases are discarded
+in favor of the completed back image. Boot, explicit resync and unknown glass
+retain whole-image fallback; a failed Fast does not append GC16. The dual-buffer
+facade copies only window bits into its completed baseline, including odd edges,
+so the next sync cannot restore stale timer values or publish outside edits.
+
+The player returns the actual timer/track clearing rectangle from its existing
+drawing code and uses it for nine ordinary updates; the tenth remains a full
+Half refresh. A visible volume popup retains whole-panel Fast coverage. Background
+mini-player and volume windows now use the real Metalio window path as well.
+The accepted DU20Paper4 waveform, AA curves, speed and shutdown are unchanged.
+
+While this was being checked, the user reported broken audio during animated-AA
+page turns. The two EPDiy feeders run at configMAX_PRIORITIES-1 on cores 0/1;
+AudioDecode/AudioOutput were pinned to those same cores at priorities 3/4. The
+feeders' zero-delay yields do not schedule those lower-priority tasks. On Metalio
+Plus only, both audio tasks now share the feeders' priority. They block normally
+on PCM space/I2S; one-millisecond equal-priority time slicing is enabled in the
+actual S31 framework (configUSE_TIME_SLICING=1, CONFIG_FREERTOS_HZ=1000). Other
+boards keep priorities 3/4. No waveform cadence or audio speed is changed.
+
+New run_epdiy_window.py exercises production driver/facade code with both buffer
+modes: odd edges, native gray preservation, repeated updates, facade history,
+invalid/unchanged windows, abandoned staging, startup/resync and failed-scan
+fallbacks. Vendor draw-call checks include bounded DU selection and cleanup
+policies. Existing policy/handoff/submission/Pro facade/rotation checks pass.
+The audio scheduling test compiles actual task startup for both profiles and
+models eligibility under sustained priority-24 work; it is not a hardware DMA
+or optical test. Existing PCM loops, speed, cadence, background ownership,
+volume, TOC, chapter accounting and lock/idle tests pass.
+
+Metalio build /tmp/inx-audio-window-scheduling-build.log succeeds. App:
+/tmp/inx-audio-window-scheduling.bin, 6,092,416 bytes, SHA-256
+8777be3c081a37cfa3ce4774876b3a429bafcef8d63cffccff5437bcfd6faeb5.
+Installation is in progress using individually verified app sections; hardware
+playback/page-turn continuity, display underruns and gray-pulse checks are still
+pending. User-staged changes are preserved; no commit/push.
+
+Installation completed: all 24 app sections hash-verified, followed by whole-app
+verify-flash "Verification successful (digest matched)" in
+/tmp/inx-audio-window-scheduling-full-verify.log. Timestamped single serial
+capture /tmp/inx-audio-window-scheduling-live.log confirms AudioOutput and
+AudioDecode both at priority 24 with 96 PCM slots, background audio active while
+animated-AA pages complete successfully. Early overlapping AA waveform times
+are 1309 and 1323 ms, versus 1252 ms before audio started. No scan error or panic
+was observed in that comparison. Playback continuity is not inferred from serial
+success: the user explicitly confirmed "Audio stays continuous; pages look
+correct" and "No gray pulse" on this installed build. This is their observed
+trial result, not a guarantee of indefinite retention. The serial connection
+was closed without another reset. No commit/push; staged changes are preserved.
+
+The same capture later exposed four whole-panel Fast failures while audio was
+active: result=0x400 and stream reason=2, at 60346/62256/64353/67414 ms. Every
+missing row belonged to core 0 (lines 664/434/504/436); core 1's queue still had
+prepared rows. This supersedes any overall no-error interpretation of the early
+AA comparison above. The user then reported Fast had become laggy. No actual
+bounded timer window was exercised in that capture (window-submission count 0),
+so no claim is made that its hardware cadence was validated by this run.
+
+The correction retains priority 24 only for AudioOutput, whose short I2S writes
+must run during scans. AudioDecode returns to its original priority 3 and uses
+the existing 96-slot PCM reserve, avoiding the newly introduced competition with
+core 0's Fast feeder. The scheduling regression now requires exactly this split
+and preserves other boards' 4/3 priorities. Waveforms, frame periods, scan queues,
+AA animation speed and power-down remain unchanged. A follow-up build and device
+comparison are in progress; the first combined build is not the final version.
+
+Output-only peer build succeeds in 49.192 s:
+/tmp/inx-audio-output-peer-build.log. App /tmp/inx-audio-output-peer.bin is
+6,092,416 bytes, SHA-256
+80ead3a86f148f1b22864ab73e8fe948d4f047a2214e3575e27dea95e3d8b8fd.
+Production startup/scheduling, PCM output during the decoder-stall regression and
+five-second/tenth-Half progress checks pass with output priority 24 and decoder
+priority 3. This build is being installed; hardware Fast/AA concurrency comparison
+is pending. No change to the engine/queue/waveform accompanies this correction.
+
+The output-only peer app is installed: all 24 sections verified, and whole-app
+verify-flash digest matched in /tmp/inx-audio-output-peer-full-verify.log. Live
+capture /tmp/inx-audio-output-peer-live.log confirms output_priority=24,
+decode_priority=3 and 96 PCM slots. At capture close, 24 Fast draws
+after audio started completed in 593–595 ms and seven gray/AA draws in 1265–1328 ms,
+with no failed scan result, line-buffer underrun, assertion or panic in the run.
+This removes the four core-0 underruns seen with the decoder-boost trial.
+The user confirms "Fast is responsive; audio stays continuous" and "No gray
+pulse" on the corrected app. These are the user's observed results; indefinite
+retention is not established. No timer window submissions were captured, so the
+bounded-progress path remains host-checked rather than separately demonstrated
+by this serial run. The capture was closed without resetting the device.
+Changes remain uncommitted/unpushed, including the user's existing staged edits.
+
+## Main-page volume popup after bounded updates
+
+The user reports missing popup UI on Home/Library while volume still changes.
+Pre-fix recording /tmp/inx-inx-volume-popup-before.log confirms actual volume
+changes and overlay=volume dispatch. The driver submits native windows
+x=336 y=34 w=544 h=103 at 24582/25699/26395 ms and returns success after
+455–456 ms, yet the user sees no popup. This is a failed optical result despite
+successful scan return codes; neither input routing nor the audio setting is
+missing. The previous hardware trial did not exercise any native window.
+
+Window pixel merging and facade baseline synchronization are retained, but the
+Metalio draw now uses epd_hl_update_screen with MODE_DU for these requests. Its
+existing dirty-line/column/unchanged-pixel masks drive only the changed window
+pixels through the established full-height gate scan, avoiding the short
+cropped-start path. The surrounding retained native grayscale image remains
+unchanged. Full-panel Fast, AA, power shutdown, audio output/decode priorities
+24/3 and progress cadence are untouched. Vendor-call regression now requires
+dirty-masked full-height DU for window requests and has no cropped-window API
+stub, so accidental reintroduction fails compilation. Window conversion/history,
+grayscale submission, volume repetition, progress scheduling and audio task
+startup regressions pass. A Metalio build and installation are underway; visible
+popup appearance, updates and dismissal still require device confirmation.
+
+Popup scan build succeeds in 48.723 s:
+/tmp/inx-volume-popup-scan-build.log. App /tmp/inx-volume-popup-scan.bin is
+6,092,016 bytes, SHA-256
+51c1cdaf079349b3ea896f661292200eeabe247b9a5c8190950330b516c98587.
+App sections are being hash-verified; a visible-device check is pending.
+
+All 24 popup-scan app sections were hash-verified, followed by successful
+whole-app digest verification in /tmp/inx-volume-popup-scan-full-verify.log.
+Post-install recording /tmp/inx-volume-popup-scan-live.log captured successful
+boot GC16 and subsequent GL16, then USB disconnected before a popup draw could
+be logged. No post-install masked-window success is inferred from this capture.
+The user independently tested the installed app and confirmed: "Popup appears,
+updates, and disappears cleanly"; they also reconnected the device afterward.
+The visible popup regression is resolved in that device check. The already-
+accepted audio priorities, Fast waveform/cleanup and AA path remain unchanged.
+Capture had already closed on disconnect; no further serial open/reset or flash
+was done after successful visual confirmation. All changes remain uncommitted
+and unpushed, with the user's staged changes preserved.
+
+## Mini-player close without a blank transition
+
+The user reports a white flash when exiting the light-drawer mini-player.
+closeMini() previously called stop(), which cleared the framebuffer, requested
+a page redraw and immediately displayed that frame, before closeMini restored
+and displayed the drawer. On ordinary pages the redraw callback only schedules
+rendering, so the first submitted frame could be blank white.
+
+BackgroundAudio::stop now takes an optional redraw flag, default true to retain
+existing callers' behavior. closeMini uses stop(false), then preserves its
+existing orientation/input restoration and final drawer/page/reader repaint
+ownership. Only the completed replacement is submitted in the drawer case.
+Playback teardown, audio/display scheduling, waveforms and power handling are
+unchanged. New mini_close.py compiles actual stop and close handlers against a
+frame recorder: it requires one completed drawer frame and no clear, with one
+playback teardown, restored orientation/input, cleared inset/overlay/actions,
+reader/page callback ownership and unchanged ordinary-stop repaint behavior.
+That test, background session/viewport and progress cadence regressions pass.
+A Metalio build and app installation are underway; optical confirmation pending.
+
+Mini-close Metalio build passes in 60.392 s: /tmp/inx-mini-close-build.log.
+App /tmp/inx-mini-close.bin: 6,092,048 bytes; SHA-256
+fdb477bc5e08a949b3d9f32d546052e196298a395ca1b12e3516a314f7aae985.
+The app is being installed through individually verified short sections.
+User-staged files remain preserved; no commit/push.
+
+Mini-close app installation completed: all 24 sections hash-verified, followed
+by whole-app digest matched in /tmp/inx-mini-close-full-verify.log. No additional
+serial open/reset was performed after installation; this is a visible-transition
+check, and the user has been asked to close the mini-player in the light drawer.
+Optical feedback is pending; no retention/waveform changes or claims accompany
+this UI fix. Working-tree and staged changes remain uncommitted/unpushed.
+
+Final device feedback: "White flash is gone; drawer looks correct". Keep the
+installed single-drawer-redraw close path. This confirms the user's visible
+mini-player close check; no additional firmware trial was added. No commit/push.

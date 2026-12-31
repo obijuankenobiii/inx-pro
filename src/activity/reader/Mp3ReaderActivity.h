@@ -55,7 +55,7 @@ class Mp3ReaderActivity final : public Activity {
   bool startPlaybackTasks();
   void stopPlaybackTasks();
   void renderMessage(const char* message, bool loading);
-  void renderPlaybackScreen();
+  void renderPlaybackScreen(bool progressUpdate = false);
   void renderSoftLockScreen();
   void renderSoftLockControls();
   bool handlePowerButton();
@@ -70,9 +70,11 @@ class Mp3ReaderActivity final : public Activity {
   void cycleSpeed();
   int currentChapterIndex() const;
   void renderPlaybackProgress();
+  void pollPlaybackProgress();
+  bool useHalfRefreshForProgress();
   void renderVolumePopup();
   void renderTocHandle();
-  void renderTocDrawer();
+  void renderTocDrawer(bool progressUpdate = false);
   void renderMetadata();
   int currentEmbeddedChapter() const;
   int currentTocEntry() const;
@@ -136,7 +138,10 @@ class Mp3ReaderActivity final : public Activity {
   uint32_t volumePopupUntilMs_ = 0;
   bool volumePopupVisible_ = false;
   uint32_t durationMs_ = 0;
+  static constexpr uint32_t kProgressRefreshIntervalMs = 5000;
   uint32_t lastProgressRenderMs_ = 0;
+  uint32_t renderedProgressSecond_ = UINT32_MAX;
+  uint8_t progressRefreshCount_ = 0;
   uint32_t lastProgressSaveMs_ = 0;
   bool resumeFromProgress_ = false;
   bool continuousPlayback_ = false;

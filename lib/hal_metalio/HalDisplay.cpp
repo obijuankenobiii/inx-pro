@@ -51,10 +51,11 @@ void HalDisplay::displayBuffer(const RefreshMode mode) {
 }
 void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
                                const RefreshMode mode) {
-  (void)x; (void)y; (void)w; (void)h;
-
-
-  display.displayBuffer(convertMode(mode));
+  if (mode == FAST_REFRESH || mode == STRONG_FAST_REFRESH) {
+    display.displayWindow(x, y, w, h);
+  } else {
+    displayBuffer(mode);
+  }
 }
 void HalDisplay::displayBufferAsync(const RefreshMode mode) {
   const unsigned long started = millis();

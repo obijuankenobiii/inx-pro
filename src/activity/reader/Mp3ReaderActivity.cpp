@@ -172,8 +172,8 @@ BitmapRender::RoundedOutside audioCoverRoundedOutside() {
   return BitmapRender::RoundedOutside::SubtlePaperOutside;
 }
 
-void drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs, const uint32_t durationMs,
-                          const bool clearRow) {
+GfxRenderer::DisplayRegion drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs,
+                                               const uint32_t durationMs, const bool clearRow) {
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
   const float sx = static_cast<float>(width) / 240.0f;
@@ -187,18 +187,16 @@ void drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs
   const int markerRadius = x(6);
   const int timerTop = y(295) + progressOffset;
   const int smallFont = systemFontIdForPointSize(static_cast<int>(3.5f * sx));
+  const int lineHeight = renderer.text.getLineHeight(smallFont);
+  int timerHeight = 0;
+  for (const char digit : std::string("0123456789:-")) {
+    timerHeight = std::max(timerHeight, lineHeight - renderer.text.getGlyphBottomInset(smallFont, digit));
+  }
+  const int clearTop = progressY - markerRadius - y(1);
+  const int clearBottom = timerTop + timerHeight + y(1);
+  const int clearLeft = progressLeft - markerRadius - x(1);
+  const int clearRight = progressRight + markerRadius + x(1);
   if (clearRow) {
-
-
-    const int lineHeight = renderer.text.getLineHeight(smallFont);
-    int timerHeight = 0;
-    for (const char digit : std::string("0123456789:-")) {
-      timerHeight = std::max(timerHeight, lineHeight - renderer.text.getGlyphBottomInset(smallFont, digit));
-    }
-    const int clearTop = progressY - markerRadius - y(1);
-    const int clearBottom = timerTop + timerHeight + y(1);
-    const int clearLeft = progressLeft - markerRadius - x(1);
-    const int clearRight = progressRight + markerRadius + x(1);
     renderer.rectangle.fill(clearLeft, clearTop, clearRight - clearLeft, clearBottom - clearTop,
                             static_cast<int>(GfxRenderer::FillTone::Paper));
   }
@@ -230,6 +228,7 @@ void drawPlaybackProgress(const GfxRenderer& renderer, const uint32_t positionMs
   if (durationMs > 0) formatPlaybackTime(totalText, sizeof(totalText), durationMs, true);
   renderer.text.renderGray(smallFont, progressLeft, timerTop, currentText);
   renderer.text.renderGray(smallFont, progressRight - renderer.text.getWidth(smallFont, totalText), timerTop, totalText);
+  return {clearLeft, clearTop, clearRight - clearLeft, clearBottom - clearTop};
 }
 
 }
@@ -740,7 +739,7 @@ void Mp3ReaderActivity::renderSoftLockControls() {
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
 
-void Mp3ReaderActivity::renderPlaybackScreen() {
+void Mp3ReaderActivity::renderPlaybackScreen(const bool progressUpdate) {
   if (background_) return;
   renderer.clearScreen();
   const int width = renderer.getScreenWidth();
@@ -819,7 +818,8 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
   renderer.bitmap.iconScaled(Close, width - UiLayout::PAGE_INSET - closeSize, UiLayout::PAGE_INSET,
                              40, 40, closeSize, closeSize);
 
-  drawPlaybackProgress(renderer, playbackPositionMs_.load(), durationMs_, false);
+  const uint32_t position = playbackPositionMs_.load();
+  drawPlaybackProgress(renderer, position, durationMs_, false);
 
   constexpr int controlOffset = 10;
   const int controlY = y(339 + controlOffset);
@@ -852,7 +852,10 @@ void Mp3ReaderActivity::renderPlaybackScreen() {
   renderer.bitmap.iconScaled(SkipForward10Icon, controlsRight - skip10Size - x(10), controlY - skip10Size / 2,
                              114, 114, skip10Size, skip10Size);
   renderTocHandle();
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  renderedProgressSecond_ = position / 1000;
+  lastProgressRenderMs_ = millis();
+  renderer.displayBuffer(progressUpdate && useHalfRefreshForProgress() ? HalDisplay::HALF_REFRESH
+                                                                      : HalDisplay::FAST_REFRESH);
 }
 
 int Mp3ReaderActivity::currentChapterIndex() const {
@@ -908,7 +911,7 @@ void Mp3ReaderActivity::renderTocHandle() {
                           handleHeight, static_cast<int>(GfxRenderer::FillTone::Ink), true);
 }
 
-void Mp3ReaderActivity::renderTocDrawer() {
+void Mp3ReaderActivity::renderTocDrawer(const bool progressUpdate) {
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
   const float scale = std::min(static_cast<float>(width) / 240.0f, static_cast<float>(height) / 398.0f);
@@ -1020,7 +1023,8 @@ void Mp3ReaderActivity::renderTocDrawer() {
                            LineRender::Style::Dotted);
     }
   }
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  renderer.displayBuffer(progressUpdate && useHalfRefreshForProgress() ? HalDisplay::HALF_REFRESH
+                                                                      : HalDisplay::FAST_REFRESH);
 }
 
 void Mp3ReaderActivity::selectTocEntry(const int index) {
@@ -1109,16 +1113,42 @@ void Mp3ReaderActivity::renderMetadata() {
   renderer.displayBuffer();
 }
 
+bool Mp3ReaderActivity::useHalfRefreshForProgress() {
+  if (++progressRefreshCount_ < 10) return false;
+  progressRefreshCount_ = 0;
+  return true;
+}
+
+void Mp3ReaderActivity::pollPlaybackProgress() {
+  const uint32_t now = millis();
+  if (now - lastProgressRenderMs_ < kProgressRefreshIntervalMs) return;
+  lastProgressRenderMs_ = now;
+  if (tocDrawerVisible_) {
+    if (!embeddedToc_) return;
+    const auto layout = calculateAudioTocLayout(renderer, tocEntries_.size());
+    for (int i = tocScroll_; i < std::min(tocScroll_ + layout.visibleRows, static_cast<int>(tocEntries_.size())); ++i) {
+      if (i >= static_cast<int>(tocRenderedPercent_.size()) || tocRenderedPercent_[i] != chapterPercent(i)) {
+        renderTocDrawer(/*progressUpdate=*/true);
+        break;
+      }
+    }
+    return;
+  }
+  renderPlaybackProgress();
+}
+
 void Mp3ReaderActivity::renderPlaybackProgress() {
   if (background_) return;
   if (renderedChapterIndex_ != currentChapterIndex()) {
 
 
-    renderPlaybackScreen();
+    renderPlaybackScreen(/*progressUpdate=*/true);
     return;
   }
+  const uint32_t position = playbackPositionMs_.load();
+  if (renderedProgressSecond_ == position / 1000) return;
   renderer.syncWriteBufferFromActive();
-  drawPlaybackProgress(renderer, playbackPositionMs_.load(), durationMs_, true);
+  const auto progressRegion = drawPlaybackProgress(renderer, position, durationMs_, true);
   const uint32_t now = millis();
   if (volumePopupUntilMs_ > now) {
     renderVolumePopup();
@@ -1126,10 +1156,17 @@ void Mp3ReaderActivity::renderPlaybackProgress() {
 
 
     volumePopupVisible_ = false;
-    renderPlaybackScreen();
+    renderPlaybackScreen(/*progressUpdate=*/true);
     return;
   }
-  renderer.displayBufferAsync(HalDisplay::FAST_REFRESH);
+  renderedProgressSecond_ = position / 1000;
+  if (useHalfRefreshForProgress()) {
+    renderer.displayBufferAsync(HalDisplay::HALF_REFRESH);
+  } else if (volumePopupUntilMs_ > now) {
+    renderer.displayBufferAsync(HalDisplay::FAST_REFRESH);
+  } else {
+    renderer.displayWindow(progressRegion, HalDisplay::FAST_REFRESH);
+  }
 }
 
 namespace {
@@ -1277,6 +1314,8 @@ void Mp3ReaderActivity::onEnter() {
   volumePopupVisible_ = false;
   coverPath_.clear();
   lastProgressRenderMs_ = 0;
+  renderedProgressSecond_ = UINT32_MAX;
+  progressRefreshCount_ = 0;
   lastProgressSaveMs_ = millis();
   resumeFromProgress_ = false;
   if (!preserveTocDrawer) continuousPlayback_ = loadContinuousPlayback();
@@ -1457,12 +1496,25 @@ bool Mp3ReaderActivity::startPlaybackTasks() {
   pcmBuffer_.bind(pcmStorage_);
   playbackStopped_ = xSemaphoreCreateBinary();
   outputStopped_ = xSemaphoreCreateBinary();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // EPDiy's two feeders yield only to peers while scanning. The I2S writer
+  // needs a peer slot even with buffered PCM. Keep decoding below the feeder:
+  // raising it too exhausted core 0's scan queue during ordinary Fast draws.
+  constexpr UBaseType_t outputPriority = configMAX_PRIORITIES - 1;
+#else
+  constexpr UBaseType_t outputPriority = 4;
+#endif
+  constexpr UBaseType_t decodePriority = 3;
   if (!playbackStopped_ || !outputStopped_ ||
-      xTaskCreatePinnedToCore(outputTaskEntry, "AudioOutput", 6144, this, 4, &outputTask_, 1) != pdTRUE ||
-      xTaskCreatePinnedToCore(playbackTaskEntry, "AudioDecode", 6144, this, 3, &playbackTask_, 0) != pdTRUE) {
+      xTaskCreatePinnedToCore(outputTaskEntry, "AudioOutput", 6144, this, outputPriority, &outputTask_, 1) != pdTRUE ||
+      xTaskCreatePinnedToCore(playbackTaskEntry, "AudioDecode", 6144, this, decodePriority, &playbackTask_, 0) != pdTRUE) {
     stopPlaybackTasks();
     return false;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  INX_SERIAL.printf("[AUDIO][TASKS] output_priority=%u decode_priority=%u pcm_slots=%u\n",
+                    unsigned(outputPriority), unsigned(decodePriority), unsigned(PcmPlaybackBuffer::kSlots));
+#endif
   return true;
 }
 
@@ -1777,15 +1829,7 @@ void Mp3ReaderActivity::loop() {
     // Page the TOC from anywhere inside its sheet, including the handle/header.
     // A swipe that starts above the sheet remains the dismiss gesture.
     const bool swipeStartedInDrawer = static_cast<int>(swipeStartY * renderer.getScreenHeight() + 0.5f) >= sheetTop;
-    if (embeddedToc_ && millis() - lastProgressRenderMs_ >= 500) {
-      lastProgressRenderMs_ = millis();
-      for (int i = tocScroll_; i < std::min(tocScroll_ + visibleRows, static_cast<int>(tocEntries_.size())); ++i) {
-        if (i >= static_cast<int>(tocRenderedPercent_.size()) || tocRenderedPercent_[i] != chapterPercent(i)) {
-          renderTocDrawer();
-          break;
-        }
-      }
-    }
+    pollPlaybackProgress();
 
 
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
@@ -1833,10 +1877,7 @@ void Mp3ReaderActivity::loop() {
   }
 
 
-  if (millis() - lastProgressRenderMs_ >= 500) {
-    lastProgressRenderMs_ = millis();
-    renderPlaybackProgress();
-  }
+  pollPlaybackProgress();
   if (millis() - lastProgressSaveMs_ >= 5000) {
     lastProgressSaveMs_ = millis();
     saveProgress();

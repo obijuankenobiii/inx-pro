@@ -40,8 +40,12 @@ struct GfxRenderer {
  int getScreenHeight()const;int getFullScreenHeight()const;int getScreenWidth()const;
  void composeFrameOverlay()const;
  void setReservedBottomInset(int pixels){reservedBottomInset_=pixels;}
+ void setFrameOverlay(void(*fn)(void*),void* context){frameOverlay_=fn;frameOverlayContext_=context;}
+ void clearScreen(uint8_t){}void displayBuffer(){}
  void setOrientation(Orientation o){orientation=o;} Orientation getOrientation()const{return orientation;}
 };
+bool drawerOpen=false;
+bool lightDrawerOpen(GfxRenderer&){return drawerOpen;}
 namespace inx::touch {
 void nativeToScreen(GfxRenderer::Orientation,float,float,float&,float&);
 void screenToNative(GfxRenderer::Orientation,float,float,float&,float&);
@@ -64,6 +68,7 @@ struct Mp3ReaderActivity {
                    std::function<void(const std::string&)> open):path_(path),onGoBack_(back),onOpenAudio_(open){}
  void onEnter(){audio_=std::make_unique<int>(1);++opened;}
  void onExit(){audio_.reset();++closed;}
+ void setVolumeFromDrawer(uint8_t){}
  void renderPlaybackScreen(){++renders;}void renderSoftLockScreen(){++renders;}
  void saveProgress(){}void loop(){}
 };
@@ -72,12 +77,13 @@ struct BackgroundAudio {
  GfxRenderer* renderer_=nullptr;MappedInputManager* input_=nullptr;
  std::unique_ptr<Mp3ReaderActivity> player_;
  uint32_t lastMiniRenderMs_=0;std::vector<int> pendingActions_;bool miniTouch_=false;bool reading_=false;
+ bool readingPageReady_=false;uint8_t volumePercent_=80;std::function<bool()> redraw_;
  ~BackgroundAudio();
  bool active()const;bool isSoftLocked()const;
  bool hasModal()const{return false;}void closeOverlay(bool){}
  int miniHeight()const;void updateViewport();void setReadingContext(bool);
  void open(const std::string&,std::function<void()>,std::function<void(const std::string&)>={});
- void leavePlayer();void loopPlayer();void stop();
+ void leavePlayer();void loopPlayer();void stop(bool redraw=true);
 };
 '''.replace(')>={}',')> = {}')
 for signature in ('int GfxRenderer::getScreenWidth()','int GfxRenderer::getScreenHeight()',
@@ -88,7 +94,7 @@ for signature in ('void MappedInputManager::mapNativeTouchToScreen(', 'void Mapp
  code+='\n'+method(input_source,signature)
 for signature in ('BackgroundAudio::~BackgroundAudio()', 'bool BackgroundAudio::active()', 'bool BackgroundAudio::isSoftLocked()',
                   'void BackgroundAudio::setReadingContext(', 'int BackgroundAudio::miniHeight()', 'void BackgroundAudio::updateViewport()', 'void BackgroundAudio::open(',
-                  'void BackgroundAudio::leavePlayer()', 'void BackgroundAudio::loopPlayer()', 'void BackgroundAudio::stop()'):
+                  'void BackgroundAudio::leavePlayer()', 'void BackgroundAudio::loopPlayer()', 'void BackgroundAudio::stop('):
  code+='\n'+method(service,signature)
 code+=r'''
 int main(){
@@ -123,7 +129,10 @@ int main(){
   assert(r.reservedBottomInset_==0); // main pages float without changing content height
   audio.setReadingContext(true);
   assert(audio.active() && audio.player_.get()==controller && closed==0);
+  assert(r.reservedBottomInset_==0); // Only the open drawer reserves mini-player space.
+  drawerOpen=true;audio.updateViewport();
   assert(r.reservedBottomInset_==audio.miniHeight() && r.getScreenHeight()<r.getFullScreenHeight());
+  drawerOpen=false;audio.updateViewport();assert(r.reservedBottomInset_==0);
   unsigned backs=0;audio.open("/book.m4b",[&]{++backs;});
   assert(audio.player_.get()==controller && opened==1 && closed==0 && r.reservedBottomInset_==0);
   assert(audio.player_->playbackPositionMs_.load()==12345);
