@@ -112,6 +112,58 @@ else:
 """
     if sample_loop in text and "MINIMP4_STSZ_READ_BYTES" not in text:
         text = text.replace(sample_loop, bulk_sample_loop, 1)
+    # Long AAC books retain millions of 32-bit packet sizes. Compact only
+    # after a successful parse, in place, when every value fits losslessly.
+    # MP4D_close still owns/frees the original allocation normally.
+    if "MP4D_compact_sample_sizes" not in text:
+        field = "    unsigned *entry_size;"
+        assert field in text, "minimp4 sample-size field changed"
+        text = text.replace(field, field + "\n    unsigned entry_size_is_u16;", 1)
+        declaration = "void MP4D_close(MP4D_demux_t *mp4);"
+        assert declaration in text, "minimp4 close declaration changed"
+        text = text.replace(declaration,
+            "size_t MP4D_compact_sample_sizes(MP4D_demux_t *mp4, unsigned ntrack);\n" + declaration, 1)
+        marker = "MP4D_file_offset_t MP4D_frame_offset(const MP4D_demux_t *mp4, unsigned ntrack,"
+        implementation = r'''static unsigned mp4d_entry_size(const MP4D_track_t *tr, unsigned sample)
+{
+    if (tr->entry_size_is_u16)
+    {
+        uint16_t size;
+        memcpy(&size, (const unsigned char*)tr->entry_size + sample * sizeof(size), sizeof(size));
+        return size;
+    }
+    return tr->entry_size[sample];
+}
+
+size_t MP4D_compact_sample_sizes(MP4D_demux_t *mp4, unsigned ntrack)
+{
+    if (!mp4 || ntrack >= mp4->track_count || sizeof(unsigned) != 4) return 0;
+    MP4D_track_t *tr = mp4->track + ntrack;
+    if (!tr->entry_size || tr->sample_count < 1024 || tr->entry_size_is_u16) return 0;
+    for (unsigned i = 0; i < tr->sample_count; ++i)
+        if (tr->entry_size[i] > UINT16_MAX) return 0;
+    for (unsigned i = 0; i < tr->sample_count; ++i)
+    {
+        const uint16_t size = (uint16_t)tr->entry_size[i];
+        memcpy((unsigned char*)tr->entry_size + i * sizeof(size), &size, sizeof(size));
+    }
+    tr->entry_size_is_u16 = 1;
+    const size_t bytes = (size_t)tr->sample_count * sizeof(uint16_t);
+    void *smaller = realloc(tr->entry_size, bytes);
+    if (!smaller) return 0; /* The larger allocation still owns valid packed data. */
+    tr->entry_size = (unsigned*)smaller;
+    return bytes;
+}
+
+'''
+        assert marker in text, "minimp4 frame-offset definition changed"
+        text = text.replace(marker, implementation + marker, 1)
+        start = text.index(marker)
+        end = text.index("void MP4D_close(", start)
+        offsets = text[start:end]
+        assert offsets.count("tr->entry_size[ns]") == 3, "minimp4 packet lookup changed"
+        offsets = offsets.replace("tr->entry_size[ns]", "mp4d_entry_size(tr, ns)")
+        text = text[:start] + offsets + text[end:]
     if text != original:
         header.write_text(text)
         print("[MINIMP4-S31] applied Metalio parser optimizations")

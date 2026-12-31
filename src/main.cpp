@@ -15,6 +15,9 @@
 #include <SPI.h>
 #ifndef SIMULATOR
 #include <esp_system.h>
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <esp_heap_caps.h>
+#endif
 #endif
 
 // Library/audio indexing and the renderer can nest deeper than Arduino's
@@ -39,6 +42,7 @@ SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 #include "activity/page/BookDetailsActivity.h"
 #include "activity/page/Home.h"
 #include "activity/page/HomeSubPage.h"
+#include "activity/settings/ThemePickerActivity.h"
 #include "activity/page/Search.h"
 #include "activity/page/Settings.h"
 #include "activity/page/Statistics.h"
@@ -413,6 +417,10 @@ void onGoToHome() {
   switchTo<Home>(render, input);
 }
 
+void openQuickThemeSwitcher() {
+  switchTo<ThemePickerActivity>(render, input, [] { onGoToHome(); }, false, true);
+}
+
 void openSearchFromCallback(std::function<void()> returnToCaller) {
   switchTo<Search>(render, input, std::move(returnToCaller));
 }
@@ -715,15 +723,30 @@ bool handleMetalioSideButton() {
 /**
  * @brief Set up application.
  */
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+static void logMetalioHeap(const char* stage) {
+  INX_SERIAL.printf("[METALIO-HEAP] stage=%s internal=%u largest=%u psram=%u\n",stage,
+      unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
+      unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
+      unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
+}
+#else
+static void logMetalioHeap(const char*) {}
+#endif
+
 void setup() {
   DeviceRuntime::earlyBoot();
+  logMetalioHeap("setup");
   t1 = millis();
   gpio.begin();
   DeviceRuntime::initialize(gpio);
+  logMetalioHeap("hardware");
 
   sdCardAvailable = SdMan.begin();
+  logMetalioHeap("sd");
 
   setupDisplayAndFonts();
+  logMetalioHeap("display-fonts");
 #if FREEINK_DEVICE_MURPHY_M4
   gpio.finishTouchInitialization();
 #endif

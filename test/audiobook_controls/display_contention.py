@@ -31,6 +31,12 @@ int xTaskCreatePinnedToCore(void(*)(void*),const char*,unsigned,void*,unsigned p
  if(int(tasks.size())==failAt)return 0;
  tasks.push_back({priority,core});*handle=reinterpret_cast<void*>(tasks.size());return pdTRUE;
 }
+constexpr int MALLOC_CAP_SPIRAM=4,MALLOC_CAP_8BIT=8;
+int xTaskCreatePinnedToCoreWithCaps(void(*entry)(void*),const char* name,unsigned bytes,void* context,
+    unsigned priority,void** handle,int core,unsigned caps){
+ assert(bytes==6144 && caps==(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+ return xTaskCreatePinnedToCore(entry,name,bytes,context,priority,handle,core);
+}
 void* xSemaphoreCreateBinary(){return reinterpret_cast<void*>(1);}
 struct Log{template<class... T>void printf(const char*,T...){}}INX_SERIAL;
 struct Mp3ReaderActivity{
@@ -57,17 +63,27 @@ unsigned missedServices(unsigned priority,unsigned interval,unsigned work){
  }
  return misses;
 }
+// A decoder refill can remain ready for hundreds of milliseconds. A strict
+// priority advantage over the core-0 page-layout/prefetch workers prevents
+// their progress until it fills the reserve. Peer priority shares that refill.
+unsigned layoutServices(unsigned decoderPriority) {
+ unsigned turns=0;
+ for(unsigned tick=0;tick<200;++tick)
+  if(decoderPriority<1 || (decoderPriority==1 && (tick&1)))++turns;
+ return turns;
+}
 int main(){
  Mp3ReaderActivity player;assert(player.startPlaybackTasks());
  assert(!player.stopRequested_ && !player.pcmEof_ && !player.pcmReady_ && player.pcmGeneration_==0);
  assert(tasks.size()==2 && tasks[0].core==1 && tasks[1].core==0);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
- assert(tasks[0].priority==24 && tasks[1].priority==3);
+ assert(tasks[0].priority==24 && tasks[1].priority==1);
  assert(missedServices(4,5,1)>300 && missedServices(3,23,2)>70);
  assert(missedServices(tasks[0].priority,5,1)==0);
  // Decode runs from the existing 96-slot reserve instead of preempting core
  // 0's feeder. Only I2S output needs service during every physical scan.
  assert(PcmPlaybackBuffer::kSlots==96 && tasks[1].priority<24);
+ assert(layoutServices(3)==0 && layoutServices(tasks[1].priority)==100);
 #else
  assert(tasks[0].priority==4 && tasks[1].priority==3);
 #endif

@@ -151,6 +151,9 @@ bool M4aStream::open(const std::string& path) {
     return false;
   }
 
+  const size_t indexBytesSaved = MP4D_compact_sample_sizes(demux, trackIndex_);
+  audioLog("[AUDIO][MP4] sample-index compact_saved=%u samples=%u",
+           static_cast<unsigned>(indexBytesSaved), demux->track[trackIndex_].sample_count);
   const MP4D_track_t& track = demux->track[trackIndex_];
   sampleRate_ = track.SampleDescription.audio.samplerate_hz;
   channels_ = static_cast<uint8_t>(std::min<unsigned>(track.SampleDescription.audio.channelcount, 2));

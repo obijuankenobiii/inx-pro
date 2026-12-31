@@ -26,7 +26,10 @@ using Clock=std::chrono::steady_clock;
 const auto boot=Clock::now();
 uint32_t millis(){return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-boot).count();}
 void delay(uint32_t ms){std::this_thread::sleep_for(std::chrono::milliseconds(ms));}
-void vTaskDelete(void*){}
+std::atomic<unsigned> capsDeletes{0},ordinaryDeletes{0};
+void vTaskDelete(void*){++ordinaryDeletes;}
+void vTaskDeleteWithCaps(void*){++capsDeletes;}
+namespace bluetooth_audio {bool playbackOutputReady(){return true;}}
 void xSemaphoreGive(void*){}
 struct Log {template<class... T> void printf(const char*,T...) {}} INX_SERIAL;
 namespace CrashLog {void stage(const char*){}}
@@ -46,6 +49,10 @@ struct AudioClass {
 class Mp3ReaderActivity {
  public:
  std::unique_ptr<AudioClass> audio_=std::make_unique<AudioClass>();
+ struct Speaker {
+  bool present(){return false;}
+  bool writePcm(const int16_t*,uint32_t,uint8_t,uint32_t,uint32_t){return false;}
+ } speaker_;
  PcmPlaybackBuffer pcmBuffer_;
  std::atomic<bool> stopRequested_{false},paused_{false},pcmEof_{false},pcmReady_{false},playbackEnded_{false};
  std::atomic<uint32_t> playbackPositionMs_{0},pendingChapterMs_{UINT32_MAX},pcmGeneration_{0};
@@ -83,6 +90,11 @@ int main(){
  assert(r.paused_ && r.playbackPositionMs_==50100); // EOF waits for the buffered tail, including a short final prefill
  r.playbackEnded_=false;delay(40);assert(!r.playbackEnded_); // report once
  r.stopRequested_=true;decoder.join();output.join();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+ assert(capsDeletes==2 && ordinaryDeletes==0);
+#else
+ assert(capsDeletes==0 && ordinaryDeletes==2);
+#endif
  uint32_t maxGap=0;
  for(size_t i=1;i<r.events.size();++i)maxGap=std::max(maxGap,r.events[i].at-r.events[i-1].at);
  assert(maxGap<180); // includes intentional 110ms pause; no 350ms decoder stall reaches output
@@ -91,5 +103,6 @@ int main(){
 '''
 with tempfile.TemporaryDirectory(prefix='inx-pcm-buffer-') as tmp:
  cpp=Path(tmp)/'buffer.cpp';cpp.write_text(code);binary=Path(tmp)/'buffer'
- subprocess.run(['c++','-std=c++17','-pthread','-Wall','-Wextra','-Werror','-Wno-unused-variable','-fsanitize=address,undefined','-I'+str(root/'lib/Audio'),str(cpp),'-o',str(binary)],check=True)
- subprocess.run([str(binary)],check=True,timeout=15)
+ for metalio in (0,1):
+  subprocess.run(['c++','-std=c++17','-pthread','-Wall','-Wextra','-Werror','-Wno-unused-variable','-fsanitize=address,undefined',f'-DFREEINK_DEVICE_METALIO_EINK4_PLUS={metalio}','-I'+str(root/'lib/Audio'),str(cpp),'-o',str(binary)],check=True)
+  subprocess.run([str(binary)],check=True,timeout=15)

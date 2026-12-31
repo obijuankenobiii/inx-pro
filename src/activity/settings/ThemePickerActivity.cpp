@@ -714,14 +714,26 @@ void drawLibraryPreviewPlaceholders(GfxRenderer& renderer, const int x, const in
 }
 
 void ThemePickerActivity::onEnter() {
+  const unsigned long enteredAt = millis();
   ActivityWithSubactivity::onEnter();
-  HomeTheme::load();
+  if (!quickLaunch_) HomeTheme::load();
   sleepMode_ = openSleepTheme_;
   selected_ = sleepMode_ ? HomeTheme::sleepActiveIndex() : HomeTheme::activeIndex();
   applySelectedSleepScreenMode();
   listCursor_ = sleepMode_ ? sleepThemeListCursor(selected_) : selected_ + 1;
-  screen_ = sleepMode_ ? Screen::List : Screen::Mode;
+  quickIgnoreRelease_ = quickLaunch_ && mappedInput.isTouchPressed();
+  screen_ = quickLaunch_ ? Screen::Quick : sleepMode_ ? Screen::List : Screen::Mode;
+  if (quickLaunch_) {
+    quickOpening_ = true;
+    prepareQuickPreviewSize();
+    renderer.syncWriteBufferFromActive();
+    captureQuickPreview(selected_, true);
+  }
   render();
+  quickOpening_ = false;
+  quickWarmupAt_ = millis() + 80;
+  if (quickLaunch_)
+    INX_SERIAL.printf("[%lu] [THEME-QUICK][TIMING] first-frame_ms=%lu\n", millis(), millis() - enteredAt);
 }
 
 void ThemePickerActivity::onExit() {
@@ -732,6 +744,7 @@ void ThemePickerActivity::onExit() {
 }
 
 void ThemePickerActivity::close() {
+  quickWarmupPending_ = false;
   if (onBack_) onBack_();
 }
 
@@ -740,7 +753,9 @@ void ThemePickerActivity::render() {
   const unsigned long renderStarted = millis();
 #endif
   renderer.clearScreen();
-  if (screen_ == Screen::Mode) {
+  if (screen_ == Screen::Quick) {
+    renderQuickSwitcher();
+  } else if (screen_ == Screen::Mode) {
     renderMode();
   } else if (screen_ == Screen::List) {
     renderList();
@@ -1642,7 +1657,15 @@ void ThemePickerActivity::renderRatioPopup() {
   PopUp::border(renderer, box);
 }
 
-void ThemePickerActivity::editTheme() {
+void ThemePickerActivity::renderQuickPreview(const HomeTheme::Theme& theme) {
+  renderer.clearScreen();
+  const int headingFont = systemFontIdForPointSize(16);
+  renderer.text.render(headingFont, navigation::Menu::leftMargin, navigation::Menu::headerContentTop,
+                       "Home", true, EpdFontFamily::BOLD);
+  homeWidgetLayout_.render(theme, 0, 0, 0, 0, 0);
+}
+
+void ThemePickerActivity::editTheme(const bool chooseLayout) {
   editingSleep_ = sleepMode_;
   const HomeTheme::Theme& theme = editingSleep_ ? HomeTheme::sleepAt(selected_) : HomeTheme::at(selected_);
   layout_ = theme.layout;
@@ -1747,7 +1770,7 @@ void ThemePickerActivity::editTheme() {
     return;
   }
   layoutSelection_ = layoutSelectionIndex(layout_);
-  screen_ = Screen::Layouts;
+  screen_ = chooseLayout ? Screen::Layouts : Screen::Widgets;
   render();
 }
 
@@ -1856,13 +1879,17 @@ void ThemePickerActivity::beginNewTheme() {
 
 void ThemePickerActivity::returnToThemeList() {
   // saveEditorAndClose() already committed all editor fields in one batch.
-  screen_ = Screen::List;
+  screen_ = quickLaunch_ ? Screen::Quick : Screen::List;
+  if (quickLaunch_) invalidateQuickPreviews();
   widgetPopup_ = false;
   borderPopup_ = false;
   ratioPopup_ = false;
   themeActionPopup_ = false;
   sleepFixedOptionPopup_ = false;
   const int themeCount = sleepMode_ ? HomeTheme::sleepCount() : HomeTheme::count();
+  if (quickLaunch_ && creatingTheme_ && selected_ >= themeCount && quickNewOrigin_ >= 0)
+    selected_ = quickNewOrigin_;
+  quickNewOrigin_ = -1;
   listCursor_ = creatingTheme_ ? themeCount + (sleepMode_ ? kSleepFixedOptionCount : 0)
                                : (sleepMode_ ? sleepThemeListCursor(selected_) : selected_ + 1);
   creatingTheme_ = false;
@@ -2838,6 +2865,15 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
 }
 
 void ThemePickerActivity::loop() {
+  if (screen_ == Screen::Quick && !subActivity) {
+    handleQuickInput();
+    if (screen_ == Screen::Quick && quickWarmupPending_ &&
+        static_cast<int32_t>(millis() - quickWarmupAt_) >= 0 && !mappedInput.wasTouchActivity()) {
+      quickWarmupPending_ = false;
+      render();
+    }
+    return;
+  }
   if (subActivity) {
     subActivity->loop();
     if (sleepWallpaperSettingsFinished_) {
@@ -2977,8 +3013,7 @@ void ThemePickerActivity::loop() {
         } else if (screen_ == Screen::Widgets) {
           saveEditorAndClose();
         } else if (screen_ == Screen::Layouts) {
-          screen_ = Screen::List;
-          render();
+          returnToThemeList();
         } else if (screen_ == Screen::List && !openSleepTheme_) {
           screen_ = Screen::Mode;
           render();

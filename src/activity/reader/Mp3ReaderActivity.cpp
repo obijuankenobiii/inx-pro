@@ -18,6 +18,9 @@
 #include <cstdlib>
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
 #include <esp_heap_caps.h>
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <freertos/idf_additions.h>
+#endif
 #endif
 
 #include "activity/page/SubPage.h"
@@ -1501,13 +1504,25 @@ bool Mp3ReaderActivity::startPlaybackTasks() {
   // needs a peer slot even with buffered PCM. Keep decoding below the feeder:
   // raising it too exhausted core 0's scan queue during ordinary Fast draws.
   constexpr UBaseType_t outputPriority = configMAX_PRIORITIES - 1;
+  // Share core 0 with background page layout/prefetch while replenishing the
+  // PCM reserve. A higher priority can delay a ready page behind an entire
+  // decoder refill. Physical scan feeders still retain priority 24.
+  constexpr UBaseType_t decodePriority = 1;
 #else
   constexpr UBaseType_t outputPriority = 4;
-#endif
   constexpr UBaseType_t decodePriority = 3;
+#endif
   if (!playbackStopped_ || !outputStopped_ ||
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+      xTaskCreatePinnedToCoreWithCaps(outputTaskEntry, "AudioOutput", 6144, this, outputPriority, &outputTask_, 1,
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE ||
+      xTaskCreatePinnedToCoreWithCaps(playbackTaskEntry, "AudioDecode", 6144, this, decodePriority, &playbackTask_, 0,
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE
+#else
       xTaskCreatePinnedToCore(outputTaskEntry, "AudioOutput", 6144, this, outputPriority, &outputTask_, 1) != pdTRUE ||
-      xTaskCreatePinnedToCore(playbackTaskEntry, "AudioDecode", 6144, this, decodePriority, &playbackTask_, 0) != pdTRUE) {
+      xTaskCreatePinnedToCore(playbackTaskEntry, "AudioDecode", 6144, this, decodePriority, &playbackTask_, 0) != pdTRUE
+#endif
+      ) {
     stopPlaybackTasks();
     return false;
   }
@@ -1530,7 +1545,13 @@ void Mp3ReaderActivity::stopPlaybackTasks() {
       delete task;
     }
 #else
-    if (task && (!stopped || xSemaphoreTake(stopped, pdMS_TO_TICKS(2500)) != pdTRUE)) vTaskDelete(task);
+    if (task && (!stopped || xSemaphoreTake(stopped, pdMS_TO_TICKS(2500)) != pdTRUE)) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      vTaskDeleteWithCaps(task);
+#else
+      vTaskDelete(task);
+#endif
+    }
 #endif
     task = nullptr;
     if (stopped) { vSemaphoreDelete(stopped); stopped = nullptr; }
@@ -1608,7 +1629,11 @@ void Mp3ReaderActivity::playbackLoop() {
 #ifndef SIMULATOR
   if (playbackStopped_) xSemaphoreGive(playbackStopped_);
 #endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+  vTaskDeleteWithCaps(nullptr);
+#else
   vTaskDelete(nullptr);
+#endif
 }
 
 void Mp3ReaderActivity::outputTaskEntry(void* context) {
@@ -1666,7 +1691,11 @@ void Mp3ReaderActivity::outputLoop() {
 #ifndef SIMULATOR
   if (outputStopped_) xSemaphoreGive(outputStopped_);
 #endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+  vTaskDeleteWithCaps(nullptr);
+#else
   vTaskDelete(nullptr);
+#endif
 }
 
 void Mp3ReaderActivity::loop() {

@@ -12,6 +12,7 @@
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include <esp32-hal-cpu.h>
+#include <esp_heap_caps.h>
 #endif
 
 #if FREEINK_DEVICE_X4PRO
@@ -26,6 +27,12 @@ FrontlightManager frontlight;
 namespace DeviceRuntime {
 
 void earlyBoot() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+  // Preserve internal SRAM for DMA/RTOS and the small hot AA tables. The S31
+  // package's 4096-byte cutoff otherwise puts ordinary strings/maps/caches in
+  // internal RAM even though this board has 16 MB of external memory.
+  if (psramFound()) heap_caps_malloc_extmem_enable(0);
+#endif
 #if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
   HalGPIO::handleSliderLockWake();
 #endif

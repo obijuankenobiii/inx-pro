@@ -1,6 +1,10 @@
 #pragma once
 
 #include <functional>
+#include <array>
+#include <vector>
+#include <memory>
+#include <esp_heap_caps.h>
 #include <utility>
 
 #include "activity/ActivityWithSubactivity.h"
@@ -37,21 +41,22 @@
 class ThemePickerActivity final : public ActivityWithSubactivity {
  public:
   ThemePickerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::function<void()> onBack,
-                      bool openSleepTheme = false)
-      : ActivityWithSubactivity("ThemePicker", renderer, mappedInput), carousel_(renderer), shortcut_(renderer),
+                      bool openSleepTheme = false, bool quickLaunch = false)
+      : ActivityWithSubactivity("ThemePicker", renderer, mappedInput), openSleepTheme_(openSleepTheme),
+        quickLaunch_(quickLaunch), carousel_(renderer), shortcut_(renderer),
         clock_(renderer), calendar_(renderer), recent_(renderer), temperature_(renderer),
         humidity_(renderer), todaysReading_(renderer),
         todaysStat_(renderer), favorites_(renderer), heatmap_(renderer), library_(renderer), description_(renderer), recentGrid_(renderer),
         flow_(renderer), weeklyStatistics_(renderer), streaks_(renderer), imageWidget_(renderer),
         homeWidgetLayout_(renderer),
-        onBack_(std::move(onBack)), openSleepTheme_(openSleepTheme) {}
+        onBack_(std::move(onBack)) {}
 
   void onEnter() override;
   void onExit() override;
   void loop() override;
 
  private:
-  enum class Screen { Mode, List, Layouts, Widgets };
+  enum class Screen { Mode, List, Layouts, Widgets, Quick };
 
   Screen screen_ = Screen::Mode;
   int selected_ = 0;
@@ -100,6 +105,19 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   bool editingSleep_ = false;
   bool sleepMode_ = false;
   bool openSleepTheme_ = false;
+  bool quickLaunch_ = false;
+  bool quickIgnoreRelease_ = false;
+  bool quickOpening_ = false;
+  bool quickWarmupPending_ = false;
+  unsigned long quickWarmupAt_ = 0;
+  struct QuickPreview {
+    int theme = -1;
+    uint32_t signature = 0;
+    std::unique_ptr<uint8_t, decltype(&heap_caps_free)> bits{nullptr, &heap_caps_free};
+  };
+  static std::array<QuickPreview, 3> quickPreviews_;
+  static int quickPreviewWidth_, quickPreviewHeight_, quickPreviewStyle_;
+  int quickNewOrigin_ = -1;
   bool widgetPopup_ = false;
   bool borderPopup_ = false;
   bool ratioPopup_ = false;
@@ -149,6 +167,12 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
 
   void render();
   void renderMode();
+  void renderQuickSwitcher();
+  void handleQuickInput();
+  void invalidateQuickPreviews();
+  void prepareQuickPreviewSize();
+  bool captureQuickPreview(int index, bool fromScreen);
+  void renderQuickPreview(const HomeTheme::Theme& theme);
   void renderList();
   void renderLayoutPicker();
   void renderWidgetPicker();
@@ -178,7 +202,7 @@ class ThemePickerActivity final : public ActivityWithSubactivity {
   void returnToThemeList();
   void renameSelectedTheme();
   void handleThemeAction(int action);
-  void editTheme();
+  void editTheme(bool chooseLayout = true);
   void promoteSelectedOneByOneWidget();
   void commitEditor();
   void saveEditorState();
