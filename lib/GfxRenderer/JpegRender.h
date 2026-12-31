@@ -40,6 +40,7 @@ struct JpegLevelCapture {
 class JpegRender {
  public:
   explicit JpegRender(GfxRenderer& renderer) : renderer_(renderer) {}
+  static bool isProgressive(const std::string& path);
 
   bool render(FsFile& jpegFile, int x, int y, int targetWidth, int targetHeight, bool cropToFill = false,
               ImageRenderMode mode = ImageRenderMode::OneBit, bool quality = false,

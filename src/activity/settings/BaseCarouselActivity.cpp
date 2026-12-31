@@ -137,12 +137,13 @@ void BaseCarouselActivity::renderStylePopup() {
       recentStyle_ ? std::vector<std::string>{LanguageManager::translateText("Left"),
                                               LanguageManager::translateText("Right")}
                    : std::vector<std::string>{LanguageManager::translateText("Centered"),
-                                              LanguageManager::translateText("Left")};
+                                              LanguageManager::translateText("Left"),
+                                              LanguageManager::translateText("Slide")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Style");
   const int selected = recentStyle_ ? (style_ == HomeTheme::CarouselStyle::Right ? 1 : 0)
-                                    : static_cast<int>(style_);
+                                    : (style_ == HomeTheme::CarouselStyle::Slide ? 2 : static_cast<int>(style_));
   PopUp::list(renderer, box, values, selected, 0);
   PopUp::border(renderer, box);
 }
@@ -178,7 +179,7 @@ void BaseCarouselActivity::close() {
 
 void BaseCarouselActivity::handleTouch(const int x, const int y) {
   if (stylePopup_) {
-    const PopUpBounds box = PopUp::bounds(renderer, 2);
+    const PopUpBounds box = PopUp::bounds(renderer, recentStyle_ ? 2 : 3);
     if (!inside(x, y, box.x, box.y, box.width, box.height)) {
       stylePopup_ = false;
       render();
@@ -187,9 +188,10 @@ void BaseCarouselActivity::handleTouch(const int x, const int y) {
     const int optionY = y - box.y - box.header;
     if (optionY < 0 || optionY >= box.rows * box.row) return;
     const int selected = optionY / box.row;
-    if (selected >= 0 && selected <= 1) {
+    if (selected >= 0 && selected < (recentStyle_ ? 2 : 3)) {
       style_ = recentStyle_ ? (selected == 0 ? HomeTheme::CarouselStyle::Left : HomeTheme::CarouselStyle::Right)
-                            : static_cast<HomeTheme::CarouselStyle>(selected);
+                            : (selected == 2 ? HomeTheme::CarouselStyle::Slide
+                                             : static_cast<HomeTheme::CarouselStyle>(selected));
       stylePopup_ = false;
       render();
     }
@@ -300,8 +302,11 @@ void BaseCarouselActivity::loop() {
         style_ = style_ == HomeTheme::CarouselStyle::Left ? HomeTheme::CarouselStyle::Right
                                                            : HomeTheme::CarouselStyle::Left;
       } else {
-        style_ = style_ == HomeTheme::CarouselStyle::Centered ? HomeTheme::CarouselStyle::Left
-                                                               : HomeTheme::CarouselStyle::Centered;
+        const int selected = style_ == HomeTheme::CarouselStyle::Slide ? 2
+                             : style_ == HomeTheme::CarouselStyle::Left ? 1 : 0;
+        const int delta = mappedInput.wasPressed(MappedInputManager::Button::Up) ? 2 : 1;
+        const int next = (selected + delta) % 3;
+        style_ = next == 2 ? HomeTheme::CarouselStyle::Slide : static_cast<HomeTheme::CarouselStyle>(next);
       }
       stylePopup_ = false;
       render();

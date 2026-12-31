@@ -1,5 +1,6 @@
 #include "Favorites.h"
 #include "FourBookCarouselLayout.h"
+#include "SlideCarousel.h"
 
 #include <BitmapRender.h>
 #include <GfxRenderer.h>
@@ -243,6 +244,16 @@ void Favorites::render(const int index, const int x, const int y, const int widt
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
   if (showLabel) renderLabel(x, y, "Favorites", labelColor);
+  if (style == HomeTheme::CarouselStyle::Slide && !books_.empty()) {
+    const int count = static_cast<int>(books_.size());
+    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, count, fullHeight),
+                          shadowStyle, [&](int offset, int cardX, int cardY, int cardW, int cardH) {
+      const int selected = ((index + offset) % count + count) % count;
+      renderCover(books_[selected], {cardX, cardY, cardW, cardH}, true, HomeTheme::CarouselShadowStyle::None,
+                  0.5f, true);
+    });
+    return;
+  }
   if (style == HomeTheme::CarouselStyle::Centered) {
     if (fourBooks && books_.size() >= 4) {
       const int count = static_cast<int>(books_.size());
@@ -291,6 +302,16 @@ void Favorites::preview(const int x, const int y, const int width, const int hei
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
   if (showLabel) renderLabel(x, y, "Favorites", labelColor);
+  if (style == HomeTheme::CarouselStyle::Slide) {
+    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, 5, fullHeight),
+                          shadowStyle, [&](int, int cardX, int cardY, int cardW, int cardH) {
+      renderer_.rectangle.fill(cardX, cardY, cardW, cardH, false, SETTINGS.bitmapRoundedCorners != 0,
+                                SETTINGS.bitmapRoundedCorners == 2);
+      renderer_.rectangle.render(cardX, cardY, cardW, cardH, true, SETTINGS.bitmapRoundedCorners != 0,
+                                  SETTINGS.bitmapRoundedCorners == 2);
+    });
+    return;
+  }
   if (style == HomeTheme::CarouselStyle::Centered) {
     if (fourBooks) {
       for (const auto& card : fourBookCarouselLayout(x, content.y, width, content.height, fullHeight,
@@ -332,6 +353,13 @@ int Favorites::hitTest(const int index, const int x, const int y, const int area
   if (!loaded_) load();
   if (books_.empty() || x < areaX || x >= areaX + areaW || y < areaY || y >= areaY + areaH) return -1;
   const ContentArea content = contentArea(areaY, areaH, showLabel);
+  if (style == HomeTheme::CarouselStyle::Slide) {
+    const int count = static_cast<int>(books_.size());
+    const int offset = SlideCarousel::hitTest(
+        slideCarouselLayout(areaX, content.y, areaW, content.height, count, fullHeight),
+        x, y, SETTINGS.bitmapRoundedCorners);
+    return offset == 100 ? -1 : ((index + offset) % count + count) % count;
+  }
   if (style == HomeTheme::CarouselStyle::Centered) {
     if (fourBooks && books_.size() >= 4) {
       const int count = static_cast<int>(books_.size());

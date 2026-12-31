@@ -56,6 +56,9 @@ class FsFile{
  size_t position(){return std::ftell(file);}
  size_t size(){auto pos=position();std::fseek(file,0,SEEK_END);auto end=position();seek(pos);return end;}
 };
+namespace ProgressiveJpegDecode {
+uint8_t* load(FsFile&, int*, int*) { return nullptr; } // GIF continues through stb.
+}
 // Execute the production decode-task body synchronously on the host. Task
 // scheduling and the physical display still require an on-device capture.
 using TaskHandle_t=void*;using BaseType_t=int;

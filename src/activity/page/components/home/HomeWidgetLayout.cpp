@@ -196,6 +196,7 @@ bool todaysReadingUsesCompactLayout(const HomeTheme::Layout layout, const int sl
 
 bool useLargeCenterCarousel(const HomeTheme::Theme& theme, const int slot,
                             const HomeTheme::CarouselStyle style) {
+  if (style == HomeTheme::CarouselStyle::Slide) return false;
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (theme.layout == HomeTheme::Layout::OneByOne &&
       theme.widgets[slot] == HomeTheme::Widget::Carousel) {
@@ -517,6 +518,9 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                                   const int carouselIndex, const int favoriteIndex, const int descriptionRecentIndex,
                                   const bool hideFirst, const int recentGridPageIndex, const int flowIndex) const {
   Bounds bounds = rawBounds;
+  const bool slide = theme.carouselStyles[slot] == HomeTheme::CarouselStyle::Slide &&
+                     (theme.widgets[slot] == HomeTheme::Widget::Carousel ||
+                      theme.widgets[slot] == HomeTheme::Widget::Favorites);
   int compactInset = compactWidgetVerticalInset(theme.layout, slot);
   const bool carousel40 = theme.widgets[slot] == HomeTheme::Widget::Carousel &&
                           (isHalfStackLayout(theme.layout) || isFourStackLayout(theme.layout)) &&
@@ -536,7 +540,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                                        (theme.widgets[slot] == HomeTheme::Widget::Recent &&
                                         metalioRecentFitsRowHeight(theme.layout, slot)) ||
                                        carouselKeepsInternalInset;
-  if (compactInset >= 0 && !widgetKeepsInternalInset) {
+  if (compactInset >= 0 && !widgetKeepsInternalInset && !slide) {
     bounds.y += compactInset;
     bounds.height = std::max(1, bounds.height - compactInset * 2);
   }
@@ -550,7 +554,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                        theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),
                        theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
                        useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
-                       (carousel40 || carouselCompactRow)
+                       (!slide && (carousel40 || carouselCompactRow))
                            ? (theme.carouselFullHeight[slot] != 0 ? 10 : 20)
                            : -1);
       break;

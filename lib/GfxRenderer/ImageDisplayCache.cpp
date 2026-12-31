@@ -26,7 +26,7 @@
 
 namespace {
 constexpr uint32_t kMagic = 0x43445249;
-constexpr uint16_t kVersion = 1;
+constexpr uint16_t kVersion = 2;  // Full-detail progressive JPEG pixels.
 constexpr uint32_t kCombinedMagic = 0x32435249;
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 constexpr uint32_t kGray16Magic = 0x34445249;
@@ -36,7 +36,7 @@ constexpr size_t kIoBufferSize = 16384;
 constexpr size_t kAsyncCacheQueueLength = 24;
 constexpr size_t kRamCacheSlots = 64;
 constexpr size_t kRamCacheByteBudget = 512 * 1024;
-constexpr uint8_t kWidgetCacheContentVersion = 3;
+constexpr uint8_t kWidgetCacheContentVersion = 4;
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
 

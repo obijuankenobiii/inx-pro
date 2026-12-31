@@ -57,6 +57,7 @@ static void stbiTransientFree(void* pointer) { heap_caps_free(pointer); }
 
 #include "BitmapUtil.h"
 #include "StbImageDecode.h"
+#include "ProgressiveJpegDecode.h"
 #include "GfxRenderer.h"
 #include "../../src/system/EpubPerf.h"
 
@@ -712,8 +713,14 @@ void decodeProgressiveJpegTask(void* argument) {
   if (job && job->file) {
     StbiFileContext context{*job->file};
     stbi_io_callbacks callbacks = {stbiRead, stbiSkip, stbiEof};
-    job->file->seek(0);
-    job->pixels = stbi_load_from_callbacks(&callbacks, &context, &job->width, &job->height, &job->components, 1);
+    // Keep all progressive AC/refinement scans, while storing luma only.
+    // stb remains the fallback for GIFs and non-progressive/other JPEGs.
+    job->pixels = ProgressiveJpegDecode::load(*job->file, &job->width, &job->height);
+    if (job->pixels) job->components = 1;
+    else {
+      job->file->seek(0);
+      job->pixels = stbi_load_from_callbacks(&callbacks, &context, &job->width, &job->height, &job->components, 1);
+    }
     job->ok = job->pixels != nullptr && job->width > 0 && job->height > 0;
   }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
@@ -2110,9 +2117,32 @@ bool JpegRender::writeProgressiveThumbnailJpeg(FsFile& jpegFile, Print& jpegOut,
 
   ProgressiveThumbnailOutput output{thumbnail, static_cast<uint16_t>(outputWidth),
                                     static_cast<uint16_t>(outputHeight)};
-  const bool decoded = renderProgressiveJpegDc(jpegFile, nullptr, 0, 0, targetMaxWidth, targetMaxHeight, false,
-                                               ImageRenderMode::OneBit, false, nullptr, emitProgressiveThumbnailRow,
-                                               &output);
+  int decodedWidth = 0, decodedHeight = 0;
+  std::unique_ptr<uint8_t, decltype(&heap_caps_free)> pixels(
+      ProgressiveJpegDecode::load(jpegFile, &decodedWidth, &decodedHeight), heap_caps_free);
+  bool decoded = pixels && decodedWidth == sourceWidth && decodedHeight == sourceHeight;
+  std::unique_ptr<uint8_t[]> row0(new (std::nothrow) uint8_t[outputWidth]);
+  std::unique_ptr<uint8_t[]> row1(new (std::nothrow) uint8_t[outputWidth]);
+  std::unique_ptr<uint8_t[]> scaled(new (std::nothrow) uint8_t[outputWidth]);
+  if (!row0 || !row1 || !scaled) decoded = false;
+  ProgressiveResampler resampler;
+  resampler.sourceWidth = sourceWidth;resampler.sourceHeight = sourceHeight;
+  resampler.outputWidth = outputWidth;resampler.outputHeight = outputHeight;
+  resampler.previousRow = row0.get();resampler.currentRow = row1.get();resampler.outputRow = scaled.get();
+  resampler.callback = emitProgressiveThumbnailRow;resampler.callbackContext = &output;
+  ImageServiceBudget service;
+  for (int y = 0; y < decodedHeight && decoded; ++y) {
+    service.service();
+    decoded = resampler.feed(pixels.get() + static_cast<size_t>(y) * decodedWidth, y);
+  }
+  if (decoded) decoded = resampler.finish();
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+  // Boards without sufficient PSRAM keep their existing last-resort preview.
+  // Metalio and the verification simulator never store an enlarged DC cover.
+  if (!decoded)
+    decoded = renderProgressiveJpegDc(jpegFile, nullptr, 0, 0, targetMaxWidth, targetMaxHeight, false,
+                                      ImageRenderMode::OneBit, false, nullptr, emitProgressiveThumbnailRow, &output);
+#endif
   if (!decoded) {
     stbiTransientFree(thumbnail);
     return false;
@@ -2286,27 +2316,16 @@ bool JpegRender::render(FsFile& jpegFile, int x, int y, int targetWidth, int tar
   bool progressive = false;
   const bool haveHeader = scanJpegHeader(jpegFile, &sourceWidth, &sourceHeight, &progressive);
   if (progressive) {
-    // Native Metalio image windows are commonly much smaller than the source
-    // JPEG.  The old order decoded the entire progressive image with stb_image
-    // first, then fell back to the existing DC-only decoder.  That made a
-    // small window wait several seconds before its first Gray16 presentation.
-    // Use the progressive DC pass first when the image is being downscaled;
-    // keep the full decode for near-native-size images where its detail matters.
-    const bool downscaled = sourceWidth >= targetWidth * 2 || sourceHeight >= targetHeight * 2;
-    if (downscaled) {
-      const bool dc = renderProgressiveJpegDc(jpegFile, &renderer_, x, y, targetWidth, targetHeight, cropToFill,
-                                              mode, quality, capture, nullptr, nullptr, cropAnchorX, cropAnchorY,
-                                              fastQuality);
-      if (dc) {
-        EPUB_PERF_LOG("[%lu] [IMG-TIMING] progressive JPEG DC-first render=%lums\n", millis(),
-                      static_cast<unsigned long>(millis() - tRenderStart));
-        return true;
-      }
-    }
+    // A DC-only preview has one sample per 8x8 block. Even a 2x reduction
+    // needs the AC coefficients; scaling that preview up destroys fine lines.
     const bool usedFull = renderProgressiveJpegFull(jpegFile, renderer_, x, y, targetWidth, targetHeight, cropToFill,
                                                     mode, quality, capture, cropAnchorX, cropAnchorY, fastQuality);
     bool ok = usedFull;
-    if (!ok) {
+    bool allowPreviewFallback = targetWidth <= (sourceWidth + 7) / 8 && targetHeight <= (sourceHeight + 7) / 8;
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+    allowPreviewFallback = true; // Preserve the last-resort path on memory-limited boards.
+#endif
+    if (!ok && allowPreviewFallback) {
       ok = renderProgressiveJpegDc(jpegFile, &renderer_, x, y, targetWidth, targetHeight, cropToFill, mode, quality,
                                    capture, nullptr, nullptr, cropAnchorX, cropAnchorY, fastQuality);
     }
@@ -2790,6 +2809,13 @@ bool JpegRender::getDimensions(const std::string& path, int* outW, int* outH) {
   const bool ok = getDimensions(file, outW, outH);
   file.close();
   return ok;
+}
+
+bool JpegRender::isProgressive(const std::string& path) {
+  FsFile file;
+  if (!SdMan.openFileForRead("JRG", path, file)) return false;
+  bool progressive = false;
+  return scanJpegHeader(file, nullptr, nullptr, &progressive) && progressive;
 }
 
 namespace StbImageDecode {

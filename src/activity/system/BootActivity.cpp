@@ -35,6 +35,8 @@
 extern void onGoToHome();
 #ifdef SIMULATOR
 extern void onGoToLibrary(const std::string& path);
+extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller,
+                                   int spineIndex, int pageNumber);
 #endif
 extern void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller);
 extern bool sdCardAvailable;
@@ -107,6 +109,11 @@ void BootActivity::loop() {
       return;
     }
     if (const char* path = std::getenv("CROSSPOINT_SIM_OPEN_BOOK"); path && *path) {
+      if (const char* quality = std::getenv("CROSSPOINT_SIM_IMAGE_QUALITY")) {
+        const int value = std::atoi(quality);
+        if (value >= 0 && value < SystemSetting::READER_IMAGE_QUALITY_COUNT)
+          READER_SETTINGS.readerImageGrayscale = value;
+      }
 
       if (const char* dark = std::getenv("CROSSPOINT_SIM_AUDIO_DARK")) {
         SETTINGS.darkMode = std::atoi(dark) != 0;
@@ -121,7 +128,10 @@ void BootActivity::loop() {
       if (const char* brightness = std::getenv("CROSSPOINT_SIM_AUDIO_LIGHT"))
         frontlight.setBrightness(std::atoi(brightness));
 #endif
-      openReaderFromCallback(path, [] { onGoToHome(); });
+      const char* spine = std::getenv("CROSSPOINT_SIM_EPUB_SPINE");
+      const char* page = std::getenv("CROSSPOINT_SIM_EPUB_PAGE");
+      openReaderFromCallback(path, [] { onGoToHome(); }, spine ? std::atoi(spine) : -1,
+                             page ? std::atoi(page) : (spine ? 0 : -1));
       return;
     }
 #endif

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Compile the production perspective compositor under ASan/UBSan."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[2]
+widget = root / "src/activity/page/components/widget"
+with tempfile.TemporaryDirectory(prefix="inx-slide-") as directory:
+    p = Path(directory)
+    (p / "state").mkdir()
+    (p / "state/SystemSetting.h").write_text(
+        "#pragma once\nstruct Settings {int bitmapRoundedCorners=0;}; inline Settings SETTINGS;\n")
+    (p / "esp_heap_caps.h").write_text("""#pragma once
+#include <cstdlib>
+inline bool failAllocation=false;
+constexpr int MALLOC_CAP_SPIRAM=1,MALLOC_CAP_8BIT=2;
+inline void* heap_caps_malloc(size_t n,int){return failAllocation?nullptr:malloc(n);}
+inline void heap_caps_free(void* p){free(p);}
+""")
+    (p / "GfxRenderer.h").write_text("""#pragma once
+#include <cstdint>
+#include <cstring>
+#include <vector>
+class GfxRenderer {public:
+ int width,height;bool dark=false,image=false;std::vector<uint8_t> pixels;
+ GfxRenderer(int w,int h):width(w),height(h),pixels(w*h){}
+ int getScreenWidth()const{return width;}
+ bool isImageRendering()const{return image;}
+ void setImageRendering(bool v){image=v;}
+ void drawPixel(int x,int y,bool ink){if(x>=0&&y>=0&&x<width&&y<height)pixels[y*width+x]=ink^(dark&&!image);}
+ bool readPackedRow1bpp(int x,int y,int w,uint8_t* row){
+  memset(row,0,(w+7)/8);for(int i=0;i<w;++i)if(x+i>=0&&x+i<width&&y>=0&&y<height&&pixels[y*width+x+i])row[i/8]|=0x80>>(i%8);return true;}
+ void drawPackedRow1bpp(int x,int y,int w,const uint8_t* row){for(int i=0;i<w;++i)drawPixel(x+i,y,row[i/8]&(0x80>>(i%8)));}
+};
+""")
+    (p / "main.cpp").write_text(r'''
+#include "SlideCarousel.h"
+#include <GfxRenderer.h>
+#include <esp_heap_caps.h>
+#include "state/SystemSetting.h"
+#include <cassert>
+#include <cstdio>
+#include <set>
+bool texture(int offset,int x,int y,int w,int h){return x==0||y==0||x==w-1||y==h-1||((x/3+y/5+offset+20)%3)==0;}
+int main(){
+ unsigned cases=0;
+ for(int width:{48,200,480,800})for(int height:{28,90,340})for(int books:{0,1,2,3,4,5,10})
+ for(bool full:{false,true})for(int rounding:{0,1,2})for(bool dark:{false,true}){
+  GfxRenderer renderer(width+26,height+54);renderer.dark=dark;SETTINGS.bitmapRoundedCorners=rounding;
+  for(size_t i=0;i<renderer.pixels.size();++i)renderer.pixels[i]=(i%7)==0;
+  const auto original=renderer.pixels;
+  auto layout=slideCarouselLayout(13,27,width,height,books,full);
+  std::set<int> offsets;
+  for(int i=0;i<layout.count;++i){
+   const auto& c=layout.cards[i];assert(offsets.insert(c.offset).second);
+   assert(c.x>=13&&c.x+c.width<=13+width&&c.y>=27&&c.y+c.height<=27+height);
+   int sx,sy;
+   assert(c.sourceAt(c.x+c.width/2,c.y+c.height/2,sx,sy,rounding));
+   assert(sx>=0&&sx<c.sourceWidth&&sy>=0&&sy<c.height);
+   if(c.tilt){
+    // Inner corners must be transparent; the outer vertical edge stays tall.
+    assert(!c.sourceAt(c.tilt>0?c.x+c.width-1:c.x,c.y,sx,sy));
+    assert(c.sourceAt(c.tilt>0?c.x:c.x+c.width-1,c.y,sx,sy));
+   }
+  }
+  assert(layout.count==(books==0?0:books==1?1:books==2?2:books<5?3:5));
+  int draws=0;
+  SlideCarousel::render(renderer,layout,HomeTheme::CarouselShadowStyle::None,
+   [&](int offset,int x,int y,int w,int h){++draws;for(int row=0;row<h;++row)for(int col=0;col<w;++col)renderer.drawPixel(x+col,y+row,texture(offset,col,row,w,h));});
+  assert(draws==layout.count&&!renderer.isImageRendering());
+  for(int y=0;y<renderer.height;++y)for(int x=0;x<renderer.width;++x){
+   bool expected=original[y*renderer.width+x];int hit=100;
+   for(int i=0;i<layout.count;++i){int sx,sy;const auto& c=layout.cards[i];
+    if(c.sourceAt(x,y,sx,sy,rounding)){
+     int a,b;bool edge=!c.sourceAt(x-1,y,a,b,rounding)||!c.sourceAt(x+1,y,a,b,rounding)||!c.sourceAt(x,y-1,a,b,rounding)||!c.sourceAt(x,y+1,a,b,rounding);
+     expected=(edge||texture(c.offset,sx,sy,c.sourceWidth,c.height))^dark;hit=c.offset;}}
+   assert(renderer.pixels[y*renderer.width+x]==expected);
+   assert(SlideCarousel::hitTest(layout,x,y,rounding)==hit);
+  }
+  ++cases;
+ }
+ GfxRenderer renderer(480,800);auto layout=slideCarouselLayout(0,0,480,340,5,false);
+ failAllocation=true;int draws=0;
+ SlideCarousel::render(renderer,layout,HomeTheme::CarouselShadowStyle::Gray,
+  [&](int offset,int,int,int,int){assert(offset==0);++draws;});
+ assert(draws==1&&!renderer.isImageRendering());
+ printf("%u Slide cases: perspective, unique sparse books, rounding settings, layering/taps, background preservation, dark mode and allocation failure passed\n",cases);
+}
+''')
+    executable = p / "slide"
+    subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-fsanitize=address,undefined", "-I" + str(p), "-I" + str(widget),
+                    "-I" + str(root / "src"), str(widget / "SlideCarousel.cpp"),
+                    str(p / "main.cpp"), "-o", str(executable)], check=True)
+    subprocess.run([str(executable)], check=True)

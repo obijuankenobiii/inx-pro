@@ -88,6 +88,7 @@ enum class CarouselStyle : uint8_t {
   Centered = 0,
   Left = 1,
   Right = 2,
+  Slide = 3,
 };
 
 enum class CarouselLabelColor : uint8_t {

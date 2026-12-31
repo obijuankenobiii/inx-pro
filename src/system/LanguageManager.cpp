@@ -133,6 +133,7 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Home Double Tap", "settings.home_double_tap"},
     {"Turn off statistics", "settings.turn_off_statistics"},
     {"Centered", "value.centered"},
+    {"Slide", "value.slide"},
     {"Black", "value.black"},
     {"Gray", "value.gray"},
     {"Choose layout", "settings.choose_layout"},

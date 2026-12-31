@@ -176,3 +176,41 @@ The Metalio task harness rejects internal stack allocation and requires the
 48 KiB PSRAM stack, private completion semaphore and caps-aware task deletion;
 it also checks clean failure when task creation fails.
 Optional book assets stay in temporary storage.
+
+Progressive JPEG sharpness (host; Pillow, a C++ compiler and libjpeg djpeg):
+
+    python3 test/progressive_images/run.py
+    python3 test/progressive_images/run.py --epub /path/to/user-provided.epub
+    python3 test/progressive_images/preview_and_sources.py
+
+Checks full-resolution luma against floating-point IDCT, bounded PSRAM use,
+watchdog service and failed-allocation cleanup under ASan/UBSan. Preview/source
+checks require the simulator dependency installed by a simulator build and cover
+absolute quality tones, window preservation and legacy cover migration.
+
+Actual SDL illustration/cover captures (Pillow, SDL2 and a desktop session):
+
+    pio run -e simulator
+    python3 test/progressive_images/simulator_smoke.py /path/to/Strange\ Pictures.epub
+
+Defaults to the supplied book's prologue at spine 3; use --spine for other books.
+Captures Low/High illustrations and the cover to /tmp/inx-progressive-simulator.
+The source EPUB is symlinked read-only by convention into a temporary SD tree;
+metadata/cache writes go only to that tree. Inspect the captures for detail;
+the automated nonblank check alone is not a sharpness measurement.
+Simulator-only CROSSPOINT_SIM_EPUB_SPINE, CROSSPOINT_SIM_EPUB_PAGE and
+CROSSPOINT_SIM_IMAGE_QUALITY select the captured page and image quality.
+
+Slide carousel perspective (host and actual SDL):
+
+    python3 test/carousel/slide.py
+    pio run -e simulator
+    python3 test/carousel/simulator_slide.py /path/to/user-provided.epub
+
+Compiles the production compositor under ASan/UBSan: sparse collections,
+inward perspective, painter-order taps, all existing rounding modes, scratch
+background restoration, dark-mode pixels and allocation failure. The SDL check
+uses isolated serialized recent/favorite/theme settings and generated line-art
+covers, captures all three corner settings and swipes, and reloads the persisted
+Slide enum through the normal home-theme loader. Output defaults to
+/tmp/inx-slide-simulator; the supplied book remains outside the repository.

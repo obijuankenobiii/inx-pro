@@ -21,11 +21,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#define STBI_ONLY_JPEG
-#define STBI_NO_STDIO
-#include <stb_image.h>
-#undef STBI_NO_STDIO
-#undef STBI_ONLY_JPEG
 
 #include "Bitmap.h"
 #include "BitmapUtil.h"
@@ -95,32 +90,6 @@ static size_t gJpegThumbnailBytesWritten = 0;
 
 static void jpegThumbnailWriteByte(unsigned char byte);
 
-struct StbiFileContext {
-  FsFile& file;
-};
-
-static int stbiFileRead(void* user, char* data, const int size) {
-  auto* context = static_cast<StbiFileContext*>(user);
-  if (!context || size <= 0) return 0;
-  const int bytesRead = static_cast<int>(context->file.read(reinterpret_cast<uint8_t*>(data), static_cast<size_t>(size)));
-  esp_task_wdt_reset();
-  yield();
-  return bytesRead;
-}
-
-static void stbiFileSkip(void* user, const int count) {
-  auto* context = static_cast<StbiFileContext*>(user);
-  if (!context || count == 0) return;
-  const int64_t current = static_cast<int64_t>(context->file.position());
-  const int64_t target = std::max<int64_t>(0, current + count);
-  context->file.seek(static_cast<uint32_t>(target));
-}
-
-static int stbiFileEof(void* user) {
-  auto* context = static_cast<StbiFileContext*>(user);
-  return !context || context->file.position() >= context->file.size();
-}
-
 static uint8_t* allocThumbnailPixels(const size_t bytes) {
   if (auto* psram = static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {
     return psram;
@@ -134,80 +103,7 @@ static void freeThumbnailPixels(uint8_t* pixels) {
 
 static bool progressiveJpegToThumbnailJpeg(FsFile& jpegFile, Print& jpegOut, const int targetMaxWidth,
                                             const int targetMaxHeight, uint8_t quality) {
-  jpegFile.seek(0);
-  StbiFileContext fileContext{jpegFile};
-  stbi_io_callbacks callbacks = {stbiFileRead, stbiFileSkip, stbiFileEof};
-  int sourceWidth = 0;
-  int sourceHeight = 0;
-  int sourceComponents = 0;
-  stbi_uc* decoded = stbi_load_from_callbacks(&callbacks, &fileContext, &sourceWidth, &sourceHeight,
-                                              &sourceComponents, 1);
-  (void)sourceComponents;
-  if (!decoded || sourceWidth <= 0 || sourceHeight <= 0 || targetMaxWidth <= 0 || targetMaxHeight <= 0) {
-    INX_SERIAL.printf("[JPEG-THUMB] progressive full decode failed: %s\n", stbi_failure_reason());
-    if (decoded) stbi_image_free(decoded);
-    jpegFile.seek(0);
-    return JpegRender::writeProgressiveThumbnailJpeg(jpegFile, jpegOut, targetMaxWidth, targetMaxHeight, quality);
-  }
-
-  const float scaleX = static_cast<float>(targetMaxWidth) / static_cast<float>(sourceWidth);
-  const float scaleY = static_cast<float>(targetMaxHeight) / static_cast<float>(sourceHeight);
-  const float scale = std::min(1.0f, std::min(scaleX, scaleY));
-  const int outputWidth = std::max(1, static_cast<int>(std::lround(sourceWidth * scale)));
-  const int outputHeight = std::max(1, static_cast<int>(std::lround(sourceHeight * scale)));
-  const size_t outputBytes = static_cast<size_t>(outputWidth) * static_cast<size_t>(outputHeight) * 3u;
-  uint8_t* thumbnail = allocThumbnailPixels(outputBytes);
-  if (!thumbnail) {
-    stbi_image_free(decoded);
-    jpegFile.seek(0);
-    return JpegRender::writeProgressiveThumbnailJpeg(jpegFile, jpegOut, targetMaxWidth, targetMaxHeight, quality);
-  }
-
-  const bool sameWidth = outputWidth == sourceWidth;
-  const bool sameHeight = outputHeight == sourceHeight;
-  for (int y = 0; y < outputHeight; ++y) {
-    const float sourceY = sameHeight ? static_cast<float>(y)
-                                    : static_cast<float>(y) * static_cast<float>(sourceHeight - 1) /
-                                          static_cast<float>(std::max(1, outputHeight - 1));
-    const int y0 = std::min(sourceHeight - 1, static_cast<int>(sourceY));
-    const int y1 = std::min(sourceHeight - 1, y0 + 1);
-    const float fy = sourceY - static_cast<float>(y0);
-    for (int x = 0; x < outputWidth; ++x) {
-      const float sourceX = sameWidth ? static_cast<float>(x)
-                                      : static_cast<float>(x) * static_cast<float>(sourceWidth - 1) /
-                                            static_cast<float>(std::max(1, outputWidth - 1));
-      const int x0 = std::min(sourceWidth - 1, static_cast<int>(sourceX));
-      const int x1 = std::min(sourceWidth - 1, x0 + 1);
-      const float fx = sourceX - static_cast<float>(x0);
-      const uint8_t p00 = decoded[static_cast<size_t>(y0) * static_cast<size_t>(sourceWidth) + x0];
-      const uint8_t p01 = decoded[static_cast<size_t>(y0) * static_cast<size_t>(sourceWidth) + x1];
-      const uint8_t p10 = decoded[static_cast<size_t>(y1) * static_cast<size_t>(sourceWidth) + x0];
-      const uint8_t p11 = decoded[static_cast<size_t>(y1) * static_cast<size_t>(sourceWidth) + x1];
-      const float top = static_cast<float>(p00) + (static_cast<float>(p01) - p00) * fx;
-      const float bottom = static_cast<float>(p10) + (static_cast<float>(p11) - p10) * fx;
-      const uint8_t gray = static_cast<uint8_t>(std::lround(top + (bottom - top) * fy));
-      uint8_t* outputPixel = thumbnail +
-                             (static_cast<size_t>(y) * static_cast<size_t>(outputWidth) + x) * 3u;
-      outputPixel[0] = gray;
-      outputPixel[1] = gray;
-      outputPixel[2] = gray;
-    }
-    if ((y & 7) == 0) {
-      esp_task_wdt_reset();
-      yield();
-    }
-  }
-
-  quality = std::max<uint8_t>(1, std::min<uint8_t>(100, quality));
-  gJpegThumbnailOut = &jpegOut;
-  gJpegThumbnailBytesWritten = 0;
-  const bool encoded = TooJpeg::writeJpeg(jpegThumbnailWriteByte, thumbnail,
-                                          static_cast<unsigned short>(outputWidth),
-                                          static_cast<unsigned short>(outputHeight), true, quality, true);
-  gJpegThumbnailOut = nullptr;
-  freeThumbnailPixels(thumbnail);
-  stbi_image_free(decoded);
-  return encoded;
+  return JpegRender::writeProgressiveThumbnailJpeg(jpegFile, jpegOut, targetMaxWidth, targetMaxHeight, quality);
 }
 
 static inline uint8_t darkenOneBitJpegGray(const uint8_t gray) {

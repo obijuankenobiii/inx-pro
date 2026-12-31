@@ -104,6 +104,16 @@ class ImageRenderScope {
 }
 
 ImageRender ImageRender::create(GfxRenderer& renderer, const std::string& path) {
+  // Old progressive cover thumbnails could themselves have been encoded
+  // from DC-only previews. Render the retained original instead; display
+  // caches keep the full decode out of subsequent thumbnail paints.
+  if (path.find("/.metadata/epub/") != std::string::npos &&
+      path.size() >= 10 && path.compare(path.size() - 10, 10, "/thumb.jpg") == 0) {
+    const std::string original = path.substr(0, path.size() - 9) + "cover.jpg";
+    SdIoMutex::Lock ioLock;
+    if (SdMan.exists(original.c_str()) && JpegRender::isProgressive(original))
+      return ImageRender(renderer, original, Format::Jpeg);
+  }
   return ImageRender(renderer, path, detectFormat(path));
 }
 

@@ -1,5 +1,6 @@
 #include "Carousel.h"
 #include "FourBookCarouselLayout.h"
+#include "SlideCarousel.h"
 
 #include <BitmapRender.h>
 #include <GfxRenderer.h>
@@ -529,6 +530,16 @@ void Carousel::render(const int index, const int x, const int y, const int width
     return;
   }
 
+  if (style == HomeTheme::CarouselStyle::Slide) {
+    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, count, fullHeight),
+                          shadowStyle, [&](int offset, int cardX, int cardY, int cardW, int cardH) {
+      const auto& book = books[visibleBookIndex(books, index + offset, hideFirst)];
+      renderCover(renderer_, book, cardX, cardY, cardW, cardH, systemFontIdForPointSize(12),
+                  0.5f, true, HomeTheme::CarouselShadowStyle::None, true);
+      if (showProgress && offset == 0) renderProgressTag(renderer_, book, cardX, cardY, cardW, cardH);
+    });
+    return;
+  }
   if (center50Preview && count >= 3) {
     renderLargeCenter(renderer_, books, index,
                       largeCenterBounds(x, content.y, width, content.height, fullHeight), hideFirst, showProgress,
@@ -667,6 +678,17 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
     }
   };
 
+  if (style == HomeTheme::CarouselStyle::Slide) {
+    const auto layout = slideCarouselLayout(x, content.y, width, content.height, count, fullHeight);
+    forNearbyPositions([&](int position) {
+      for (int i = 0; i < layout.count; ++i) {
+        const auto& card = layout.cards[i];
+        preloadCover(renderer_, books[visibleBookIndex(books, position + card.offset, hideFirst)],
+                     card.x, card.y, card.sourceWidth, card.height, 0.5f, true);
+      }
+    });
+    return;
+  }
   if (center50Preview && count >= 3) {
     const LargeCenterCarouselBounds layout = largeCenterBounds(x, content.y, width, content.height, fullHeight);
     forNearbyPositions([&](const int current) { preloadLargeCenter(renderer_, books, current, layout, hideFirst); });
@@ -746,6 +768,16 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
   const bool fitAvailableHeight = verticalInset >= 0;
   if (showLabel) renderLabel(x, y, "Continue Reading", labelColor);
 
+  if (style == HomeTheme::CarouselStyle::Slide) {
+    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, 5, fullHeight),
+                          shadowStyle, [&](int, int cardX, int cardY, int cardW, int cardH) {
+      renderer_.rectangle.fill(cardX, cardY, cardW, cardH, false, SETTINGS.bitmapRoundedCorners != 0,
+                                SETTINGS.bitmapRoundedCorners == 2);
+      renderer_.rectangle.render(cardX, cardY, cardW, cardH, true, SETTINGS.bitmapRoundedCorners != 0,
+                                  SETTINGS.bitmapRoundedCorners == 2);
+    });
+    return;
+  }
   if (center50Preview) {
     const LargeCenterCarouselBounds layout = largeCenterBounds(x, content.y, width, content.height, fullHeight);
     const auto renderPreviewCard = [this, shadowStyle, background](const int cardX, const int cardY,
@@ -858,6 +890,12 @@ int Carousel::hitTest(const int index, const int count, const int x, const int y
   const int visibleCount = std::min(count, static_cast<int>(visibleBookCount(books, hideFirst)));
   if (visibleCount <= 0) return -1;
 
+  if (style == HomeTheme::CarouselStyle::Slide) {
+    const int offset = SlideCarousel::hitTest(
+        slideCarouselLayout(areaX, content.y, areaW, content.height, visibleCount, fullHeight),
+        x, y, SETTINGS.bitmapRoundedCorners);
+    return offset == 100 ? -1 : static_cast<int>(visibleBookIndex(books, index + offset, hideFirst));
+  }
   if (center50Preview && visibleCount >= 3) {
     const LargeCenterCarouselBounds layout = largeCenterBounds(areaX, content.y, areaW, content.height, fullHeight);
     const int current = static_cast<int>(visibleBookIndex(books, index, hideFirst));
