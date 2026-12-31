@@ -152,7 +152,6 @@ class EpubActivity final : public ActivityWithSubactivity {
   uint8_t internalLinkBackPagesRemaining_ = 0;
   int internalLinkBackLastSpineIndex_ = -1;
   int internalLinkBackLastPageNumber_ = -1;
-  bool deferInternalLinkSectionBuild_ = false;
   bool searchNavigationActive_ = false;
   std::string searchQuery_;
   std::vector<std::pair<int, int>> searchResults_;
@@ -451,7 +450,8 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool syncSettingsFromGlobalIfNeeded();
   /** Settings drawer callback: keep renderer, drawer, and menu layout in sync while editing. */
   void onBookSettingsLiveLayoutSync();
-  void loadCurrentSection(bool showProgress = true);
+  // Rendering owns readerLayoutMutex_; it must not wait for a worker that needs that mutex.
+  void loadCurrentSection(bool showProgress = true, bool waitForFirstPage = true);
   void scheduleIdlePreparedPage();
   void runIdlePreparedPage();
   void runIdleSecondNextPage();

@@ -25,7 +25,11 @@ inline bool slideUsesThreeCards(HomeTheme::Layout layout, int slot) {
 
 inline int projectedCarouselCardCount(HomeTheme::Layout layout, int slot, HomeTheme::CarouselStyle style) {
   using Layout = HomeTheme::Layout;
-  if (style == HomeTheme::CarouselStyle::Panorama && slot >= 0 && slot < 4) {
+  if ((style == HomeTheme::CarouselStyle::Panorama || style == HomeTheme::CarouselStyle::SlideFront) &&
+      slot >= 0 && slot < 4) {
+    // Half-height rows keep the selected cover plus both neighbors. Height-led
+    // sizing can push the row just past the adaptive half-cover clipping limit.
+    if (slideUsesThreeCards(layout, slot)) return 3;
     unsigned fourRows = 0;
     switch (layout) {
       case Layout::OneByThree: fourRows = 0b111; break;
@@ -46,10 +50,29 @@ inline int projectedCarouselCardCount(HomeTheme::Layout layout, int slot, HomeTh
       case Layout::OneByFourThirdBottom30: fourRows = 0b1100; break;
       default: break;
     }
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+    {
+      // EEGO's wider 40% rows keep two flat middle covers and both neighbors.
+      switch (layout) {
+        case Layout::HalfTop: fourRows |= 0b001; break;
+        case Layout::HalfMiddle: fourRows |= 0b010; break;
+        case Layout::HalfBottom: fourRows |= 0b100; break;
+        case Layout::HalfTopMiddle40: fourRows |= 0b011; break;
+        case Layout::HalfTopBottom40: fourRows |= 0b101; break;
+        case Layout::HalfMiddleBottom40: fourRows |= 0b110; break;
+        case Layout::OneByFourTop40: fourRows |= 0b0001; break;
+        case Layout::OneByFourSecond40: fourRows |= 0b0010; break;
+        case Layout::OneByFourThird40: fourRows |= 0b0100; break;
+        case Layout::OneByFourBottom40: fourRows |= 0b1000; break;
+        default: break;
+      }
+    }
+#endif
     if (fourRows & (1u << slot)) return 4;
   }
   // Other rows choose count from the actual container width.
-  if (style == HomeTheme::CarouselStyle::Panorama || style == HomeTheme::CarouselStyle::Stack) return 0;
+  if (style == HomeTheme::CarouselStyle::Panorama || style == HomeTheme::CarouselStyle::SlideFront ||
+      style == HomeTheme::CarouselStyle::Stack) return 0;
   return slideUsesThreeCards(layout, slot) ? 3 : 5;
 }
 
@@ -83,12 +106,10 @@ struct SlideCarouselLayout {
   std::array<SlideCarouselCard, 10> cards{};
   int count = 0;
   int clipLeft = 0, clipTop = 0, clipRight = 0, clipBottom = 0;
-  int fadeOffset = 0;
-  int fadeRightOffset = 0;
 };
 
 inline SlideCarouselLayout slideCarouselLayout(int x, int y, int width, int height, int books, bool fullHeight,
-                                               bool threeCards = false, bool front = false) {
+                                               bool threeCards = false) {
   SlideCarouselLayout result;
   if (books <= 0 || width < 8 || height < 8) return result;
   result.clipLeft = x;
@@ -96,39 +117,16 @@ inline SlideCarouselLayout slideCarouselLayout(int x, int y, int width, int heig
   result.clipRight = x + width;
   result.clipBottom = y + height;
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  const bool wideSlide = !front;
+  constexpr bool wideSlide = true;
 #else
   constexpr bool wideSlide = false;
 #endif
   // EEGO has room for five Slide covers even in the 50% widget rows.
-  // Slide Front keeps its separate three-cover layout.
   if (wideSlide) threeCards = false;
   const int inset = std::min(20, width / 24);
   const int available = width - inset * 2;
   const int cardHeight = std::max(4, height - (fullHeight ? 8 : 20));
-  if (front) {
-    // Height drives the size; only the center must fit the viewport. Side
-    // cards intentionally extend beyond it and are clipped by the compositor.
-    const int verticalInset = std::min(fullHeight ? 10 : 20, (height - 4) / 2);
-    const int availableHeight = height - verticalInset * 2;
-    const int coverWidth = std::min(width, std::max(4, (availableHeight * 2 + 1) / 3));
-    const int coverHeight = std::min(availableHeight, coverWidth * 3 / 2);
-    const int projectedWidth = std::max(4, coverWidth * 64 / 100);
-    const int sideHeight = coverHeight;
-    constexpr int gap = 20;
-    const int centerX = x + (width - coverWidth) / 2;
-    const int centerY = y + (height - coverHeight) / 2;
-    const int sideY = y + (height - sideHeight) / 2;
-    const int tilt = std::max(1, sideHeight / 20);
-    if (books >= 3)
-      result.cards[result.count++] = {centerX - gap - projectedWidth, sideY, projectedWidth,
-                                      sideHeight, coverWidth, -1, -tilt};
-    if (books >= 2)
-      result.cards[result.count++] = {centerX + coverWidth + gap, sideY, projectedWidth,
-                                      sideHeight, coverWidth, 1, tilt};
-    result.cards[result.count++] = {centerX, centerY, coverWidth, coverHeight, coverWidth, 0, 0};
-    return result;
-  }
+
   const int centerWidth = std::max(4, std::min(cardHeight * 2 / 3,
                                              available * (books == 1 ? 70 : threeCards ? 52 : wideSlide ? 42 : 38) / 100));
   const int centerHeight = std::min(cardHeight, centerWidth * 3 / 2);
@@ -206,7 +204,10 @@ inline SlideCarouselLayout panoramaCarouselLayout(int x, int y, int width, int h
   const int inset = std::min(fullHeight ? 10 : 20, (height - 4) / 2);
   const int availableHeight = height - inset * 2;
   const bool four = requestedCards == 4 && books >= 4 && width >= gap * 3 + 12;
-  const int widthLimit = four ? std::max(4, (width - gap * 3) * 100 / 294) : width;
+  const bool three = requestedCards == 3 && width >= gap * 2 + 12;
+  const int neighborVisible = std::min(UiLayout::PAGE_INSET, std::max(4, width / 6));
+  const int widthLimit = four ? std::max(4, (width - gap * 3) * 100 / 294)
+                             : three ? std::max(4, width - gap * 2 - neighborVisible * 2) : width;
   const int coverWidth = std::max(4, std::min(widthLimit, availableHeight * 2 / 3));
   const int coverHeight = std::min(availableHeight, coverWidth * 3 / 2);
   const int sideWidth = std::max(4, coverWidth * 94 / 100);
@@ -221,8 +222,21 @@ inline SlideCarouselLayout panoramaCarouselLayout(int x, int y, int width, int h
     result.cards[result.count++] = {middleRight + coverWidth + gap, top, sideWidth, coverHeight, coverWidth, 1, -tilt};
     result.cards[result.count++] = {middleLeft, top, coverWidth, coverHeight, coverWidth, -1, 0};
     result.cards[result.count++] = {middleRight, top, coverWidth, coverHeight, coverWidth, 0, 0};
-    result.fadeOffset = 2;
-    result.fadeRightOffset = 1;
+    return result;
+  }
+  if (three) {
+    // Keep the center fully visible, with equal 20px gaps and deliberately
+    // clipped side covers. Never duplicate titles in a one/two-book library.
+    const int centerX = x + (width - coverWidth) / 2;
+    const int top = y + (height - coverHeight) / 2;
+    const int tilt = std::max(1, coverHeight / 22);
+    if (books >= 2) {
+      result.cards[result.count++] = {centerX - gap - sideWidth, top, sideWidth, coverHeight, coverWidth, -1, tilt};
+    }
+    if (books >= 3) {
+      result.cards[result.count++] = {centerX + coverWidth + gap, top, sideWidth, coverHeight, coverWidth, 1, -tilt};
+    }
+    result.cards[result.count++] = {centerX, top, coverWidth, coverHeight, coverWidth, 0, 0};
     return result;
   }
   int count = 1;
@@ -235,6 +249,9 @@ inline SlideCarouselLayout panoramaCarouselLayout(int x, int y, int width, int h
     if (selectedX >= 0 && selectedX + coverWidth <= width) count = candidate;
   }
   count = std::min(count, books);
+  // Four-cover rows use the same two flat middle faces in the image and
+  // outline preview, including when the width selected the count adaptively.
+  if (count == 4) return panoramaCarouselLayout(x, y, width, height, books, fullHeight, 4);
   const int leftCount = count / 2;
   const int span = coverWidth + (count - 1) * (sideWidth + gap);
   const int left = x + (width - span) / 2;
@@ -250,8 +267,13 @@ inline SlideCarouselLayout panoramaCarouselLayout(int x, int y, int width, int h
   }
   result.cards[result.count++] = {selectedX, y + (height - coverHeight) / 2, coverWidth,
                                   coverHeight, coverWidth, 0, 0};
-  result.fadeOffset = leftCount;
-  result.fadeRightOffset = count - leftCount - 1;
+  return result;
+}
+
+inline SlideCarouselLayout slideFrontCarouselLayout(int x, int y, int width, int height, int books, bool fullHeight,
+                                                    int requestedCards = 0) {
+  auto result = panoramaCarouselLayout(x, y, width, height, books, fullHeight, requestedCards);
+  for (int index = 0; index < result.count; ++index) result.cards[index].tilt = -result.cards[index].tilt;
   return result;
 }
 
@@ -259,8 +281,9 @@ inline SlideCarouselLayout projectedCarouselLayout(int x, int y, int width, int 
                                                    int cardCount, HomeTheme::CarouselStyle style) {
   if (style == HomeTheme::CarouselStyle::Panorama)
     return panoramaCarouselLayout(x, y, width, height, books, fullHeight, cardCount);
+  if (style == HomeTheme::CarouselStyle::SlideFront)
+    return slideFrontCarouselLayout(x, y, width, height, books, fullHeight, cardCount);
   return style == HomeTheme::CarouselStyle::Stack
              ? stackCarouselLayout(x, y, width, height, books, fullHeight)
-             : slideCarouselLayout(x, y, width, height, books, fullHeight, cardCount == 1 || cardCount == 3,
-                                    style == HomeTheme::CarouselStyle::SlideFront);
+             : slideCarouselLayout(x, y, width, height, books, fullHeight, cardCount == 1 || cardCount == 3);
 }

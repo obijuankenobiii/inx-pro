@@ -16,11 +16,13 @@ parser.add_argument("epub", type=Path, help="User-provided book used for tap/ope
 parser.add_argument("--output", type=Path, default=Path("/tmp/inx-slide-simulator"))
 parser.add_argument("--layout", type=int, choices=[1, 3, 4, *range(5, 20), *range(21, 31)], default=1,
                     help="1: 1x2; 3: full page; 4: equal 1x3; 8/9/10: top/middle/bottom 50%% row")
+parser.add_argument("--choose-widget", action="store_true", help="Capture the full-width widget selector after opening the builder")
+parser.add_argument("--builder-preview", action="store_true", help="Verify the layout builder uses outline previews without cover rasterization")
 parser.add_argument("--rounding", type=int, choices=[0, 1, 2])
 style_options = parser.add_mutually_exclusive_group()
 style_options.add_argument("--front", action="store_true", help="Capture Slide Front instead of Slide")
 style_options.add_argument("--stack", action="store_true", help="Capture Stack's right-hand front cover and left fan")
-style_options.add_argument("--panorama", action="store_true", help="Capture Panorama's three/five covers and dithered ends")
+style_options.add_argument("--panorama", action="store_true", help="Capture Panorama's portrait covers and off-screen clipping")
 parser.add_argument("--slot", type=int, choices=range(4), help="Row containing the Recent carousel")
 parser.add_argument("--no-full-height", action="store_true", help="Use the 20 px inset instead of 10 px")
 args = parser.parse_args()
@@ -113,6 +115,26 @@ with tempfile.TemporaryDirectory(prefix="inx-slide-sd-") as directory:
         (sd / ".system/settings.bin").write_bytes(settings(rounding))
         env = {k: v for k, v in os.environ.items() if not k.startswith("CROSSPOINT_SIM_")}
         output = args.output.resolve()
+        if args.builder_preview:
+            env.update(CROSSPOINT_SIM_SD=str(sd), CROSSPOINT_SIM_PROFILE_SLIDE='1',
+                CROSSPOINT_SIM_INPUT_SCRIPT=';'.join(['1000:SWIPE:0.01,0.5,0.65,0.5,250',
+                    '2000:TAP:0.2,0.374','3000:TAP:0.2,0.55','4000:TAP:0.2,0.17',
+                    '5000:TAP:0.2,0.30','6000:TAP:0.3,0.54','7000:TAP:0.8,0.55',
+                    *(['8000:TAP:0.5,0.3'] if args.choose_widget else []),'10000:QUIT']),
+                CROSSPOINT_SIM_SCREENSHOTS=f'9000:{output}/builder-{rounding}.bmp')
+            with (output / f'builder-{rounding}.log').open('w') as log:
+                subprocess.run([str(ROOT / '.pio/build/simulator/program')], cwd=ROOT, env=env,
+                               stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30)
+            log = (output / f'builder-{rounding}.log').read_text()
+            assert '[SLIDE-PREVIEW]' in log, 'Home must exercise real cover composition before entering the builder'
+            assert '[SIM] Subactivity: ThemePicker' in log, 'Theme editor did not open'
+            editor = log.split('[SIM] Subactivity: ThemePicker', 1)[1]
+            assert '[SLIDE-PREVIEW]' not in editor, 'Builder called the full bitmap compositor'
+            assert '[IDC][WIDGETS]' not in editor, 'Builder decoded book covers'
+            with Image.open(output / f'builder-{rounding}.bmp') as frame:
+                frame.save(output / f'builder-{rounding}.png')
+            print(f'Builder rounding {rounding}: real covers on Home, outline-only editor with no cover decode or bitmap compositor', flush=True)
+            continue
         if args.slot is not None:
             env.update(CROSSPOINT_SIM_SD=str(sd), CROSSPOINT_SIM_PROFILE_SLIDE='1',
                        CROSSPOINT_SIM_INPUT_SCRIPT='1000:QUIT',
@@ -135,6 +157,8 @@ with tempfile.TemporaryDirectory(prefix="inx-slide-sd-") as directory:
                 image.save(output / (name + ".png"))
         assert (output / f"rounding-{rounding}.bmp").read_bytes() != (output / f"swiped-{rounding}.bmp").read_bytes()
         print(f"Rounding {rounding}: recent/favorite Slide, persisted theme, swipe captured", flush=True)
+    if args.builder_preview:
+        raise SystemExit(0)
     for a, b in ([(0, 1), (0, 2), (1, 2)] if args.rounding is None else []):
         assert (output / f"rounding-{a}.bmp").read_bytes() != (output / f"rounding-{b}.bmp").read_bytes()
     # Use production geometry: tall cards can leave only a sliver of a neighbor.
@@ -147,11 +171,15 @@ with tempfile.TemporaryDirectory(prefix="inx-slide-sd-") as directory:
             assert first[0] == front[4] + 20, 'Stack must start at the simulator global page inset'
             assert front[0] + front[2] == front[6] - 20, 'Stack must reach the far global page inset'
             assert all(cards[i][0] < cards[i+1][0] for i in range(1-len(cards), 0))
-    if args.panorama:
+    if args.panorama or args.front:
         assert 1 <= len(cards) <= book_count
         ordered = sorted(cards.values(), key=lambda c: c[0])
         assert all(b[0] - a[0] - a[2] == 20 for a, b in zip(ordered, ordered[1:])), 'Panorama requires exact 20px gaps'
         assert abs(cards[0][3] * 2 - cards[0][2] * 3) <= 2, 'Selected face must remain portrait'
+        if rows[slot] == 50:
+            assert len(cards) == 3, '50% Panorama rows must show the selected cover and both neighbors'
+            assert set(cards) == {-1, 0, 1}
+            assert all(min(c[0] + c[2], c[6]) > max(c[0], c[4]) for c in cards.values()), 'Each neighbor must remain visible'
         if args.layout == 4 or rows[slot] == 30:
             assert len(cards) == 4, '30% and equal 1x3 rows require four covers'
             groups, tilts = [], {}
@@ -163,8 +191,8 @@ with tempfile.TemporaryDirectory(prefix="inx-slide-sd-") as directory:
                     groups.append(tilts)
                     tilts = {}
             assert groups[slot][-1] == groups[slot][0] == 0, 'Both middle covers must be flat'
-            assert groups[slot][-2] > 0 and groups[slot][1] < 0, 'Only outer covers should tilt'
-    outer = min(cards) if args.panorama else -1 if -1 in cards else 0
+            assert (groups[slot][-2] > 0) == (not args.front) and (groups[slot][1] < 0) == (not args.front), 'Only outer covers should tilt'
+    outer = min(cards) if args.panorama or args.front else -1 if -1 in cards else 0
     left, center = cards[outer], cards[0]
     clip_left, clip_top, clip_right, clip_bottom = center[4:]
     visible_left = max(clip_left, left[0])

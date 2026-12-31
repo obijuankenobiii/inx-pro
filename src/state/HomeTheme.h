@@ -118,6 +118,20 @@ enum class TodaysReadingStyle : uint8_t {
   GoalSummary = 1,
 };
 
+enum class StatisticsStyle : uint8_t {
+  BarChart = 0,
+  LineChart = 1,
+  DailyReading = 2,
+  ReadingTrend = 3,
+  WeeklyGoals = 4,
+  TopBooks = 5,
+};
+constexpr int kStatisticsStyleCount = 6;
+inline StatisticsStyle validStatisticsStyle(uint8_t value) {
+  return value < kStatisticsStyleCount ? static_cast<StatisticsStyle>(value) : StatisticsStyle::BarChart;
+}
+const char* statisticsStyleLabel(StatisticsStyle style);
+
 enum class Border : uint8_t {
   None = 0,
   Subtle = 1,
@@ -146,6 +160,7 @@ struct Theme {
   uint8_t carouselProgress[4];
   uint8_t carouselFullHeight[4];
   uint8_t statisticsSummary[4];
+  StatisticsStyle statisticsStyles[4];
   uint8_t streakCompact[4];
   TodaysReadingStyle todaysReadingStyles[4];
   uint8_t todaysStatProgress[4];
@@ -164,6 +179,15 @@ struct Theme {
 
 void load();
 bool save();
+
+/** Coalesce theme setters into one save at scope exit; nested batches are supported. */
+class SaveBatch final {
+ public:
+  SaveBatch();
+  ~SaveBatch();
+  SaveBatch(const SaveBatch&) = delete;
+  SaveBatch& operator=(const SaveBatch&) = delete;
+};
 
 int count();
 const Theme& at(int index);
@@ -227,6 +251,7 @@ void updateSleepAt(int index, Layout layout, const Widget* widgets, const Border
                    const char (*libraryFolders)[3][128], int slotCount);
 void updateStreakCompact(int index, bool sleepMode, const uint8_t* values);
 void setTodaysReadingStyles(int index, bool sleepMode, const TodaysReadingStyle* values);
+void setStatisticsStyles(int index, bool sleepMode, const StatisticsStyle* values);
 void setTodaysStatProgress(int index, bool sleepMode, const uint8_t* values);
 bool removeSleep(int index);
 bool remove(int index);

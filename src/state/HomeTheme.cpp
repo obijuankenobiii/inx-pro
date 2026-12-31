@@ -16,7 +16,8 @@ bool validTodaysReadingStyle(const TodaysReadingStyle style) {
 }
 
 constexpr char kThemeFile[] = "/.system/home_themes.bin";
-constexpr uint8_t kVersion = 37;
+constexpr uint8_t kVersion = 38;
+constexpr uint8_t kStatisticsStylesVersion = 38;
 constexpr uint8_t kSleepThemesVersion = 27;
 constexpr uint8_t kDescriptionOptionsVersion = 17;
 constexpr uint8_t kRecentOptionsVersion = 18;
@@ -57,6 +58,8 @@ int selectedTheme = 0;
 int sleepThemeCount = 0;
 int selectedSleepTheme = 0;
 bool loaded = false;
+unsigned saveBatchDepth = 0;
+bool saveBatchPending = false;
 
 bool ensureStorage() {
   if (themeStorage != nullptr) return true;
@@ -325,7 +328,7 @@ void load() {
        version != kImageCropToFillVersion &&
        version != kImagePaddingVersion && version != kImageCropAnchorVersion &&
        version != kSleepScreenModeVersion && version != kSleepSettingsVersion && version != kShortcutItemsVersion &&
-       version != kTodaysReadingStyleVersion && version != kVersion) || storedCount == 0 ||
+       version != kTodaysReadingStyleVersion && version != kTodaysStatProgressVersion && version != kVersion) || storedCount == 0 ||
       storedCount > kMaxThemes) {
     file.close();
     return;
@@ -497,6 +500,11 @@ void load() {
       }
       serialization::readPod(file, theme.statisticsSummary[i]);
       theme.statisticsSummary[i] = theme.statisticsSummary[i] != 0 ? 1 : 0;
+    }
+    for (int i = 0; i < 4; ++i) {
+      uint8_t value = theme.carouselStyles[i] == CarouselStyle::Left ? 1 : 0;
+      if (version >= kStatisticsStylesVersion) serialization::readPod(file, value);
+      theme.statisticsStyles[i] = validStatisticsStyle(value);
     }
     for (int i = 0; i < 4; ++i) {
       if (version < kStreakCompactVersion) {
@@ -686,8 +694,24 @@ void load() {
   }
 }
 
+SaveBatch::SaveBatch() {
+  ensureLoaded();
+  ++saveBatchDepth;
+}
+
+SaveBatch::~SaveBatch() {
+  if (--saveBatchDepth == 0 && saveBatchPending) {
+    saveBatchPending = false;
+    save();
+  }
+}
+
 bool save() {
   ensureLoaded();
+  if (saveBatchDepth) {
+    saveBatchPending = true;
+    return true;
+  }
   SdMan.mkdir("/.system");
 
   FsFile file;
@@ -736,6 +760,7 @@ bool save() {
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.carouselProgress[i]);
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.carouselFullHeight[i]);
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.statisticsSummary[i]);
+    for (const auto style : theme.statisticsStyles) serialization::writePod(file, static_cast<uint8_t>(style));
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.streakCompact[i]);
     for (const TodaysReadingStyle style : theme.todaysReadingStyles) {
       serialization::writePod(file, static_cast<uint8_t>(style));
@@ -918,6 +943,7 @@ int add(const Layout layout, const Widget* widgets, const Border* borders, const
     theme.carouselFullHeight[i] = layout != Layout::Classic && carouselFullHeight && i < slotCountValue
                                       ? (carouselFullHeight[i] != 0 ? 1 : 0)
                                       : 0;
+    theme.statisticsStyles[i] = StatisticsStyle::BarChart;
     theme.statisticsSummary[i] = layout != Layout::Classic && statisticsSummary && i < slotCountValue
                                      ? (statisticsSummary[i] != 0 ? 1 : 0)
                                      : 1;
@@ -1173,6 +1199,27 @@ void setTodaysReadingStyles(const int index, const bool sleepMode, const TodaysR
         validTodaysReadingStyle(values[slot]) ? values[slot] : TodaysReadingStyle::Activity;
   }
   save();
+}
+
+void setStatisticsStyles(const int index, const bool sleepMode, const StatisticsStyle* values) {
+  ensureLoaded();
+  Theme* themeList = sleepMode ? sleepThemes : themes;
+  const int count = sleepMode ? sleepThemeCount : themeCount;
+  if (!values || index < 0 || index >= count) return;
+  for (int slot = 0; slot < 4; ++slot)
+    themeList[index].statisticsStyles[slot] = validStatisticsStyle(static_cast<uint8_t>(values[slot]));
+  save();
+}
+
+const char* statisticsStyleLabel(StatisticsStyle style) {
+  switch (style) {
+    case StatisticsStyle::LineChart: return "Line Chart";
+    case StatisticsStyle::DailyReading: return "Daily Reading";
+    case StatisticsStyle::ReadingTrend: return "Reading Trend";
+    case StatisticsStyle::WeeklyGoals: return "Weekly Goals";
+    case StatisticsStyle::TopBooks: return "Top Books";
+    default: return "Bar Chart";
+  }
 }
 
 void setTodaysStatProgress(const int index, const bool sleepMode, const uint8_t* values) {

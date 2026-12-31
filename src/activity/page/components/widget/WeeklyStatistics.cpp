@@ -69,13 +69,15 @@ std::string formatReadingDuration(const uint32_t readingTimeMs) {
 }
 
 void WeeklyStatistics::render(const int x, const int y, const int width, const int height, const bool compact,
-                              const bool lineChart, const bool showSummary) const {
-  renderContent(x, y, width, height, false, compact, lineChart, showSummary);
+                              const HomeTheme::StatisticsStyle style, const bool showSummary) const {
+  if (style >= HomeTheme::StatisticsStyle::DailyReading) renderCard(x, y, width, height, false, compact, style, showSummary);
+  else renderContent(x, y, width, height, false, compact, style == HomeTheme::StatisticsStyle::LineChart, showSummary);
 }
 
 void WeeklyStatistics::preview(const int x, const int y, const int width, const int height,
-                               const bool compact, const bool lineChart, const bool showSummary) const {
-  renderContent(x, y, width, height, true, compact, lineChart, showSummary);
+                               const bool compact, const HomeTheme::StatisticsStyle style, const bool showSummary) const {
+  if (style >= HomeTheme::StatisticsStyle::DailyReading) renderCard(x, y, width, height, true, compact, style, showSummary);
+  else renderContent(x, y, width, height, true, compact, style == HomeTheme::StatisticsStyle::LineChart, showSummary);
 }
 
 void WeeklyStatistics::renderContent(const int x, const int y, const int width, const int height,

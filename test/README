@@ -231,13 +231,14 @@ reload and book taps; use `--layout 3` for the full-page stack or `--layout 4`
 for three equal rows.
 
 Panorama uses four covers in 30% and equal 1x3 rows when available. Both middle
-covers are equally sized and flat; only the outer two tilt and fade. Other rows
-fit their cover count to the container width at a height-based 2:3 portrait size,
-with exactly 20pt gaps. Every row, including 50% rows, uses a 10pt
-vertical inset in Full Height and 20pt otherwise, without compressed gaps. At most half of either end cover can leave
-the viewport; the selected cover stays fully visible. The last covers fade to physical
-white with an ordered 8x8 dither, including frames and shadows. Central covers
-remain sharp, and visible outer covers retain their book tap targets. Existing
+covers are equally sized and flat; only the outer two tilt. EEGO also shows four
+covers in every 40% row. All four-cover rows, including adaptive counts, keep both
+middle faces flat in the image and outline preview. The 50% rows show
+three covers, while other rows fit their count to the container width at a
+height-based 2:3 portrait size, with exactly 20pt gaps. Every row uses a 10pt
+vertical inset in Full Height and 20pt otherwise. Side covers may extend offscreen;
+the selected cover stays fully visible. All covers and preview outlines retain
+full contrast, with no gradient fade. Visible outer covers retain their book tap targets. Existing
 corner/shadow settings apply. Its row count is shared by rendering, preloading,
 theme previews and hit testing on every device. Host checks compare every
 composited pixel (including dark mode) against an independent dither rank and
@@ -259,16 +260,20 @@ Other rows keep five cards when enough books exist. The same sizing policy is
 used by rendering, preloading, previews and taps. EEGO uses five Slide cards
 in every row size when enough books exist, with larger covers and outer cards
 allowed beyond the viewport. The host suite compiles both EEGO and other-device
-policies, including clipped outer-cover taps and unchanged Slide Front sizing.
+policies, including clipped outer-cover taps and responsive Slide Front sizing.
 Pass --layout 8, 9 or 10 to
 simulator_slide.py to capture top/middle/bottom 50% rows, and --rounding 1 to
 capture just the existing Rounded setting.
 Use --front to capture Slide Front's forward perspective and separated cards.
-Slide Front shows at most three covers in every row size, sized from the content
-height with a 10 px inset per edge in Full Height and 20 px otherwise. The center
-keeps its portrait ratio and fits the available width; neighbors extend beyond
-the viewport, with exactly 20 px gaps, and clip at the container boundary.
-Smaller collections show only available books.
+Slide Front shares Panorama's width-based count and height-based portrait sizing:
+50% rows show three covers, 30% and equal 1x3 rows show four when available, and
+EEGO 40% rows also show four covers; other rows adapt to the container width.
+Four-cover rows have two equally sized,
+flat middle covers with forward-tilted outer covers. Vertical insets are 10 px
+per edge in Full Height and 20 px otherwise, with exactly 20 px between covers.
+Neighbors may extend beyond the viewport and clip at the container boundary.
+Smaller collections show only available books. Pass --front-only to slide.py
+for the responsive Front host cases.
 Rounding, swipe order and tap ownership share the existing settings; gaps and
 clipped regions do not open books. The host suite exercises both tilt directions,
 scratch-frame restoration, overflowing cards and exact gaps. SDL tests use
@@ -286,3 +291,105 @@ distances retain Up. Checks four rotations, true horizontal gestures, page
 boundaries and contact suppression under ASan/UBSan. Native HAL log directions
 are relative to the landscape panel; TOUCH-ORIENTATION shows the UI direction.
 Physical swipe feel still requires checking the installed app on Metalio.
+
+Statistics widget charts (host + SDL):
+  python3 test/statistics_widgets/run.py
+  pio run -e simulator
+  python3 test/statistics_widgets/simulator.py --picker --output /tmp/inx-statistics-widgets
+
+Checks real reading-history aggregation (28/14/7-day windows), leap/year boundaries,
+missing RTC and dates, duplicate buckets, future/invalid dates, 64-bit totals and
+per-book ranking under ASan/UBSan. SDL captures load isolated persisted history,
+book titles and themes for Daily Reading, Reading Trend, Weekly Goals and Top Books;
+cover compact/narrow layouts, summary-off and empty history, and compare legacy
+v37 Line migration and invalid-style fallback with current Bar/Line renders.
+Metalio Top Books ranks six entries and paints two columns of three; other devices
+keep four entries. `python3 test/statistics_widgets/top_books_render.py` checks real
+ranked titles and sample previews for both device counts, including compact rows
+and summary on/off, with bounds assertions.
+
+The optional --picker check selects Top Books in the real settings popup, saves
+the edited theme, restarts the app, and checks the restored style and rendered page.
+
+Metalio Fast UI latency (host, no device needed):
+  python3 test/metalio_fast_latency/run.py
+  python3 test/metalio_manual_refresh/run.py
+  python3 freeink-sdk/libs/display/FreeInkDisplay/test/host/run_epdiy_handoff.py
+
+Checks that ordinary and Strong Fast UI draws use the driver's scan-complete
+handoff, while Full/Half/manual and bounded progress draws retain their existing
+paths. The timing harness uses modeled scan/discharge durations; actual latency
+and gray retention require Metalio measurements. Also checks nested theme-save
+batching against production serialized bytes, and prevents the duplicate save
+when closing the editor. UI save/restart coverage is in statistics_widgets.
+
+Carousel rendering latency:
+  python3 test/carousel/slide.py
+
+The raster oracle compares every output pixel and hit target to sourceAt across
+Slide, Slide Front, Stack and Panorama. Includes sparse libraries, all rounding
+settings, clipping, dark mode and allocation fallback on default/Metalio/EEGO.
+The compositor caches perspective columns and skips only conservative interior
+rectangles that later opaque covers overwrite. Panel waveforms are unchanged.
+
+Panorama 50% regression:
+  python3 test/carousel/slide.py --three-only
+
+Checks three visible covers in 50% rows, including real Metalio/default/EEGO
+container sizes, sparse libraries, exact 20px gaps, 10/20px vertical insets,
+portrait proportions and visible neighbor tap targets. Other row hints retain
+their existing four-cover/adaptive behavior.
+
+EPUB internal-link return deadlock (host + SDL):
+  python3 test/epub_links/threaded.py
+  pio run -e simulator
+  python3 test/epub_links/simulator.py
+
+The threaded harness compiles production navigation, section loading, worker,
+and render-lock code under ASan/UBSan with two real host threads. Its negative
+control reproduces waiting for the builder while holding its layout mutex.
+Checks repeated uncached links/returns, saved nonzero page restoration, cancelling
+an active target worker, cached chapters and synchronous initial opening.
+The SDL test generates a two-chapter EPUB, selects View link in the real word
+menu, returns twice with missing section caches, compares the restored page body,
+and checks a subsequent prepared page turn. Hardware validation remains required.
+
+Projected carousel builder previews:
+  python3 test/carousel/preview.py
+  python3 test/carousel/simulator_slide.py /path/to/book.epub --stack --builder-preview --rounding 1
+
+Compiles the standalone outline preview without image decoders, SD or the bitmap
+compositor; verifies zero heap allocations/staging, clipping, global rounding,
+shadows, dark mode and bounded visible paint on default/Metalio/EEGO profiles.
+The SDL check supplies real cached book covers, verifies Home uses them, enters
+the builder, then rejects cover decoding or full image composition in the editor.
+
+Books web page (generated firmware assets, Chromium):
+
+    npm install --no-save playwright
+    npx playwright install chromium
+    node test/web_books/run.cjs
+
+Uses the generated HTML/JavaScript with a local fixture API. Checks existing and
+nested book listings, grid/list/search, picker/page-drop/folder-drop uploads,
+JPEG optimization, packaged thumbnails, refreshed listings, and build rejection
+of invalid JavaScript. PLAYWRIGHT_MODULE and CHROMIUM_PATH can select existing
+installations. The HTML generator checks embedded scripts when Node.js is present.
+
+Wi-Fi download disconnect/watchdog regression:
+
+    python3 test/web_transfer/run.py
+
+Runs the production cooperative file sender under ASan/UBSan with large cover
+sizes, exact-byte checks, idle-service calls between writes, short disk reads,
+partial writes, peer resets, zero-progress sockets and premature EOF. Failed
+transfers stop reading and close the incomplete Content-Length response.
+
+Top Books title fallback (after `pio run -e simulator`):
+
+    python3 test/statistics_widgets/title_fallback_simulator.py
+
+Compares actual SDL pixels from complete statistics records against missing and
+blank-title records with real book.bin metadata. The host Top Books painter test
+also covers Recent Books titles, stored titles, cached metadata, filename fallback,
+and all six Metalio entries. Live widgets use numbered labels only in previews.

@@ -608,8 +608,11 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout,
-                               theme.carouselStyles[slot] == HomeTheme::CarouselStyle::Left,
-                               theme.statisticsSummary[slot] != 0);
+                               theme.statisticsStyles[slot],
+                               theme.statisticsSummary[slot] != 0 &&
+                                   !(theme.statisticsStyles[slot] == HomeTheme::StatisticsStyle::TopBooks &&
+                                     theme.layout != HomeTheme::Layout::OneByThree &&
+                                     todaysReadingUsesCompactLayout(theme.layout, slot)));
       break;
     case HomeTheme::Widget::Image:
       imageWidget_.render(bounds.x, bounds.y, bounds.width, bounds.height, theme.imagePaths[slot],

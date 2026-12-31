@@ -1171,7 +1171,7 @@ void EpubActivity::saveProgress(int spineIndex, int currentPage, int pageCount, 
 /**
  * @brief Loads and sets up the current section
  */
-void EpubActivity::loadCurrentSection(const bool showProgress) {
+void EpubActivity::loadCurrentSection(const bool showProgress, const bool waitForFirstPage) {
   const unsigned long chapterStart = millis();
   stopInitialSectionBuild();
   if (!epub) {
@@ -1192,12 +1192,11 @@ void EpubActivity::loadCurrentSection(const bool showProgress) {
       const int requestedPage = nextPageNumber;
       currentSpineIndex = spineIndex;
       nextPageNumber = 0;
-      if (startInitialSectionBuild(info, 1, true, !deferInternalLinkSectionBuild_)) {
-        deferInternalLinkSectionBuild_ = false;
+      if (startInitialSectionBuild(info, 1, true, waitForFirstPage)) {
         progressiveResumeLastPage_ = requestedPage == static_cast<int>(UINT16_MAX);
         progressiveResumePage_ = !progressiveResumeLastPage_ && requestedPage > 0 ? requestedPage : -1;
-        INX_SERIAL.printf("[%lu] [OPEN-TIME] layout cache miss; first page ready spine=%d saved_page=%d\n", millis(),
-                          spineIndex, requestedPage);
+        INX_SERIAL.printf("[%lu] [OPEN-TIME] layout cache miss; first page %s spine=%d saved_page=%d\n", millis(),
+                          waitForFirstPage ? "ready" : "queued", spineIndex, requestedPage);
         return;
       }
       currentSpineIndex = spineIndex;
@@ -3351,7 +3350,6 @@ bool EpubActivity::openInternalLink(const std::string& target) {
                     ScreenComponents::readerLinkBackButtonVisible() ? 1 : 0);
   currentSpineIndex = destinationSpine;
   nextPageNumber = 0;
-  deferInternalLinkSectionBuild_ = true;
   stopInitialSectionBuild();
   section.reset();
   invalidatePreparedPage();
@@ -3789,7 +3787,10 @@ void EpubActivity::renderScreen(const bool clearFramebuffer) {
     const bool wasLayoutReload = suppressNextSectionLoadProgress_;
     const bool showSectionLoadProgress = !wasLayoutReload;
     suppressNextSectionLoadProgress_ = false;
-    loadCurrentSection(showSectionLoadProgress);
+    // This scope owns readerLayoutMutex_. A cache miss must yield back to the
+    // reader loop before the progressive worker can acquire it. Waiting here
+    // deadlocks returning from a link (or any render-triggered chapter reload).
+    loadCurrentSection(showSectionLoadProgress, false);
     sectionLoadMs = millis() - firstPageStart;
     if (!section) {
       INX_SERIAL.printf("[%lu] [EPA] renderScreen: loadCurrentSection failed spine=%d total=%d\n", millis(),

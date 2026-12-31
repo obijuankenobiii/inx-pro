@@ -418,7 +418,7 @@ void SleepActivity::onEnter() {
 #if defined(SIMULATOR)
                                    false) &&
 #else
-                                   BoardConfig::isMetalioEInk4Plus()) &&
+                                   false) &&
 #endif
                                   (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
                                    SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);

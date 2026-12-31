@@ -49,6 +49,8 @@ struct HalDisplay {
     enum RefreshMode { FAST_REFRESH, HALF_REFRESH, FULL_REFRESH, MANUAL_REFRESH, STRONG_FAST_REFRESH };
     EInkDisplay display;
     void displayBuffer(RefreshMode);
+    void displayBufferAsync(RefreshMode mode) { display.displayBuffer(convert(mode)); }
+    static EInkDisplay::RefreshMode convert(RefreshMode mode) { return mode == FAST_REFRESH || mode == STRONG_FAST_REFRESH ? EInkDisplay::FAST_REFRESH : EInkDisplay::FULL_REFRESH; }
 };
 struct GfxRenderer {
     HalDisplay* display=nullptr;

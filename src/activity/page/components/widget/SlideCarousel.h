@@ -11,5 +11,7 @@ namespace SlideCarousel {
 using DrawCover = std::function<void(int offset, int x, int y, int width, int height)>;
 void render(GfxRenderer& renderer, const SlideCarouselLayout& layout,
             HomeTheme::CarouselShadowStyle shadow, const DrawCover& drawCover);
+// Lightweight outline-only builder preview: no covers, bitmap scratch buffers or image decode.
+void preview(GfxRenderer& renderer, const SlideCarouselLayout& layout, HomeTheme::CarouselShadowStyle shadow);
 int hitTest(const SlideCarouselLayout& layout, int x, int y, int rounding);
 }

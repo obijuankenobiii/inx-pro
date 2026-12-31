@@ -303,13 +303,9 @@ void Favorites::preview(const int x, const int y, const int width, const int hei
   const ContentArea content = contentArea(y, height, showLabel);
   if (showLabel) renderLabel(x, y, "Favorites", labelColor);
   if (HomeTheme::isProjectedCarouselStyle(style)) {
-    SlideCarousel::render(renderer_, projectedCarouselLayout(x, content.y, width, content.height, style == HomeTheme::CarouselStyle::Stack ? 6 : 5, fullHeight, slideCards, style),
-                          shadowStyle, [&](int, int cardX, int cardY, int cardW, int cardH) {
-      renderer_.rectangle.fill(cardX, cardY, cardW, cardH, false, SETTINGS.bitmapRoundedCorners != 0,
-                                SETTINGS.bitmapRoundedCorners == 2);
-      renderer_.rectangle.render(cardX, cardY, cardW, cardH, true, SETTINGS.bitmapRoundedCorners != 0,
-                                  SETTINGS.bitmapRoundedCorners == 2);
-    });
+    SlideCarousel::preview(renderer_, projectedCarouselLayout(
+        x, content.y, width, content.height, style == HomeTheme::CarouselStyle::Stack ? 6 : 5,
+        fullHeight, slideCards, style), shadowStyle);
     return;
   }
   if (style == HomeTheme::CarouselStyle::Centered) {

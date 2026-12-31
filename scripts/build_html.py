@@ -1,6 +1,8 @@
 import os
 import re
 import sys
+import shutil
+import subprocess
 
 # PlatformIO runs this script via exec() (no __file__); use project dir when set.
 REPO_ROOT = os.environ.get("PLATFORMIO_PROJECT_DIR", os.getcwd())
@@ -15,6 +17,20 @@ JS_EMBEDS = [
     ("data/js/qr_creator_logo.min.js", "src/network/html/QrCreatorLogoJs.generated.h", "QR_CREATOR_LOGO_JS",
      "INXQR"),
 ]
+
+
+def validate_embedded_js() -> None:
+    node = shutil.which("node")
+    if not node:
+        print("build_html: Node.js unavailable; skipping JavaScript syntax checks")
+        return
+    for rel_js, _, _, _ in JS_EMBEDS:
+        subprocess.run([node, "--check", os.path.join(REPO_ROOT, rel_js)], check=True)
+
+
+# Check before writing any generated headers. A syntax error disables every
+# control and the initial book listing on the page, even if C++ compiles.
+validate_embedded_js()
 
 
 def minify_html(html: str) -> str:

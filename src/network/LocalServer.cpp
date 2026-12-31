@@ -4,6 +4,7 @@
  */
 
 #include "LocalServer.h"
+#include "CooperativeFileTransfer.h"
 
 #include <ArduinoJson.h>
 #include <uri/UriGlob.h>
@@ -496,7 +497,7 @@ void sendIdentityImage(WebServer* server, const char* path, const char* contentT
   server->sendHeader("Cache-Control", "no-store");
   server->send(200, contentType, "");
   WiFiClient client = server->client();
-  client.write(file);
+  CooperativeFileTransfer::send(file, client, file.size(), [] { vTaskDelay(1); });
   file.close();
 }
 
@@ -1491,7 +1492,11 @@ void LocalServer::handleDownload() const {
   server->send(200, contentType.c_str(), "");
 
   WiFiClient client = server->client();
-  client.write(file);
+  const auto transfer = CooperativeFileTransfer::send(file, client, file.size(), [] { vTaskDelay(1); });
+  if (!transfer.complete) {
+    INX_SERIAL.printf("[%lu] [WEB] Download stopped path=%s sent=%llu size=%llu\n", millis(), itemPath.c_str(),
+                      static_cast<unsigned long long>(transfer.bytesSent), static_cast<unsigned long long>(file.size()));
+  }
   file.close();
 }
 

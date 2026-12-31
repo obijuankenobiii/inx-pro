@@ -47,6 +47,13 @@ void HalDisplay::displayBuffer(const RefreshMode mode) {
     display.syncWriteBufferFromActive();
     display.requestResync();
   }
+  if (mode == FAST_REFRESH || mode == STRONG_FAST_REFRESH) {
+    // EPDiy finishes the native scan before returning. Keep the full, unchanged
+    // shutdown/discharge on its worker so ordinary UI draws can resume input.
+    // The facade joins it before the next panel operation or sleep.
+    displayBufferAsync(mode);
+    return;
+  }
   display.displayBuffer(convertMode(mode));
 }
 void HalDisplay::displayWindow(const uint16_t x, const uint16_t y, const uint16_t w, const uint16_t h,
