@@ -156,8 +156,8 @@ void WeeklyStatistics::renderContent(const int x, const int y, const int width, 
       percent = static_cast<int>((static_cast<uint64_t>(totalMs) * 100ULL + goalMs / 2ULL) / goalMs);
       percent = std::min(100, std::max(0, percent));
     }
-    char percentText[12];
-    std::snprintf(percentText, sizeof(percentText), "%d%%", percent);
+    char percentText[64];
+    std::snprintf(percentText, sizeof(percentText), LanguageManager::translateText("%d%%"), percent);
     const int percentWidth = renderer_.text.getWidth(valueFont, percentText, EpdFontFamily::BOLD);
     renderer_.text.render(valueFont, right - percentWidth, totalY, percentText, true, EpdFontFamily::BOLD);
     plotTop = totalY + valueLine + 12;

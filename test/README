@@ -393,3 +393,23 @@ Compares actual SDL pixels from complete statistics records against missing and
 blank-title records with real book.bin metadata. The host Top Books painter test
 also covers Recent Books titles, stored titles, cached metadata, filename fallback,
 and all six Metalio entries. Live widgets use numbered labels only in previews.
+
+Picco Light + Lock wallpaper composition:
+
+    python3 test/sleep_refresh/picco_lock.py
+
+Uses the production sleep entry, lock-hint painter and GfxRenderer overlay hooks.
+Checks the final book/custom wallpaper pixels outside the label, black/white text
+inside it, Low/Medium/High planes, portrait/landscape, locked/unlocked/light-only,
+and that the overlay is released without a second stale-frame refresh.
+
+Statistics widget localization audit:
+
+    python3 test/statistics_widgets/translations.py
+    python3 test/statistics_widgets/translations_simulator.py
+
+Checks every new widget/settings label against both firmware mappings and web
+language-manager fields. Exercises the production translation lookup with a test
+language, printf placeholders, date/percentage formats and English fallback.
+SDL captures render all four new charts with a persisted Portuguese test package;
+book titles retain their original metadata text.

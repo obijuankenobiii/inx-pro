@@ -113,10 +113,10 @@ void WeeklyStatistics::renderCard(int x, int y, int width, int height, bool samp
     const auto total = duration(current);
     textFit(g, big, left, plotTop, right - left, total, EpdFontFamily::BOLD);
     const int metricWidth = g.text.getWidth(big, total.c_str(), EpdFontFamily::BOLD);
-    char change[32];
+    char change[64];
     if (previous) {
       const double percent = (static_cast<double>(current) / previous - 1.0) * 100.0;
-      std::snprintf(change, sizeof(change), "%+.0f%%", percent);
+      std::snprintf(change, sizeof(change), tr("%+.0f%%"), percent);
       const int changeWidth = g.text.getWidth(font, change);
       if (metricWidth + changeWidth + 20 < right - left)
         g.text.render(font, right - changeWidth, plotTop + 4, change, true, EpdFontFamily::BOLD);
@@ -259,8 +259,8 @@ void WeeklyStatistics::renderCard(int x, int y, int width, int height, bool samp
   for (int i = 0; i < labelCount; ++i) {
     const int index = i * (count - 1) / (labelCount - 1);
     const uint32_t date = readingDayToDate(data.referenceDay - (count - 1) + index);
-    char label[16];
-    std::snprintf(label, sizeof(label), "%02u/%02u", static_cast<unsigned>((date / 100) % 100), static_cast<unsigned>(date % 100));
+    char label[64];
+    std::snprintf(label, sizeof(label), tr("%02u/%02u"), static_cast<unsigned>((date / 100) % 100), static_cast<unsigned>(date % 100));
     const int px = trend ? plotLeft + index * plotWidth / (count - 1)
                          : plotLeft + static_cast<int>((index + .5) * plotWidth / count);
     const int labelW = g.text.getWidth(small, label);

@@ -407,6 +407,18 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
 void SleepActivity::onEnter() {
   Activity::onEnter();
 
+#if FREEINK_DEVICE_PICCO
+  const bool sliderLocked = SETTINGS.piccoToggleMode == SystemSetting::PICCO_TOGGLE_LOCK && gpio.isSliderLocked();
+  if (sliderLocked) {
+    renderer.setRenderMode(GfxRenderer::BW);
+    // Compose into the B/W image and both grayscale planes. A later window
+    // refresh would replace a grayscale wallpaper with an older B/W baseline.
+    renderer.setFrameOverlay([](void* context) {
+      static_cast<SleepActivity*>(context)->renderSliderLockHint();
+    }, this);
+  }
+#endif
+
   const uint8_t themeSleepMode = HomeTheme::sleep().sleepScreenMode;
   if (themeSleepMode == SystemSetting::CUSTOM || themeSleepMode == SystemSetting::COVER ||
       themeSleepMode == SystemSetting::TRANSPARENT) {
@@ -449,17 +461,15 @@ void SleepActivity::onEnter() {
   }
 
 #if FREEINK_DEVICE_PICCO
-  if (SETTINGS.piccoToggleMode == SystemSetting::PICCO_TOGGLE_LOCK && gpio.isSliderLocked()) {
-    renderSliderLockHint();
-  }
+  if (sliderLocked) renderer.setFrameOverlay(nullptr, nullptr);
 #endif
 }
 
 /**
- * @brief Draws a "locked" pill near the bottom edge and refreshes only that window.
+ * @brief Draws a "locked" pill into the current sleep image plane.
  *
- * Drawn after the chosen sleep screen so it works with every sleep mode, including
- * the grayscale image paths, which leave the BW framebuffer in place when done.
+ * Called by the frame overlay before each image submission. Keep the current
+ * render mode and buffer: grayscale planes must retain the selected wallpaper.
  */
 void SleepActivity::renderSliderLockHint() const {
   static constexpr const char* kHint = "Locked \xC2\xB7 slide up to unlock";
@@ -467,8 +477,6 @@ void SleepActivity::renderSliderLockHint() const {
   static constexpr int kPadY = 10;
   static constexpr int kBottomMargin = 28;
 
-  renderer.setRenderMode(GfxRenderer::BW);
-  renderer.syncWriteBufferFromActive();
   const int font = systemFontId();
   const int textWidth = renderer.text.getWidth(font, kHint, EpdFontFamily::BOLD);
   const int lineHeight = renderer.text.getLineHeight(font);
@@ -481,7 +489,6 @@ void SleepActivity::renderSliderLockHint() const {
   renderer.rectangle.render(x, y, width, height, true, true);
   renderer.rectangle.render(x + 1, y + 1, width - 2, height - 2, true, true);
   renderer.text.render(font, x + kPadX, y + kPadY, kHint, true, EpdFontFamily::BOLD);
-  renderer.displayWindow({x, y, width, height}, HalDisplay::FAST_REFRESH);
 }
 
 /**

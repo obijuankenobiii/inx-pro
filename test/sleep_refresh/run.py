@@ -42,9 +42,9 @@ namespace BoardConfig {
     [[maybe_unused]] static bool isMetalioEInk4Plus() { return metalio; }
 }
 static std::string calls;
-namespace HalDisplay { enum RefreshMode { HALF_REFRESH }; }
+namespace HalDisplay { enum RefreshMode { HALF_REFRESH, FAST_REFRESH }; }
 struct GfxRenderer {
-    void displayBuffer() { calls+='R'; }
+    void displayBuffer(HalDisplay::RefreshMode = HalDisplay::HALF_REFRESH) { calls+='R'; }
     void displayGrayscaleBase(HalDisplay::RefreshMode mode) {
         assert(mode==HalDisplay::HALF_REFRESH);calls+='S';
     }
@@ -79,14 +79,14 @@ int main() {
 #if defined(SIMULATOR)
         assert(calls==image);
 #else
-        assert(calls=="PR"+image); // Exactly one cleanup before the HQ image.
+        assert(calls==image); // EPDIY sleep paths own their image waveform.
 #endif
         for (auto quality : {SystemSetting::SLEEP_IMAGE_LOW,SystemSetting::SLEEP_IMAGE_MEDIUM}) {
             enter(mode,quality,true,C::EPDIY);
 #if defined(SIMULATOR)
             assert(calls==image);
 #else
-            assert(calls=="PR"+image); // Keep existing non-HQ behavior.
+            assert(calls==image); // No separate EPDIY preclear.
 #endif
         }
         enter(mode,SystemSetting::SLEEP_IMAGE_HIGH,false,C::UC8179);
@@ -111,7 +111,7 @@ int main() {
     calls.clear();submitSleepBitmapBase(renderer,false);assert(calls=="R");
     calls.clear();SETTINGS.sleepImageQuality=SystemSetting::SLEEP_IMAGE_LOW;
     submitSleepBitmapBase(renderer,true);assert(calls=="R");
-    puts("Sleep entry: one cleanup before HQ; bitmap base staged; other sleep modes and panels preserved");
+    puts("Sleep entry: controller-specific preclear, bitmap base staging and other sleep modes preserved");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='sleep-refresh-') as tmp:
