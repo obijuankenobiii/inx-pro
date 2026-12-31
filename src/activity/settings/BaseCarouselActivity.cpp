@@ -22,12 +22,15 @@ int carouselStyleIndex(HomeTheme::CarouselStyle style) {
     case HomeTheme::CarouselStyle::Left: return 1;
     case HomeTheme::CarouselStyle::Slide: return 2;
     case HomeTheme::CarouselStyle::SlideFront: return 3;
+    case HomeTheme::CarouselStyle::Stack: return 4;
+    case HomeTheme::CarouselStyle::Panorama: return 5;
     default: return 0;
   }
 }
 HomeTheme::CarouselStyle carouselStyleAt(int index) {
   constexpr HomeTheme::CarouselStyle styles[] = {HomeTheme::CarouselStyle::Centered, HomeTheme::CarouselStyle::Left,
-                                                HomeTheme::CarouselStyle::Slide, HomeTheme::CarouselStyle::SlideFront};
+                                                HomeTheme::CarouselStyle::Slide, HomeTheme::CarouselStyle::SlideFront,
+                                                HomeTheme::CarouselStyle::Stack, HomeTheme::CarouselStyle::Panorama};
   return styles[index];
 }
 }
@@ -152,7 +155,9 @@ void BaseCarouselActivity::renderStylePopup() {
                    : std::vector<std::string>{LanguageManager::translateText("Centered"),
                                               LanguageManager::translateText("Left"),
                                               LanguageManager::translateText("Slide"),
-                                              LanguageManager::translateText("Slide Front")};
+                                              LanguageManager::translateText("Slide Front"),
+                                              LanguageManager::translateText("Stack"),
+                                              LanguageManager::translateText("Panorama")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Style");
@@ -193,7 +198,7 @@ void BaseCarouselActivity::close() {
 
 void BaseCarouselActivity::handleTouch(const int x, const int y) {
   if (stylePopup_) {
-    const PopUpBounds box = PopUp::bounds(renderer, recentStyle_ ? 2 : 4);
+    const PopUpBounds box = PopUp::bounds(renderer, recentStyle_ ? 2 : 6);
     if (!inside(x, y, box.x, box.y, box.width, box.height)) {
       stylePopup_ = false;
       render();
@@ -202,7 +207,7 @@ void BaseCarouselActivity::handleTouch(const int x, const int y) {
     const int optionY = y - box.y - box.header;
     if (optionY < 0 || optionY >= box.rows * box.row) return;
     const int selected = optionY / box.row;
-    if (selected >= 0 && selected < (recentStyle_ ? 2 : 4)) {
+    if (selected >= 0 && selected < (recentStyle_ ? 2 : 6)) {
       style_ = recentStyle_ ? (selected == 0 ? HomeTheme::CarouselStyle::Left : HomeTheme::CarouselStyle::Right)
                             : carouselStyleAt(selected);
       stylePopup_ = false;
@@ -315,8 +320,8 @@ void BaseCarouselActivity::loop() {
         style_ = style_ == HomeTheme::CarouselStyle::Left ? HomeTheme::CarouselStyle::Right
                                                            : HomeTheme::CarouselStyle::Left;
       } else {
-        const int delta = mappedInput.wasPressed(MappedInputManager::Button::Up) ? 3 : 1;
-        style_ = carouselStyleAt((carouselStyleIndex(style_) + delta) % 4);
+        const int delta = mappedInput.wasPressed(MappedInputManager::Button::Up) ? 5 : 1;
+        style_ = carouselStyleAt((carouselStyleIndex(style_) + delta) % 6);
       }
       stylePopup_ = false;
       render();

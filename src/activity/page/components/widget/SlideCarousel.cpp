@@ -11,6 +11,24 @@
 #include "state/SystemSetting.h"
 
 namespace SlideCarousel {
+namespace {
+bool fadeToWhite(const SlideCarouselLayout& layout, const SlideCarouselCard& card, int px, int py) {
+  const int outerOffset = card.offset < 0 ? -layout.fadeOffset : layout.fadeRightOffset;
+  if (!layout.fadeOffset || !card.offset || card.offset != outerOffset) return false;
+  const int left = std::max(card.x, layout.clipLeft);
+  const int right = std::min(card.x + card.width, layout.clipRight);
+  const int distance = card.offset < 0 ? right - 1 - px : px - left;
+  const int whiteness = std::clamp(distance * 64 / std::max(1, right - left - 1), 0, 64);
+  // Ordered 8x8 screening gives a stable 1-bpp white gradient. Apply it only
+  // to the outer covers (including their frames/shadows), never to the widget.
+  static constexpr uint8_t bayer[8][8] = {
+      {0,48,12,60,3,51,15,63}, {32,16,44,28,35,19,47,31},
+      {8,56,4,52,11,59,7,55}, {40,24,36,20,43,27,39,23},
+      {2,50,14,62,1,49,13,61}, {34,18,46,30,33,17,45,29},
+      {10,58,6,54,9,57,5,53}, {42,26,38,22,41,25,37,21}};
+  return bayer[py & 7][px & 7] < whiteness;
+}
+}
 void render(GfxRenderer& renderer, const SlideCarouselLayout& layout,
             HomeTheme::CarouselShadowStyle shadow, const DrawCover& drawCover) {
   if (!layout.count) return;
@@ -18,9 +36,9 @@ void render(GfxRenderer& renderer, const SlideCarouselLayout& layout,
   if (std::getenv("CROSSPOINT_SIM_PROFILE_SLIDE")) {
     for (int i = 0; i < layout.count; ++i) {
       const auto& card = layout.cards[i];
-      INX_SERIAL.printf("[SLIDE-PREVIEW] offset=%d rect=%d,%d %dx%d clip=%d,%d..%d,%d\n",
+      INX_SERIAL.printf("[SLIDE-PREVIEW] offset=%d rect=%d,%d %dx%d clip=%d,%d..%d,%d tilt=%d\n",
                         card.offset, card.x, card.y, card.width, card.height,
-                        layout.clipLeft, layout.clipTop, layout.clipRight, layout.clipBottom);
+                        layout.clipLeft, layout.clipTop, layout.clipRight, layout.clipBottom, card.tilt);
     }
   }
 #endif
@@ -89,6 +107,7 @@ void render(GfxRenderer& renderer, const SlideCarouselLayout& layout,
             card.sourceAt(px, py, sx, sy);
             ink = (image[sy * rowBytes + sx / 8] & (0x80 >> (sx % 8))) != 0;
           }
+          if (ink && layout.fadeOffset && fadeToWhite(layout, card, px + dx, py + dy)) ink = false;
           renderer.drawPixel(px + dx, py + dy, ink);
         }
       }

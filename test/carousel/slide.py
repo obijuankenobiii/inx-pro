@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Compile the production perspective compositor under ASan/UBSan."""
 from pathlib import Path
+import argparse
 import subprocess
 import tempfile
 
+parser = argparse.ArgumentParser()
+parser.add_argument('--panorama-only', action='store_true', help='Focus the raster matrix on Panorama')
+parser.add_argument('--responsive-only', action='store_true', help='Focus on responsive Panorama and Stack')
+parser.add_argument('--stack-only', action='store_true', help='Focus on Stack spread and clipping')
+args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
 widget = root / "src/activity/page/components/widget"
 with tempfile.TemporaryDirectory(prefix="inx-slide-") as directory:
@@ -50,16 +56,28 @@ int main(){
  constexpr bool eego=false;
 #endif
  unsigned cases=0;
- for(int width:{48,200,480,800})for(int height:{28,90,340})for(int books:{0,1,2,3,4,5,10})
- for(bool full:{false,true})for(int rounding:{0,1,2})for(bool dark:{false,true})for(bool three:{false,true})for(bool front:{false,true}){
+ for(int width:{48,200,480,800})for(int height:{28,90,340})for(int books:{0,1,2,3,4,5,6,10})
+ for(bool full:{false,true})for(int rounding:{0,1,2})for(bool dark:{false,true})for(bool three:{false,true})
+#if STACK_ONLY
+ for(int style:{2}){
+#elif PANORAMA_ONLY
+ for(int style:{3,4}){
+#elif RESPONSIVE_ONLY
+ for(int style:{2,3,4}){
+#else
+ for(int style:{0,1,2,3,4}){
+#endif
+  if(style>=2&&three)continue; // Adaptive styles deliberately ignore the row-count hint.
+  const bool front=style==1,stack=style==2,panorama=style>=3;
   GfxRenderer renderer(width+26,height+54);renderer.dark=dark;SETTINGS.bitmapRoundedCorners=rounding;
   for(size_t i=0;i<renderer.pixels.size();++i)renderer.pixels[i]=(i%7)==0;
   const auto original=renderer.pixels;
-  auto layout=slideCarouselLayout(13,27,width,height,books,full,three,front);
+  auto layout=projectedCarouselLayout(13,27,width,height,books,full,style==4?4:three?3:5,
+      panorama?HomeTheme::CarouselStyle::Panorama:stack?HomeTheme::CarouselStyle::Stack:front?HomeTheme::CarouselStyle::SlideFront:HomeTheme::CarouselStyle::Slide);
   std::set<int> offsets;
   for(int i=0;i<layout.count;++i){
    const auto& c=layout.cards[i];assert(offsets.insert(c.offset).second);
-   if((!front&&!eego)||c.offset==0)assert(c.x>=13&&c.x+c.width<=13+width);
+   if((!front&&!eego&&!panorama)||c.offset==0)assert(c.x>=13&&c.x+c.width<=13+width);
    assert(c.y>=27&&c.y+c.height<=27+height);
    int sx,sy;
    assert(c.sourceAt(c.x+c.width/2,c.y+c.height/2,sx,sy,rounding));
@@ -71,7 +89,45 @@ int main(){
     assert(c.sourceAt(c.tilt>0?c.x:c.x+c.width-1,c.y,sx,sy));
    }
   }
-  assert(layout.count==(books==0?0:books==1?1:books==2?2:books<5||(three&&!eego)||front?3:5));
+  if(panorama||stack)assert(layout.count>=int(books>0)&&layout.count<=std::min(stack?6:10,books));
+  else assert(layout.count==(books==0?0:books==1?1:books==2?2:books<5||(three&&!eego)||front?3:5));
+  if(panorama&&books){
+   const auto& center=layout.cards[layout.count-1];
+   for(int i=0;i<layout.count-1;++i)assert(layout.cards[i].height>=center.height);
+   assert(layout.fadeOffset==layout.count/2);
+   assert(layout.fadeRightOffset==layout.count-layout.count/2-1);
+   std::vector<SlideCarouselCard> ordered(layout.cards.begin(),layout.cards.begin()+layout.count);
+   std::sort(ordered.begin(),ordered.end(),[](auto a,auto b){return a.x<b.x;});
+   if(style==4&&books>=4&&width>=72){
+    assert(layout.count==4);
+    assert(ordered[0].tilt>0&&ordered[3].tilt<0);
+    assert(ordered[1].tilt==0&&ordered[2].tilt==0);
+    assert(ordered[1].width==ordered[2].width&&ordered[1].sourceWidth==ordered[2].sourceWidth);
+   }
+   for(int i=1;i<layout.count;++i){
+    assert(ordered[i].x-ordered[i-1].x-ordered[i-1].width==20);
+    assert(SlideCarousel::hitTest(layout,ordered[i].x-10,center.y+center.height/2,rounding)==100);
+   }
+   if(center.height>=6)assert(std::abs(center.height*2-center.width*3)<=2);
+  }
+  if(stack&&books){
+   const auto& top=layout.cards[layout.count-1];
+   assert(top.offset==0&&top.tilt==0);
+   const int inset=std::min(UiLayout::PAGE_INSET,(width-4)/2);
+   if(layout.count>1){
+    assert(layout.cards[0].x==13+inset);
+    assert(top.x+top.width==13+width-inset);
+    const int spread=width-2*inset-top.width;
+    for(int i=0;i<layout.count-1;++i)
+     assert(layout.cards[i].x==13+inset+spread*i/(layout.count-1));
+   }
+   for(int i=0;i<layout.count-1;++i){const auto& c=layout.cards[i];
+    assert(c.offset==i-layout.count+1&&c.x<layout.cards[i+1].x);
+    assert(c.height<=top.height&&c.y>=top.y&&c.tilt>0);
+    const int visibleEnd=std::min(c.x+c.width,layout.cards[i+1].x);
+    assert(SlideCarousel::hitTest(layout,(c.x+visibleEnd)/2,c.y+c.height/2,rounding)==c.offset);
+   }
+  }
   if(front&&books>=3){
    const auto& left=layout.cards[0];const auto& right=layout.cards[1];const auto& center=layout.cards[2];
    assert(left.offset==-1&&center.offset==0&&right.offset==1);
@@ -89,7 +145,17 @@ int main(){
    for(int i=0;i<layout.count;++i){int sx,sy;const auto& c=layout.cards[i];
     if(x>=13&&x<13+width&&y>=27&&y<27+height&&c.sourceAt(x,y,sx,sy,rounding)){
      int a,b;bool edge=!c.sourceAt(x-1,y,a,b,rounding)||!c.sourceAt(x+1,y,a,b,rounding)||!c.sourceAt(x,y-1,a,b,rounding)||!c.sourceAt(x,y+1,a,b,rounding);
-     expected=(edge||texture(c.offset,sx,sy,c.sourceWidth,c.height))^dark;hit=c.offset;}}
+     expected=(edge||texture(c.offset,sx,sy,c.sourceWidth,c.height))^dark;hit=c.offset;
+     if(panorama&&layout.fadeOffset&&c.offset&&c.offset==(c.offset<0?-layout.fadeOffset:layout.fadeRightOffset)){
+      const int l=std::max(13,c.x),r=std::min(13+width,c.x+c.width);
+      const int distance=c.offset<0?r-1-x:x-l;
+      const int white=std::clamp(distance*64/std::max(1,r-l-1),0,64);
+      // Independent bit-interleaved rank for the 8x8 ordered screen.
+      int rank=0;
+      for(int bit=0;bit<3;++bit){int a=(x>>bit)&1,b=(y>>bit)&1;rank=rank*4+(a?(b?1:3):(b?2:0));}
+      if(rank<white)expected=false;
+     }
+    }}
    assert(renderer.pixels[y*renderer.width+x]==expected);
    assert(SlideCarousel::hitTest(layout,x,y,rounding)==hit);
   }
@@ -132,8 +198,49 @@ int main(){
  }
  auto overflowing=slideCarouselLayout(0,0,684,550,10,true,false,true);
  assert(overflowing.cards[0].x<0&&overflowing.cards[1].x+overflowing.cards[1].width>684);
- for(int value=0;value<=4;++value)
-  assert(HomeTheme::isSlideCarouselStyle(static_cast<HomeTheme::CarouselStyle>(value))==(value>=3));
+ for(int value=0;value<=7;++value){
+  assert(HomeTheme::isSlideCarouselStyle(static_cast<HomeTheme::CarouselStyle>(value))==(value>=3&&value<=4));
+  assert(HomeTheme::isProjectedCarouselStyle(static_cast<HomeTheme::CarouselStyle>(value))==(value>=3&&value<=6));
+ }
+ const unsigned fourRows[31]={0,0,0,0,7,6,5,3,0,0,0,0,0,0,2,4,1,4,1,2,0,0,0,0,0,3,5,9,6,10,12};
+ for(int value=0;value<=30;++value)for(int slot=0;slot<4;++slot){
+  auto layout=static_cast<HomeTheme::Layout>(value);
+  assert(projectedCarouselCardCount(layout,slot,HomeTheme::CarouselStyle::Stack)==0);
+  assert(projectedCarouselCardCount(layout,slot,HomeTheme::CarouselStyle::Panorama)==((fourRows[value]&(1u<<slot))?4:0));
+  for(auto style:{HomeTheme::CarouselStyle::Slide,HomeTheme::CarouselStyle::SlideFront})
+   assert(projectedCarouselCardCount(layout,slot,style)==(slideUsesThreeCards(layout,slot)?3:5));
+ }
+ // Width, not theme percentage or count hints, controls these layouts.
+ const int widths[]={200,400,600,800,1000};
+ const int panoramaCounts[]={1,3,4,5,6};
+ for(int i=0;i<5;++i){
+  auto p=panoramaCarouselLayout(13,27,widths[i],300,10,true);
+  assert(p.count==panoramaCounts[i]);
+  auto fixed=panoramaCarouselLayout(13,27,widths[i],300,10,true,4);
+  assert(fixed.count==4);
+ }
+ assert(stackCarouselLayout(0,0,200,300,10,true).count==1);
+ assert(stackCarouselLayout(0,0,300,300,10,true).count==1+(300-2*UiLayout::PAGE_INSET-186)/20);
+ assert(stackCarouselLayout(0,0,400,300,10,true).count==std::min(6,1+(400-2*UiLayout::PAGE_INSET-186)/20));
+ assert(stackCarouselLayout(0,0,1000,180,100,true).count==6);
+ for(int width:{200,300,480,552,684,768,1000})for(int height:{180,300,550})for(bool full:{false,true}){
+  for(bool stack:{false,true}){
+   auto p=stack?stackCarouselLayout(0,0,width,height,10,full):panoramaCarouselLayout(0,0,width,height,10,full);
+   const auto& center=p.cards[p.count-1];const int inset=full?10:20;
+   assert(center.y>=inset&&center.y+center.height<=height-inset);
+   assert(std::abs(center.height*2-center.width*3)<=2);
+   for(int i=0;i<p.count;++i){const auto& c=p.cards[i];
+    assert(c.y>=inset&&c.y+c.height<=height-inset);
+    assert(c.x<width&&c.x+c.width>0);
+    int l=std::max(0,c.x),r=std::min(width,c.x+c.width);
+    for(int j=i+1;j<p.count;++j){const auto& n=p.cards[j];
+     if(n.x>=c.x)r=std::min(r,n.x);else l=std::max(l,n.x+n.width);
+    }
+    assert(l<r);
+    assert(SlideCarousel::hitTest(p,(l+r)/2,c.y+c.height/2,1)==c.offset);
+   }
+  }
+ }
  GfxRenderer renderer(480,800);auto layout=slideCarouselLayout(0,0,480,340,5,false);
  failAllocation=true;int draws=0;
  SlideCarousel::render(renderer,layout,HomeTheme::CarouselShadowStyle::Gray,
@@ -142,10 +249,14 @@ int main(){
  printf("%u Slide cases: perspective, unique sparse books, rounding settings, layering/taps, background preservation, dark mode and allocation failure passed\n",cases);
 }
 ''')
-    for eego in (0, 1):
-        executable = p / f"slide-{eego}"
+    for device in ('default', 'metalio', 'eego'):
+        executable = p / f"slide-{device}"
         subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-                        f"-DFREEINK_DEVICE_EEGO_A4={eego}",
+                        f"-DFREEINK_DEVICE_EEGO_A4={int(device=='eego')}",
+                        f"-DFREEINK_DEVICE_METALIO_EINK4_PLUS={int(device=='metalio')}",
+                        f"-DPANORAMA_ONLY={int(args.panorama_only)}",
+                        f"-DRESPONSIVE_ONLY={int(args.responsive_only)}",
+                        f"-DSTACK_ONLY={int(args.stack_only)}",
                         "-fsanitize=address,undefined", "-I" + str(p), "-I" + str(widget),
                         "-I" + str(root / "src"), str(widget / "SlideCarousel.cpp"),
                         str(p / "main.cpp"), "-o", str(executable)], check=True)

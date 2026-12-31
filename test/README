@@ -214,6 +214,39 @@ Slide carousel perspective (host and actual SDL):
     pio run -e simulator
     python3 test/carousel/simulator_slide.py /path/to/user-provided.epub
 
+Stack carousel uses a large front cover on the right and overlapping tilted
+covers fanning out to the left, capped at six visible books including the front.
+Its book count fits the container width at the
+height-derived portrait size and at least 20pt reveals between rear layers.
+With multiple books, spare width is distributed across the layers so the first
+and front cover reach both global page insets (`UiLayout::PAGE_INSET`: 20/30/40pt
+for the default/Metalio/EEGO profiles). A single cover stays centered. Height
+uses 10pt in Full Height and 20pt otherwise. It shares existing rounding/shadow settings,
+supports both Recent and Favorites, and keeps unique books in small collections.
+The same layout drives rendering, preloading, previews and visible-cover taps.
+Its persisted style is appended without renumbering existing themes. The host
+compositor suite also exercises Stack under ASan/UBSan on EEGO and other devices.
+Use `--stack` with simulator_slide.py to verify adaptive layers, swipes, theme
+reload and book taps; use `--layout 3` for the full-page stack or `--layout 4`
+for three equal rows.
+
+Panorama uses four covers in 30% and equal 1x3 rows when available. Both middle
+covers are equally sized and flat; only the outer two tilt and fade. Other rows
+fit their cover count to the container width at a height-based 2:3 portrait size,
+with exactly 20pt gaps. Every row, including 50% rows, uses a 10pt
+vertical inset in Full Height and 20pt otherwise, without compressed gaps. At most half of either end cover can leave
+the viewport; the selected cover stays fully visible. The last covers fade to physical
+white with an ordered 8x8 dither, including frames and shadows. Central covers
+remain sharp, and visible outer covers retain their book tap targets. Existing
+corner/shadow settings apply. Its row count is shared by rendering, preloading,
+theme previews and hit testing on every device. Host checks compare every
+composited pixel (including dark mode) against an independent dither rank and
+check width-based count selection and consistent insets. SDL examples:
+
+    python3 test/carousel/simulator_slide.py /path/to/user-provided.epub --panorama --layout 4 --slot 0
+    python3 test/carousel/simulator_slide.py /path/to/user-provided.epub --panorama --layout 14 --slot 2
+    python3 test/carousel/simulator_slide.py /path/to/user-provided.epub --panorama --layout 5 --slot 0
+
 Compiles the production compositor under ASan/UBSan: sparse collections,
 inward perspective, painter-order taps, all existing rounding modes, scratch
 background restoration, dark-mode pixels and allocation failure. The SDL check

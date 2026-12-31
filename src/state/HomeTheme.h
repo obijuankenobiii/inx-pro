@@ -90,10 +90,16 @@ enum class CarouselStyle : uint8_t {
   Right = 2,
   Slide = 3,
   SlideFront = 4,
+  Stack = 5,
+  Panorama = 6,
 };
 
 inline bool isSlideCarouselStyle(CarouselStyle style) {
   return style == CarouselStyle::Slide || style == CarouselStyle::SlideFront;
+}
+
+inline bool isProjectedCarouselStyle(CarouselStyle style) {
+  return isSlideCarouselStyle(style) || style == CarouselStyle::Stack || style == CarouselStyle::Panorama;
 }
 
 enum class CarouselLabelColor : uint8_t {

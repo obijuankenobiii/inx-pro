@@ -1346,7 +1346,7 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
                                               const bool stackedHeatmapPreview, const bool showEmptyAddLabel,
                                               const int layoutSlot, const bool widgetSelectorPreview) {
   if (width <= 0 || height <= 0) return;
-  const bool slide = HomeTheme::isSlideCarouselStyle(style) &&
+  const bool slide = HomeTheme::isProjectedCarouselStyle(style) &&
                      (widget == HomeTheme::Widget::Carousel || widget == HomeTheme::Widget::Favorites);
   int previewInset = compactWidgetVerticalInset(layout_, layoutSlot);
   const bool carousel40 = widget == HomeTheme::Widget::Carousel &&
@@ -1385,7 +1385,7 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
                         isCompactLayout(layout_) && !largeCenterPreview,
                         largeCenterPreview,
                         (!slide && (carousel40 || carouselCompactRow)) ? (carouselFullHeight ? 10 : 20) : -1,
-                        slideUsesThreeCards(layout_, layoutSlot));
+                        projectedCarouselCardCount(layout_, layoutSlot, style));
       }
       break;
     case HomeTheme::Widget::Recent:
@@ -1493,7 +1493,7 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
       break;
     case HomeTheme::Widget::Favorites:
       favorites_.preview(x, y, width, height, background, style, showLabel, labelColor, shadowStyle,
-                         carouselFullHeight, compactWidgetLayout, slideUsesThreeCards(layout_, layoutSlot));
+                         carouselFullHeight, compactWidgetLayout, projectedCarouselCardCount(layout_, layoutSlot, style));
       break;
     case HomeTheme::Widget::Heatmap:
       {

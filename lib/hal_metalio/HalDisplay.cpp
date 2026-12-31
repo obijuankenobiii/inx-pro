@@ -61,7 +61,7 @@ void HalDisplay::displayBufferAsync(const RefreshMode mode) {
   const unsigned long started = millis();
   INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] async-submit mode=%d\n", started, static_cast<int>(mode));
   display.displayBufferAsync(convertMode(mode));
-  asyncRefreshStartedAt = millis();
+  asyncRefreshStartedAt = started;
   INX_SERIAL.printf("[%lu] [METALIO_PLUS][DISPLAY-TIMING] async-return mode=%d elapsed=%lu ms\n", millis(),
                     static_cast<int>(mode), millis() - started);
 }

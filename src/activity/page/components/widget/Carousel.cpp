@@ -484,7 +484,7 @@ void Carousel::render(const int index, const int x, const int y, const int width
                       const HomeTheme::CarouselLabelColor labelColor, const HomeTheme::CarouselShadowStyle shadowStyle,
                       const bool showProgress, const bool hideFirst, const bool fullHeight,
                       const bool fourBooks, const bool centerLeftNoMenu, const bool center50Preview,
-                      const int verticalInset, const bool threeSlides) const {
+                      const int verticalInset, const int slideCards) const {
   renderBackground(x, y, width, height, background);
   ContentArea content = contentArea(y, height, showLabel);
   if (verticalInset >= 0) {
@@ -530,8 +530,8 @@ void Carousel::render(const int index, const int x, const int y, const int width
     return;
   }
 
-  if (HomeTheme::isSlideCarouselStyle(style)) {
-    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, count, fullHeight, threeSlides, style == HomeTheme::CarouselStyle::SlideFront),
+  if (HomeTheme::isProjectedCarouselStyle(style)) {
+    SlideCarousel::render(renderer_, projectedCarouselLayout(x, content.y, width, content.height, count, fullHeight, slideCards, style),
                           shadowStyle, [&](int offset, int cardX, int cardY, int cardW, int cardH) {
       const auto& book = books[visibleBookIndex(books, index + offset, hideFirst)];
       renderCover(renderer_, book, cardX, cardY, cardW, cardH, systemFontIdForPointSize(12),
@@ -663,7 +663,7 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
                        const HomeTheme::CarouselStyle style, const bool showLabel,
                        const HomeTheme::CarouselLabelColor /*labelColor*/, const bool hideFirst,
                        const bool fullHeight, const bool fourBooks, const bool centerLeftNoMenu,
-                       const bool center50Preview, const bool threeSlides) const {
+                       const bool center50Preview, const int slideCards) const {
   const auto& books = RECENT_BOOKS.getBooks();
   const size_t count = visibleBookCount(books, hideFirst);
   if (count == 0 || width <= 0 || height <= 0) return;
@@ -678,8 +678,8 @@ void Carousel::preload(const int index, const int x, const int y, const int widt
     }
   };
 
-  if (HomeTheme::isSlideCarouselStyle(style)) {
-    const auto layout = slideCarouselLayout(x, content.y, width, content.height, count, fullHeight, threeSlides, style == HomeTheme::CarouselStyle::SlideFront);
+  if (HomeTheme::isProjectedCarouselStyle(style)) {
+    const auto layout = projectedCarouselLayout(x, content.y, width, content.height, count, fullHeight, slideCards, style);
     forNearbyPositions([&](int position) {
       for (int i = 0; i < layout.count; ++i) {
         const auto& card = layout.cards[i];
@@ -758,7 +758,7 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
                        const HomeTheme::CarouselStyle style, const bool showLabel,
                        const HomeTheme::CarouselLabelColor labelColor, const HomeTheme::CarouselShadowStyle shadowStyle,
                        const bool showProgress, const bool fullHeight, const bool fourBooks,
-                       const bool center50Preview, const int verticalInset, const bool threeSlides) const {
+                       const bool center50Preview, const int verticalInset, const int slideCards) const {
   renderBackground(x, y, width, height, background);
   ContentArea content = contentArea(y, height, showLabel);
   if (verticalInset >= 0) {
@@ -768,8 +768,8 @@ void Carousel::preview(const int x, const int y, const int width, const int heig
   const bool fitAvailableHeight = verticalInset >= 0;
   if (showLabel) renderLabel(x, y, "Continue Reading", labelColor);
 
-  if (HomeTheme::isSlideCarouselStyle(style)) {
-    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, 5, fullHeight, threeSlides, style == HomeTheme::CarouselStyle::SlideFront),
+  if (HomeTheme::isProjectedCarouselStyle(style)) {
+    SlideCarousel::render(renderer_, projectedCarouselLayout(x, content.y, width, content.height, style == HomeTheme::CarouselStyle::Stack ? 6 : 5, fullHeight, slideCards, style),
                           shadowStyle, [&](int, int cardX, int cardY, int cardW, int cardH) {
       renderer_.rectangle.fill(cardX, cardY, cardW, cardH, false, SETTINGS.bitmapRoundedCorners != 0,
                                 SETTINGS.bitmapRoundedCorners == 2);
@@ -881,7 +881,7 @@ int Carousel::hitTest(const int index, const int count, const int x, const int y
                       const int areaW, const int areaH, const HomeTheme::CarouselStyle style, const bool showLabel,
                       const HomeTheme::CarouselLabelColor /*labelColor*/, const bool hideFirst,
                       const bool fullHeight, const bool fourBooks, const bool centerLeftNoMenu,
-                      const bool center50Preview, const bool threeSlides) const {
+                      const bool center50Preview, const int slideCards) const {
   if (x < areaX || x >= areaX + areaW || y < areaY || y >= areaY + areaH) return -1;
 
   if (count <= 0) return 0;
@@ -890,9 +890,9 @@ int Carousel::hitTest(const int index, const int count, const int x, const int y
   const int visibleCount = std::min(count, static_cast<int>(visibleBookCount(books, hideFirst)));
   if (visibleCount <= 0) return -1;
 
-  if (HomeTheme::isSlideCarouselStyle(style)) {
+  if (HomeTheme::isProjectedCarouselStyle(style)) {
     const int offset = SlideCarousel::hitTest(
-        slideCarouselLayout(areaX, content.y, areaW, content.height, visibleCount, fullHeight, threeSlides, style == HomeTheme::CarouselStyle::SlideFront),
+        projectedCarouselLayout(areaX, content.y, areaW, content.height, visibleCount, fullHeight, slideCards, style),
         x, y, SETTINGS.bitmapRoundedCorners);
     return offset == 100 ? -1 : static_cast<int>(visibleBookIndex(books, index + offset, hideFirst));
   }
