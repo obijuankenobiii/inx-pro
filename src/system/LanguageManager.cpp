@@ -134,6 +134,7 @@ constexpr FallbackKey kFallbackKeys[] = {
     {"Turn off statistics", "settings.turn_off_statistics"},
     {"Centered", "value.centered"},
     {"Slide", "value.slide"},
+    {"Slide Front", "value.slide_front"},
     {"Black", "value.black"},
     {"Gray", "value.gray"},
     {"Choose layout", "settings.choose_layout"},

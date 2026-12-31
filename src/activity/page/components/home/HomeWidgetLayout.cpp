@@ -1,6 +1,7 @@
 #include "HomeWidgetLayout.h"
 
 #include <GfxRenderer.h>
+#include "../widget/SlideCarouselLayout.h"
 
 #include "../../navigation/Menu.h"
 #include "system/UiLayout.h"
@@ -196,7 +197,7 @@ bool todaysReadingUsesCompactLayout(const HomeTheme::Layout layout, const int sl
 
 bool useLargeCenterCarousel(const HomeTheme::Theme& theme, const int slot,
                             const HomeTheme::CarouselStyle style) {
-  if (style == HomeTheme::CarouselStyle::Slide) return false;
+  if (HomeTheme::isSlideCarouselStyle(style)) return false;
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (theme.layout == HomeTheme::Layout::OneByOne &&
       theme.widgets[slot] == HomeTheme::Widget::Carousel) {
@@ -296,7 +297,8 @@ void HomeWidgetLayout::preloadCarousel(const HomeTheme::Theme& theme, const int 
                       theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot], hideFirst,
                       theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),
                       theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                      useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]));
+                      useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
+                      slideUsesThreeCards(theme.layout, slot));
   }
 }
 
@@ -518,7 +520,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                                   const int carouselIndex, const int favoriteIndex, const int descriptionRecentIndex,
                                   const bool hideFirst, const int recentGridPageIndex, const int flowIndex) const {
   Bounds bounds = rawBounds;
-  const bool slide = theme.carouselStyles[slot] == HomeTheme::CarouselStyle::Slide &&
+  const bool slide = HomeTheme::isSlideCarouselStyle(theme.carouselStyles[slot]) &&
                      (theme.widgets[slot] == HomeTheme::Widget::Carousel ||
                       theme.widgets[slot] == HomeTheme::Widget::Favorites);
   int compactInset = compactWidgetVerticalInset(theme.layout, slot);
@@ -556,7 +558,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                        useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
                        (!slide && (carousel40 || carouselCompactRow))
                            ? (theme.carouselFullHeight[slot] != 0 ? 10 : 20)
-                           : -1);
+                           : -1, slideUsesThreeCards(theme.layout, slot));
       break;
     case HomeTheme::Widget::Shortcuts:
       shortcut_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout, theme.shortcutItems);
@@ -631,7 +633,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
       favorites_.render(favoriteIndex, bounds.x, bounds.y, bounds.width, bounds.height, theme.backgrounds[slot] != 0,
                         theme.carouselStyles[slot], theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot],
                         theme.carouselShadowStyles[slot], theme.carouselFullHeight[slot] != 0,
-                        compactWidgetLayout);
+                        compactWidgetLayout, slideUsesThreeCards(theme.layout, slot));
       break;
     case HomeTheme::Widget::Heatmap:
       {
@@ -831,7 +833,8 @@ int HomeWidgetLayout::carouselAt(const HomeTheme::Theme& theme, const int carous
                            hideFirst, theme.carouselFullHeight[slot] != 0,
                            useFourBookCarousel(theme, slot),
                            theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                           useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]));
+                           useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
+                           slideUsesThreeCards(theme.layout, slot));
 }
 
 bool HomeWidgetLayout::hideFirstCarouselBook(const HomeTheme::Theme& theme) const {
@@ -865,10 +868,24 @@ HomeWidgetLayout::HitResult HomeWidgetLayout::hitTest(const HomeTheme::Theme& th
     for (int slot = 0; slot < HomeTheme::slotCount(theme.layout); ++slot) {
       if (theme.widgets[slot] == HomeTheme::Widget::Empty) continue;
       if (page-- != 0) continue;
-      if (theme.widgets[slot] != HomeTheme::Widget::Flow &&
-          theme.widgets[slot] != HomeTheme::Widget::VerticalBookshelf) break;
       const int areaY = navigation::Menu::height;
       const int areaH = renderer_.getScreenHeight() - areaY - navigation::Menu::bottomInset();
+      if (HomeTheme::isSlideCarouselStyle(theme.carouselStyles[slot])) {
+        if (theme.widgets[slot] == HomeTheme::Widget::Carousel) {
+          const int book = carousel_.hitTest(carouselIndex, bookCount, x, y, 0, areaY,
+              renderer_.getScreenWidth(), areaH, theme.carouselStyles[slot], theme.carouselLabels[slot] != 0,
+              theme.carouselLabelColors[slot], hideFirstCarouselBook(theme), theme.carouselFullHeight[slot] != 0);
+          return {book >= 0 ? HitType::Carousel : HitType::None, book};
+        }
+        if (theme.widgets[slot] == HomeTheme::Widget::Favorites) {
+          const int book = favorites_.hitTest(favoriteIndex, x, y, 0, areaY, renderer_.getScreenWidth(), areaH,
+              theme.carouselStyles[slot], theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot],
+              theme.carouselFullHeight[slot] != 0);
+          return {book >= 0 ? HitType::Favorites : HitType::None, book};
+        }
+      }
+      if (theme.widgets[slot] != HomeTheme::Widget::Flow &&
+          theme.widgets[slot] != HomeTheme::Widget::VerticalBookshelf) break;
       if (theme.widgets[slot] == HomeTheme::Widget::VerticalBookshelf) {
         const int bookIndex = verticalBookshelf_.hitTest(0, areaY, renderer_.getScreenWidth(), areaH, x, y);
         if (bookIndex >= 0) return {HitType::Flow, bookIndex};
@@ -980,7 +997,8 @@ int HomeWidgetLayout::favoritesAt(const HomeTheme::Theme& theme, const int carou
     const int hit = favorites_.hitTest(carouselIndex, x, y, bounds.x, bounds.y, bounds.width, bounds.height,
                                        theme.carouselStyles[slot], theme.carouselLabels[slot] != 0,
                                        theme.carouselLabelColors[slot], theme.carouselFullHeight[slot] != 0,
-                                       useOneByTwoWidgetLayout(theme.layout, slot));
+                                       useOneByTwoWidgetLayout(theme.layout, slot),
+                                       slideUsesThreeCards(theme.layout, slot));
     if (hit >= 0) return hit;
   }
   return -1;

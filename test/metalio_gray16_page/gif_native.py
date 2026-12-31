@@ -34,6 +34,7 @@ code = r'''
 #include <memory>
 #include <vector>
 #include <string>
+namespace ProgressiveCoverCache {std::string prepare(const std::string& path,int,int){return path;}}
 #include "BitmapUtil.h"
 #include "JpegRender.h"
 struct Logger{template<class... Args>void printf(const char*,Args...)const{}};

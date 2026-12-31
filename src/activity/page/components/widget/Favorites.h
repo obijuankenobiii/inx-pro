@@ -16,16 +16,16 @@ class Favorites final : public BaseCarousel {
               HomeTheme::CarouselStyle style = HomeTheme::CarouselStyle::Left, bool showLabel = true,
               HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,
               HomeTheme::CarouselShadowStyle shadowStyle = HomeTheme::CarouselShadowStyle::None,
-              bool fullHeight = false, bool fourBooks = false) const;
+              bool fullHeight = false, bool fourBooks = false, bool threeSlides = false) const;
   void preview(int x, int y, int width, int height, bool background = false,
                HomeTheme::CarouselStyle style = HomeTheme::CarouselStyle::Left, bool showLabel = true,
                HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,
                HomeTheme::CarouselShadowStyle shadowStyle = HomeTheme::CarouselShadowStyle::None,
-               bool fullHeight = false, bool fourBooks = false) const;
+               bool fullHeight = false, bool fourBooks = false, bool threeSlides = false) const;
   int hitTest(int index, int x, int y, int areaX, int areaY, int areaW, int areaH,
               HomeTheme::CarouselStyle style = HomeTheme::CarouselStyle::Left, bool showLabel = true,
               HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,
-              bool fullHeight = false, bool fourBooks = false) const;
+              bool fullHeight = false, bool fourBooks = false, bool threeSlides = false) const;
   void invalidate() const;
   int count() const;
   const std::string& pathAt(int index) const;

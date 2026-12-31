@@ -4,6 +4,9 @@
 #include <esp_heap_caps.h>
 #include <cstring>
 #include <memory>
+#ifdef SIMULATOR
+#include <cstdlib>
+#endif
 
 #include "state/SystemSetting.h"
 
@@ -11,6 +14,16 @@ namespace SlideCarousel {
 void render(GfxRenderer& renderer, const SlideCarouselLayout& layout,
             HomeTheme::CarouselShadowStyle shadow, const DrawCover& drawCover) {
   if (!layout.count) return;
+#ifdef SIMULATOR
+  if (std::getenv("CROSSPOINT_SIM_PROFILE_SLIDE")) {
+    for (int i = 0; i < layout.count; ++i) {
+      const auto& card = layout.cards[i];
+      INX_SERIAL.printf("[SLIDE-PREVIEW] offset=%d rect=%d,%d %dx%d clip=%d,%d..%d,%d\n",
+                        card.offset, card.x, card.y, card.width, card.height,
+                        layout.clipLeft, layout.clipTop, layout.clipRight, layout.clipBottom);
+    }
+  }
+#endif
   size_t capacity = 0;
   for (int i = 0; i < layout.count; ++i) {
     const auto& card = layout.cards[i];
@@ -57,8 +70,13 @@ void render(GfxRenderer& renderer, const SlideCarouselLayout& layout,
     };
     const bool frameInk = (image[(card.sourceWidth / 2) / 8] & (0x80 >> ((card.sourceWidth / 2) % 8))) != 0;
     const auto paint = [&](int dx, int dy, bool isShadow) {
-      for (int py = card.y; py < card.y + card.height; ++py) {
-        for (int px = card.x; px < card.x + card.width; ++px) {
+      const int left = std::max(card.x, std::max(0, layout.clipLeft) - dx);
+      const int right = std::min(card.x + card.width,
+                                  std::min(renderer.getScreenWidth(), layout.clipRight) - dx);
+      const int top = std::max(card.y, layout.clipTop - dy);
+      const int bottom = std::min(card.y + card.height, layout.clipBottom - dy);
+      for (int py = top; py < bottom; ++py) {
+        for (int px = left; px < right; ++px) {
           const int cx = px - card.x, cy = py - card.y;
           if (!inside(cx, cy)) continue;
           bool ink;
@@ -82,6 +100,7 @@ void render(GfxRenderer& renderer, const SlideCarouselLayout& layout,
 }
 
 int hitTest(const SlideCarouselLayout& layout, int x, int y, int rounding) {
+  if (x < layout.clipLeft || x >= layout.clipRight || y < layout.clipTop || y >= layout.clipBottom) return 100;
   for (int i = layout.count - 1; i >= 0; --i) {
     int sx, sy;
     if (layout.cards[i].sourceAt(x, y, sx, sy, rounding)) return layout.cards[i].offset;

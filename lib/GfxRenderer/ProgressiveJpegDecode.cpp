@@ -8,11 +8,16 @@
 #include <freertos/task.h>
 #include <cstring>
 #include <limits>
+#include <algorithm>
+#include <memory>
 
 namespace ProgressiveJpegDecode {
 namespace {
+constexpr size_t kReadBufferBytes = 16 * 1024;
 struct Context {
   FsFile& file;
+  uint8_t* readBuffer = nullptr;
+  size_t readPosition = 0, readLength = 0;
   uint8_t* pixels = nullptr;
   uint16_t width = 0;
   uint32_t lastService = millis();
@@ -25,9 +30,29 @@ struct Context {
 };
 int32_t read(void* user, uint8_t* bytes, uint32_t count) {
   auto& c = *static_cast<Context*>(user);
-  const int32_t n = c.file.read(bytes, count);
+  if (!c.readBuffer) {
+    const int32_t n = c.file.read(bytes, count);
+    c.service();
+    return n;
+  }
+  uint32_t copied = 0;
+  while (copied < count) {
+    if (c.readPosition == c.readLength) {
+      const int32_t n = c.file.read(c.readBuffer, kReadBufferBytes);
+      if (n <= 0) {
+        c.service();
+        return copied ? static_cast<int32_t>(copied) : n;
+      }
+      c.readPosition = 0;
+      c.readLength = n;
+    }
+    const size_t n = std::min<size_t>(count - copied, c.readLength - c.readPosition);
+    std::memcpy(bytes + copied, c.readBuffer + c.readPosition, n);
+    c.readPosition += n;
+    copied += n;
+  }
   c.service();
-  return n;
+  return copied;
 }
 bool row(void* user, uint16_t y, const uint8_t* bytes, uint16_t width) {
   auto& c = *static_cast<Context*>(user);
@@ -41,6 +66,11 @@ uint8_t* load(FsFile& file, int* width, int* height) {
   *width = *height = 0;
   file.seek(0);
   Context c{file};
+  // The SDK requests 512-byte blocks. Batch SD access without dropping any
+  // image coefficients; fall back to direct reads if this small buffer fails.
+  std::unique_ptr<uint8_t, decltype(&heap_caps_free)> readBuffer(
+      static_cast<uint8_t*>(heap_caps_malloc(kReadBufferBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), heap_caps_free);
+  c.readBuffer = readBuffer.get();
   freeink::ProgressiveJpeg decoder;
   using Status = freeink::ProgressiveJpeg::Status;
   if (decoder.begin(read, &c) != Status::Ok) return nullptr;
@@ -51,6 +81,7 @@ uint8_t* load(FsFile& file, int* width, int* height) {
   if (!c.pixels) return nullptr;
   c.width = decoder.width();
   file.seek(0);
+  c.readPosition = c.readLength = 0;
   if (decoder.decode(read, &c, row, &c) != Status::Ok) {
     heap_caps_free(c.pixels);
     return nullptr;

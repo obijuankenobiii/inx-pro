@@ -43,37 +43,11 @@ int main(){
  puts("Simulator: absolute quality tones on white base, preserved pixels outside quality window, inversion and legacy overlay mapping");
 }
 '''
-image=(root/'lib/GfxRenderer/ImageRender.cpp').read_text()
-select=r'''
-#include <cassert>
-#include <cstdio>
-#include <set>
-#include <string>
-struct GfxRenderer{};
-struct Files{std::set<std::string> paths;bool exists(const char* p){return paths.count(p);}}SdMan;
-struct JpegRender{static std::set<std::string> progressive;static bool isProgressive(const std::string& p){return progressive.count(p);}};
-std::set<std::string> JpegRender::progressive;
-namespace SdIoMutex{struct Lock{};}
-struct ImageRender{
- enum class Format{Jpeg,Other};std::string path;Format format;
- ImageRender(GfxRenderer&,std::string p,Format f):path(p),format(f){}
- static Format detectFormat(const std::string&){return Format::Other;}
- static ImageRender create(GfxRenderer&,const std::string&);
-};
-'''+function(image,'ImageRender ImageRender::create(')+r'''
-int main(){GfxRenderer r;std::string original="/.metadata/epub/123/cover.jpg",thumb="/.metadata/epub/123/thumb.jpg";
- SdMan.paths.insert(original);JpegRender::progressive.insert(original);
- assert(ImageRender::create(r,thumb).path==original);
- JpegRender::progressive.clear();assert(ImageRender::create(r,thumb).path==thumb);
- JpegRender::progressive.insert(original);SdMan.paths.clear();assert(ImageRender::create(r,thumb).path==thumb);
- assert(ImageRender::create(r,"/books/thumb.jpg").path=="/books/thumb.jpg");
- assert(ImageRender::create(r,"/.metadata/pdf/123/thumb.jpg").path=="/.metadata/pdf/123/thumb.jpg");
- assert(ImageRender::create(r,"/.metadata/epub/123/thumb.png").path=="/.metadata/epub/123/thumb.png");
- puts("Legacy progressive cover uses retained original; baseline/missing originals, PNGs and unrelated paths unchanged");}
-'''
 with tempfile.TemporaryDirectory(prefix='progressive-preview-') as directory:
  p=Path(directory)
- for name,content in [('preview',code),('sources',select)]:
+ for name,content in [('preview',code)]:
   cpp=p/(name+'.cpp');cpp.write_text(content)
   subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-Wno-unused-variable','-fsanitize=address,undefined',str(cpp),'-o',str(p/name)],check=True)
   subprocess.run([str(p/name)],check=True)
+
+subprocess.run(['python3',str(root/'test/progressive_images/cover_cache.py')],check=True)

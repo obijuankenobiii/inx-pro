@@ -17,6 +17,19 @@ namespace {
 bool inside(const int x, const int y, const int left, const int top, const int width, const int height) {
   return x >= left && x < left + width && y >= top && y < top + height;
 }
+int carouselStyleIndex(HomeTheme::CarouselStyle style) {
+  switch (style) {
+    case HomeTheme::CarouselStyle::Left: return 1;
+    case HomeTheme::CarouselStyle::Slide: return 2;
+    case HomeTheme::CarouselStyle::SlideFront: return 3;
+    default: return 0;
+  }
+}
+HomeTheme::CarouselStyle carouselStyleAt(int index) {
+  constexpr HomeTheme::CarouselStyle styles[] = {HomeTheme::CarouselStyle::Centered, HomeTheme::CarouselStyle::Left,
+                                                HomeTheme::CarouselStyle::Slide, HomeTheme::CarouselStyle::SlideFront};
+  return styles[index];
+}
 }
 
 void BaseCarouselActivity::onEnter() { render(); }
@@ -138,12 +151,13 @@ void BaseCarouselActivity::renderStylePopup() {
                                               LanguageManager::translateText("Right")}
                    : std::vector<std::string>{LanguageManager::translateText("Centered"),
                                               LanguageManager::translateText("Left"),
-                                              LanguageManager::translateText("Slide")};
+                                              LanguageManager::translateText("Slide"),
+                                              LanguageManager::translateText("Slide Front")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Style");
   const int selected = recentStyle_ ? (style_ == HomeTheme::CarouselStyle::Right ? 1 : 0)
-                                    : (style_ == HomeTheme::CarouselStyle::Slide ? 2 : static_cast<int>(style_));
+                                    : carouselStyleIndex(style_);
   PopUp::list(renderer, box, values, selected, 0);
   PopUp::border(renderer, box);
 }
@@ -179,7 +193,7 @@ void BaseCarouselActivity::close() {
 
 void BaseCarouselActivity::handleTouch(const int x, const int y) {
   if (stylePopup_) {
-    const PopUpBounds box = PopUp::bounds(renderer, recentStyle_ ? 2 : 3);
+    const PopUpBounds box = PopUp::bounds(renderer, recentStyle_ ? 2 : 4);
     if (!inside(x, y, box.x, box.y, box.width, box.height)) {
       stylePopup_ = false;
       render();
@@ -188,10 +202,9 @@ void BaseCarouselActivity::handleTouch(const int x, const int y) {
     const int optionY = y - box.y - box.header;
     if (optionY < 0 || optionY >= box.rows * box.row) return;
     const int selected = optionY / box.row;
-    if (selected >= 0 && selected < (recentStyle_ ? 2 : 3)) {
+    if (selected >= 0 && selected < (recentStyle_ ? 2 : 4)) {
       style_ = recentStyle_ ? (selected == 0 ? HomeTheme::CarouselStyle::Left : HomeTheme::CarouselStyle::Right)
-                            : (selected == 2 ? HomeTheme::CarouselStyle::Slide
-                                             : static_cast<HomeTheme::CarouselStyle>(selected));
+                            : carouselStyleAt(selected);
       stylePopup_ = false;
       render();
     }
@@ -302,11 +315,8 @@ void BaseCarouselActivity::loop() {
         style_ = style_ == HomeTheme::CarouselStyle::Left ? HomeTheme::CarouselStyle::Right
                                                            : HomeTheme::CarouselStyle::Left;
       } else {
-        const int selected = style_ == HomeTheme::CarouselStyle::Slide ? 2
-                             : style_ == HomeTheme::CarouselStyle::Left ? 1 : 0;
-        const int delta = mappedInput.wasPressed(MappedInputManager::Button::Up) ? 2 : 1;
-        const int next = (selected + delta) % 3;
-        style_ = next == 2 ? HomeTheme::CarouselStyle::Slide : static_cast<HomeTheme::CarouselStyle>(next);
+        const int delta = mappedInput.wasPressed(MappedInputManager::Button::Up) ? 3 : 1;
+        style_ = carouselStyleAt((carouselStyleIndex(style_) + delta) % 4);
       }
       stylePopup_ = false;
       render();

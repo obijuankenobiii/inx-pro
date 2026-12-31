@@ -12,8 +12,11 @@ with tempfile.TemporaryDirectory(prefix='inx-progressive-images-') as directory:
  (p/'SDCardManager.h').write_text('''#pragma once
 #include <cstdio>
 #include <cstdint>
-class FsFile {FILE* f;public:explicit FsFile(const char* path):f(fopen(path,"rb")){}~FsFile(){if(f)fclose(f);}
-size_t read(uint8_t* dst,size_t n){return fread(dst,1,n,f);}bool seek(uint32_t pos){return fseek(f,pos,SEEK_SET)==0;}};
+class FsFile {FILE* f;public:size_t readCalls=0,maxRead=0;
+explicit FsFile(const char* path):f(fopen(path,"rb")){}~FsFile(){if(f)fclose(f);}
+size_t size(){long p=ftell(f);fseek(f,0,SEEK_END);long n=ftell(f);fseek(f,p,SEEK_SET);return n;}
+size_t read(uint8_t* dst,size_t n){++readCalls;if(n>maxRead)maxRead=n;return fread(dst,1,n,f);}
+bool seek(uint32_t pos){return fseek(f,pos,SEEK_SET)==0;}};
 ''')
  (p/'esp_heap_caps.h').write_text('''#pragma once
 #include <cstddef>
@@ -32,22 +35,32 @@ void* heap_caps_malloc(size_t,int);void* heap_caps_calloc(size_t,size_t,int);voi
 #include <cstdlib>
 #include <cstdio>
 #include <unordered_map>
+#include <vector>
 static std::unordered_map<void*,size_t> allocations;
-static size_t used=0,peak=0,limit=8*1024*1024;static unsigned yields=0;
+static size_t used=0,peak=0,limit=8*1024*1024;static unsigned yields=0;static bool failReadBuffer=false;
 uint32_t millis(){static uint32_t now=0;return ++now;}
 void vTaskDelay(unsigned ticks){assert(ticks>=1);++yields;}
-void* heap_caps_malloc(size_t n,int caps){assert(caps==3);if(n>limit-used)return nullptr;void* out=malloc(n);if(out){allocations[out]=n;used+=n;peak=std::max(peak,used);}return out;}
+void* heap_caps_malloc(size_t n,int caps){assert(caps==3);if((failReadBuffer&&n==16384)||n>limit-used)return nullptr;void* out=malloc(n);if(out){allocations[out]=n;used+=n;peak=std::max(peak,used);}return out;}
 void* heap_caps_calloc(size_t count,size_t size,int caps){void* out=heap_caps_malloc(count*size,caps);if(out)std::fill_n((uint8_t*)out,count*size,0);return out;}
 void heap_caps_free(void* ptr){if(!ptr)return;assert(allocations.count(ptr));used-=allocations.at(ptr);allocations.erase(ptr);free(ptr);}
 int main(int argc,char** argv){assert(argc==3);int w=-1,h=-1;FsFile file(argv[1]);
  auto* gray=ProgressiveJpegDecode::load(file,&w,&h);
  if(!gray){assert(w==0 && h==0 && used==0);return 2;}
- assert(used==size_t(w)*h && peak<=size_t(w+16)*(h+16)*3);assert(yields>0);
+ assert(used==size_t(w)*h && peak<=size_t(w+16)*(h+16)*3+16384);assert(yields>0);
+ assert(file.maxRead==16384 && file.readCalls<=2*((file.size()+16383)/16384)+4);
+ size_t bufferedCalls=file.readCalls;
  FILE* out=fopen(argv[2],"wb");assert(out);fprintf(out,"P5\n%d %d\n255\n",w,h);fwrite(gray,1,size_t(w)*h,out);fclose(out);
- heap_caps_free(gray);assert(used==0);
+ // Keep the reference outside the simulated PSRAM budget before a second decode.
+ const size_t firstPeak=peak;
+ std::vector<uint8_t> expected(gray,gray+size_t(w)*h);heap_caps_free(gray);
+ // If read-ahead cannot be allocated, the exact same pixels must be emitted.
+ failReadBuffer=true;int rw=0,rh=0;auto* fallback=ProgressiveJpegDecode::load(file,&rw,&rh);
+ assert(fallback&&rw==w&&rh==h&&std::equal(expected.begin(),expected.end(),fallback));
+ heap_caps_free(fallback);failReadBuffer=false;
+ assert(used==0);
  // Refusing the coefficient store must leave no result or allocation behind.
  const int decodedW=w,decodedH=h;limit=0;w=h=-1;assert(!ProgressiveJpegDecode::load(file,&w,&h));assert(w==0 && h==0 && used==0);
- printf("%dx%d full luma; peak tracked PSRAM=%zu bytes, yielding reads/rows, allocation-failure cleanup passed\n",decodedW,decodedH,peak);
+ printf("%dx%d full luma; peak tracked PSRAM=%zu bytes; buffered SD reads=%zu, read-ahead failure preserves pixels, allocation cleanup passed\n",decodedW,decodedH,firstPeak,bufferedCalls);
 }
 ''')
  exe=p/'decode';sdk=root/'freeink-sdk/libs/assets/ProgressiveJpeg'

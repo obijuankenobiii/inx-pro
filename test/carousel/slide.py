@@ -46,25 +46,35 @@ bool texture(int offset,int x,int y,int w,int h){return x==0||y==0||x==w-1||y==h
 int main(){
  unsigned cases=0;
  for(int width:{48,200,480,800})for(int height:{28,90,340})for(int books:{0,1,2,3,4,5,10})
- for(bool full:{false,true})for(int rounding:{0,1,2})for(bool dark:{false,true}){
+ for(bool full:{false,true})for(int rounding:{0,1,2})for(bool dark:{false,true})for(bool three:{false,true})for(bool front:{false,true}){
   GfxRenderer renderer(width+26,height+54);renderer.dark=dark;SETTINGS.bitmapRoundedCorners=rounding;
   for(size_t i=0;i<renderer.pixels.size();++i)renderer.pixels[i]=(i%7)==0;
   const auto original=renderer.pixels;
-  auto layout=slideCarouselLayout(13,27,width,height,books,full);
+  auto layout=slideCarouselLayout(13,27,width,height,books,full,three,front);
   std::set<int> offsets;
   for(int i=0;i<layout.count;++i){
    const auto& c=layout.cards[i];assert(offsets.insert(c.offset).second);
-   assert(c.x>=13&&c.x+c.width<=13+width&&c.y>=27&&c.y+c.height<=27+height);
+   if(!front||c.offset==0)assert(c.x>=13&&c.x+c.width<=13+width);
+   assert(c.y>=27&&c.y+c.height<=27+height);
    int sx,sy;
    assert(c.sourceAt(c.x+c.width/2,c.y+c.height/2,sx,sy,rounding));
    assert(sx>=0&&sx<c.sourceWidth&&sy>=0&&sy<c.height);
    if(c.tilt){
-    // Inner corners must be transparent; the outer vertical edge stays tall.
+    // Front reverses the receding edge without mirroring the cover texture.
+    assert((c.tilt>0)==((c.offset<0)!=front));
     assert(!c.sourceAt(c.tilt>0?c.x+c.width-1:c.x,c.y,sx,sy));
     assert(c.sourceAt(c.tilt>0?c.x:c.x+c.width-1,c.y,sx,sy));
    }
   }
-  assert(layout.count==(books==0?0:books==1?1:books==2?2:books<5?3:5));
+  assert(layout.count==(books==0?0:books==1?1:books==2?2:books<5||three||front?3:5));
+  if(front&&books>=3){
+   const auto& left=layout.cards[0];const auto& right=layout.cards[1];const auto& center=layout.cards[2];
+   assert(left.offset==-1&&center.offset==0&&right.offset==1);
+   assert(left.x+left.width<center.x&&center.x+center.width<right.x);
+   assert(center.x-(left.x+left.width)==20&&right.x-(center.x+center.width)==20);
+   assert(SlideCarousel::hitTest(layout,left.x+left.width,center.y+center.height/2,rounding)==100);
+   assert(SlideCarousel::hitTest(layout,center.x+center.width,center.y+center.height/2,rounding)==100);
+  }
   int draws=0;
   SlideCarousel::render(renderer,layout,HomeTheme::CarouselShadowStyle::None,
    [&](int offset,int x,int y,int w,int h){++draws;for(int row=0;row<h;++row)for(int col=0;col<w;++col)renderer.drawPixel(x+col,y+row,texture(offset,col,row,w,h));});
@@ -72,7 +82,7 @@ int main(){
   for(int y=0;y<renderer.height;++y)for(int x=0;x<renderer.width;++x){
    bool expected=original[y*renderer.width+x];int hit=100;
    for(int i=0;i<layout.count;++i){int sx,sy;const auto& c=layout.cards[i];
-    if(c.sourceAt(x,y,sx,sy,rounding)){
+    if(x>=13&&x<13+width&&y>=27&&y<27+height&&c.sourceAt(x,y,sx,sy,rounding)){
      int a,b;bool edge=!c.sourceAt(x-1,y,a,b,rounding)||!c.sourceAt(x+1,y,a,b,rounding)||!c.sourceAt(x,y-1,a,b,rounding)||!c.sourceAt(x,y+1,a,b,rounding);
      expected=(edge||texture(c.offset,sx,sy,c.sourceWidth,c.height))^dark;hit=c.offset;}}
    assert(renderer.pixels[y*renderer.width+x]==expected);
@@ -80,6 +90,31 @@ int main(){
   }
   ++cases;
  }
+ for(int value=0;value<=30;++value)for(int slot=0;slot<4;++slot){
+  using L=HomeTheme::Layout;auto layout=static_cast<L>(value);
+  bool expected=value==1 || (value==8&&slot==0)||(value==9&&slot==1)||(value==10&&slot==2)
+    || ((value==14||value==15)&&slot==0)||((value==16||value==17)&&slot==1)||((value==18||value==19)&&slot==2);
+  assert(slideUsesThreeCards(layout,slot)==expected);
+ }
+ auto five=slideCarouselLayout(0,0,480,700,10,false);
+ auto three=slideCarouselLayout(0,0,480,700,10,false,true);
+ assert(three.count==3&&three.cards[2].width>five.cards[4].width);
+ for(int width:{48,200,480,684,960})for(int height:{90,340,700,1216})for(bool full:{false,true}){
+  auto front=slideCarouselLayout(13,27,width,height,10,full,false,true);
+  assert(front.count==3);
+  const auto& left=front.cards[0];const auto& right=front.cards[1];const auto& center=front.cards[2];
+  const int inset=std::min(full?10:20,(height-4)/2);
+  const int desired=height-inset*2;
+  assert(center.width<=width&&center.height==std::min(desired,center.width*3/2));
+  assert(center.width==std::min(width,std::max(4,(desired*2+1)/3)));
+  assert(left.height==center.height&&right.height==center.height);
+  assert(center.x-(left.x+left.width)==20&&right.x-(center.x+center.width)==20);
+  assert(left.x+left.width<center.x&&center.x+center.width<right.x);
+ }
+ auto overflowing=slideCarouselLayout(0,0,684,550,10,true,false,true);
+ assert(overflowing.cards[0].x<0&&overflowing.cards[1].x+overflowing.cards[1].width>684);
+ for(int value=0;value<=4;++value)
+  assert(HomeTheme::isSlideCarouselStyle(static_cast<HomeTheme::CarouselStyle>(value))==(value>=3));
  GfxRenderer renderer(480,800);auto layout=slideCarouselLayout(0,0,480,340,5,false);
  failAllocation=true;int draws=0;
  SlideCarousel::render(renderer,layout,HomeTheme::CarouselShadowStyle::Gray,

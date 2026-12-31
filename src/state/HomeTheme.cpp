@@ -198,7 +198,7 @@ bool validBorder(const uint8_t value) {
 }
 
 bool validCarouselStyle(const uint8_t value) {
-  return value <= static_cast<uint8_t>(CarouselStyle::Slide);
+  return value <= static_cast<uint8_t>(CarouselStyle::SlideFront);
 }
 
 bool validCarouselShadowStyle(const uint8_t value) {
@@ -1386,6 +1386,8 @@ const char* carouselStyleLabel(const CarouselStyle style) {
       return "Right";
     case CarouselStyle::Slide:
       return "Slide";
+    case CarouselStyle::SlideFront:
+      return "Slide Front";
     default:
       return "Centered";
   }

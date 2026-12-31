@@ -238,15 +238,15 @@ void Favorites::render(const int index, const int x, const int y, const int widt
                        const bool background, const HomeTheme::CarouselStyle style, const bool showLabel,
                        const HomeTheme::CarouselLabelColor labelColor,
                        const HomeTheme::CarouselShadowStyle shadowStyle, const bool fullHeight,
-                       const bool fourBooks) const {
+                       const bool fourBooks, const bool threeSlides) const {
   if (width <= 0 || height <= 0) return;
   load();
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
   if (showLabel) renderLabel(x, y, "Favorites", labelColor);
-  if (style == HomeTheme::CarouselStyle::Slide && !books_.empty()) {
+  if (HomeTheme::isSlideCarouselStyle(style) && !books_.empty()) {
     const int count = static_cast<int>(books_.size());
-    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, count, fullHeight),
+    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, count, fullHeight, threeSlides, style == HomeTheme::CarouselStyle::SlideFront),
                           shadowStyle, [&](int offset, int cardX, int cardY, int cardW, int cardH) {
       const int selected = ((index + offset) % count + count) % count;
       renderCover(books_[selected], {cardX, cardY, cardW, cardH}, true, HomeTheme::CarouselShadowStyle::None,
@@ -298,12 +298,12 @@ void Favorites::preview(const int x, const int y, const int width, const int hei
                         const HomeTheme::CarouselStyle style, const bool showLabel,
                         const HomeTheme::CarouselLabelColor labelColor,
                         const HomeTheme::CarouselShadowStyle shadowStyle, const bool fullHeight,
-                        const bool fourBooks) const {
+                        const bool fourBooks, const bool threeSlides) const {
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
   if (showLabel) renderLabel(x, y, "Favorites", labelColor);
-  if (style == HomeTheme::CarouselStyle::Slide) {
-    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, 5, fullHeight),
+  if (HomeTheme::isSlideCarouselStyle(style)) {
+    SlideCarousel::render(renderer_, slideCarouselLayout(x, content.y, width, content.height, 5, fullHeight, threeSlides, style == HomeTheme::CarouselStyle::SlideFront),
                           shadowStyle, [&](int, int cardX, int cardY, int cardW, int cardH) {
       renderer_.rectangle.fill(cardX, cardY, cardW, cardH, false, SETTINGS.bitmapRoundedCorners != 0,
                                 SETTINGS.bitmapRoundedCorners == 2);
@@ -349,14 +349,14 @@ void Favorites::preview(const int x, const int y, const int width, const int hei
 int Favorites::hitTest(const int index, const int x, const int y, const int areaX, const int areaY, const int areaW,
                        const int areaH, const HomeTheme::CarouselStyle style, const bool showLabel,
                        const HomeTheme::CarouselLabelColor /*labelColor*/, const bool fullHeight,
-                       const bool fourBooks) const {
+                       const bool fourBooks, const bool threeSlides) const {
   if (!loaded_) load();
   if (books_.empty() || x < areaX || x >= areaX + areaW || y < areaY || y >= areaY + areaH) return -1;
   const ContentArea content = contentArea(areaY, areaH, showLabel);
-  if (style == HomeTheme::CarouselStyle::Slide) {
+  if (HomeTheme::isSlideCarouselStyle(style)) {
     const int count = static_cast<int>(books_.size());
     const int offset = SlideCarousel::hitTest(
-        slideCarouselLayout(areaX, content.y, areaW, content.height, count, fullHeight),
+        slideCarouselLayout(areaX, content.y, areaW, content.height, count, fullHeight, threeSlides, style == HomeTheme::CarouselStyle::SlideFront),
         x, y, SETTINGS.bitmapRoundedCorners);
     return offset == 100 ? -1 : ((index + offset) % count + count) % count;
   }

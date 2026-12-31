@@ -3,12 +3,30 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include "state/HomeTheme.h"
+
+inline bool slideUsesThreeCards(HomeTheme::Layout layout, int slot) {
+  using Layout = HomeTheme::Layout;
+  if (layout == Layout::OneByTwo) return true;
+  switch (layout) {
+    case Layout::HalfTop50:
+    case Layout::HalfTop50Middle30:
+    case Layout::HalfTop50Bottom30: return slot == 0;
+    case Layout::HalfMiddle50:
+    case Layout::HalfMiddle50Top30:
+    case Layout::HalfMiddle50Bottom30: return slot == 1;
+    case Layout::HalfBottom50:
+    case Layout::HalfBottom50Top30:
+    case Layout::HalfBottom50Middle30: return slot == 2;
+    default: return false;
+  }
+}
 
 struct SlideCarouselCard {
   int x, y, width, height, sourceWidth, offset, tilt;
 
-  // Inverse projective mapping: the inner vertical edge recedes toward the
-  // center card. Both the image and its rounded silhouette use this mapping.
+  // Inverse projective mapping. The tilt sign selects the receding edge;
+  // both the image and its rounded silhouette use this mapping.
   bool sourceAt(int px, int py, int& sx, int& sy, int rounding = 0) const {
     if (px < x || px >= x + width || py < y || py >= y + height) return false;
     const float u = width > 1 ? float(px - x) / (width - 1) : 0.0f;
@@ -33,16 +51,45 @@ struct SlideCarouselCard {
 struct SlideCarouselLayout {
   std::array<SlideCarouselCard, 5> cards{};
   int count = 0;
+  int clipLeft = 0, clipTop = 0, clipRight = 0, clipBottom = 0;
 };
 
-inline SlideCarouselLayout slideCarouselLayout(int x, int y, int width, int height, int books, bool fullHeight) {
+inline SlideCarouselLayout slideCarouselLayout(int x, int y, int width, int height, int books, bool fullHeight,
+                                               bool threeCards = false, bool front = false) {
   SlideCarouselLayout result;
   if (books <= 0 || width < 8 || height < 8) return result;
+  result.clipLeft = x;
+  result.clipTop = y;
+  result.clipRight = x + width;
+  result.clipBottom = y + height;
   const int inset = std::min(20, width / 24);
   const int available = width - inset * 2;
   const int cardHeight = std::max(4, height - (fullHeight ? 8 : 20));
+  if (front) {
+    // Height drives the size; only the center must fit the viewport. Side
+    // cards intentionally extend beyond it and are clipped by the compositor.
+    const int verticalInset = std::min(fullHeight ? 10 : 20, (height - 4) / 2);
+    const int availableHeight = height - verticalInset * 2;
+    const int coverWidth = std::min(width, std::max(4, (availableHeight * 2 + 1) / 3));
+    const int coverHeight = std::min(availableHeight, coverWidth * 3 / 2);
+    const int projectedWidth = std::max(4, coverWidth * 64 / 100);
+    const int sideHeight = coverHeight;
+    constexpr int gap = 20;
+    const int centerX = x + (width - coverWidth) / 2;
+    const int centerY = y + (height - coverHeight) / 2;
+    const int sideY = y + (height - sideHeight) / 2;
+    const int tilt = std::max(1, sideHeight / 20);
+    if (books >= 3)
+      result.cards[result.count++] = {centerX - gap - projectedWidth, sideY, projectedWidth,
+                                      sideHeight, coverWidth, -1, -tilt};
+    if (books >= 2)
+      result.cards[result.count++] = {centerX + coverWidth + gap, sideY, projectedWidth,
+                                      sideHeight, coverWidth, 1, tilt};
+    result.cards[result.count++] = {centerX, centerY, coverWidth, coverHeight, coverWidth, 0, 0};
+    return result;
+  }
   const int centerWidth = std::max(4, std::min(cardHeight * 2 / 3,
-                                             available * (books == 1 ? 70 : 38) / 100));
+                                             available * (books == 1 ? 70 : threeCards ? 52 : 38) / 100));
   const int centerHeight = std::min(cardHeight, centerWidth * 3 / 2);
   const int centerX = x + (width - centerWidth) / 2;
   const int centerY = y + (height - centerHeight) / 2;
@@ -56,7 +103,7 @@ inline SlideCarouselLayout slideCarouselLayout(int x, int y, int width, int heig
                                     offset < 0 ? tilt : -tilt};
   };
   // Painter order also defines tap priority: nearer cards cover farther cards.
-  if (books >= 5) {
+  if (books >= 5 && !threeCards) {
     add(x + inset, -2);
     add(x + width - inset - sideWidth, 2);
   }

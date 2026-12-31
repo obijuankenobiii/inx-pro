@@ -229,7 +229,7 @@ HalGPIO::TouchSwipe MappedInputManager::swipeForRenderer(const GfxRenderer& rend
     }
   }
 #endif
-#if FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS
   static HalGPIO::TouchSwipe lastRaw = HalGPIO::TouchSwipe::None;
   if (raw == HalGPIO::TouchSwipe::None) {
     lastRaw = HalGPIO::TouchSwipe::None;

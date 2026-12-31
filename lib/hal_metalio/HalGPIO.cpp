@@ -169,16 +169,21 @@ void HalGPIO::serviceTouchGestures() {
   if (!touchGesture.wasSwipe(sx, sy, ex, ey)) return;
   touchSwipeStartNx = sx;
   touchSwipeStartNy = sy;
-  const float dx = ex - sx, dy = ey - sy;
+  // Compare physical distances. Normalized Y is almost twice as sensitive on
+  // this 1216x684 native panel: a portrait-up flick with modest sideways drift
+  // otherwise becomes native Down (portrait Left) and list scrolling ignores it.
+  const auto& touch = BoardConfig::ACTIVE.touch;
+  const float dx = (ex - sx) * (touch.rawMaxX - touch.rawMinX);
+  const float dy = (ey - sy) * (touch.rawMaxY - touch.rawMinY);
   if (std::fabs(dy) > std::fabs(dx)) {
     touchSwipeDirection = dy < 0.0f ? TouchSwipe::Up : TouchSwipe::Down;
   } else {
     touchSwipeDirection = dx < 0.0f ? TouchSwipe::Left : TouchSwipe::Right;
   }
-  INX_SERIAL.printf("[METALIO_PLUS][TOUCH] SWIPE %s\n",
+  INX_SERIAL.printf("[METALIO_PLUS][TOUCH] SWIPE %s (native dx=%.1fpx dy=%.1fpx)\n",
                     touchSwipeDirection == TouchSwipe::Up ? "up" :
                     touchSwipeDirection == TouchSwipe::Down ? "down" :
-                    touchSwipeDirection == TouchSwipe::Left ? "left" : "right");
+                    touchSwipeDirection == TouchSwipe::Left ? "left" : "right", dx, dy);
 }
 
 void HalGPIO::update() {

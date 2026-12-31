@@ -1,4 +1,5 @@
 #include "ThemePickerActivity.h"
+#include "activity/page/components/widget/SlideCarouselLayout.h"
 
 #include <GfxRenderer.h>
 
@@ -1345,6 +1346,8 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
                                               const bool stackedHeatmapPreview, const bool showEmptyAddLabel,
                                               const int layoutSlot, const bool widgetSelectorPreview) {
   if (width <= 0 || height <= 0) return;
+  const bool slide = HomeTheme::isSlideCarouselStyle(style) &&
+                     (widget == HomeTheme::Widget::Carousel || widget == HomeTheme::Widget::Favorites);
   int previewInset = compactWidgetVerticalInset(layout_, layoutSlot);
   const bool carousel40 = widget == HomeTheme::Widget::Carousel &&
                           (isHalfStackLayout(layout_) || isFourStackLayout(layout_)) &&
@@ -1364,7 +1367,7 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
                                        (widget == HomeTheme::Widget::Recent &&
                                         metalioRecentFitsRowHeight(layout_, layoutSlot)) ||
                                        carouselKeepsInternalInset;
-  if (previewInset >= 0 && !widgetKeepsInternalInset) {
+  if (previewInset >= 0 && !widgetKeepsInternalInset && !slide) {
     y += previewInset;
     height = std::max(1, height - previewInset * 2);
   }
@@ -1381,7 +1384,8 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
                         carouselShowProgress, carouselFullHeight,
                         isCompactLayout(layout_) && !largeCenterPreview,
                         largeCenterPreview,
-                        (carousel40 || carouselCompactRow) ? (carouselFullHeight ? 10 : 20) : -1);
+                        (!slide && (carousel40 || carouselCompactRow)) ? (carouselFullHeight ? 10 : 20) : -1,
+                        slideUsesThreeCards(layout_, layoutSlot));
       }
       break;
     case HomeTheme::Widget::Recent:
@@ -1489,7 +1493,7 @@ void ThemePickerActivity::renderWidgetPreview(const HomeTheme::Widget widget, in
       break;
     case HomeTheme::Widget::Favorites:
       favorites_.preview(x, y, width, height, background, style, showLabel, labelColor, shadowStyle,
-                         carouselFullHeight, compactWidgetLayout);
+                         carouselFullHeight, compactWidgetLayout, slideUsesThreeCards(layout_, layoutSlot));
       break;
     case HomeTheme::Widget::Heatmap:
       {

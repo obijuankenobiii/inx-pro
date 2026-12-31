@@ -70,6 +70,8 @@ class ImageRender {
 #endif
 
   GfxRenderer& renderer_;
-  const std::string& path_;
+  // Factories may resolve a thumbnail to a locally constructed source path.
+  // Retain ownership after create() returns and after callers release theirs.
+  std::string path_;
   Format format_;
 };

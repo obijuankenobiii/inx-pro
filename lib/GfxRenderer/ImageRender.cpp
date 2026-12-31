@@ -26,6 +26,7 @@
 #include "JpegRender.h"
 #include "GifRender.h"
 #include "PngRender.h"
+#include "ProgressiveCoverCache.h"
 
 namespace {
 
@@ -41,7 +42,7 @@ bool isBookThumbnailPath(const std::string& path) {
   const size_t slash = path.find_last_of('/');
   if (slash == std::string::npos) return false;
   const std::string name = path.substr(slash + 1);
-  return name == "thumb.jpg" || name == "thumb.png" || name == "thumb.bmp" || name == "cover.jpg" ||
+  return name == "thumb.jpg" || name == "thumb-detail-v1.jpg" || name == "thumb.png" || name == "thumb.bmp" || name == "cover.jpg" ||
          name == "cover.png" || name == "cover.bmp";
 }
 
@@ -49,7 +50,7 @@ bool isGeneratedBookThumbnailPath(const std::string& path) {
   const size_t slash = path.find_last_of('/');
   if (slash == std::string::npos) return false;
   const std::string name = path.substr(slash + 1);
-  return name == "thumb.jpg" || name == "thumb.png" || name == "thumb.bmp";
+  return name == "thumb.jpg" || name == "thumb-detail-v1.jpg" || name == "thumb.png" || name == "thumb.bmp";
 }
 
 bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, const int x, const int y,
@@ -104,17 +105,8 @@ class ImageRenderScope {
 }
 
 ImageRender ImageRender::create(GfxRenderer& renderer, const std::string& path) {
-  // Old progressive cover thumbnails could themselves have been encoded
-  // from DC-only previews. Render the retained original instead; display
-  // caches keep the full decode out of subsequent thumbnail paints.
-  if (path.find("/.metadata/epub/") != std::string::npos &&
-      path.size() >= 10 && path.compare(path.size() - 10, 10, "/thumb.jpg") == 0) {
-    const std::string original = path.substr(0, path.size() - 9) + "cover.jpg";
-    SdIoMutex::Lock ioLock;
-    if (SdMan.exists(original.c_str()) && JpegRender::isProgressive(original))
-      return ImageRender(renderer, original, Format::Jpeg);
-  }
-  return ImageRender(renderer, path, detectFormat(path));
+  const std::string source = ProgressiveCoverCache::sourceForThumbnail(path);
+  return ImageRender(renderer, source, detectFormat(source));
 }
 
 ImageRender::Format ImageRender::detectFormat(const std::string& path) {
@@ -273,7 +265,8 @@ bool ImageRender::render(int x, int y, int width, int height, const Options& opt
       ok = true;
     } else if (format_ == Format::Jpeg) {
       JpegRender jpeg(renderer_);
-      ok = jpeg.fromPath(path_, x, y, width, height, effectiveOptions.cropToFill, effectiveOptions.mode,
+      const std::string decodeSource = ProgressiveCoverCache::prepare(path_, width, height);
+      ok = jpeg.fromPath(decodeSource, x, y, width, height, effectiveOptions.cropToFill, effectiveOptions.mode,
                          effectiveOptions.quality, jpegCapture, effectiveOptions.cropAnchorX,
                          effectiveOptions.cropAnchorY, effectiveOptions.fastQuality);
     } else if (format_ == Format::Gif) {

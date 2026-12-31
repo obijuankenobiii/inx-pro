@@ -182,16 +182,23 @@ Progressive JPEG sharpness (host; Pillow, a C++ compiler and libjpeg djpeg):
     python3 test/progressive_images/run.py
     python3 test/progressive_images/run.py --epub /path/to/user-provided.epub
     python3 test/progressive_images/preview_and_sources.py
+    python3 test/progressive_images/cover_cache.py
 
 Checks full-resolution luma against floating-point IDCT, bounded PSRAM use,
 watchdog service and failed-allocation cleanup under ASan/UBSan. Preview/source
 checks require the simulator dependency installed by a simulator build and cover
 absolute quality tones, window preservation and legacy cover migration.
+The actual ImageRender header/factory is checked with temporary and changed
+caller strings to prevent dangling source paths. Cover preparation is lazy and
+published only after encode, buffered write and sync succeed; warm redraws
+must not reopen/probe/decode the progressive original. The adapter suite checks
+16 KiB read-ahead and pixel-identical fallback when that buffer is unavailable.
 
 Actual SDL illustration/cover captures (Pillow, SDL2 and a desktop session):
 
     pio run -e simulator
     python3 test/progressive_images/simulator_smoke.py /path/to/Strange\ Pictures.epub
+    python3 test/progressive_images/simulator_cover_speed.py /path/to/Strange\ Pictures.epub
 
 Defaults to the supplied book's prologue at spine 3; use --spine for other books.
 Captures Low/High illustrations and the cover to /tmp/inx-progressive-simulator.
@@ -214,3 +221,31 @@ uses isolated serialized recent/favorite/theme settings and generated line-art
 covers, captures all three corner settings and swipes, and reloads the persisted
 Slide enum through the normal home-theme loader. Output defaults to
 /tmp/inx-slide-simulator; the supplied book remains outside the repository.
+Slide shows three larger cards in 1x2 rows and the 50% row of 1x3 layouts.
+Other rows keep five cards when enough books exist. The same sizing policy is
+used by rendering, preloading, previews and taps. Pass --layout 8, 9 or 10 to
+simulator_slide.py to capture top/middle/bottom 50% rows, and --rounding 1 to
+capture just the existing Rounded setting.
+Use --front to capture Slide Front's forward perspective and separated cards.
+Slide Front shows at most three covers in every row size, sized from the content
+height with a 10 px inset per edge in Full Height and 20 px otherwise. The center
+keeps its portrait ratio and fits the available width; neighbors extend beyond
+the viewport, with exactly 20 px gaps, and clip at the container boundary.
+Smaller collections show only available books.
+Rounding, swipe order and tap ownership share the existing settings; gaps and
+clipped regions do not open books. The host suite exercises both tilt directions,
+scratch-frame restoration, overflowing cards and exact gaps. SDL tests use
+CROSSPOINT_SIM_PROFILE_SLIDE to select visible tap targets from production geometry.
+
+Metalio swipe axis and theme-list paging:
+
+    python3 test/touch_gestures/metalio_swipes.py
+
+Compiles the real Metalio HAL gesture handler, touch classifier, orientation
+transforms, mapped swipe predicates and Home/Sleep theme-list paging branch.
+Reproduces an 80-pixel portrait-up flick with 60 pixels of sideways movement:
+comparing normalized axes incorrectly produced portrait Left; physical pixel
+distances retain Up. Checks four rotations, true horizontal gestures, page
+boundaries and contact suppression under ASan/UBSan. Native HAL log directions
+are relative to the landscape panel; TOUCH-ORIENTATION shows the UI direction.
+Physical swipe feel still requires checking the installed app on Metalio.

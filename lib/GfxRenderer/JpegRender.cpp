@@ -60,6 +60,7 @@ static void stbiTransientFree(void* pointer) { heap_caps_free(pointer); }
 #include "ProgressiveJpegDecode.h"
 #include "GfxRenderer.h"
 #include "../../src/system/EpubPerf.h"
+#include "../../src/util/SdIoMutex.h"
 
 #pragma GCC optimize("O2")
 
@@ -754,6 +755,45 @@ void stbiSkip(void* user, const int count) {
 int stbiEof(void* user) {
   auto* context = static_cast<StbiFileContext*>(user);
   return !context || context->file.position() >= context->file.size();
+}
+
+bool decodeProgressivePixels(ProgressiveDecodeJob& job) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The reader may not have a contiguous 48 KiB of internal RAM left. GIF
+  // decoding needs the large stack, but it does not need DMA-capable memory.
+  // Keep completion private: display notifications must not wake this waiter
+  // before the decoder has finished using the stack-local job and file.
+  StaticSemaphore_t completionStorage;
+  job.completion = xSemaphoreCreateBinaryStatic(&completionStorage);
+  if (!job.completion) return false;
+#else
+  job.waiter = xTaskGetCurrentTaskHandle();
+#endif
+  TaskHandle_t worker = nullptr;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const BaseType_t created =
+      xTaskCreatePinnedToCoreWithCaps(decodeProgressiveJpegTask, "StbDecode", kStbDecodeTaskStackBytes, &job, 0,
+                                      &worker, ARDUINO_RUNNING_CORE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+  const BaseType_t created =
+      xTaskCreatePinnedToCore(decodeProgressiveJpegTask, "StbDecode", kStbDecodeTaskStackBytes, &job, 0, &worker,
+                              ARDUINO_RUNNING_CORE);
+#endif
+  if (created != pdPASS) {
+    INX_SERIAL.printf("[IMAGE][STB] decoder task allocation failed stack=%lu internal_largest=%u psram_largest=%u\n",
+                      static_cast<unsigned long>(kStbDecodeTaskStackBytes),
+                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+    return false;
+  }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  xSemaphoreTake(job.completion, portMAX_DELAY);
+  vSemaphoreDelete(job.completion);
+#else
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+#endif
+
+  return true;
 }
 
 bool renderGrayscaleBuffer(uint8_t* decoded, const int sourceWidth, const int sourceHeight, GfxRenderer& renderer,
@@ -1488,41 +1528,8 @@ bool renderProgressiveJpegFull(FsFile& file, GfxRenderer& renderer, int x, int y
                                const bool fastQuality = false) {
   ProgressiveDecodeJob job;
   job.file = &file;
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  // The reader may not have a contiguous 48 KiB of internal RAM left. GIF
-  // decoding needs the large stack, but it does not need DMA-capable memory.
-  // Keep completion private: display notifications must not wake this waiter
-  // before the decoder has finished using the stack-local job and file.
-  StaticSemaphore_t completionStorage;
-  job.completion = xSemaphoreCreateBinaryStatic(&completionStorage);
-  if (!job.completion) return false;
-#else
-  job.waiter = xTaskGetCurrentTaskHandle();
-#endif
-  TaskHandle_t worker = nullptr;
   const uint32_t decodeStartedAt = millis();
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  const BaseType_t created =
-      xTaskCreatePinnedToCoreWithCaps(decodeProgressiveJpegTask, "StbDecode", kStbDecodeTaskStackBytes, &job, 0,
-                                      &worker, ARDUINO_RUNNING_CORE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-#else
-  const BaseType_t created =
-      xTaskCreatePinnedToCore(decodeProgressiveJpegTask, "StbDecode", kStbDecodeTaskStackBytes, &job, 0, &worker,
-                              ARDUINO_RUNNING_CORE);
-#endif
-  if (created != pdPASS) {
-    INX_SERIAL.printf("[IMAGE][STB] decoder task allocation failed stack=%lu internal_largest=%u psram_largest=%u\n",
-                      static_cast<unsigned long>(kStbDecodeTaskStackBytes),
-                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
-                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
-    return false;
-  }
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  xSemaphoreTake(job.completion, portMAX_DELAY);
-  vSemaphoreDelete(job.completion);
-#else
-  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-#endif
+  if (!decodeProgressivePixels(job)) return false;
 
   stbi_uc* decoded = job.pixels;
   const int sourceWidth = job.width;
@@ -2098,6 +2105,7 @@ void writeJpegDecThumbnailByte(unsigned char byte) {
 
 bool JpegRender::writeProgressiveThumbnailJpeg(FsFile& jpegFile, Print& jpegOut, const int targetMaxWidth,
                                                const int targetMaxHeight, uint8_t quality) {
+  SdIoMutex::Lock ioLock; // Own the encoder's shared output callback through its last byte.
   if (!jpegFile || targetMaxWidth <= 0 || targetMaxHeight <= 0) return false;
 
   int sourceWidth = 0;
@@ -2117,10 +2125,12 @@ bool JpegRender::writeProgressiveThumbnailJpeg(FsFile& jpegFile, Print& jpegOut,
 
   ProgressiveThumbnailOutput output{thumbnail, static_cast<uint16_t>(outputWidth),
                                     static_cast<uint16_t>(outputHeight)};
-  int decodedWidth = 0, decodedHeight = 0;
-  std::unique_ptr<uint8_t, decltype(&heap_caps_free)> pixels(
-      ProgressiveJpegDecode::load(jpegFile, &decodedWidth, &decodedHeight), heap_caps_free);
-  bool decoded = pixels && decodedWidth == sourceWidth && decodedHeight == sourceHeight;
+  ProgressiveDecodeJob job;
+  job.file = &jpegFile;
+  const bool completed = decodeProgressivePixels(job);
+  const int decodedWidth = job.width, decodedHeight = job.height;
+  std::unique_ptr<uint8_t, decltype(&heap_caps_free)> pixels(job.pixels, heap_caps_free);
+  bool decoded = completed && job.ok && pixels && decodedWidth == sourceWidth && decodedHeight == sourceHeight;
   std::unique_ptr<uint8_t[]> row0(new (std::nothrow) uint8_t[outputWidth]);
   std::unique_ptr<uint8_t[]> row1(new (std::nothrow) uint8_t[outputWidth]);
   std::unique_ptr<uint8_t[]> scaled(new (std::nothrow) uint8_t[outputWidth]);

@@ -89,7 +89,12 @@ enum class CarouselStyle : uint8_t {
   Left = 1,
   Right = 2,
   Slide = 3,
+  SlideFront = 4,
 };
+
+inline bool isSlideCarouselStyle(CarouselStyle style) {
+  return style == CarouselStyle::Slide || style == CarouselStyle::SlideFront;
+}
 
 enum class CarouselLabelColor : uint8_t {
   Black = 0,

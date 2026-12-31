@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import re
 
 from PIL import Image, ImageDraw
 
@@ -13,6 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument("epub", type=Path, help="User-provided book used for tap/open validation")
 parser.add_argument("--output", type=Path, default=Path("/tmp/inx-slide-simulator"))
+parser.add_argument("--layout", type=int, choices=[1, 3, 4, 8, 9, 10], default=1,
+                    help="1: 1x2; 3: full page; 4: equal 1x3; 8/9/10: top/middle/bottom 50%% row")
+parser.add_argument("--rounding", type=int, choices=[0, 1, 2])
+parser.add_argument("--front", action="store_true", help="Capture Slide Front instead of Slide")
+parser.add_argument("--no-full-height", action="store_true", help="Use the 20 px inset instead of 10 px")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 
@@ -21,11 +27,15 @@ def string(value):
     return struct.pack("<I", len(data)) + data
 
 def theme():
-    # Version 37. Top recent carousel, bottom favorites; appended enum Slide=3.
-    data = bytes([37, 1, 0]) + string("Slide") + bytes([1])
-    data += bytes([1, 10, 0, 0]) + bytes(8) + bytes([3, 3, 0, 0])
-    data += bytes([1, 1, 0, 0]) + bytes(8) + bytes(32)
-    data += bytes([1, 0, 0, 0]) + bytes([1] * 4) + bytes([1] * 4) + bytes(4)
+    # Version 37. A recent carousel in the selected 50% row; remaining favorites.
+    slot = args.layout - 8 if args.layout >= 8 else 0
+    widgets = [10, 10, 0 if args.layout in [1, 3] else 10, 0]
+    widgets[slot] = 1
+    data = bytes([37, 1, 0]) + string("Slide") + bytes([args.layout])
+    style = 4 if args.front else 3
+    data += bytes(widgets) + bytes(8) + bytes([style, style, style, 0])
+    data += bytes([1, 1, 1, 0]) + bytes(8) + bytes(32)
+    data += bytes([1, 0, 0, 0]) + bytes([0 if args.no_full_height else 1] * 4) + bytes([1] * 4) + bytes(4)
     data += bytes(4) + bytes([1] * 4) + bytes([1] * 4)
     data += string("") * 16 + bytes(8) + bytes([128] * 8)
     return data + bytes([0]) + string("") + bytes([2, 0, 1, 2, 3, 0, 0])
@@ -68,13 +78,15 @@ with tempfile.TemporaryDirectory(prefix="inx-slide-sd-") as directory:
     (sd / ".metadata/recent.bin").write_bytes(recent)
     (sd / ".metadata/books.bin").write_bytes(favorites)
     (sd / ".system/home_themes.bin").write_bytes(theme())
-    for rounding in range(3):
+    rounds = range(3) if args.rounding is None else [args.rounding]
+    target_y = {1: 0.32, 3: 0.5, 4: 0.25, 8: 0.32, 9: 0.55, 10: 0.77}[args.layout]
+    for rounding in rounds:
         (sd / ".system/settings.bin").write_bytes(settings(rounding))
         env = {k: v for k, v in os.environ.items() if not k.startswith("CROSSPOINT_SIM_")}
         output = args.output.resolve()
-        env.update(CROSSPOINT_SIM_SD=str(sd),
+        env.update(CROSSPOINT_SIM_SD=str(sd), CROSSPOINT_SIM_PROFILE_SLIDE='1',
                    CROSSPOINT_SIM_SCREENSHOTS=f"4000:{output}/rounding-{rounding}.bmp;6500:{output}/swiped-{rounding}.bmp",
-                   CROSSPOINT_SIM_INPUT_SCRIPT="4500:SWIPE:0.85,0.25,0.15,0.25,250;7000:QUIT")
+                   CROSSPOINT_SIM_INPUT_SCRIPT=f"4500:SWIPE:0.85,{target_y},0.15,{target_y},250;7000:QUIT")
         with (output / f"rounding-{rounding}.log").open("w") as log:
             subprocess.run([str(ROOT / ".pio/build/simulator/program")], cwd=ROOT, env=env,
                            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30)
@@ -84,16 +96,39 @@ with tempfile.TemporaryDirectory(prefix="inx-slide-sd-") as directory:
                 image.save(output / (name + ".png"))
         assert (output / f"rounding-{rounding}.bmp").read_bytes() != (output / f"swiped-{rounding}.bmp").read_bytes()
         print(f"Rounding {rounding}: recent/favorite Slide, persisted theme, swipe captured", flush=True)
-    for a, b in [(0, 1), (0, 2), (1, 2)]:
+    for a, b in ([(0, 1), (0, 2), (1, 2)] if args.rounding is None else []):
         assert (output / f"rounding-{a}.bmp").read_bytes() != (output / f"rounding-{b}.bmp").read_bytes()
-    # Tap the visible left card, rather than the overlapping center rectangle.
+    # Use production geometry: tall cards can leave only a sliver of a neighbor.
+    cards = {}
+    for match in re.finditer(r'\[SLIDE-PREVIEW\] offset=(-?\d+) rect=(-?\d+),(-?\d+) (\d+)x(\d+) clip=(-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+)',
+                             (output / f'rounding-{rounding}.log').read_text()):
+        values = list(map(int, match.groups()))
+        cards[values[0]] = values[1:]
+        if values[0] == 0:
+            break
+    left, center = cards[-1], cards[0]
+    clip_left, clip_top, clip_right, clip_bottom = center[4:]
+    visible_left = max(clip_left, left[0])
+    visible_right = min(clip_right, left[0] + left[2], center[0])
+    side_visible = visible_right - visible_left >= 4
+    tapped = left if side_visible else center
+    tap_x = (visible_left + visible_right) / 2 if side_visible else center[0] + center[2] / 2
+    tap_y = tapped[1] + tapped[3] / 2
+    with Image.open(output / f'rounding-{rounding}.png') as image:
+        screen_width, screen_height = image.width / 2, image.height / 2
+    gap_left, gap_right = max(clip_left, left[0] + left[2]), min(clip_right, center[0])
+    gap_tap = (f"1500:TAP:{(gap_left + gap_right)/2/screen_width},{tap_y/screen_height};"
+               if args.front and gap_right > gap_left else "")
     env.update(CROSSPOINT_SIM_SCREENSHOTS=f"6000:{output}/opened-side.bmp",
-               CROSSPOINT_SIM_INPUT_SCRIPT="2000:TAP:0.25,0.32;7000:QUIT")
+               CROSSPOINT_SIM_INPUT_SCRIPT=gap_tap + f"2500:TAP:{tap_x/screen_width},{tap_y/screen_height};7000:QUIT")
     with (output / "opened-side.log").open("w") as log:
         subprocess.run([str(ROOT / ".pio/build/simulator/program")], cwd=ROOT, env=env,
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30)
-    assert "[RECENT-CAROUSEL] opening index=4 path=/books/Slide 5.epub" in (output / "opened-side.log").read_text()
+    open_log = (output / "opened-side.log").read_text()
+    expected_index = 4 if side_visible else 0
+    assert f"[RECENT-CAROUSEL] opening index={expected_index} path=/books/Slide {expected_index+1}.epub" in open_log
+    assert open_log.count("[RECENT-CAROUSEL] opening") == 1, "Gap must not open a book"
     with Image.open(output / "opened-side.bmp") as image:
         image.save(output / "opened-side.png")
-    print("Tilted side-card tap opened the correct book", flush=True)
+    print("Visible cover tap opened the correct book; gap stayed inactive", flush=True)
     print(output)

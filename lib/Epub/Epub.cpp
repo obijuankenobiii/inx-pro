@@ -27,6 +27,7 @@
 
 #include "../../src/system/EpubPerf.h"
 #include "../../src/util/StringUtils.h"
+#include "../../src/util/SdIoMutex.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/TocNavParser.h"
@@ -1224,6 +1225,14 @@ bool Epub::load(const bool buildIfMissing) {
 
   if (!buildIfMissing) {
     return false;
+  }
+
+  // A replaced book or an explicitly rebuilt metadata cache must not reuse
+  // the old cover's prepared baseline thumbnail.
+  {
+    SdIoMutex::Lock ioLock;
+    SdMan.remove((cachePath + "/thumb-detail-v1.jpg").c_str());
+    SdMan.remove((cachePath + "/thumb-detail-v1.jpg.tmp").c_str());
   }
 
 
