@@ -255,7 +255,10 @@ bool ImageRender::render(int x, int y, int width, int height, const Options& opt
 
 
 
-  if (renderer_.shouldDeferImageDecode()) return false;
+  if (renderer_.shouldDeferImageDecode()) {
+    renderer_.noteDeferredImageDecode();
+    return false;
+  }
 
   bool ok = false;
   {

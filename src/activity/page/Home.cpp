@@ -182,12 +182,15 @@ void Home::loop() {
 void Home::content() {
   INX_SERIAL.printf("[%lu] [HOME][THUMB-WARMUP] content defer=%d\n", millis(), deferThumbnailDecode_ ? 1 : 0);
   renderer.setDeferImageDecode(deferThumbnailDecode_);
+  const uint32_t deferredBefore = renderer.deferredImageDecodeCount();
   widgetLayout.render(HomeTheme::active(), carouselIndex, favoriteIndex, widgetPageIndex, recentGridPageIndex, flowIndex);
   renderer.setDeferImageDecode(false);
   if (deferThumbnailDecode_) {
     deferThumbnailDecode_ = false;
-    thumbnailWarmupPending_ = true;
-    INX_SERIAL.printf("[%lu] [HOME][THUMB-WARMUP] decode pass armed\n", millis());
+    thumbnailWarmupPending_ = renderer.deferredImageDecodeCount() != deferredBefore;
+    if (thumbnailWarmupPending_) {
+      INX_SERIAL.printf("[%lu] [HOME][THUMB-WARMUP] decode pass armed\n", millis());
+    }
   }
   if (popupBook >= 0 || favoritePopupOpen || statisticsPopupOpen || heatmapPopupOpen) popup();
 }

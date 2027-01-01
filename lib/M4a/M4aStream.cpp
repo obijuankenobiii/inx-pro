@@ -87,6 +87,7 @@ bool M4aStream::open(const std::string& path) {
   audioLog("[AUDIO][MP4] file opened size=%llu", static_cast<unsigned long long>(fileSize));
 
   demux_ = allocatePsram(sizeof(MP4D_demux_t));
+  if (demux_) std::memset(demux_, 0, sizeof(MP4D_demux_t));
   pcm_ = static_cast<int16_t*>(allocatePsram(2 * 1024 * sizeof(int16_t)));
   readAhead_ = static_cast<uint8_t*>(allocatePsram(kMp4ReadAheadBytes));
   readAheadCapacity_ = readAhead_ ? kMp4ReadAheadBytes : 0;
@@ -95,7 +96,6 @@ bool M4aStream::open(const std::string& path) {
     close();
     return false;
   }
-  std::memset(demux_, 0, sizeof(MP4D_demux_t));
   auto* demux = static_cast<MP4D_demux_t*>(demux_);
   const uint32_t parseStart = millis();
   const bool moovWindow = locateMoovAtom(fileSize);
@@ -152,8 +152,11 @@ bool M4aStream::open(const std::string& path) {
   }
 
   const size_t indexBytesSaved = MP4D_compact_sample_sizes(demux, trackIndex_);
-  audioLog("[AUDIO][MP4] sample-index compact_saved=%u samples=%u",
-           static_cast<unsigned>(indexBytesSaved), demux->track[trackIndex_].sample_count);
+  audioLog("[AUDIO][MP4] sample-index compact_saved=%u samples=%u packed=%u bytes=%u",
+           static_cast<unsigned>(indexBytesSaved), demux->track[trackIndex_].sample_count,
+           demux->track[trackIndex_].entry_size_is_u16,
+           static_cast<unsigned>(demux->track[trackIndex_].sample_count *
+                                 (demux->track[trackIndex_].entry_size_is_u16 ? sizeof(uint16_t) : sizeof(unsigned))));
   const MP4D_track_t& track = demux->track[trackIndex_];
   sampleRate_ = track.SampleDescription.audio.samplerate_hz;
   channels_ = static_cast<uint8_t>(std::min<unsigned>(track.SampleDescription.audio.channelcount, 2));
@@ -189,7 +192,14 @@ void M4aStream::close() {
 #if (FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)) || defined(SIMULATOR)
   if (decoder_) AACFreeDecoder(static_cast<HAACDecoder>(decoder_));
   decoder_ = nullptr;
-  if (demux_) MP4D_close(static_cast<MP4D_demux_t*>(demux_));
+  if (demux_) {
+    MP4D_close(static_cast<MP4D_demux_t*>(demux_));
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+    heap_caps_free(demux_);
+#else
+    std::free(demux_);
+#endif
+  }
   demux_ = nullptr;
 #endif
   if (file_.isOpen()) file_.close();

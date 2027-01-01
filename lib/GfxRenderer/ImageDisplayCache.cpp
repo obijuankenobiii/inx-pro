@@ -187,6 +187,8 @@ struct AsyncCacheJob {
 
 struct RamCacheEntry {
   std::string path;
+  std::array<std::string, 4> lookupPaths{};
+  uint8_t nextLookupPath = 0;
   uint16_t width = 0;
   uint16_t height = 0;
   uint16_t rowBytes = 0;
@@ -194,6 +196,12 @@ struct RamCacheEntry {
   size_t bytes = 0;
   uint32_t usedAt = 0;
 };
+
+bool matchesRamCachePath(const RamCacheEntry& entry, const std::string& path) {
+  if (path.empty()) return false;
+  return entry.path == path ||
+         std::find(entry.lookupPaths.begin(), entry.lookupPaths.end(), path) != entry.lookupPaths.end();
+}
 
 struct SourceSizeCacheEntry {
   std::string path;
@@ -349,6 +357,20 @@ void clearRamEntry(CacheState& state, RamCacheEntry& entry) {
   entry = RamCacheEntry{};
 }
 
+void rememberRamCacheLookup(const std::string& storedPath, const std::string& requestedPath) {
+  CacheState* state = cacheState();
+  if (requestedPath.empty() || !state || !lockRamCache()) return;
+  for (RamCacheEntry& entry : state->ramCache) {
+    if (!entry.rows || !matchesRamCachePath(entry, storedPath)) continue;
+    if (!matchesRamCachePath(entry, requestedPath)) {
+      entry.lookupPaths[entry.nextLookupPath] = requestedPath;
+      entry.nextLookupPath = (entry.nextLookupPath + 1) % entry.lookupPaths.size();
+    }
+    break;
+  }
+  unlockRamCache();
+}
+
 bool drawRamCache(GfxRenderer& renderer, const std::string& path, const VisibleRect& visible) {
   CacheState* state = cacheState();
   if (!state || !lockRamCache()) {
@@ -357,7 +379,8 @@ bool drawRamCache(GfxRenderer& renderer, const std::string& path, const VisibleR
 
   RamCacheEntry* hit = nullptr;
   for (RamCacheEntry& entry : state->ramCache) {
-    if (entry.rows && entry.path == path && entry.width == visible.width && entry.height == visible.height &&
+    if (entry.rows && matchesRamCachePath(entry, path) && entry.width == visible.width &&
+        entry.height == visible.height &&
         entry.rowBytes == static_cast<uint16_t>((visible.width + 7) / 8)) {
       hit = &entry;
       break;
@@ -389,7 +412,7 @@ bool hasRamCache(const std::string& path) {
     return false;
   }
   const bool found = std::any_of(state->ramCache.begin(), state->ramCache.end(), [&path](const RamCacheEntry& entry) {
-    return entry.rows && entry.path == path;
+    return entry.rows && matchesRamCachePath(entry, path);
   });
   unlockRamCache();
   return found;
@@ -407,7 +430,7 @@ void putRamCache(const std::string& path, const CacheHeader& header, const uint8
 
   RamCacheEntry* target = nullptr;
   for (RamCacheEntry& entry : state->ramCache) {
-    if (entry.rows && entry.path == path) {
+    if (entry.rows && matchesRamCachePath(entry, path)) {
       clearRamEntry(*state, entry);
       target = &entry;
       break;
@@ -811,7 +834,8 @@ bool copyRamCacheRows(const std::string& cachePath, const VisibleRect& visible, 
 
   RamCacheEntry* hit = nullptr;
   for (RamCacheEntry& entry : state->ramCache) {
-    if (entry.rows && entry.path == cachePath && entry.width == visible.width && entry.height == visible.height &&
+    if (entry.rows && matchesRamCachePath(entry, cachePath) && entry.width == visible.width &&
+        entry.height == visible.height &&
         entry.rowBytes == static_cast<uint16_t>((visible.width + 7) / 8)) {
       hit = &entry;
       break;
@@ -1077,11 +1101,13 @@ bool ImageDisplayCache::renderIfAvailable(GfxRenderer& renderer, const std::stri
   const std::string legacyPath = legacyPathFor(renderer, sourcePath, x, y, width, height, options);
   if (!legacyPath.empty() && legacyPath != requestedPath) {
     if (drawRamCache(renderer, legacyPath, visible)) {
+      rememberRamCacheLookup(legacyPath, requestedPath);
       reportWidgetCache("legacy-ram", legacyPath);
       return renderAndApplyRoundedMask();
     }
     if (preferRamCache && loadSdCacheIntoRam(legacyPath, visible, options) &&
         drawRamCache(renderer, legacyPath, visible)) {
+      rememberRamCacheLookup(legacyPath, requestedPath);
       reportWidgetCache("legacy-sd-to-ram", legacyPath);
       return renderAndApplyRoundedMask();
     }
@@ -1122,9 +1148,12 @@ bool ImageDisplayCache::preloadIfAvailable(GfxRenderer& renderer, const std::str
     return false;
   }
   if (legacyPath == cachePath || hasRamCache(legacyPath)) {
+    if (legacyPath != cachePath) rememberRamCacheLookup(legacyPath, cachePath);
     return legacyPath != cachePath;
   }
-  return loadSdCacheIntoRam(legacyPath, visible, options);
+  if (!loadSdCacheIntoRam(legacyPath, visible, options)) return false;
+  rememberRamCacheLookup(legacyPath, cachePath);
+  return true;
 }
 
 bool ImageDisplayCache::renderResizedFromCache(GfxRenderer& renderer, const std::string& sourcePath,

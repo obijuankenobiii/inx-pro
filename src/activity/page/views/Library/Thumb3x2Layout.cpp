@@ -25,7 +25,7 @@ constexpr int kThreeByTwoCellWidthExtra = 0;
 #endif
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
 
-constexpr int kEegoThumbnailWidthReduction = 0;
+constexpr int kEegoThumbnailWidthReduction = 3;
 #else
 constexpr int kEegoThumbnailWidthReduction = 0;
 #endif

@@ -90,6 +90,13 @@ M4B embedded metadata and chapter navigation:
 
     python3 test/m4b_metadata/run.py
     python3 test/m4b_metadata/test_reader.py
+    python3 test/m4b_metadata/open_memory.py
+
+The parser memory regression checks compact sample sizes during parsing,
+wide-packet fallback, short reads, allocation failure and repeated stream close
+under ASan/UBSan. When the local Dark Age audiobook is present, it compares every
+packet offset/size against the 32-bit parser and reproduces the old 10.5 MB
+allocation failure with a 6 MB maximum contiguous allocation.
 
 Audio progress refresh scheduling:
 
@@ -325,12 +332,18 @@ when closing the editor. UI save/restart coverage is in statistics_widgets.
 
 Carousel rendering latency:
   python3 test/carousel/slide.py
+  python3 test/carousel/warm_cache.py
 
 The raster oracle compares every output pixel and hit target to sourceAt across
 Slide, Slide Front, Stack and Panorama. Includes sparse libraries, all rounding
 settings, clipping, dark mode and allocation fallback on default/Metalio/EEGO.
 The compositor caches perspective columns and skips only conservative interior
 rectangles that later opaque covers overwrite. Panel waveforms are unchanged.
+
+Warm-cache checks run production cache lookup and Home rendering code under
+ASan/UBSan. Repeated cover draws and preloads reuse resolved legacy RAM entries
+without SD probes or duplicate pixel storage. Aliases expire with their rows;
+Home only schedules the decode pass when the first frame deferred an image.
 
 Panorama 50% regression:
   python3 test/carousel/slide.py --three-only

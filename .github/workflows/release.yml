@@ -37,8 +37,16 @@ jobs:
       - name: Verify fork sources
         run: python scripts/verify_build_sources.py --environment "${{ matrix.environment }}"
 
+      - name: Test ESP32-S31 NimBLE compatibility
+        if: matrix.environment == 'metalio'
+        run: python test/release_builds/nimble_s31.py
+
       - name: Build firmware
         run: pio run -e "${{ matrix.environment }}"
+
+      - name: Test audiobook parser memory and cleanup
+        if: matrix.environment == 'metalio'
+        run: python test/m4b_metadata/open_memory.py
 
       - name: Verify resolved display libraries
         run: python scripts/verify_build_sources.py --environment "${{ matrix.environment }}" --resolved

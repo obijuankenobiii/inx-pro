@@ -18,7 +18,7 @@ int standardCellHeight(const int cellWidth, const int) {
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
 
 
-constexpr int kEegoThumbnailWidthReduction = 10;
+constexpr int kEegoThumbnailWidthReduction = 13;
 constexpr int kEegoRowGap = 10;
 constexpr int kEegoBottomGap = 0;
 constexpr int kEegoThumbnailHeightExpansion = -10;

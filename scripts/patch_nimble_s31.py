@@ -1,4 +1,4 @@
-"""Make NimBLE-Arduino's NPL compile against the ESP32-S31 Arduino SDK.
+"""Use the ESP32-S31 SDK's NimBLE headers and implementation.
 
 The S31 SDK supplies the Bluetooth controller/NPL integration itself.  The
 NimBLE-Arduino copy still contains the NRF-style ISR callback signatures, so
@@ -34,20 +34,46 @@ for source in root.rglob("*.c"):
     disable_source(source.relative_to(root))
 
 
-def patch(path, replacements):
+def patch(path, replacements, required=False):
     path = root / path
     if not path.exists():
+        if required:
+            raise RuntimeError(f"[NIMBLE-S31] required dependency file missing: {path}")
         print(f"[NIMBLE-S31] missing: {path}")
         return
 
     text = path.read_text()
     original = text
     for before, after in replacements:
+        if after in text:
+            continue
         if before in text:
             text = text.replace(before, after)
+        elif required:
+            raise RuntimeError(f"[NIMBLE-S31] unsupported dependency contents: {path}")
     if text != original:
         path.write_text(text)
         print(f"[NIMBLE-S31] patched {path.relative_to(root)}")
+
+
+# S31's controller configuration is nested under bt_cfg.ble. The bundled
+# Arduino headers select the older controller initialization code, which writes
+# fields at the top level. Use the SDK headers so nimble_port_init() owns the
+# controller setup, matching the SDK C implementation linked from libble_app.
+patch(
+    Path("nimconfig.h"),
+    [
+        (
+            "// allows for drop-in compatibility with the esp-nimble-cpp library where it is not defined.\n"
+            "#define USING_NIMBLE_ARDUINO_HEADERS (1)",
+            "// allows for drop-in compatibility with the esp-nimble-cpp library where it is not defined.\n"
+            "#ifndef CONFIG_IDF_TARGET_ESP32S31\n"
+            "#define USING_NIMBLE_ARDUINO_HEADERS (1)\n"
+            "#endif",
+        ),
+    ],
+    required=True,
+)
 
 
 patch(

@@ -27,8 +27,12 @@ code=r'''
 #include <vector>
 #include <AudioSoftLock.h>
 #include "system/UiLayout.h"
+std::vector<std::string> logs;
 struct SerialStub {
- template<class... A> void printf(const char*,A...){} void println(const char*){}
+ template<class... A> void printf(const char* format,A... args){
+  char text[1024];std::snprintf(text,sizeof(text),format,args...);logs.emplace_back(text);
+ }
+ void println(const char* text){logs.emplace_back(text);}
 } Serial;
 #define INX_SERIAL Serial
 struct GfxRenderer {
@@ -56,6 +60,7 @@ struct MappedInputManager {
  void mapScreenTouchToNative(const GfxRenderer&,float,float,float&,float&)const;
 };
 unsigned opened=0,closed=0,renders=0;
+bool failOpening=false;
 struct Mp3ReaderActivity {
  std::string path_;
  std::unique_ptr<int> audio_;
@@ -66,7 +71,11 @@ struct Mp3ReaderActivity {
  std::atomic<uint32_t> playbackPositionMs_{0};
  Mp3ReaderActivity(GfxRenderer&,MappedInputManager&,std::string path,std::function<void()> back,
                    std::function<void(const std::string&)> open):path_(path),onGoBack_(back),onOpenAudio_(open){}
- void onEnter(){audio_=std::make_unique<int>(1);++opened;}
+ void onEnter(){
+  ++opened;
+  if(failOpening){auto back=onGoBack_;if(back)back();return;}
+  audio_=std::make_unique<int>(1);
+ }
  void onExit(){audio_.reset();++closed;}
  void setVolumeFromDrawer(uint8_t){}
  void renderPlaybackScreen(){++renders;}void renderSoftLockScreen(){++renders;}
@@ -141,7 +150,31 @@ int main(){
   audio.stop();assert(closed==2 && !audio.active() && r.reservedBottomInset_==0);
  }
  assert(closed==2);
- puts("Production session survives view exit, releases old callbacks, reuses the decoder, replaces once, and reserves correct touch-safe viewport in all orientations");
+ {
+  BackgroundAudio audio;audio.renderer_=&r;audio.input_=&input;
+  auto pathOwner=std::make_unique<std::string>("/Pierce Brown/"+std::string(200,'x')+".m4b");
+  failOpening=true;unsigned returns=0;
+  const auto beforeLogs=logs.size();
+  audio.open(*pathOwner,[&]{
+   ++returns;pathOwner.reset(); // Returning to Library destroys the foreground view's path.
+   audio.leavePlayer();
+   std::string overwritten(1024,'z');assert(overwritten.size()==1024);
+  });
+  assert(returns==1 && !pathOwner && !audio.active());
+  for(size_t i=beforeLogs;i<logs.size();++i)
+   assert(logs[i].find("[AUDIO][SESSION] started")==std::string::npos);
+  assert(!audio.player_ && audio.view_==BackgroundAudio::View::None);
+  assert(closed==3 && r.reservedBottomInset_==0);
+  audio.stop(false);assert(closed==3);
+  failOpening=false;
+  audio.open("/Pierce Brown/"+std::string(200,'y')+".m4b",[]{});
+  const std::string expected=audio.player_->path_;
+  audio.player_->audio_.reset();
+  audio.open(audio.player_->path_,[]{}); // stop() destroys the argument's former owner.
+  assert(audio.active() && audio.player_->path_==expected);
+  audio.stop(false);assert(closed==5);
+ }
+ puts("Production session: failed startup can destroy the caller path safely; no false started log or stale player; inactive self-path replacement; normal ownership and touch-safe viewport preserved");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='inx-background-state-') as temp:

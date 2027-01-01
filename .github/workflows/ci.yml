@@ -23,7 +23,12 @@ jobs:
         run: python scripts/verify_build_sources.py
 
       - name: Test build source verification
-        run: python test/release_builds/run.py
+        run: |
+          python test/release_builds/run.py
+          python test/release_builds/nimble_s31.py
+
+      - name: Test carousel cache reuse
+        run: python test/carousel/warm_cache.py
 
       - name: Install clang-format-21
         run: |
@@ -63,6 +68,10 @@ jobs:
 
       - name: Build firmware
         run: pio run -e "${{ matrix.environment }}"
+
+      - name: Test audiobook parser memory and cleanup
+        if: matrix.environment == 'metalio'
+        run: python test/m4b_metadata/open_memory.py
 
       - name: Verify resolved display libraries
         run: python scripts/verify_build_sources.py --environment "${{ matrix.environment }}" --resolved

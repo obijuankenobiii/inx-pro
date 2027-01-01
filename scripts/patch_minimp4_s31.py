@@ -1,6 +1,7 @@
 """Allow Metalio to disable minimp4's large per-sample timestamp tables."""
 
 from pathlib import Path
+import re
 
 Import("env")
 
@@ -15,6 +16,19 @@ if not header.exists():
 else:
     text = header.read_text()
     original = text
+    # Older cached headers can contain nested timestamp guards. A compact
+    # default inside any of them disappears with -DMP4D_TIMESTAMPS_SUPPORTED=0.
+    # Repair the default independently of whether the parser was patched before.
+    compact_default = "#ifndef MP4D_COMPACT_STSZ\n#define MP4D_COMPACT_STSZ 1\n#endif\n"
+    text = re.sub(
+        r"(?m)^[ \t]*#[ \t]*ifndef[ \t]+MP4D_COMPACT_STSZ[ \t]*\r?\n"
+        r"[ \t]*#[ \t]*define[ \t]+MP4D_COMPACT_STSZ[ \t]+1[ \t]*\r?\n"
+        r"[ \t]*#[ \t]*endif[^\r\n]*\r?\n",
+        "", text,
+    )
+    include_guard = "#define MINIMP4_H\n"
+    assert include_guard in text, "minimp4 include guard changed"
+    text = text.replace(include_guard, include_guard + compact_default, 1)
     if "#ifndef MP4D_TIMESTAMPS_SUPPORTED" not in text:
       text = text.replace(
         "#define MP4D_TIMESTAMPS_SUPPORTED 1",
@@ -164,6 +178,77 @@ size_t MP4D_compact_sample_sizes(MP4D_demux_t *mp4, unsigned ntrack)
         assert offsets.count("tr->entry_size[ns]") == 3, "minimp4 packet lookup changed"
         offsets = offsets.replace("tr->entry_size[ns]", "mp4d_entry_size(tr, ns)")
         text = text[:start] + offsets + text[end:]
+    # Keep the peak allocation small as well as the final retained index.
+    # AAC packets normally fit uint16. If a wider size is found, release the
+    # narrow table before allocating the wide one and reread from its start.
+    # This preserves arbitrary packet sizes without a temporary pair of tables.
+    if "tr->entry_size_is_u16 = MP4D_COMPACT_STSZ" not in text:
+        allocation = "                MALLOC(unsigned int*, tr->entry_size, (uint64_t)tr->sample_count*4);\n"
+        old_table = allocation + bulk_sample_loop
+        assert old_table in text, "minimp4 sample-size parser changed"
+        compact_table = r'''                tr->entry_size_is_u16 = MP4D_COMPACT_STSZ && box_name == BOX_stsz && sample_size == 0;
+                const unsigned entry_bytes = tr->entry_size_is_u16 ? sizeof(uint16_t) : sizeof(unsigned);
+                if (tr->sample_count > MINIMP4_MAX_ALLOC_BYTES / entry_bytes)
+                    RETURN_ERROR("sample-size table too large");
+                MALLOC(unsigned int*, tr->entry_size, (size_t)tr->sample_count * entry_bytes);
+                if (box_name == BOX_stsz && sample_size == 0)
+                {
+                    enum { MINIMP4_STSZ_READ_BYTES = 64 * 1024 };
+                    unsigned char *stsz_bytes = (unsigned char*)malloc(MINIMP4_STSZ_READ_BYTES);
+                    if (!stsz_bytes)
+                        RETURN_ERROR("out of memory");
+                    const MP4D_file_offset_t table_offset = mp4->read_pos;
+                    const boxsize_t table_payload = payload_bytes;
+                    for (i = 0; i < tr->sample_count; )
+                    {
+                        unsigned entries = MINIMP4_STSZ_READ_BYTES / 4;
+                        if (entries > tr->sample_count - i)
+                            entries = tr->sample_count - i;
+                        if (!minimp4_read_bytes(mp4, stsz_bytes, (size_t)entries * 4,
+                                                &payload_bytes, &eof_flag))
+                        {
+                            free(stsz_bytes);
+                            RETURN_ERROR("truncated stsz table");
+                        }
+                        for (unsigned entry = 0; entry < entries; ++entry)
+                        {
+                            const unsigned char *p = stsz_bytes + entry * 4;
+                            const unsigned value = ((unsigned)p[0] << 24) | ((unsigned)p[1] << 16) |
+                                                   ((unsigned)p[2] << 8) | (unsigned)p[3];
+                            if (tr->entry_size_is_u16 && value > UINT16_MAX)
+                            {
+                                free(tr->entry_size);
+                                tr->entry_size = NULL;
+                                tr->entry_size_is_u16 = 0;
+                                if (tr->sample_count <= MINIMP4_MAX_ALLOC_BYTES / sizeof(unsigned))
+                                    tr->entry_size = (unsigned*)minimp4_bounded_malloc((size_t)tr->sample_count * sizeof(unsigned));
+                                if (!tr->entry_size)
+                                {
+                                    free(stsz_bytes);
+                                    RETURN_ERROR("out of memory widening sample sizes");
+                                }
+                                mp4->read_pos = table_offset;
+                                payload_bytes = table_payload;
+                                i = 0;
+                                break;
+                            }
+                            if (tr->entry_size_is_u16)
+                            {
+                                const uint16_t packed = (uint16_t)value;
+                                memcpy((unsigned char*)tr->entry_size + (size_t)i * sizeof(packed), &packed, sizeof(packed));
+                            }
+                            else
+                                tr->entry_size[i] = value;
+                            ++i;
+                        }
+                    }
+                    free(stsz_bytes);
+                }
+                else
+                {
+''' + sample_loop + '''                }
+'''
+        text = text.replace(old_table, compact_table, 1)
     if text != original:
         header.write_text(text)
         print("[MINIMP4-S31] applied Metalio parser optimizations")

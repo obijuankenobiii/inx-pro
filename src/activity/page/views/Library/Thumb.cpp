@@ -1097,11 +1097,11 @@ void Thumb::calculate() {
 
 
 
-  int headerGridGapReduction = 0;
+  int headerGridGap = 0;
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  if (layout.rows == 2 && (layout.columns == 2 || layout.columns == 3)) headerGridGapReduction = 15;
+  if (layout.rows == 2 && (layout.columns == 2 || layout.columns == 3)) headerGridGap = 0;
 #endif
-  const int contentTop = top() + gridMargin + std::max(0, layout.topGap) - headerGridGapReduction;
+  const int contentTop = top() + gridMargin + std::max(0, layout.topGap) + headerGridGap;
   const int contentBottom = renderer.getScreenHeight() - contentBottomInset(layout) - gridMargin -
                             std::max(0, layout.bottomGap);
   const int availableHeight = std::max(40, contentBottom - contentTop);

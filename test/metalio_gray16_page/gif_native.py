@@ -84,12 +84,14 @@ class GfxRenderer{
  public:
  enum RenderMode{BW,NATIVE_GRAY16};
  RenderMode state=NATIVE_GRAY16;
+ bool deferred=false;uint32_t deferredCount=0;
  int width=0,height=0;
  std::vector<uint8_t> native;
  GfxRenderer(int w=1,int h=1):width(w),height(h),native((size_t(w)*h+1)/2,0xFF){}
  RenderMode getRenderMode()const{return state;}
  bool isDarkMode()const{return false;}
- bool shouldDeferImageDecode()const{return false;}
+ bool shouldDeferImageDecode()const{return deferred;}
+ void noteDeferredImageDecode(){assert(deferred);++deferredCount;}
  void drawGrayscale16Pixel(int x,int y,uint8_t level){
   assert(state==NATIVE_GRAY16 && x>=0 && x<width && y>=0 && y<height);
   const size_t i=size_t(y)*width+x;
@@ -192,6 +194,10 @@ source = decoder_source
 code += r'''
 int main(int argc,char** argv){
  assert(argc>1);
+ GfxRenderer deferred;deferred.deferred=true;
+ ImageRender missing(deferred,argv[1]);
+ assert(!missing.render(0,0,8,8,ImageRender::Options{},nullptr));
+ assert(deferred.deferredCount==1);
  for(int file=1;file<argc;++file){
   int w=0,h=0,c=0;stbi_uc* gray=stbi_load(argv[file],&w,&h,&c,1);assert(gray && w>0 && h>0);
   FsFile stream(argv[file]);int infoW=0,infoH=0;

@@ -16,6 +16,7 @@ static bool failShrink;
 static void* index_realloc(void* p,size_t bytes){return failShrink?nullptr:std::realloc(p,bytes);}
 #define realloc index_realloc
 #define MP4D_TIMESTAMPS_SUPPORTED 0
+#define MP4D_COMPACT_STSZ 0
 #define MINIMP4_IMPLEMENTATION
 #include <minimp4.h>
 #undef realloc

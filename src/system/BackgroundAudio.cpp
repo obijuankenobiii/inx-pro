@@ -179,9 +179,12 @@ void BackgroundAudio::notifyReadingPageRendered() {
   lastMiniRenderMs_ = 0;
 }
 
-void BackgroundAudio::open(const std::string& path, std::function<void()> back,
+void BackgroundAudio::open(const std::string& requestedPath, std::function<void()> back,
                            std::function<void(const std::string&)> openAudio) {
   if (!renderer_ || !input_) return;
+  // Startup failure may navigate back and destroy the foreground view that
+  // supplied this string. Replacing an inactive player can own it too.
+  const std::string path = requestedPath;
   if (hasModal()) closeOverlay(false);
   if (player_ && (player_->path_ != path || !active())) stop();
   view_ = View::Player;
@@ -191,7 +194,15 @@ void BackgroundAudio::open(const std::string& path, std::function<void()> back,
   if (!player_) {
     player_.reset(new Mp3ReaderActivity(*renderer_, *input_, path, std::move(back), std::move(openAudio)));
     player_->setVolumeFromDrawer(volumePercent_);
-    player_->onEnter();
+    auto* const openingPlayer = player_.get();
+    openingPlayer->onEnter();
+    if (player_.get() != openingPlayer) return;
+    if (!active()) {
+      // onEnter already returned to the caller's screen. Release the failed
+      // session without refreshing or clearing that newly rendered screen.
+      stop(false);
+      return;
+    }
     INX_SERIAL.printf("[AUDIO][SESSION] started path=%s\n", path.c_str());
   } else {
     player_->onGoBack_ = std::move(back);

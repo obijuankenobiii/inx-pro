@@ -68,6 +68,7 @@ class GfxRenderer {
   bool darkMode = false;
   bool imageRendering = false;
   bool deferImageDecode = false;
+  uint32_t deferredImageDecodeCount_ = 0;
   std::atomic<int> reservedBottomInset_{0};
   void (*frameOverlay_)(void*) = nullptr;
   void* frameOverlayContext_ = nullptr;
@@ -133,6 +134,8 @@ class GfxRenderer {
   /** Skip synchronous image decoding for a first-pass UI frame. */
   void setDeferImageDecode(bool defer) { deferImageDecode = defer; }
   bool shouldDeferImageDecode() const { return deferImageDecode; }
+  void noteDeferredImageDecode() { ++deferredImageDecodeCount_; }
+  uint32_t deferredImageDecodeCount() const { return deferredImageDecodeCount_; }
 
   int getScreenWidth() const;
   int getScreenHeight() const;
