@@ -606,6 +606,7 @@ void enterDeepSleep() {
 
 
   frontlight.off();
+  if (currentActivity) currentActivity->prepareForSleep();
 #endif
   switchTo<SleepActivity>(render, input);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS

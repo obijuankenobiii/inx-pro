@@ -39,7 +39,7 @@ constexpr int ICON_SIZE = 30;
 
 
 #if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-constexpr int HEADER_EXTRA_HEIGHT = 0;
+constexpr int HEADER_EXTRA_HEIGHT = 10;
 #else
 constexpr int HEADER_EXTRA_HEIGHT = 0;
 #endif

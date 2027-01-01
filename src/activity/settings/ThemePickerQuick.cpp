@@ -189,10 +189,12 @@ void ThemePickerActivity::renderQuickSwitcher() {
   if (selected_ == HomeTheme::activeIndex()) {
     const char* label = LanguageManager::translateText("Current theme");
     const int small = systemFontIdForPointSize(8), line = renderer.text.getLineHeight(small);
-    const int badgeWidth = std::min(layout.center.width - 20, renderer.text.getWidth(small, label) + 24);
+    const int textWidth = renderer.text.getUntranslatedWidth(small, label, EpdFontFamily::BOLD);
+    const int badgeWidth = textWidth + 24;
+    const int badgeX = layout.center.x + layout.center.width - 10 - badgeWidth;
     const int badgeY = layout.center.y + layout.center.height - line - 18;
-    renderer.rectangle.fill((width - badgeWidth) / 2, badgeY, badgeWidth, line + 8, false, true);
-    centered(renderer, small, width / 2, badgeY + 4, label, badgeWidth - 12, false);
+    renderer.rectangle.fill(badgeX, badgeY, badgeWidth, line + 8, true, true);
+    renderer.text.renderUntranslated(small, badgeX + 12, badgeY + 4, label, false, EpdFontFamily::BOLD);
   }
   const int dots = std::min(9, count), first = std::clamp(selected_ - dots / 2, 0, std::max(0, count - dots));
   for (int dot = 0; dot < dots; ++dot) {

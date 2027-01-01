@@ -157,6 +157,18 @@ bool supportsTemperatureSettings(const HomeTheme::Widget widget) {
 }
 #endif
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kWidgetSettingsFramePadding = 16;
+constexpr int kWidgetSettingsTouchPadding = 20;
+constexpr int kWidgetBorderFramePadding = 16;
+constexpr int kWidgetBorderTouchPadding = 20;
+#else
+constexpr int kWidgetSettingsFramePadding = 4;
+constexpr int kWidgetSettingsTouchPadding = 8;
+constexpr int kWidgetBorderFramePadding = 3;
+constexpr int kWidgetBorderTouchPadding = 4;
+#endif
+
 struct CarouselSettingsBounds {
   int x;
   int y;
@@ -166,7 +178,19 @@ struct CarouselSettingsBounds {
 CarouselSettingsBounds carouselSettingsBounds(const int cellX, const int cellY, const int cellW, const int cellH) {
   constexpr int size = 40;
   (void)cellW;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return {cellX + 24, cellY + std::max(kWidgetSettingsFramePadding, cellH - size - 24), size};
+#else
   return {cellX + 8, cellY + std::max(0, cellH - size - 8), size};
+#endif
+}
+
+void renderSettingsControl(const GfxRenderer& renderer, const CarouselSettingsBounds& settings) {
+  const int padding = kWidgetSettingsFramePadding;
+  const int size = settings.size + 2 * padding;
+  renderer.rectangle.fill(settings.x - padding, settings.y - padding, size, size, false);
+  renderer.rectangle.render(settings.x - padding, settings.y - padding, size, size, true);
+  renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
 }
 
 bool isHalfStackLayout(const HomeTheme::Layout layout) {
@@ -612,11 +636,30 @@ struct BorderIconBounds {
 BorderIconBounds borderIconBounds(const int cellX, const int cellY, const int cellW, const int cellH) {
   constexpr int size = 40;
   const int dividerY = cellY + cellH;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return {cellX + std::max(0, cellW - size - 24), dividerY - size / 2, size};
+#else
   return {cellX + std::max(0, cellW - size - 6), dividerY - size / 2, size};
+#endif
 }
 
 bool inside(const int x, const int y, const int left, const int top, const int width, const int height) {
   return x >= left && x < left + width && y >= top && y < top + height;
+}
+
+bool settingsControlHit(const int x, const int y, const CarouselSettingsBounds& settings,
+                        const int cellX, const int cellY, const int cellW, const int cellH) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Short stacked rows must not borrow a neighbour's settings touch area.
+  if (!inside(x, y, cellX, cellY, cellW, cellH)) return false;
+#else
+  (void)cellX;
+  (void)cellY;
+  (void)cellW;
+  (void)cellH;
+#endif
+  return inside(x, y, settings.x - kWidgetSettingsTouchPadding, settings.y - kWidgetSettingsTouchPadding,
+                settings.size + 2 * kWidgetSettingsTouchPadding, settings.size + 2 * kWidgetSettingsTouchPadding);
 }
 
 constexpr int kWidgetGridColumns = 1;
@@ -1187,8 +1230,10 @@ void ThemePickerActivity::renderWidgetPicker() {
     for (int divider = 0; divider < dividerCount; ++divider) {
       const LayoutCellBounds cell = layoutCellBounds(layout_, layoutX, layoutY, layoutW, layoutH, divider);
       const BorderIconBounds icon = borderIconBounds(cell.x, cell.y, cell.width, cell.height);
-      renderer.rectangle.fill(icon.x - 3, icon.y - 3, icon.size + 6, icon.size + 6, false);
-      renderer.rectangle.render(icon.x - 3, icon.y - 3, icon.size + 6, icon.size + 6, true);
+      renderer.rectangle.fill(icon.x - kWidgetBorderFramePadding, icon.y - kWidgetBorderFramePadding,
+                                icon.size + 2 * kWidgetBorderFramePadding, icon.size + 2 * kWidgetBorderFramePadding, false);
+      renderer.rectangle.render(icon.x - kWidgetBorderFramePadding, icon.y - kWidgetBorderFramePadding,
+                                icon.size + 2 * kWidgetBorderFramePadding, icon.size + 2 * kWidgetBorderFramePadding, true);
       renderer.icon.render(ThemeBorder, icon.x, icon.y, icon.size, icon.size);
     }
   }
@@ -1202,65 +1247,45 @@ void ThemePickerActivity::renderWidgetPicker() {
     const int cellH = cell.height;
     if (supportsCarouselSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
     if (supportsShortcutSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
     if (supportsHeatmapSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
 #if FREEINK_DEVICE_STICKY
     if (supportsTemperatureSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
 #endif
     if (supportsLibrarySettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
     if (supportsDescriptionSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
     if (supportsImageSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
     if (supportsStatisticsSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
     if (supportsTodaysReadingSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
     if (supportsStreaksSettings(widgets_[slot])) {
       const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-      renderer.rectangle.fill(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, false);
-      renderer.rectangle.render(settings.x - 4, settings.y - 4, settings.size + 8, settings.size + 8, true);
-      renderer.bitmap.icon(Setting, settings.x, settings.y, settings.size, settings.size);
+      renderSettingsControl(renderer, settings);
     }
   }
 }
@@ -2731,12 +2756,16 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
       if (optionPage > 0 && inside(x, y, leftCenterX - containerRadius, centerY - containerRadius,
                              containerRadius * 2, containerRadius * 2)) {
         cycleOneByOneWidget(-1);
+        return;
       } else if (optionPage + 1 < optionCount &&
                  inside(x, y, rightCenterX - containerRadius, centerY - containerRadius,
                         containerRadius * 2, containerRadius * 2)) {
         cycleOneByOneWidget(1);
+        return;
       }
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
       return;
+#endif
     }
     if (longPress &&
         (layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_) || isFourStackLayout(layout_)) &&
@@ -2750,28 +2779,29 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
       }
     }
     for (int slot = firstSlot; slot < lastSlot; ++slot) {
-      const LayoutCellBounds cell = layoutCellBounds(layout_, previewX, previewY, previewW, previewH, slot);
+      const int visualSlot = layout_ == HomeTheme::Layout::OneByOne ? 0 : slot;
+      const LayoutCellBounds cell = layoutCellBounds(layout_, previewX, previewY, previewW, previewH, visualSlot);
       const int cellX = cell.x;
       const int cellY = cell.y;
       const int cellW = cell.width;
       const int cellH = cell.height;
       if (supportsCarouselSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openCarouselSettings(slot);
           return;
         }
       }
       if (supportsShortcutSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openShortcutSettings();
           return;
         }
       }
       if (supportsHeatmapSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openHeatmapSettings(slot);
           return;
         }
@@ -2779,7 +2809,7 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
 #if FREEINK_DEVICE_STICKY
       if (supportsTemperatureSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openTemperatureSettings(slot);
           return;
         }
@@ -2787,54 +2817,56 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
 #endif
       if (supportsLibrarySettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openLibrarySettings(slot);
           return;
         }
       }
       if (supportsDescriptionSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openDescriptionSettings(slot);
           return;
         }
       }
       if (supportsImageSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openImageSettings(slot);
           return;
         }
       }
       if (supportsStatisticsSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openStatisticsSettings(slot);
           return;
         }
       }
       if (supportsTodaysReadingSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openTodaysReadingSettings(slot);
           return;
         }
       }
       if (supportsStreaksSettings(widgets_[slot])) {
         const CarouselSettingsBounds settings = carouselSettingsBounds(cellX, cellY, cellW, cellH);
-        if (inside(x, y, settings.x - 8, settings.y - 8, settings.size + 16, settings.size + 16)) {
+        if (settingsControlHit(x, y, settings, cellX, cellY, cellW, cellH)) {
           openStreaksSettings(slot);
           return;
         }
       }
     }
+    if (layout_ == HomeTheme::Layout::OneByOne) return;
     if (inside(x, y, previewX, previewY, previewW, previewH)) {
       if (layout_ == HomeTheme::Layout::OneByThree || isHalfStackLayout(layout_) || isFourStackLayout(layout_)) {
         const int dividerCount = isFourStackLayout(layout_) ? 3 : 2;
         for (int divider = 0; divider < dividerCount; ++divider) {
           const LayoutCellBounds cell = layoutCellBounds(layout_, previewX, previewY, previewW, previewH, divider);
           const BorderIconBounds icon = borderIconBounds(cell.x, cell.y, cell.width, cell.height);
-          if (inside(x, y, icon.x - 4, icon.y - 4, icon.size + 8, icon.size + 8)) {
+          if (inside(x, y, icon.x - kWidgetBorderTouchPadding, icon.y - kWidgetBorderTouchPadding,
+                     icon.size + 2 * kWidgetBorderTouchPadding, icon.size + 2 * kWidgetBorderTouchPadding)) {
             openBorderPopup(divider);
             return;
           }
@@ -2853,7 +2885,8 @@ void ThemePickerActivity::handleTouch(const int x, const int y, const bool longP
       if (slot >= 0 && slot < HomeTheme::slotCount(layout_)) {
         const LayoutCellBounds cell = layoutCellBounds(layout_, previewX, previewY, previewW, previewH, slot);
         const BorderIconBounds icon = borderIconBounds(cell.x, cell.y, cell.width, cell.height);
-        if (inside(x, y, icon.x - 4, icon.y - 4, icon.size + 8, icon.size + 8)) {
+        if (inside(x, y, icon.x - kWidgetBorderTouchPadding, icon.y - kWidgetBorderTouchPadding,
+                     icon.size + 2 * kWidgetBorderTouchPadding, icon.size + 2 * kWidgetBorderTouchPadding)) {
           openBorderPopup(layout_ == HomeTheme::Layout::OneByOne ? firstSlot : 0);
         } else {
           openWidgetPopup(slot);

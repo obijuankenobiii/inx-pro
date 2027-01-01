@@ -89,6 +89,10 @@ class EpubActivity final : public ActivityWithSubactivity {
   }
   void onContentViewportChanged() override;
   void onExit() override;
+  void prepareForSleep() override {
+    exitingForSleep_ = true;
+    ActivityWithSubactivity::prepareForSleep();
+  }
   void loop() override;
   /** Match Crosspoint-style reader: pump display from loop (no separate FreeRTOS render task). */
   bool skipLoopDelay() override { return true; }
@@ -181,6 +185,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool lastPageHadLargeImage = false;
   /** Previous page rendered a high-quality grayscale image that needs an absolute cleanup on the next page. */
   bool lastPageHadHighQualityImage = false;
+  bool exitingForSleep_ = false;
 
   struct PreparedPage {
     bool ready = false;

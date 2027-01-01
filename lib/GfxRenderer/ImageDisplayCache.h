@@ -87,6 +87,8 @@ class ImageDisplayCache {
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   /** Native Metalio 4bpp image cache. The payload stores two 4-bit gray levels per byte. */
+  static bool hasGray16(GfxRenderer& renderer, const std::string& sourcePath, int x, int y,
+                        int width, int height, const ImageDisplayCacheOptions& options);
   static bool renderGray16IfAvailable(GfxRenderer& renderer, const std::string& sourcePath, int x, int y,
                                       int width, int height, const ImageDisplayCacheOptions& options,
                                       bool fast = false, bool compose = false);

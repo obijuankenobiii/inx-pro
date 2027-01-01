@@ -1948,6 +1948,15 @@ bool ImageDisplayCache::hasCached(GfxRenderer& renderer, const std::string& sour
 }
 
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool ImageDisplayCache::hasGray16(GfxRenderer& renderer, const std::string& sourcePath, const int x,
+                                 const int y, const int width, const int height,
+                                 const ImageDisplayCacheOptions& options) {
+  SdIoMutex::Lock ioLock;
+  if (!renderer.supportsGray16Image()) return false;
+  const std::string path = gray16CachePath(renderer, sourcePath, x, y, width, height, options);
+  return !path.empty() && SdMan.exists(path.c_str());
+}
+
 bool ImageDisplayCache::renderGray16IfAvailable(GfxRenderer& renderer, const std::string& sourcePath, const int x,
                                                 const int y, const int width, const int height,
                                                 const ImageDisplayCacheOptions& options, const bool fast, const bool compose) {

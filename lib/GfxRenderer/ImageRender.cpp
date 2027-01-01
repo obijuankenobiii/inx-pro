@@ -369,6 +369,20 @@ bool ImageRender::hasCachedGrayscale(int x, int y, int width, int height, const 
   if (!options.useDisplayCache) {
     return false;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (quality && !options.fastQuality && renderer_.supportsGray16Image() &&
+      (format_ == Format::Jpeg || format_ == Format::Png || format_ == Format::Gif)) {
+    // Match the native presentation key; a valid .irdc4 does not require a
+    // second .irdc2 entry or a fresh progressive JPEG decode.
+    ImageDisplayCacheOptions nativeOptions;
+    nativeOptions.cropToFill = options.cropToFill;
+    nativeOptions.roundedOutside = options.roundedOutside;
+    nativeOptions.cacheVariant = options.cacheVariant;
+    nativeOptions.quality = true;
+    nativeOptions.cacheNamespace = options.cacheNamespace;
+    if (ImageDisplayCache::hasGray16(renderer_, path_, x, y, width, height, nativeOptions)) return true;
+  }
+#endif
   const bool effectiveQuality = quality;
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = options.cropToFill;

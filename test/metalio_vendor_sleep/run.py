@@ -24,6 +24,8 @@ struct Display{void deepSleep(){assert(frame);
 #endif
  calls+='D';}}display;
 struct SleepActivity{};int render=0,input=0;
+struct Activity {void prepareForSleep(){assert(card && !frame);calls+='F';}} activity;
+Activity* currentActivity=&activity;
 template<class T>void switchTo(int,int){assert(card);frame=true;calls+='R';}
 struct SystemSetting{static constexpr int POWER_OFF_DEEP_SLEEP=1;};
 struct Setting{int powerOffMode=0;}SETTINGS;
@@ -33,7 +35,7 @@ struct Logger{void println(const char*){}}logger;
 '''+s[a:b]+r'''
 int main(){for(int mode=0;mode<2;++mode){calls.clear();frame=false;card=touch=true;SETTINGS.powerOffMode=mode;enterDeepSleep();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
- assert(calls==(mode?"ALRTSDP":"ALRTSDQ"));
+ assert(calls==(mode?"ALFRTSDP":"ALFRTSDQ"));
 #else
  assert(calls==(mode?"ARDSP":"ARDSQ"));
 #endif

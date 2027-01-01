@@ -5,7 +5,7 @@
 namespace home {
 class ThemeHold {
  public:
-  static constexpr uint32_t thresholdMs = 1000;
+  static constexpr uint32_t thresholdMs = 500;
   bool pending() const { return tracking_ && !canceled_; }
   bool update(bool pressed, bool eligible, int x, int y, uint32_t now, int slop = 24) {
     if (!pressed) { tracking_ = canceled_ = false; return false; }

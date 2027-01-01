@@ -31,6 +31,7 @@ class ActivityWithSubactivity : public Activity {
   bool redrawAfterOverlay() override { return subActivity && subActivity->redrawAfterOverlay(); }
   void onContentViewportChanged() override { if (subActivity) subActivity->onContentViewportChanged(); }
   void suspendForOverlay(bool paused) override { if (subActivity) subActivity->suspendForOverlay(paused); }
+  void prepareForSleep() override { if (subActivity) subActivity->prepareForSleep(); }
   bool withStableFrame(const std::function<void()>& draw) override {
     return subActivity ? subActivity->withStableFrame(draw) : Activity::withStableFrame(draw);
   }

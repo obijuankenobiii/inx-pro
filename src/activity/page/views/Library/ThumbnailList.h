@@ -38,10 +38,11 @@ class ThumbnailList final {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   static constexpr int metalioTopInset = 0;
   static constexpr int metalioBottomInset = 30;
-  static constexpr int thumbnailHeight = 172;
-  static constexpr int thumbnailWidth = 133;
-  static constexpr int metalioItemVerticalPadding = 30;
-  static constexpr int normalRowHeight = thumbnailHeight + metalioItemVerticalPadding * 2;
+  static constexpr int thumbnailHeight = 200;
+  static constexpr int thumbnailWidth = 123;
+  static constexpr int metalioItemVerticalPadding = 10;
+  static constexpr int normalRowHeight = thumbnailHeight + metalioItemVerticalPadding;
+  static constexpr int renderedThumbnailHeight = (normalRowHeight * 90 * 95) / 10000;
 #else
   static constexpr int normalRowHeight = 129;
   static constexpr int thumbnailWidth = 82;

@@ -144,11 +144,9 @@ void ThumbnailList::setPage(const int value) { page = std::max(0, std::min(value
 
 int ThumbnailList::top() const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  return navigation::Menu::height;
-#elif defined(FREEINK_DEVICE_EEGO_A4)
-  return navigation::Menu::height - 15;
+  return navigation::Menu::height - 10;
 #else
-  return navigation::Menu::height - 5;
+  return navigation::Menu::height;
 #endif
 }
 
@@ -162,20 +160,17 @@ int ThumbnailList::bottomInset() const {
 }
 
 int ThumbnailList::rowHeight() const {
-#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
-  const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
-  const int fiveRowHeight = available / 5;
-  return std::max(thumbnailHeight + 10, std::min(normalRowHeight, fiveRowHeight));
-#else
   const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
   return std::max(1, available / visibleRows());
-#endif
 }
 
 int ThumbnailList::visibleRows() const {
 #if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
   const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
-  return std::max(1, available / rowHeight());
+  // Pack the existing covers into five rows; shorter viewports retain fewer
+  // rows so the same-size thumbnails cannot overlap each other or the footer.
+  constexpr int minimumRowHeight = renderedThumbnailHeight + metalioItemVerticalPadding;
+  return std::clamp(available / minimumRowHeight, 1, 5);
 #else
   const int available = std::max(1, renderer.getScreenHeight() - top() - bottomInset());
   constexpr int minimumRowHeight = thumbnailHeight + 20;
@@ -423,7 +418,11 @@ bool ThumbnailList::render() const {
   for (int index = start; index < end; ++index) {
     const int row = index - start;
     const int rowY = top() + row * currentRowHeight;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    const int currentThumbnailHeight = renderedThumbnailHeight;
+#else
     const int currentThumbnailHeight = std::max(1, (currentRowHeight * 90 * 95) / 10000);
+#endif
     const LibraryIndex::Book& book = items[static_cast<size_t>(index)];
     const bool favorite = isFavorite && isFavorite(book);
     needsDecode = renderThumbnail(book, sideMargin, rowY + (currentRowHeight - currentThumbnailHeight) / 2,

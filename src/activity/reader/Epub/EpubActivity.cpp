@@ -2216,7 +2216,10 @@ void EpubActivity::onExit() {
   internalLinkBackLastPageNumber_ = -1;
   ScreenComponents::resetPageHeaderBackButton();
   invalidatePreparedPage();
-  const bool clearImagePageOnExit = lastPageHadImages && lastPageHadHighQualityImage;
+  // Sleep draws its own final image. A separate white cleanup here adds an
+  // entire GC16 power cycle before that wallpaper on Metalio.
+  const bool clearImagePageOnExit = lastPageHadImages && lastPageHadHighQualityImage &&
+                                    !(FREEINK_DEVICE_METALIO_EINK4_PLUS && exitingForSleep_);
 
   stopNextChapterPrefetch(true);
   stopInitialSectionBuild(true);

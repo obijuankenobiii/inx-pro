@@ -58,6 +58,9 @@ class Activity {
    */
   virtual void onExit() {}
 
+  /** Announces sleep before normal exit cleanup and state saving run. */
+  virtual void prepareForSleep() {}
+
   /**
    * @brief Main update loop for the activity
    *
