@@ -10,6 +10,7 @@ code=r'''
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <stdlib.h> // Load libstdc++'s C compatibility wrapper before allocator macros.
 #include <cstring>
 #include <vector>
 static bool failShrink;
