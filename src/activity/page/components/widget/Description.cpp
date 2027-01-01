@@ -10,6 +10,7 @@
 #include "images/Star.h"
 #include "MetadataRating.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -251,9 +252,9 @@ void Description::render(const int recentIndex, const int x, const int y, const 
 
   const RecentBook previewBook("", "", "Lorem Ipsum", "Author Name", 0.62f);
   const RecentBook& book = preview ? previewBook : books[static_cast<size_t>(recentIndex)];
-  constexpr int marginX = 20;
-  constexpr int bottomPadding = 20;
-  const int marginTop = compact ? 12 : 20;
+  constexpr int marginX = UiLayout::PAGE_INSET;
+  constexpr int bottomPadding = UiLayout::WIDGET_VERTICAL_INSET;
+  const int marginTop = compact ? 12 : UiLayout::WIDGET_VERTICAL_INSET;
   const int titleFont = compact ? systemFontIdForPointSize(14) : systemFontIdForPointSize(16);
   const int authorFont = compact ? systemFontIdForPointSize(10) : systemFontIdForPointSize(12);
   const int descriptionFont = compact ? systemFontIdForPointSize(10) : systemFontIdForPointSize(12);

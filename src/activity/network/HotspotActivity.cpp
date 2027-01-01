@@ -35,7 +35,13 @@ constexpr int SECTION_SPACING = 40;
 constexpr int BOTTOM_AREA_HEIGHT = 80;
 
 constexpr int QR_VERSION = 4;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+constexpr int QR_PIXEL_SIZE = 7;
+#else
 constexpr int QR_PIXEL_SIZE = 5;
+#endif
 constexpr int QR_SIZE = QR_PIXEL_SIZE * 33;
 constexpr uint32_t STACK_SIZE = 8192;
 
@@ -74,6 +80,13 @@ void HotspotActivity::taskTrampoline(void* param) {
   self->displayTaskLoop();
 }
 
+void HotspotActivity::startupTaskTrampoline(void* param) {
+  auto* self = static_cast<HotspotActivity*>(param);
+  self->startAccessPoint();
+  self->startupTaskHandle = nullptr;
+  vTaskDeleteWithCaps(nullptr);
+}
+
 /**
  * @brief Initializes the activity when entering, sets up access point and web server
  */
@@ -89,7 +102,12 @@ void HotspotActivity::onEnter() {
   xTaskCreateWithCaps(&HotspotActivity::taskTrampoline, "HotspotTask", STACK_SIZE, this, 1, &displayTaskHandle,
                       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
-  startAccessPoint();
+
+
+
+
+  xTaskCreateWithCaps(&HotspotActivity::startupTaskTrampoline, "HotspotStart", STACK_SIZE, this, 1,
+                      &startupTaskHandle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
 /**
@@ -114,6 +132,11 @@ void HotspotActivity::onExit() {
   if (displayTaskHandle) {
     vTaskDeleteWithCaps(displayTaskHandle);
     displayTaskHandle = nullptr;
+  }
+
+  if (startupTaskHandle) {
+    vTaskDeleteWithCaps(startupTaskHandle);
+    startupTaskHandle = nullptr;
   }
 
   if (renderingMutex) {

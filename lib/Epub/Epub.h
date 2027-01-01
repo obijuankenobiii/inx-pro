@@ -43,7 +43,12 @@ class Epub {
   };
   mutable std::vector<ImageMetadata, EpubPsramAllocator<ImageMetadata>> imageMetadata_;
   mutable bool imageMetadataDirty_ = false;
+  mutable bool imageMetadataLoaded_ = false;
   mutable std::vector<uint8_t, EpubPsramAllocator<uint8_t>> coverJpegPsram_;
+  bool pendingMetadataBuild_ = false;
+  BookMetadataCache::BookMetadata pendingMetadata_;
+  uint64_t pendingSourceSize_ = 0;
+  uint64_t pendingSourceHash_ = 0;
 
   ZipFile& zip() const;
   ZipFile& nestedZip() const;
@@ -56,7 +61,7 @@ class Epub {
   std::string parsedCssCachePath() const;
   bool loadParsedCssCache() const;
   bool saveParsedCssCache() const;
-  void loadPersistedImageMetadata();
+  void loadPersistedImageMetadata() const;
   bool extractCoverJpegToPathAndPsram(const std::string& itemHref, const std::string& outPath) const;
   void clearCoverJpegPsram() const;
 
@@ -88,8 +93,12 @@ class Epub {
 
   ~Epub();
 
+  /** Close all EPUB/metadata SD handles while retaining loaded metadata in RAM. */
+  void closeFilesForExit();
+
   /** Loads book.bin from cache; on success returns immediately without re-parsing OPF/TOC/CSS. */
   bool load(bool buildIfMissing = true);
+  bool finalizePendingMetadataCache();
   /** Fast metadata-cache probe. Does not parse the EPUB or build missing cache files. */
   bool hasMetadataCache() const;
   bool isLoaded() const;

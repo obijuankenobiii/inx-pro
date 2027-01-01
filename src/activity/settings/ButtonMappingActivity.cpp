@@ -34,6 +34,12 @@ const char* previousButtonLabel() { return usesVerticalSideButtons() ? "Up" : "L
 const char* nextButtonLabel() { return usesVerticalSideButtons() ? "Down" : "Right"; }
 
 const char* buttonLabel(const int row) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (row == 5) return "Ai Button";
+  if (row == 6) return "Side Button";
+  if (row == 7) return "Side Up";
+  if (row == 8) return "Side Down";
+#endif
   static const char* const kLabels[] = {previousButtonLabel(), "", nextButtonLabel(), "", "Power"};
   if (row < 0 || row >= 5) return "";
   if (row == 1) return usesVerticalSideButtons() ? "Up (Long)" : "Left (Long)";
@@ -63,9 +69,9 @@ std::vector<uint8_t> doubleTapActions() {
   return actions;
 }
 
-constexpr int kTapGridInset = 20;
+constexpr int kTapGridInset = UiLayout::PAGE_INSET;
+constexpr int kTapGridBottomPadding = UiLayout::PAGE_INSET;
 constexpr int kTapGridTopPadding = 10;
-constexpr int kTapGridBottomPadding = 20;
 constexpr int kTapGridGap = 0;
 constexpr int kTapGridDotSpacing = 4;
 int buttonMappingContentTop() {
@@ -294,6 +300,7 @@ std::vector<std::string> actionLabels(const std::vector<uint8_t>& actions) {
 void ButtonMappingActivity::onEnter() {
   ActivityWithSubactivity::onEnter();
   selectedRow_ = 0;
+  sectionScroll_ = 0;
   selectorOpen_ = false;
   tapGridOpen_ = false;
   swipeGridOpen_ = false;
@@ -318,18 +325,24 @@ int ButtonMappingActivity::itemY(const int row) const {
 }
 
 int ButtonMappingActivity::sectionRowCount() const {
-  return section_ == Section::Buttons ? kButtonCount : kGestureCount;
+  return section_ == Section::Buttons ? kButtonCount : (section_ == Section::Gestures ? kGestureCount : 3);
+}
+
+int ButtonMappingActivity::sectionVisibleRows() const {
+  const int top = SettingsListLayout::centeredRowTop(renderer, kRowHeight, systemFontId());
+  return std::max(1, (renderer.getScreenHeight() - top - UiLayout::PAGE_INSET) / kRowHeight);
 }
 
 int ButtonMappingActivity::sectionItemY(const int row) const {
-  return buttonMappingContentTop() + row * kRowHeight;
+  return SettingsListLayout::centeredRowTop(renderer, kRowHeight, systemFontId()) + (row - sectionScroll_) * kRowHeight;
 }
 
 int ButtonMappingActivity::itemRowAtY(const int tapY) const {
   if (section_ != Section::Main) {
-    const int top = sectionItemY(0);
-    const int row = (tapY - top) / kRowHeight;
-    return tapY >= top && row >= 0 && row < sectionRowCount() ? row : -1;
+    const int top = sectionItemY(sectionScroll_);
+    const int visibleRow = (tapY - top) / kRowHeight;
+    const int row = sectionScroll_ + visibleRow;
+    return tapY >= top && visibleRow < sectionVisibleRows() && row < sectionRowCount() ? row : -1;
   }
   for (int row = 0; row < kItemCount; ++row) {
     const int y = itemY(row);
@@ -350,6 +363,16 @@ uint8_t* ButtonMappingActivity::actionSlot(const int row) {
       return &READER_SETTINGS.btnRightLongAction;
     case kButtonStartRow + 4:
       return &READER_SETTINGS.btnPowerShortAction;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    case kButtonStartRow + 5:
+      return &READER_SETTINGS.btnAiAction;
+    case kButtonStartRow + 6:
+      return &READER_SETTINGS.btnSideAction;
+    case kButtonStartRow + 7:
+      return &READER_SETTINGS.btnSideUpAction;
+    case kButtonStartRow + 8:
+      return &READER_SETTINGS.btnSideDownAction;
+#endif
     default:
       return nullptr;
   }
@@ -556,6 +579,22 @@ void ButtonMappingActivity::handleSelectorInput() {
 void ButtonMappingActivity::handleListInput() {
   if (SubPage::closeInput(renderer, mappedInput, onDone_)) return;
 
+  if (mappedInput.hasTouch() && sectionRowCount() > sectionVisibleRows()) {
+    const int pageSize = sectionVisibleRows();
+    if (mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
+      sectionScroll_ = std::min(sectionRowCount() - pageSize, sectionScroll_ + pageSize);
+      selectedRow_ = sectionScroll_;
+      render();
+      return;
+    }
+    if (mappedInput.wasTouchSwipeDownForRenderer(renderer)) {
+      sectionScroll_ = std::max(0, sectionScroll_ - pageSize);
+      selectedRow_ = sectionScroll_;
+      render();
+      return;
+    }
+  }
+
   if (mappedInput.hasTouch()) {
     float tapNx = 0.0f;
     float tapNy = 0.0f;
@@ -571,13 +610,13 @@ void ButtonMappingActivity::handleListInput() {
   }
 
   if (mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-    const int count = section_ == Section::Main ? 3 : sectionRowCount();
+    const int count = section_ == Section::Main ? kMainRowCount : sectionRowCount();
     selectedRow_ = (selectedRow_ + count - 1) % count;
     render();
     return;
   }
   if (mappedInput.wasPressed(MappedInputManager::Button::Down)) {
-    const int count = section_ == Section::Main ? 3 : sectionRowCount();
+    const int count = section_ == Section::Main ? kMainRowCount : sectionRowCount();
     selectedRow_ = (selectedRow_ + 1) % count;
     render();
     return;
@@ -765,6 +804,11 @@ void ButtonMappingActivity::handleGestureInput(const int row) {
   } else if (section_ == Section::Main && row == kButtonStartRow + 1) {
     enterNewActivity(new ButtonMappingActivity(renderer, mappedInput, [this]() { subFinished_ = true; },
                                                Section::Gestures));
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  } else if (section_ == Section::Main && row == kMainHapticsRow) {
+    enterNewActivity(new ButtonMappingActivity(renderer, mappedInput, [this]() { subFinished_ = true; },
+                                               Section::Haptics));
+#endif
   } else if (section_ == Section::Main && row == kMainDisableLightRow) {
     READER_SETTINGS.disableLightControl = !READER_SETTINGS.disableLightControl;
     READER_SETTINGS.saveToFile();
@@ -790,6 +834,14 @@ void ButtonMappingActivity::handleGestureInput(const int row) {
   } else if (section_ == Section::Gestures && row == 2) {
     swipeGridOpen_ = true;
     render();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  } else if (section_ == Section::Haptics && row >= 0 && row < 3) {
+    if (row == 0) READER_SETTINGS.hapticPageTurns = !READER_SETTINGS.hapticPageTurns;
+    else if (row == 1) READER_SETTINGS.hapticNewChapters = !READER_SETTINGS.hapticNewChapters;
+    else READER_SETTINGS.hapticLookupMode = !READER_SETTINGS.hapticLookupMode;
+    READER_SETTINGS.saveToFile();
+    render();
+#endif
   }
 }
 
@@ -901,13 +953,13 @@ void ButtonMappingActivity::renderSwipeGrid() {
 }
 
 void ButtonMappingActivity::renderMain() {
-  const int bodyTop = SubPage::header(renderer, "Button & Gestures") + SettingsListLayout::kHeaderToContentGap;
+  const int bodyTop = SubPage::header(renderer, "Button & Gestures");
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
   constexpr int rowCount = kMainRowCount;
   constexpr int caretWidth = 32;
   constexpr int caretHeight = 30;
-  constexpr int rightInset = 30;
+  constexpr int rightInset = SettingsListLayout::kDividerInset;
 
   for (int row = 0; row < rowCount; ++row) {
     const int y = bodyTop + row * kRowHeight;
@@ -915,11 +967,13 @@ void ButtonMappingActivity::renderMain() {
     const char* label = row == 0 ? "Quick Actions"
                                  : (row == 1 ? "Buttons"
                                              : (row == 2 ? "Gestures"
+                                                         : (row == kMainHapticsRow ? "Haptics"
                                                          : (row == kMainDisableLightRow ? "Disable light control"
                                                                                          : (row == kMainDisableHighlightRow
                                                                                                 ? "Disable highlight"
-                                                                                                : "Disable swipe highlight"))));
-    renderer.text.render(font, 20, textY, LanguageManager::translateText(label), true, EpdFontFamily::REGULAR);
+                                                                                                : "Disable swipe highlight")))));
+    renderer.text.render(font, SettingsListLayout::kDividerInset, textY, LanguageManager::translateText(label), true,
+                         EpdFontFamily::REGULAR);
     if (row == kMainDisableLightRow || row == kMainDisableHighlightRow ||
         row == kMainDisableSwipeHighlightRow) {
       ReaderFontSettingsDraw::drawToggleCheckbox(
@@ -942,28 +996,48 @@ void ButtonMappingActivity::renderMain() {
 }
 
 void ButtonMappingActivity::renderSection() {
-  const char* title = section_ == Section::Buttons ? "Buttons" : "Gestures";
-  const int bodyTop = SubPage::header(renderer, title) + SettingsListLayout::kHeaderToContentGap;
+  const char* title = section_ == Section::Buttons ? "Buttons" : (section_ == Section::Gestures ? "Gestures" : "Haptics");
+  const int bodyTop = SubPage::header(renderer, title);
   const int font = systemFontId();
   const int screenW = renderer.getScreenWidth();
-  const int valueRight = screenW - 30;
+  const int valueRight = screenW - SettingsListLayout::kDividerInset;
   const int valueLeft = screenW / 2;
   const int valueMaxW = valueRight - valueLeft;
 
-  for (int row = 0; row < sectionRowCount(); ++row) {
+  const int visibleRows = sectionVisibleRows();
+  sectionScroll_ = std::clamp(sectionScroll_, 0, std::max(0, sectionRowCount() - visibleRows));
+  if (selectedRow_ < sectionScroll_) sectionScroll_ = selectedRow_;
+  if (selectedRow_ >= sectionScroll_ + visibleRows) sectionScroll_ = selectedRow_ - visibleRows + 1;
+  const int endRow = std::min(sectionRowCount(), sectionScroll_ + visibleRows);
+  for (int row = sectionScroll_; row < endRow; ++row) {
     const int mappedRow = section_ == Section::Buttons ? kButtonStartRow + row : kGestureStartRow + row;
-    const int y = bodyTop + row * kRowHeight;
+    const int y = bodyTop + (row - sectionScroll_) * kRowHeight;
     const int textY = y + (kRowHeight - renderer.text.getLineHeight(font)) / 2;
+    const bool isHaptics = section_ == Section::Haptics;
     const bool isTapZones = section_ == Section::Gestures && row == 0;
     const bool isDoubleTapZones = section_ == Section::Gestures && row == 1;
     const bool isSwipeZones = section_ == Section::Gestures && row == 2;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    const char* label = isHaptics ? (row == 0 ? "Page Turns" : (row == 1 ? "New Chapters" : "Look up mode"))
+                        : section_ == Section::Buttons
+#else
     const char* label = section_ == Section::Buttons
+#endif
                             ? buttonLabel(row)
                             : (isTapZones ? "Tap" : (isDoubleTapZones ? "Double tap" : "Swipe"));
-    renderer.text.render(font, 20, textY, LanguageManager::translateText(label), true, EpdFontFamily::REGULAR);
+    renderer.text.render(font, SettingsListLayout::kDividerInset, textY, LanguageManager::translateText(label), true,
+                         EpdFontFamily::REGULAR);
 
-    const uint8_t* action = actionSlot(mappedRow);
+    const uint8_t* action = isHaptics ? nullptr : actionSlot(mappedRow);
     const char* value = nullptr;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (isHaptics) {
+      const bool enabled = row == 0 ? READER_SETTINGS.hapticPageTurns != 0
+                                    : (row == 1 ? READER_SETTINGS.hapticNewChapters != 0
+                                                : READER_SETTINGS.hapticLookupMode != 0);
+      ReaderFontSettingsDraw::drawToggleCheckbox(renderer, valueRight, y, kRowHeight, false, enabled);
+    } else
+#endif
     if (isTapZones || isDoubleTapZones || isSwipeZones) {
       constexpr int caretWidth = 32;
       constexpr int caretHeight = 30;
@@ -979,11 +1053,16 @@ void ButtonMappingActivity::renderSection() {
       const int valueW = renderer.text.getWidth(font, clippedValue.c_str());
       renderer.text.render(font, valueRight - valueW, textY, clippedValue.c_str(), true, EpdFontFamily::REGULAR);
     }
-    if (row + 1 < sectionRowCount()) {
+    if (row + 1 < endRow) {
       renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
                            screenW - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
                            LineRender::Style::Dotted);
     }
+  }
+  if (sectionRowCount() > visibleRows) {
+    const int trackHeight = visibleRows * kRowHeight;
+    renderer.rectangle.fill(screenW - 4, bodyTop + trackHeight * sectionScroll_ / sectionRowCount(), 3,
+                            std::max(8, trackHeight * visibleRows / sectionRowCount()), true);
   }
 }
 

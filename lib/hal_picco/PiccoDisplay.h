@@ -27,6 +27,7 @@ class PiccoDisplay final {
   void manualRefresh();
   void displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
   void displayBufferAsync(RefreshMode mode);
+  void finishPendingRefresh() const;
   void serviceIdle();
   bool refreshBusy();
   void refreshDisplay(RefreshMode mode, bool turnOffScreen);

@@ -36,6 +36,7 @@ class UiPage : public Activity, public navigation::Menu {
 
   bool allowGlobalPowerRefresh() override { return true; }
   void onEnter() override;
+  bool redrawAfterOverlay() override { updateRequired = true; return true; }
   virtual void loop() override;
 
  protected:

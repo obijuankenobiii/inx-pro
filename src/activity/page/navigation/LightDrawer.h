@@ -19,6 +19,8 @@ class LightDrawer {
   explicit LightDrawer(GfxRenderer& renderer);
 
   bool isOpen() const { return open; }
+  /** Dismiss without restoring a frame when another screen takes over. */
+  void dismiss() const;
   bool isSliderDragging() const { return sliderDragging; }
   /** Restores the page frame for a drawer-only render, if one was captured. */
   bool restoreStoredFrameForRender() const;

@@ -8,6 +8,8 @@
 #include <utility>
 
 #include "images/BookLarge.h"
+#include "images/AudioFile.h"
+#include "images/AudioFileLarge.h"
 #include "images/FolderLarge.h"
 #include "images/ImageLarge.h"
 #include "images/Pdf72.h"
@@ -25,15 +27,16 @@ namespace library {
 namespace {
 
 std::string bookTitle(const LibraryIndex::Book& book) {
-  std::string title = book.title;
+  std::string title = LibraryIndex::toStdString(book.title);
   if (title.empty()) {
-    const size_t slash = book.path.find_last_of('/');
+    const std::string path = LibraryIndex::toStdString(book.path);
+    const size_t slash = path.find_last_of('/');
     const size_t start = slash == std::string::npos ? 0 : slash + 1;
-    const size_t dot = book.path.find_last_of('.');
-    const size_t end = dot == std::string::npos || dot < start ? book.path.size() : dot;
-    title = book.path.substr(start, end - start);
+    const size_t dot = path.find_last_of('.');
+    const size_t end = dot == std::string::npos || dot < start ? path.size() : dot;
+    title = path.substr(start, end - start);
   }
-  return book.author.empty() ? title : book.author + " - " + title;
+  return book.author.empty() ? title : LibraryIndex::toStdString(book.author) + " - " + title;
 }
 
 bool isImage(const std::string& path) {
@@ -62,6 +65,16 @@ bool isTxt(const std::string& path) {
     return static_cast<char>(std::tolower(c));
   });
   return value.size() >= 4 && value.compare(value.size() - 4, 4, ".txt") == 0;
+}
+
+bool isAudio(const std::string& path) {
+  std::string value = path;
+  std::transform(value.begin(), value.end(), value.begin(), [](const unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return (value.size() >= 4 && value.compare(value.size() - 4, 4, ".mp3") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4a") == 0) ||
+         (value.size() >= 4 && value.compare(value.size() - 4, 4, ".m4b") == 0);
 }
 
 void titleLines(const GfxRenderer& renderer, const std::string& value, const int font, const int width,
@@ -115,22 +128,36 @@ void drawItemBadge(const GfxRenderer& renderer, const int x, const int y, const 
 
 void drawItem(const GfxRenderer& renderer, const LibraryIndex::Book& item, const int x, const int y,
               const int width, const int height, const bool favorite) {
-  constexpr int labelGap = 4;
-  constexpr int labelHeight = 36;
-  const int iconX = x + 8;
-  const int iconY = y + 8;
-  const int iconWidth = std::max(8, width - 16);
-  const int iconHeight = std::max(8, height - labelHeight - labelGap - 16);
-  const int iconSize = std::min(72, std::max(32, std::min(iconWidth, iconHeight) - 12));
+
+
+
+  const int edgeInset = std::max(8, std::min(16, width / 16));
+  const int labelGap = std::max(4, std::min(8, width / 32));
+  const int labelHeight = std::max(36, std::min(64, height / 5));
+  const int iconX = x + edgeInset;
+  const int iconY = y + edgeInset;
+  const int iconWidth = std::max(8, width - edgeInset * 2);
+  const int iconHeight = std::max(8, height - labelHeight - labelGap - edgeInset * 2);
+  const int iconLimit = std::max(72, std::min(120, width / 2));
+  const int iconSize = std::min(iconLimit, std::max(32, std::min(iconWidth, iconHeight) - 12));
   const int drawX = iconX + (iconWidth - iconSize) / 2;
   const int drawY = iconY + (iconHeight - iconSize) / 2;
   const uint8_t* icon = item.type == LibraryIndex::Book::Type::FOLDER
                             ? FolderLarge
-                            : (isImage(item.path)
+                            : (isImage(LibraryIndex::toStdString(item.path))
                                   ? ImageLarge
-                                  : (isPdf(item.path) ? Pdf72 : (isTxt(item.path) ? Txt72 : BookLarge)));
-  renderer.bitmap.icon(icon, drawX, drawY, iconSize, iconSize);
-  drawItemBadge(renderer, x, y, width, item.badge);
+                                  : (isAudio(LibraryIndex::toStdString(item.path))
+                                         ? AudioFile
+                                         : (isPdf(LibraryIndex::toStdString(item.path))
+                                         ? Pdf72
+                                         : (isTxt(LibraryIndex::toStdString(item.path)) ? Txt72 : BookLarge))));
+
+
+
+  const int sourceSize = isAudio(LibraryIndex::toStdString(item.path)) ? 72 : 72;
+  const uint8_t* sourceIcon = isAudio(LibraryIndex::toStdString(item.path)) ? AudioFileLarge : icon;
+  renderer.bitmap.iconScaled(sourceIcon, drawX, drawY, sourceSize, sourceSize, iconSize, iconSize);
+  drawItemBadge(renderer, x, y, width, LibraryIndex::toStdString(item.badge));
   if (favorite) renderer.bitmap.icon(Star, x + width - 30, y + 6, 24, 24);
   const int font = systemFontId();
   const int available = std::max(20, width - 10);
@@ -162,10 +189,25 @@ void Grid::reset() { page = 0; }
 
 void Grid::setPage(const int value) { page = std::max(0, std::min(value, pageCount() - 1)); }
 
-int Grid::top() const { return navigation::Menu::height - 10; }
+int Grid::top() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return navigation::Menu::height - 60;
+#else
+  return navigation::Menu::height - 10;
+#endif
+}
 
 int Grid::visibleHeight() const {
-  const int bottomInset = SETTINGS.hiddenMenu != 0 ? UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT : navigation::Menu::bottomInset();
+  int bottomInset = navigation::Menu::bottomInset();
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (SETTINGS.hiddenMenu != 0) {
+
+
+    bottomInset = UiLayout::ICON_SIZE + UiLayout::PAGE_INSET * 2;
+  }
+#else
+  if (SETTINGS.hiddenMenu != 0) bottomInset = UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT;
+#endif
   return std::max(1, renderer.getScreenHeight() - top() - bottomInset - 30);
 }
 
@@ -178,8 +220,11 @@ void Grid::itemBounds(const int index, int& x, int& y, int& width, int& height) 
   const int availableHeight = visibleHeight();
   const int cellWidth = (availableWidth - gapX * (columns - 1)) / columns;
   const int cellHeight = (availableHeight - minGapY * (rows - 1)) / rows;
-  width = std::min(maxFrame, cellWidth);
-  height = std::max(96, std::min(maxFrame, cellHeight));
+
+
+
+  width = std::max(40, cellWidth);
+  height = std::max(96, cellHeight);
   const int remainingWidth = availableWidth - columns * width;
   const int actualGapX = std::max(gapX, remainingWidth / (columns - 1));
   const int remainingHeight = availableHeight - rows * height;
@@ -245,6 +290,19 @@ void Grid::render() const {
     itemBounds(index, x, y, width, height);
     const LibraryIndex::Book& item = items[static_cast<size_t>(start + index)];
     drawItem(renderer, item, x, y, width, height, isFavorite && isFavorite(item));
+  }
+
+  const int totalPages = pageCount();
+  if (totalPages > 1) {
+    const int trackTop = top() + 4;
+    const int trackHeight = std::max(1, visibleHeight() - 8);
+    const int thumbHeight = std::max(18, trackHeight / totalPages);
+    const int thumbRange = std::max(0, trackHeight - thumbHeight);
+    const int thumbY = trackTop + thumbRange * page / (totalPages - 1);
+    const int x = renderer.getScreenWidth() - 7;
+    renderer.rectangle.fill(x, trackTop, 3, trackHeight,
+                            static_cast<int>(GfxRenderer::FillTone::Gray), false);
+    renderer.rectangle.fill(x, thumbY, 3, thumbHeight, true);
   }
 }
 

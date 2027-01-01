@@ -39,6 +39,8 @@ class HalGPIO {
   HalGPIO() = default;
 
   void begin();
+  /** Finish touch setup after the shared display/touch reset has completed. */
+  void finishTouchInitialization();
   /** Poll touch while the panel waveform is blocking the normal main loop. */
   void updateDuringDisplay();
   void update();

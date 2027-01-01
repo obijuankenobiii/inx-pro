@@ -13,6 +13,10 @@
 #include <cmath>
 #include <memory>
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <esp_heap_caps.h>
+#endif
+
 #include "../../src/util/StringUtils.h"
 #include "Bitmap.h"
 #include "BitmapUtil.h"
@@ -22,6 +26,7 @@
 #include "JpegRender.h"
 #include "GifRender.h"
 #include "PngRender.h"
+#include "ProgressiveCoverCache.h"
 
 namespace {
 
@@ -30,27 +35,48 @@ uint8_t cacheCropAnchor(const float value) {
 }
 
 bool isBookThumbnailPath(const std::string& path) {
-  if (path.find("/.metadata/epub/") == std::string::npos && path.find("/.metadata/xtc/") == std::string::npos) {
+  if (path.find("/.metadata/epub/") == std::string::npos && path.find("/.metadata/xtc/") == std::string::npos &&
+      path.find("/.metadata/pdf/") == std::string::npos) {
     return false;
   }
   const size_t slash = path.find_last_of('/');
   if (slash == std::string::npos) return false;
   const std::string name = path.substr(slash + 1);
-  return name == "thumb.jpg" || name == "thumb.png" || name == "thumb.bmp" || name == "cover.jpg" ||
+  return name == "thumb.jpg" || name == "thumb-detail-v1.jpg" || name == "thumb.png" || name == "thumb.bmp" || name == "cover.jpg" ||
          name == "cover.png" || name == "cover.bmp";
+}
+
+bool isGeneratedBookThumbnailPath(const std::string& path) {
+  const size_t slash = path.find_last_of('/');
+  if (slash == std::string::npos) return false;
+  const std::string name = path.substr(slash + 1);
+  return name == "thumb.jpg" || name == "thumb-detail-v1.jpg" || name == "thumb.png" || name == "thumb.bmp";
 }
 
 bool renderBookThumbnailCache(GfxRenderer& renderer, const std::string& path, const int x, const int y,
                               const int width, const int height, const ImageDisplayCacheOptions& targetOptions) {
-  // Library and home widgets both display the same generated book thumbnails.
-  // Reuse the high-quality Book cache before falling back to a JPEG/PNG decode;
-  // this is especially important for carousel positions that have not yet had
-  // their exact widget-sized cache generated.
+
+
+
+
   if ((targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Library &&
        targetOptions.cacheNamespace != ImageDisplayCacheNamespace::Widgets) ||
       !isBookThumbnailPath(path)) {
     return false;
   }
+
+
+
+
+
+
+
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+
+
+
+  if (isGeneratedBookThumbnailPath(path)) return false;
+#endif
 
   ImageDisplayCacheOptions sourceOptions = targetOptions;
   sourceOptions.cropToFill = true;
@@ -79,7 +105,8 @@ class ImageRenderScope {
 }
 
 ImageRender ImageRender::create(GfxRenderer& renderer, const std::string& path) {
-  return ImageRender(renderer, path, detectFormat(path));
+  const std::string source = ProgressiveCoverCache::sourceForThumbnail(path);
+  return ImageRender(renderer, source, detectFormat(source));
 }
 
 ImageRender::Format ImageRender::detectFormat(const std::string& path) {
@@ -141,13 +168,6 @@ bool ImageRender::render(int x, int y, int width, int height, const Options& opt
 bool ImageRender::renderDisplayCacheOnly(int x, int y, int width, int height, const Options& options) const {
   ImageRenderScope imageScope(renderer_);
   Options effectiveOptions = options;
-  if (format_ == Format::Png) {
-
-
-
-    effectiveOptions.quality = effectiveOptions.mode == ImageRenderMode::TwoBit;
-    effectiveOptions.fastQuality = false;
-  }
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = effectiveOptions.cropToFill;
   cacheOptions.cropAnchor = cacheCropAnchor(effectiveOptions.cropAnchorX);
@@ -172,10 +192,6 @@ bool ImageRender::renderDisplayCacheOnly(int x, int y, int width, int height, co
 bool ImageRender::preloadDisplayCache(int x, int y, int width, int height, const Options& options) const {
   ImageRenderScope imageScope(renderer_);
   Options effectiveOptions = options;
-  if (format_ == Format::Png) {
-    effectiveOptions.quality = effectiveOptions.mode == ImageRenderMode::TwoBit;
-    effectiveOptions.fastQuality = false;
-  }
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = effectiveOptions.cropToFill;
   cacheOptions.cropAnchor = cacheCropAnchor(effectiveOptions.cropAnchorX);
@@ -199,11 +215,6 @@ bool ImageRender::render(int x, int y, int width, int height, const Options& opt
   ImageRenderScope imageScope(renderer_);
   Options effectiveOptions = options;
   if (format_ == Format::Png) {
-
-
-
-    effectiveOptions.quality = effectiveOptions.mode == ImageRenderMode::TwoBit;
-    effectiveOptions.fastQuality = false;
     if (!effectiveOptions.preserveTransparency && renderer_.getRenderMode() != GfxRenderer::BW) {
       renderer_.rectangle.fill(x, y, width, height, false);
     }
@@ -254,7 +265,8 @@ bool ImageRender::render(int x, int y, int width, int height, const Options& opt
       ok = true;
     } else if (format_ == Format::Jpeg) {
       JpegRender jpeg(renderer_);
-      ok = jpeg.fromPath(path_, x, y, width, height, effectiveOptions.cropToFill, effectiveOptions.mode,
+      const std::string decodeSource = ProgressiveCoverCache::prepare(path_, width, height);
+      ok = jpeg.fromPath(decodeSource, x, y, width, height, effectiveOptions.cropToFill, effectiveOptions.mode,
                          effectiveOptions.quality, jpegCapture, effectiveOptions.cropAnchorX,
                          effectiveOptions.cropAnchorY, effectiveOptions.fastQuality);
     } else if (format_ == Format::Gif) {
@@ -357,9 +369,24 @@ bool ImageRender::hasCachedGrayscale(int x, int y, int width, int height, const 
   if (!options.useDisplayCache) {
     return false;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (quality && !options.fastQuality && renderer_.supportsGray16Image() &&
+      (format_ == Format::Jpeg || format_ == Format::Png || format_ == Format::Gif)) {
+    // Match the native presentation key; a valid .irdc4 does not require a
+    // second .irdc2 entry or a fresh progressive JPEG decode.
+    ImageDisplayCacheOptions nativeOptions;
+    nativeOptions.cropToFill = options.cropToFill;
+    nativeOptions.roundedOutside = options.roundedOutside;
+    nativeOptions.cacheVariant = options.cacheVariant;
+    nativeOptions.quality = true;
+    nativeOptions.cacheNamespace = options.cacheNamespace;
+    if (ImageDisplayCache::hasGray16(renderer_, path_, x, y, width, height, nativeOptions)) return true;
+  }
+#endif
   const bool effectiveQuality = quality;
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = options.cropToFill;
+  cacheOptions.mode = ImageRenderMode::TwoBit;
   cacheOptions.cropAnchor = cacheCropAnchor(options.cropAnchorX);
   cacheOptions.cropAnchorY = cacheCropAnchor(options.cropAnchorY);
   cacheOptions.roundedOutside = options.roundedOutside;
@@ -369,25 +396,242 @@ bool ImageRender::hasCachedGrayscale(int x, int y, int width, int height, const 
   return ImageDisplayCache::hasCombinedTwoBit(renderer_, path_, x, y, width, height, cacheOptions);
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool ImageRender::composeNativeGrayscale(const int x, const int y, const int width, const int height,
+                                         const Options& options) const {
+  if (renderer_.getRenderMode() != GfxRenderer::NATIVE_GRAY16 || width <= 0 || height <= 0 ||
+      (format_ != Format::Jpeg && format_ != Format::Png && format_ != Format::Gif)) return false;
+  ImageDisplayCacheOptions cacheOptions;
+  cacheOptions.cropToFill = options.cropToFill;
+  cacheOptions.cropAnchor = cacheCropAnchor(options.cropAnchorX);
+  cacheOptions.cropAnchorY = cacheCropAnchor(options.cropAnchorY);
+  cacheOptions.roundedOutside = options.roundedOutside;
+  cacheOptions.cacheVariant = options.cacheVariant;
+  cacheOptions.quality = options.quality;
+  cacheOptions.cacheNamespace = options.cacheNamespace;
+  if (options.useDisplayCache &&
+      ImageDisplayCache::renderGray16IfAvailable(renderer_, path_, x, y, width, height, cacheOptions,
+                                                false, /*compose=*/true)) {
+    if (!options.quality) renderer_.quantizeGrayscale16Image({x, y, width, height});
+    return true;
+  }
+
+  renderer_.rectangle.fill(x, y, width, height, false);
+  bool decoded = format_ == Format::Jpeg &&
+      JpegRender(renderer_).fromPathNativeGray16(path_, x, y, width, height, options.cropToFill,
+                                                options.cropAnchorX, options.cropAnchorY);
+  if (!decoded) {
+    const size_t bytes = (static_cast<size_t>(width) * height + 1u) / 2u;
+    auto* levels = static_cast<uint8_t*>(heap_caps_calloc(bytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!levels) return false;
+    JpegLevelCapture capture;
+    capture.gray16Values = levels;
+    capture.gray16Capacity = bytes;
+    Options decodeOptions = options;
+    decodeOptions.mode = ImageRenderMode::OneBit;
+    decodeOptions.quality = decodeOptions.fastQuality = decodeOptions.useDisplayCache = false;
+    decoded = render(x, y, width, height, decodeOptions, &capture);
+    const int offsetX = capture.drawOffsetX - x, offsetY = capture.drawOffsetY - y;
+    decoded = decoded && capture.gray16Captured && capture.width > 0 && capture.height > 0 &&
+              offsetX >= 0 && offsetY >= 0 && offsetX + capture.width <= width && offsetY + capture.height <= height;
+    if (decoded) {
+      for (int row = 0; row < capture.height; ++row) {
+        for (int col = 0; col < capture.width; ++col) {
+          const size_t pixel = static_cast<size_t>(row) * capture.width + col;
+          const uint8_t value = (levels[pixel / 2u] >> ((pixel & 1u) ? 0 : 4)) & 15;
+          renderer_.drawGrayscale16Pixel(capture.drawOffsetX + col, capture.drawOffsetY + row, value);
+        }
+      }
+    }
+    heap_caps_free(levels);
+  }
+  if (decoded && !options.quality) renderer_.quantizeGrayscale16Image({x, y, width, height});
+  if (decoded && options.useDisplayCache)
+    ImageDisplayCache::storeGray16(renderer_, path_, x, y, width, height, cacheOptions,
+                                   renderer_.getGrayscale16Buffer());
+  return decoded;
+}
+#endif
+
 bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Options& options,
                                    const bool quality, const std::function<void()>& overlay) const {
   ImageRenderScope imageScope(renderer_);
 
-  if (format_ == Format::Png) {
-    Options lowOptions = options;
-    lowOptions.mode = ImageRenderMode::OneBit;
-    lowOptions.quality = false;
-    lowOptions.fastQuality = false;
-    renderer_.setRenderMode(GfxRenderer::BW);
-    renderer_.clearScreen(0xFF);
-    const bool rendered = render(x, y, width, height, lowOptions);
-    if (!rendered) return false;
-    if (overlay) overlay();
-    renderer_.displayBuffer();
-    return true;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // During page composition this decodes/copies pixels only. The page owns
+  // the single full-screen commit after all AA text and images are ready.
+  if (renderer_.getRenderMode() == GfxRenderer::NATIVE_GRAY16)
+    return composeNativeGrayscale(x, y, width, height, options);
+  const bool nativeGray16Eligible = quality && !options.fastQuality && !overlay && renderer_.supportsGray16Image() &&
+                                    (format_ == Format::Jpeg || format_ == Format::Png || format_ == Format::Gif);
+  if (quality) {
+    INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] attempt path=%s format=%d eligible=%d fast=%d window=%d\n", millis(),
+                      path_.c_str(), static_cast<int>(format_), nativeGray16Eligible ? 1 : 0,
+                      options.fastQuality ? 1 : 0,
+                      (x == 0 && y == 0 && width == renderer_.getScreenWidth() &&
+                       height == renderer_.getFullScreenHeight()) ? 0 : 1);
   }
+  if (nativeGray16Eligible) {
+    ImageDisplayCacheOptions gray16CacheOptions;
+    gray16CacheOptions.cropToFill = options.cropToFill;
+    gray16CacheOptions.roundedOutside = options.roundedOutside;
+    gray16CacheOptions.cacheVariant = options.cacheVariant;
+    gray16CacheOptions.quality = true;
+    gray16CacheOptions.cacheNamespace = options.cacheNamespace;
+    const bool fullScreenNativeImage = x == 0 && y == 0 && width == renderer_.getScreenWidth() &&
+                                       height == renderer_.getFullScreenHeight();
+    if (options.useDisplayCache &&
+        ImageDisplayCache::renderGray16IfAvailable(renderer_, path_, x, y, width, height, gray16CacheOptions,
+                                                   options.fastQuality)) {
+      return true;
+    }
 
-  const bool effectiveQuality = quality && format_ != Format::Png;
+    // JPEGDEC already has a streaming grayscale decoder.  Write those rows
+    // directly into the native framebuffer instead of capturing an image-sized
+    // buffer and rotating a second full-screen buffer afterward.
+    if (format_ == Format::Jpeg && renderer_.beginGrayscale16()) {
+      JpegRender jpeg(renderer_);
+      const bool decoded = jpeg.fromPathNativeGray16(path_, x, y, width, height, options.cropToFill,
+                                                     options.cropAnchorX, options.cropAnchorY);
+      bool shown = false;
+      if (decoded) {
+        const uint8_t* nativeGray16 = renderer_.getGrayscale16Buffer();
+        if (nativeGray16) {
+          const bool fullScreenNativeImage = x == 0 && y == 0 && width == renderer_.getScreenWidth() &&
+                                             height == renderer_.getFullScreenHeight();
+          shown = fullScreenNativeImage
+                      ? renderer_.displayGray16Image(nativeGray16, true, options.fastQuality)
+                      : renderer_.displayGray16ImageWindow(nativeGray16, {x, y, width, height}, true,
+                                                           options.fastQuality);
+          INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] direct-native result=%d decoded=%d rect=%d,%d %dx%d\n",
+                            millis(), shown ? 1 : 0, decoded ? 1 : 0, x, y, width, height);
+          if (shown && options.useDisplayCache) {
+            ImageDisplayCache::storeGray16(renderer_, path_, x, y, width, height, gray16CacheOptions,
+                                           nativeGray16);
+          }
+        }
+      }
+      renderer_.cancelGrayscale16();
+      if (shown) return true;
+    }
+
+    const size_t logicalPixels = static_cast<size_t>(width) * height;
+    const size_t logicalBytes = (logicalPixels + 1u) / 2u;
+    auto* logicalGray16 =
+        static_cast<uint8_t*>(heap_caps_calloc(logicalBytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (logicalGray16) {
+      JpegLevelCapture capture;
+      capture.gray16Values = logicalGray16;
+      capture.gray16Capacity = logicalBytes;
+      Options nativeOptions = options;
+      nativeOptions.mode = ImageRenderMode::OneBit;
+      nativeOptions.quality = false;
+      nativeOptions.fastQuality = false;
+      nativeOptions.useDisplayCache = false;
+      const bool decoded = render(x, y, width, height, nativeOptions, &capture);
+      bool shown = false;
+
+
+      const int localOffsetX = capture.drawOffsetX - x;
+      const int localOffsetY = capture.drawOffsetY - y;
+      const bool capturedImage = decoded && capture.gray16Captured && capture.width > 0 && capture.height > 0 &&
+                                 localOffsetX >= 0 && localOffsetY >= 0 &&
+                                 localOffsetX + capture.width <= width && localOffsetY + capture.height <= height;
+      if (capturedImage) {
+        const uint16_t nativeWidth = renderer_.getPanelWidth();
+        const uint16_t nativeHeight = renderer_.getPanelHeight();
+        const size_t nativeBytes = (static_cast<size_t>(nativeWidth) * nativeHeight + 1u) / 2u;
+        auto* nativeGray16 =
+            static_cast<uint8_t*>(heap_caps_calloc(nativeBytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        auto* fullLogicalGray16 =
+            static_cast<uint8_t*>(heap_caps_calloc(logicalBytes, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (nativeGray16 && fullLogicalGray16) {
+
+
+          for (int ly = 0; ly < capture.height; ++ly) {
+            for (int lx = 0; lx < capture.width; ++lx) {
+              const size_t sourceIndex = static_cast<size_t>(ly) * capture.width + lx;
+              const uint8_t sourcePacked = logicalGray16[sourceIndex / 2u];
+              const uint8_t level = (sourceIndex & 1u) == 0u ? static_cast<uint8_t>(sourcePacked >> 4)
+                                                            : static_cast<uint8_t>(sourcePacked & 0x0F);
+              const size_t targetIndex = static_cast<size_t>(localOffsetY + ly) * width + localOffsetX + lx;
+              uint8_t& targetPacked = fullLogicalGray16[targetIndex / 2u];
+              if ((targetIndex & 1u) == 0u) {
+                targetPacked = static_cast<uint8_t>((level << 4) | (targetPacked & 0x0F));
+              } else {
+                targetPacked = static_cast<uint8_t>((targetPacked & 0xF0) | level);
+              }
+            }
+          }
+
+          auto readLogical = [&](const int lx, const int ly) -> uint8_t {
+            const size_t index = static_cast<size_t>(ly) * width + lx;
+            const uint8_t packed = fullLogicalGray16[index / 2u];
+            return (index & 1u) == 0u ? static_cast<uint8_t>(packed >> 4) : static_cast<uint8_t>(packed & 0x0F);
+          };
+          auto writeNative = [&](const int nx, const int ny, const uint8_t level) {
+            const size_t index = static_cast<size_t>(ny) * nativeWidth + nx;
+            uint8_t& packed = nativeGray16[index / 2u];
+            if ((index & 1u) == 0u) packed = static_cast<uint8_t>((level << 4) | (packed & 0x0F));
+            else packed = static_cast<uint8_t>((packed & 0xF0) | level);
+          };
+          for (int ly = 0; ly < height; ++ly) {
+            for (int lx = 0; lx < width; ++lx) {
+
+
+
+              const int logicalX = x + lx;
+              const int logicalY = y + ly;
+              int nx = logicalX;
+              int ny = logicalY;
+              switch (renderer_.getOrientation()) {
+                case GfxRenderer::Portrait:
+                  nx = logicalY;
+                  ny = nativeHeight - 1 - logicalX;
+                  break;
+                case GfxRenderer::LandscapeClockwise:
+                  nx = nativeWidth - 1 - logicalX;
+                  ny = nativeHeight - 1 - logicalY;
+                  break;
+                case GfxRenderer::PortraitInverted:
+                  nx = nativeWidth - 1 - logicalY;
+                  ny = logicalX;
+                  break;
+                case GfxRenderer::LandscapeCounterClockwise:
+                  break;
+              }
+              if (nx >= 0 && nx < nativeWidth && ny >= 0 && ny < nativeHeight) {
+                writeNative(nx, ny, readLogical(lx, ly));
+              }
+            }
+          }
+          if (fullScreenNativeImage) {
+            shown = renderer_.displayGray16Image(nativeGray16, true, options.fastQuality);
+          } else {
+            const GfxRenderer::DisplayRegion nativeRegion{x, y, width, height};
+            shown = renderer_.displayGray16ImageWindow(nativeGray16, nativeRegion, true, options.fastQuality);
+          }
+          INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] native result=%d captured=%d decoded=%d rect=%d,%d %dx%d fast=%d\n",
+                            millis(), shown ? 1 : 0, capturedImage ? 1 : 0, decoded ? 1 : 0, x, y, width, height,
+                            options.fastQuality ? 1 : 0);
+          if (shown && options.useDisplayCache) {
+            ImageDisplayCache::storeGray16(renderer_, path_, x, y, width, height, gray16CacheOptions, nativeGray16);
+          }
+        }
+        if (fullLogicalGray16) heap_caps_free(fullLogicalGray16);
+        if (nativeGray16) heap_caps_free(nativeGray16);
+      } else {
+        INX_SERIAL.printf("[IMAGE][GRAY16] capture rejected decoded=%d captured=%d size=%dx%d offset=%d,%d\n",
+                          decoded ? 1 : 0, capture.gray16Captured ? 1 : 0, capture.width, capture.height,
+                          capture.drawOffsetX, capture.drawOffsetY);
+      }
+      heap_caps_free(logicalGray16);
+      if (shown) return true;
+    }
+  }
+#endif
+
+  const bool effectiveQuality = quality;
 
 
   const bool useWindowedQuality = effectiveQuality && renderer_.supportsWindowedQuality() &&
@@ -400,6 +644,7 @@ bool ImageRender::displayGrayscale(int x, int y, int width, int height, const Op
 
   ImageDisplayCacheOptions combinedCacheOptions;
   combinedCacheOptions.cropToFill = opt.cropToFill;
+  combinedCacheOptions.mode = opt.mode;
   combinedCacheOptions.cropAnchor = cacheCropAnchor(opt.cropAnchorX);
   combinedCacheOptions.cropAnchorY = cacheCropAnchor(opt.cropAnchorY);
   combinedCacheOptions.roundedOutside = opt.roundedOutside;

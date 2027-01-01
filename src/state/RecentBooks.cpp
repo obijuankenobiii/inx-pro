@@ -110,7 +110,8 @@ void hydrateUiMetadata(RecentBook& book, const bool forceRefresh) {
 RecentBooks RecentBooks::instance;
 
 void RecentBooks::addBook(const std::string& path, const std::string& cachePath, const std::string& title,
-                          const std::string& author, float progress, const bool saveNow) {
+                          const std::string& author, const float progress, const bool saveNow,
+                          const bool refreshMetadata) {
   auto it =
       std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
 
@@ -127,7 +128,10 @@ void RecentBooks::addBook(const std::string& path, const std::string& cachePath,
     if (progress >= 0.0f) {
       it->progress = progress;
     }
-    hydrateUiMetadata(*it, true);
+
+
+
+    hydrateUiMetadata(*it, refreshMetadata);
     RecentBook book = *it;
     recentBooks.erase(it);
     recentBooks.insert(recentBooks.begin(), book);
@@ -146,50 +150,101 @@ void RecentBooks::addBook(const std::string& path, const std::string& cachePath,
   }
 }
 
-void RecentBooks::updateProgress(const std::string& path, float progress) {
+void RecentBooks::addAudio(const std::string& path, const std::string& thumbnailPath, const std::string& title,
+                           const std::string& author, const float progress, const bool saveNow) {
+  if (path.empty()) return;
+  auto it = std::find_if(recentBooks.begin(), recentBooks.end(),
+                         [&](const RecentBook& book) { return book.path == path; });
+  if (it != recentBooks.end()) {
+    if (!thumbnailPath.empty()) it->thumbnailPath = thumbnailPath;
+    if (!title.empty()) it->title = title;
+    if (!author.empty()) it->author = author;
+    if (progress >= 0.0f) it->progress = progress;
+    if (!it->thumbnailPath.empty() && (it->thumbnailWidth == 0 || it->thumbnailHeight == 0)) {
+      int width = 0, height = 0;
+      if (ImageRender::getDimensions(it->thumbnailPath, &width, &height) && width > 0 && height > 0) {
+        it->thumbnailWidth = static_cast<uint16_t>(std::min(width, 65535));
+        it->thumbnailHeight = static_cast<uint16_t>(std::min(height, 65535));
+      }
+    }
+    it->uiMetadataReady = 1;
+    RecentBook book = *it;
+    recentBooks.erase(it);
+    recentBooks.insert(recentBooks.begin(), std::move(book));
+  } else {
+    RecentBook book(path, {}, title, author, progress);
+    book.thumbnailPath = thumbnailPath;
+    if (!thumbnailPath.empty()) {
+      int width = 0, height = 0;
+      if (ImageRender::getDimensions(thumbnailPath, &width, &height) && width > 0 && height > 0) {
+        book.thumbnailWidth = static_cast<uint16_t>(std::min(width, 65535));
+        book.thumbnailHeight = static_cast<uint16_t>(std::min(height, 65535));
+      }
+    }
+    book.uiMetadataReady = 1;
+    recentBooks.insert(recentBooks.begin(), std::move(book));
+  }
+  if (recentBooks.size() > MAX_RECENT_BOOKS) recentBooks.resize(MAX_RECENT_BOOKS);
+  if (saveNow) saveToFile();
+}
+
+void RecentBooks::updateProgress(const std::string& path, const float progress, const bool saveNow) {
   auto it =
       std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
   if (it != recentBooks.end()) {
     it->progress = progress;
-    saveToFile();
+    if (saveNow) saveToFile();
   }
 }
 
 bool RecentBooks::saveToFile() const {
+  SdIoMutex::Lock ioLock;
   SdMan.mkdir("/.metadata");
 
+  const char* temporaryPath = "/.metadata/recent.bin.tmp";
+  SdMan.remove(temporaryPath);
   FsFile outputFile;
-  if (!SdMan.openFileForWrite("RBS", RECENT_BOOKS_FILE, outputFile)) {
+  if (!SdMan.openFileForWrite("RBS", temporaryPath, outputFile)) {
     return false;
   }
 
-  serialization::writePod(outputFile, RECENT_BOOKS_FILE_VERSION);
+  bool writeOk = serialization::writePod(outputFile, RECENT_BOOKS_FILE_VERSION);
 
   uint8_t count = static_cast<uint8_t>(recentBooks.size());
-  serialization::writePod(outputFile, count);
+  writeOk = writeOk && serialization::writePod(outputFile, count);
 
   for (const auto& book : recentBooks) {
-    serialization::writeString(outputFile, book.path);
-    serialization::writeString(outputFile, book.cachePath);
-    serialization::writeString(outputFile, book.title);
-    serialization::writeString(outputFile, book.author);
-    serialization::writePod(outputFile, book.progress);
-    serialization::writeString(outputFile, book.thumbnailPath);
-    serialization::writeString(outputFile, book.description);
-    serialization::writeString(outputFile, book.rating);
-    serialization::writePod(outputFile, book.thumbnailWidth);
-    serialization::writePod(outputFile, book.thumbnailHeight);
-    serialization::writePod(outputFile, book.uiMetadataReady);
+    writeOk = writeOk && serialization::writeString(outputFile, book.path) &&
+              serialization::writeString(outputFile, book.cachePath) &&
+              serialization::writeString(outputFile, book.title) &&
+              serialization::writeString(outputFile, book.author) &&
+              serialization::writePod(outputFile, book.progress) &&
+              serialization::writeString(outputFile, book.thumbnailPath) &&
+              serialization::writeString(outputFile, book.description) &&
+              serialization::writeString(outputFile, book.rating) &&
+              serialization::writePod(outputFile, book.thumbnailWidth) &&
+              serialization::writePod(outputFile, book.thumbnailHeight) &&
+              serialization::writePod(outputFile, book.uiMetadataReady);
+    if (!writeOk) break;
   }
 
-  outputFile.close();
+  const bool synced = writeOk && outputFile.sync();
+  const bool closed = outputFile.close();
+  if (!writeOk || !synced || !closed) {
+    SdMan.remove(temporaryPath);
+    return false;
+  }
+
+  if (!SdIoMutex::publishFile(temporaryPath, RECENT_BOOKS_FILE)) {
+    SdMan.remove(temporaryPath);
+    return false;
+  }
   return true;
 }
 
 bool RecentBooks::loadFromFile() {
   FsFile inputFile;
   if (!SdMan.openFileForRead("RBS", RECENT_BOOKS_FILE, inputFile)) {
-    saveToFile();
     return false;
   }
 

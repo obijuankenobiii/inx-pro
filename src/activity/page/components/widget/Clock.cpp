@@ -5,11 +5,12 @@
 #include <HalGPIO.h>
 
 #include "state/SystemSetting.h"
+#include "system/UiLayout.h"
 
 extern HalGPIO gpio;
 
 namespace {
-constexpr int kCompactClockPadding = 20;
+constexpr int kCompactClockPadding = UiLayout::WIDGET_VERTICAL_INSET;
 }
 
 bool Clock::readDateTime(uint64_t& key) const {

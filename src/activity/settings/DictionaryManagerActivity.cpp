@@ -14,15 +14,18 @@
 #include "images/Trash.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 constexpr uint32_t kDisplayTaskStack = 8192;
 constexpr uint32_t kInstallTaskStack = 8192;
 constexpr int kBottomMargin = 44;
-constexpr int kSideMargin = 20;
-constexpr int kActionIconSize = 40;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
+constexpr int kActionIconSize = UiLayout::ICON_SIZE;
 
-int pageBodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+int pageBodyTop(const GfxRenderer& renderer) {
+  return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, systemFontId());
+}
 
 void drawProgressBar(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
                      const int percent) {
@@ -235,18 +238,18 @@ void DictionaryManagerActivity::render() {
 
   if (state_ == State::Ready && !packages_.empty()) {
     const auto& package = packages_[0];
-    const int y = pageBodyTop() + 20;
+    const int y = pageBodyTop(renderer);
     const int textY = y + (kRowHeight - renderer.text.getLineHeight(font)) / 2;
     renderer.text.render(font, kSideMargin, textY, package.name.c_str(), true, EpdFontFamily::REGULAR);
     const int iconX = screenW - kSideMargin - kActionIconSize;
     const int iconY = y + (kRowHeight - kActionIconSize) / 2;
     const bool installed = DictionaryPackageManager::isInstalled(package);
     if (installed) {
-      renderer.bitmap.icon(Trash, iconX, iconY, kActionIconSize, kActionIconSize,
-                           BitmapRender::Orientation::None, false);
+      renderer.bitmap.iconScaled(Trash, iconX, iconY, 40, 40, kActionIconSize, kActionIconSize,
+                                 BitmapRender::Orientation::None, false);
     } else {
-      renderer.bitmap.icon(Download, iconX, iconY, kActionIconSize, kActionIconSize,
-                           BitmapRender::Orientation::None, false);
+      renderer.bitmap.iconScaled(Download, iconX, iconY, 40, 40, kActionIconSize, kActionIconSize,
+                                 BitmapRender::Orientation::None, false);
     }
     renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
                          screenW - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
@@ -277,7 +280,7 @@ void DictionaryManagerActivity::loop() {
     float ny = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, nx, ny)) {
       const int y = static_cast<int>(ny * renderer.getScreenHeight());
-      const int listTop = pageBodyTop() + 20;
+      const int listTop = pageBodyTop(renderer);
       if (y >= listTop && y < listTop + kRowHeight) installSelected();
       return;
     }

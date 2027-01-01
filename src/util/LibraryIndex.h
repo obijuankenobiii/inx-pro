@@ -15,19 +15,24 @@
 class LibraryIndex {
  public:
   static constexpr size_t all = std::numeric_limits<size_t>::max();
+  using String = EpubPsramString;
+
+  static std::string toStdString(const String& value) {
+    return std::string(value.data(), value.size());
+  }
 
   struct Book {
     enum class Type { BOOK, FOLDER };
 
     Type type = Type::BOOK;
-    std::string path;
-    std::string title;
-    std::string folder;
-    std::string author;
+    String path;
+    String title;
+    String folder;
+    String author;
     /** Cached metadata rating used by the library's optional rating sort. */
-    std::string rating;
+    String rating;
     /** Optional transient UI badge supplied by a plugin-backed library view. */
-    std::string badge;
+    String badge;
     /** Cached reading progress attached when the index is hydrated for a UI. */
     float progressPercent = 0.0f;
     bool progressCached = false;
@@ -35,10 +40,10 @@ class LibraryIndex {
     uint16_t folderCount = 0;
     bool hasMetadata = false;
     /** Folder-only summary used by the fast folder index. */
-    std::string firstBookPath;
-    std::string singleBookTitle;
-    std::string thumbnailPath;
-    std::array<std::string, 4> coverBookPaths{};
+    String firstBookPath;
+    String singleBookTitle;
+    String thumbnailPath;
+    std::array<String, 4> coverBookPaths{};
   };
 
   using BookVector = std::vector<Book, EpubPsramAllocator<Book>>;

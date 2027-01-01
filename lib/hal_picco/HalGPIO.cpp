@@ -38,7 +38,7 @@ freeink::Imu& imu() {
 }
 
 /** Set while the chip sleeps in slider Lock mode; RTC memory survives deep sleep only. */
-constexpr uint32_t kSliderLockSleepMagic = 0x4C4F434B;  // "LOCK"
+constexpr uint32_t kSliderLockSleepMagic = 0x4C4F434B;
 RTC_DATA_ATTR uint32_t sliderLockSleepMarker = 0;
 
 /**
@@ -69,18 +69,18 @@ bool readSliderLockedDebounced(const int8_t pin) {
   const int8_t togglePin = BoardConfig::ACTIVE.input.toggleSwitch;
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
   if (locked) {
-    // Power button deliberately not armed: only the slider going up to unlocked wakes.
-    // That edge is LOW -> HIGH, so it needs ext0 with the pull-up kept on (ext1's
-    // high mode would switch the pad to a pull-down and the open switch would never
-    // read HIGH again).
+
+
+
+
     const auto toggle = static_cast<gpio_num_t>(togglePin);
     esp_sleep_enable_ext0_wakeup(toggle, 1);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
     rtc_gpio_pulldown_dis(toggle);
     rtc_gpio_pullup_en(toggle);
   } else {
-    // Both the power button and the slider going down to locked pull their pin LOW,
-    // so one ext1 any-low source covers them; handleSliderLockWake() tells them apart.
+
+
     const int8_t powerPin = BoardConfig::ACTIVE.input.power;
     uint64_t wakeMask = 1ULL << togglePin;
     if (powerPin >= 0) {
@@ -92,7 +92,7 @@ bool readSliderLockedDebounced(const int8_t pin) {
   sliderLockSleepMarker = kSliderLockSleepMagic;
   freeink::PowerManager::deepSleep();
 }
-}  // namespace
+}
 
 void HalGPIO::handleSliderLockWake() {
   if (sliderLockSleepMarker != kSliderLockSleepMagic) return;
@@ -106,11 +106,11 @@ void HalGPIO::handleSliderLockWake() {
   if (cause == ESP_SLEEP_WAKEUP_EXT1) {
     sliderWake = ((esp_sleep_get_ext1_wakeup_status() >> togglePin) & 1ULL) != 0;
   }
-  // A power-button wake (only possible while unlocked) boots normally.
+
   if (!sliderWake) return;
 
-  // GPIO holds from the previous sleep (rails, SD bus, panel RESET) are still latched,
-  // so nothing needs powering down again before re-entering sleep.
+
+
   deepSleepWithSliderLock(readSliderLockedDebounced(togglePin));
 }
 

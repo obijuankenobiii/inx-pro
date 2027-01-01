@@ -78,10 +78,21 @@ class EpubActivity final : public ActivityWithSubactivity {
    */
   explicit EpubActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Epub> epub,
                         const std::function<void()>& onGoBack, const std::function<void()>& onGoToHome,
-                        int initialSpineIndex = -1, int initialPageNumber = -1);
+                        int initialSpineIndex = -1, int initialPageNumber = -1,
+                        bool openingFeedbackDisplayed = false);
 
   void onEnter() override;
+  bool redrawAfterOverlay() override {
+    if (subActivity) return subActivity->redrawAfterOverlay();
+    updateRequired = true;
+    return true;
+  }
+  void onContentViewportChanged() override;
   void onExit() override;
+  void prepareForSleep() override {
+    exitingForSleep_ = true;
+    ActivityWithSubactivity::prepareForSleep();
+  }
   void loop() override;
   /** Match Crosspoint-style reader: pump display from loop (no separate FreeRTOS render task). */
   bool skipLoopDelay() override { return true; }
@@ -100,22 +111,40 @@ class EpubActivity final : public ActivityWithSubactivity {
   TaskHandle_t initialSectionBuildTask_ = nullptr;
   volatile bool initialSectionBuildStopRequested_ = false;
   volatile bool initialSectionBuildFinished_ = false;
+  bool initialSectionBuildDeferred_ = false;
+  int initialSectionBuildTargetPages_ = 0;
+  int progressiveResumePage_ = -1;
+  bool progressiveResumeLastPage_ = false;
   unsigned long initialSectionBuildNextPumpAt_ = 0;
   volatile unsigned long initialSectionBuildPauseUntil_ = 0;
   unsigned long lastLayoutBusyLogAt_ = 0;
   int nextChapterPrefetchSpine_ = -1;
+
+
+  int nextChapterCacheValidatedSpine_ = -1;
   unsigned long nextChapterPrefetchRetryAt_ = 0;
   TaskHandle_t nextChapterPrefetchTask_ = nullptr;
   SemaphoreHandle_t nextChapterPrefetchMutex_ = nullptr;
   SemaphoreHandle_t readerLayoutMutex_ = nullptr;
   volatile bool nextChapterPrefetchStopRequested_ = false;
   volatile bool nextChapterPrefetchFinished_ = false;
+  bool deferredCoverPending_ = false;
+  bool deferredCoverRunning_ = false;
+  bool firstPagePresented_ = false;
+  bool postOpenStatePending_ = false;
+  bool deferredGlyphPrewarmPending_ = false;
   std::unique_ptr<BookProgress> bookProgress = nullptr;
+
+
+  int lastPersistedProgressSpine_ = -1;
+  int lastPersistedProgressPage_ = -1;
+  int lastPersistedProgressCount_ = -1;
   std::unique_ptr<StatusBar> statusBar = nullptr;
   int currentSpineIndex = 0;
   int nextPageNumber = 0;
   const int initialSpineIndex_;
   const int initialPageNumber_;
+  const bool openingFeedbackDisplayed_;
   int pagesUntilFullRefresh = 0;
   bool pendingPercentJump = false;
   float pendingSpineProgress = 0.0f;
@@ -127,13 +156,24 @@ class EpubActivity final : public ActivityWithSubactivity {
   uint8_t internalLinkBackPagesRemaining_ = 0;
   int internalLinkBackLastSpineIndex_ = -1;
   int internalLinkBackLastPageNumber_ = -1;
+  bool searchNavigationActive_ = false;
+  std::string searchQuery_;
+  std::vector<std::pair<int, int>> searchResults_;
+  size_t searchResultIndex_ = 0;
+  int searchOriginSpineIndex_ = -1;
+  int searchOriginPageNumber_ = -1;
   int cachedSpineIndex = 0;
   int cachedChapterTotalPageCount = 0;
   bool updateRequired = false;
-  int loadingProgress = 0;
   uint32_t pageTurnTraceId_ = 0;
   uint32_t pageTurnTraceStartedAt_ = 0;
   volatile bool pageTurnTracePending_ = false;
+  bool lastPageTurnForward_ = true;
+  bool deferredSlowImagesPending_ = false;
+  bool renderSlowImagesImmediately_ = false;
+  int deferredSlowImagesSpine_ = -1;
+  int deferredSlowImagesPage_ = -1;
+  unsigned long deferredSlowImagesAfterMs_ = 0;
   unsigned long lastAutoPageTurnTime = 0;
   const std::function<void()> onGoBack;
   const std::function<void()> onGoToHome;
@@ -145,6 +185,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool lastPageHadLargeImage = false;
   /** Previous page rendered a high-quality grayscale image that needs an absolute cleanup on the next page. */
   bool lastPageHadHighQualityImage = false;
+  bool exitingForSleep_ = false;
 
   struct PreparedPage {
     bool ready = false;
@@ -159,6 +200,7 @@ class EpubActivity final : public ActivityWithSubactivity {
     bool highQuality = false;
     bool mediumImageGrayscale = false;
     bool textAntiAlias = false;
+    bool hasSlowImages = false;
   };
   PreparedPage preparedPage_;
   int preparedPageSpineIndex_ = -1;
@@ -193,12 +235,18 @@ class EpubActivity final : public ActivityWithSubactivity {
   static void initialSectionBuildTaskTrampoline(void* param);
   void initialSectionBuildTaskLoop();
   void serviceInitialSectionBuild();
-  void stopInitialSectionBuild();
-  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages);
+  void stopInitialSectionBuild(bool persistProgressiveCache = false);
+  bool startInitialSectionBuild(const ViewportInfo& info, int minimumPages, bool openImmediately = false,
+                                bool waitForFirstPage = true);
   static void nextChapterPrefetchTaskTrampoline(void* param);
   void nextChapterPrefetchTaskLoop();
-  void stopNextChapterPrefetch();
+  void stopNextChapterPrefetch(bool discard = true);
   void pauseNextChapterPrefetchForPageTurn();
+  void serviceDeferredCoverGeneration();
+  void servicePostOpenState();
+  void serviceDeferredGlyphPrewarm();
+  void stopDeferredCoverGeneration();
+  bool generateDeferredCoverAsset();
 
   bool handleTopRightTap();
   bool handleImageTouch();
@@ -206,7 +254,7 @@ class EpubActivity final : public ActivityWithSubactivity {
   bool handleWordSelection();
   bool openWordSelection(int x, int y);
   void startVoiceNoteForSelection(const std::string& selectedText, uint16_t wordLo, uint16_t wordHi,
-                                  bool attachToHighlight = false);
+                                  bool attachToHighlight = false, bool typeOnly = false);
   void restoreWordSelectionAfterNote();
   void startVoiceNoteForPage();
   void closeWordSelection();
@@ -255,6 +303,10 @@ class EpubActivity final : public ActivityWithSubactivity {
    */
   void renderContents(Page* page, int orientedMarginTop, int orientedMarginRight,
                       int orientedMarginBottom, int orientedMarginLeft);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool renderCombinedQualityPage(Page* page, int fontId, int headerFontId, int xOffset, int yOffset,
+                                 bool highQuality = true);
+#endif
 
   /**
    * Renders the status bar with configurable sections.
@@ -292,18 +344,20 @@ class EpubActivity final : public ActivityWithSubactivity {
   void jumpToPercent(int percent);
   bool openInternalLink(const std::string& target);
   bool handleInternalLinkBackTap();
+  bool handleSearchNavigationTap();
+  void previousSearchResult();
+  void nextSearchResult();
+  void restoreSearchOrigin();
   void noteInternalLinkPagePresented();
   bool restoreInternalLink();
 
-  void displayBookTitle();
-  void drawPreparingBookScreen();
-  void drawLoadingScreen();
 
   /** Close drawers (if open), then show a centered popup message. */
   void readerPopup(const char* message, uint32_t autoDismissMs = 0);
 
   /** Close drawers (if open), then show the reusable three-dot loading popup. */
   void readerLoadingPopup();
+  void beginSearchNavigation(const std::string& query, const std::vector<std::pair<int, int>>& results);
 
   /** After a failed chapter load: popup, revert once to last good chapter, then clear cache and exit if still broken.
    */
@@ -344,11 +398,6 @@ class EpubActivity final : public ActivityWithSubactivity {
   std::string pageNoteVoicePath_;
   uint32_t readerPopupExpiresAt_ = 0;
   bool bookFinished_ = false;
-  bool readerSuggestionAvailable_ = false;
-  std::string readerSuggestionPath_;
-  std::string readerSuggestionTitle_;
-  std::string readerSuggestionGroup_;
-  std::string readerSuggestionLabel_;
   OrientationPickerUi orientationPicker_;
   PresetPickerUi presetPicker_;
   QuickActionsMenuUi quickActionsUi_;
@@ -398,23 +447,22 @@ class EpubActivity final : public ActivityWithSubactivity {
    * @param info Viewport information for rendering
    * @return Unique pointer to the loaded section
    */
-  std::unique_ptr<Section> loadSection(int spineIndex, const ViewportInfo& info, bool showProgress = true);
+  std::unique_ptr<Section> loadSection(int spineIndex, const ViewportInfo& info, bool showProgress = true,
+                                       bool buildOnCacheMiss = true);
 
   void setupOrientation();
   /** Refreshes inherited reader defaults into books that do not use custom settings. */
   bool syncSettingsFromGlobalIfNeeded();
   /** Settings drawer callback: keep renderer, drawer, and menu layout in sync while editing. */
   void onBookSettingsLiveLayoutSync();
-  /** @param coverAvailable Whether displayCoverOrTitle() already confirmed a real cover exists (cached or
-   *  freshly extracted) - false skips retrying a thumbnail extraction from the same cover entry that just
-   *  failed (or was never there), while the packaged META-INF/thumbnail.jpg path is still tried either way. */
-  void ensureThumbnailExists(bool coverAvailable);
-  /** @return true if a real cover image (not just the title fallback) is now cached on disk. */
-  bool displayCoverOrTitle();
-  void loadCurrentSection(bool showProgress = true);
+  // Rendering owns readerLayoutMutex_; it must not wait for a worker that needs that mutex.
+  void loadCurrentSection(bool showProgress = true, bool waitForFirstPage = true);
   void scheduleIdlePreparedPage();
   void runIdlePreparedPage();
   void runIdleSecondNextPage();
+  void runDeferredSlowImages();
+  void scheduleDeferredSlowImages();
+  void cancelDeferredSlowImages();
   bool composePreparedForwardPage();
   bool presentPreparedForwardPage();
   bool finishPreparedPageGrayscale(const PreparedPage& prepared);
@@ -425,7 +473,4 @@ class EpubActivity final : public ActivityWithSubactivity {
   void fastPath();
   bool slowPath();
   void displayBookStats();
-  void loadReaderSuggestion();
-  void renderReaderSuggestion();
-  bool handleFinishedBookInput();
 };

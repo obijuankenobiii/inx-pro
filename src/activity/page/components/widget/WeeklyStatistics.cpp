@@ -12,6 +12,8 @@
 #include "state/ReadingGoal.h"
 #include "state/Statistics.h"
 #include "system/Fonts.h"
+#include "system/LanguageManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -52,13 +54,14 @@ std::string formatReadingDuration(const uint32_t readingTimeMs) {
   const uint32_t totalMinutes = (readingTimeMs + 30000UL) / 60000UL;
   const uint32_t hours = totalMinutes / 60U;
   const uint32_t minutes = totalMinutes % 60U;
-  char text[24];
+  char text[64];
   if (hours > 0 && minutes > 0) {
-    std::snprintf(text, sizeof(text), "%uh %um", static_cast<unsigned>(hours), static_cast<unsigned>(minutes));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%uh %um"), static_cast<unsigned>(hours),
+                  static_cast<unsigned>(minutes));
   } else if (hours > 0) {
-    std::snprintf(text, sizeof(text), "%uh", static_cast<unsigned>(hours));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%uh"), static_cast<unsigned>(hours));
   } else {
-    std::snprintf(text, sizeof(text), "%um", static_cast<unsigned>(minutes));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%um"), static_cast<unsigned>(minutes));
   }
   return text;
 }
@@ -66,13 +69,15 @@ std::string formatReadingDuration(const uint32_t readingTimeMs) {
 }
 
 void WeeklyStatistics::render(const int x, const int y, const int width, const int height, const bool compact,
-                              const bool lineChart, const bool showSummary) const {
-  renderContent(x, y, width, height, false, compact, lineChart, showSummary);
+                              const HomeTheme::StatisticsStyle style, const bool showSummary) const {
+  if (style >= HomeTheme::StatisticsStyle::DailyReading) renderCard(x, y, width, height, false, compact, style, showSummary);
+  else renderContent(x, y, width, height, false, compact, style == HomeTheme::StatisticsStyle::LineChart, showSummary);
 }
 
 void WeeklyStatistics::preview(const int x, const int y, const int width, const int height,
-                               const bool compact, const bool lineChart, const bool showSummary) const {
-  renderContent(x, y, width, height, true, compact, lineChart, showSummary);
+                               const bool compact, const HomeTheme::StatisticsStyle style, const bool showSummary) const {
+  if (style >= HomeTheme::StatisticsStyle::DailyReading) renderCard(x, y, width, height, true, compact, style, showSummary);
+  else renderContent(x, y, width, height, true, compact, style == HomeTheme::StatisticsStyle::LineChart, showSummary);
 }
 
 void WeeklyStatistics::renderContent(const int x, const int y, const int width, const int height,
@@ -82,8 +87,8 @@ void WeeklyStatistics::renderContent(const int x, const int y, const int width, 
   renderer_.rectangle.fill(x, y, width, height, false);
 
   constexpr const char* kWeekdays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-  constexpr int kHorizontalPadding = 20;
-  const int verticalPadding = compact ? 5 : 20;
+  constexpr int kHorizontalPadding = UiLayout::PAGE_INSET;
+  const int verticalPadding = compact ? 5 : UiLayout::WIDGET_VERTICAL_INSET;
   const int left = x + kHorizontalPadding;
   const int right = x + width - kHorizontalPadding;
   const int headerFont = systemFontIdForPointSize(10);
@@ -136,7 +141,8 @@ void WeeklyStatistics::renderContent(const int x, const int y, const int width, 
   int plotTop = y + verticalPadding + 8;
   if (renderSummary) {
     renderer_.text.renderGray(headerFont, left, y + verticalPadding, "This week", true, EpdFontFamily::REGULAR);
-    const std::string goalText = "Goal · " + formatReadingDuration(goalMs);
+    const std::string goalText =
+        std::string(LanguageManager::translateText("Goal")) + " · " + formatReadingDuration(goalMs);
     const int goalWidth = renderer_.text.getWidth(headerFont, goalText.c_str(), EpdFontFamily::REGULAR);
     renderer_.text.renderGray(headerFont, right - goalWidth, y + verticalPadding, goalText.c_str(), true,
                               EpdFontFamily::REGULAR);
@@ -150,8 +156,8 @@ void WeeklyStatistics::renderContent(const int x, const int y, const int width, 
       percent = static_cast<int>((static_cast<uint64_t>(totalMs) * 100ULL + goalMs / 2ULL) / goalMs);
       percent = std::min(100, std::max(0, percent));
     }
-    char percentText[12];
-    std::snprintf(percentText, sizeof(percentText), "%d%%", percent);
+    char percentText[64];
+    std::snprintf(percentText, sizeof(percentText), LanguageManager::translateText("%d%%"), percent);
     const int percentWidth = renderer_.text.getWidth(valueFont, percentText, EpdFontFamily::BOLD);
     renderer_.text.render(valueFont, right - percentWidth, totalY, percentText, true, EpdFontFamily::BOLD);
     plotTop = totalY + valueLine + 12;

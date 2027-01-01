@@ -56,7 +56,17 @@ GfxRenderer::GfxRenderer(HalDisplay& halDisplay)
       text(*this),
       ui(*this) {}
 
-GfxRenderer::~GfxRenderer() { freeBwBufferChunks(); }
+GfxRenderer::~GfxRenderer() {
+  freeBwBufferChunks();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (gray16Buffer_) {
+    freeBwSnapshotChunk(gray16Buffer_);
+    gray16Buffer_ = nullptr;
+  }
+  freeBwSnapshotChunk(gray16TextMask_);
+  gray16TextMask_ = nullptr;
+#endif
+}
 
 void GfxRenderer::begin() {
   panelWidth = display.getDisplayWidth();
@@ -64,6 +74,16 @@ void GfxRenderer::begin() {
   panelWidthBytes = display.getDisplayWidthBytes();
   frameBufferSize = display.getBufferSize();
   bwBufferChunks.assign((frameBufferSize + BW_BUFFER_CHUNK_SIZE - 1) / BW_BUFFER_CHUNK_SIZE, nullptr);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const size_t requiredGray16Bytes = (static_cast<size_t>(panelWidth) * panelHeight + 1u) / 2u;
+  if (requiredGray16Bytes != gray16BufferSize_) {
+    if (gray16Buffer_) freeBwSnapshotChunk(gray16Buffer_);
+    gray16Buffer_ = nullptr;
+    freeBwSnapshotChunk(gray16TextMask_);
+    gray16TextMask_ = nullptr;
+    gray16BufferSize_ = requiredGray16Bytes;
+  }
+#endif
 }
 
 void GfxRenderer::insertFont(const int fontId, EpdFontFamily font) {
@@ -124,7 +144,7 @@ bool GfxRenderer::mapDisplayRegion(const DisplayRegion& region, uint16_t* x, uin
   const int left = std::max(0, region.x);
   const int top = std::max(0, region.y);
   const int right = std::min(getScreenWidth(), region.x + region.width);
-  const int bottom = std::min(getScreenHeight(), region.y + region.height);
+  const int bottom = std::min(getFullScreenHeight(), region.y + region.height);
   if (left >= right || top >= bottom) return false;
 
   const int logicalX[4] = {left, right - 1, left, right - 1};
@@ -158,6 +178,12 @@ bool GfxRenderer::mapDisplayRegion(const DisplayRegion& region, uint16_t* x, uin
 }
 
 __attribute__((optimize("O2"))) void GfxRenderer::drawPixel(const int x, const int y, const bool state) const {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (renderMode == NATIVE_GRAY16 && gray16Buffer_) {
+    drawGrayscale16Pixel(x, y, state ? 15 : 0);
+    return;
+  }
+#endif
   uint8_t* frameBuffer = display.getFrameBuffer();
 
   if (!frameBuffer) {
@@ -165,7 +191,7 @@ __attribute__((optimize("O2"))) void GfxRenderer::drawPixel(const int x, const i
     return;
   }
 
-  if (x < 0 || x >= getScreenWidth() || y < 0 || y >= getScreenHeight()) {
+  if (x < 0 || x >= getScreenWidth() || y < 0 || y >= getFullScreenHeight()) {
     return;
   }
 
@@ -386,7 +412,7 @@ void GfxRenderer::invertRect(const DisplayRegion& region) const {
   const int left = std::max(0, region.x);
   const int top = std::max(0, region.y);
   const int right = std::min(getScreenWidth(), region.x + region.width);
-  const int bottom = std::min(getScreenHeight(), region.y + region.height);
+  const int bottom = std::min(getFullScreenHeight(), region.y + region.height);
   if (left >= right || top >= bottom) return;
 
   for (int logicalY = top; logicalY < bottom; ++logicalY) {
@@ -401,11 +427,20 @@ void GfxRenderer::invertRect(const DisplayRegion& region) const {
   }
 }
 
+void GfxRenderer::composeFrameOverlay() const {
+  if (!frameOverlay_ || composingOverlay_) return;
+  composingOverlay_ = true;
+  frameOverlay_(frameOverlayContext_);
+  composingOverlay_ = false;
+}
+
 void GfxRenderer::displayBuffer(const HalDisplay::RefreshMode refreshMode) const {
+  composeFrameOverlay();
   display.displayBuffer(refreshMode);
 }
 
 void GfxRenderer::displayWindow(const DisplayRegion& region, const HalDisplay::RefreshMode refreshMode) const {
+  composeFrameOverlay();
   uint16_t x = 0;
   uint16_t y = 0;
   uint16_t width = 0;
@@ -416,12 +451,32 @@ void GfxRenderer::displayWindow(const DisplayRegion& region, const HalDisplay::R
 }
 
 void GfxRenderer::displayBufferAsync(const HalDisplay::RefreshMode refreshMode) const {
+  composeFrameOverlay();
   display.displayBufferAsync(refreshMode);
 }
 
 bool GfxRenderer::isRefreshBusy() const { return display.refreshBusy(); }
 
-void GfxRenderer::syncWriteBufferFromActive() const { display.syncWriteBufferFromActive(); }
+void GfxRenderer::syncWriteBufferFromActive() const {
+
+  display.syncWriteBufferFromActive();
+}
+
+void GfxRenderer::waitRefreshComplete() const {
+#if defined(SIMULATOR)
+  display.waitRefreshComplete();
+#else
+  display.finishPendingRefresh();
+#endif
+}
+
+void GfxRenderer::clearBothBuffers(const uint8_t color) const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  display.clearBothBuffers(color);
+#else
+  display.clearScreen(color);
+#endif
+}
 
 void GfxRenderer::clearRect(const DisplayRegion& region, const uint8_t color) const {
   uint8_t* frameBuffer = display.getFrameBuffer();
@@ -465,6 +520,10 @@ int GfxRenderer::getScreenWidth() const {
 }
 
 int GfxRenderer::getScreenHeight() const {
+  return std::max(1, getFullScreenHeight() - reservedBottomInset_.load());
+}
+
+int GfxRenderer::getFullScreenHeight() const {
   switch (orientation) {
     case Portrait:
     case PortraitInverted:
@@ -482,9 +541,164 @@ uint8_t* GfxRenderer::getFrameBuffer() const { return display.getFrameBuffer(); 
 
 size_t GfxRenderer::getBufferSize() const { return frameBufferSize; }
 
-void GfxRenderer::copyGrayscaleLsbBuffers() const { display.copyGrayscaleLsbBuffers(display.getFrameBuffer()); }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool GfxRenderer::beginGrayscale16(const bool textLayer) {
+  if (!display.supportsGray16Image() || !gray16BufferSize_) return false;
+  if (!gray16Buffer_) {
+    gray16Buffer_ = allocateBwSnapshotChunk(gray16BufferSize_);
+    if (!gray16Buffer_) {
+      gray16BufferSize_ = 0;
+      return false;
+    }
+  }
+  const uint8_t* bw = display.getFrameBuffer();
+  if (!bw) return false;
+  if (textLayer && !gray16TextMask_) {
+    gray16TextMask_ = allocateBwSnapshotChunk(frameBufferSize);
+    if (!gray16TextMask_) return false;
+  }
+  if (gray16TextMask_) memset(gray16TextMask_, 0, frameBufferSize);
 
-void GfxRenderer::copyGrayscaleMsbBuffers() const { display.copyGrayscaleMsbBuffers(display.getFrameBuffer()); }
+  // The renderer framebuffer is already panel-native.  Keep the same packing
+  // contract as FreeInkDisplay's absolute image API: high nibble is the left
+  // pixel, 0=paper and 15=ink.
+  for (uint16_t y = 0; y < panelHeight; ++y) {
+    const uint8_t* source = bw + static_cast<size_t>(y) * panelWidthBytes;
+    uint8_t* target = gray16Buffer_ + static_cast<size_t>(y) * ((panelWidth + 1u) / 2u);
+    for (uint16_t x = 0; x < panelWidth; x += 2) {
+      const auto inkAt = [&](const uint16_t px) -> uint8_t {
+        if (px >= panelWidth) return 0;
+        return (source[px / 8u] & static_cast<uint8_t>(0x80u >> (px % 8u))) ? 0u : 15u;
+      };
+      target[x / 2u] = static_cast<uint8_t>((inkAt(x) << 4) | inkAt(static_cast<uint16_t>(x + 1u)));
+    }
+  }
+  renderMode = NATIVE_GRAY16;
+  return true;
+}
+
+void GfxRenderer::drawGrayscale16Pixel(const int x, const int y, uint8_t level) const {
+  if (!gray16Buffer_ || x < 0 || x >= getScreenWidth() || y < 0 || y >= getFullScreenHeight()) return;
+  int rotatedX = 0;
+  int rotatedY = 0;
+  rotateCoordinates(x, y, &rotatedX, &rotatedY);
+  if (rotatedX < 0 || rotatedX >= panelWidth || rotatedY < 0 || rotatedY >= panelHeight) return;
+  level = std::min<uint8_t>(15u, level);
+  uint8_t& packed = gray16Buffer_[static_cast<size_t>(rotatedY) * ((panelWidth + 1u) / 2u) + rotatedX / 2u];
+  if ((rotatedX & 1) == 0) {
+    packed = static_cast<uint8_t>((level << 4) | (packed & 0x0Fu));
+  } else {
+    packed = static_cast<uint8_t>((packed & 0xF0u) | level);
+  }
+}
+
+void GfxRenderer::drawGrayscale16TextPixel(const int x, const int y, uint8_t level) const {
+  if (!gray16TextMask_) {
+    drawGrayscale16Pixel(x, y, level);
+    return;
+  }
+  if (!gray16Buffer_ || x < 0 || x >= getScreenWidth() || y < 0 || y >= getFullScreenHeight()) return;
+  int nx = 0, ny = 0;
+  rotateCoordinates(x, y, &nx, &ny);
+  if (nx < 0 || nx >= panelWidth || ny < 0 || ny >= panelHeight) return;
+  const size_t pixel = static_cast<size_t>(ny) * panelWidth + nx;
+  uint8_t& seen = gray16TextMask_[pixel / 8u];
+  const uint8_t bit = static_cast<uint8_t>(0x80u >> (pixel & 7u));
+  uint8_t& packed = gray16Buffer_[static_cast<size_t>(ny) * ((panelWidth + 1u) / 2u) + nx / 2u];
+  const unsigned shift = (nx & 1) ? 0u : 4u;
+  level = std::min<uint8_t>(15u, level);
+  // First coverage replaces the B/W glyph underneath, preserving AA edges.
+  // Later overlapping glyph rectangles must not whiten an earlier glyph.
+  if (seen & bit) level = std::max<uint8_t>(level, (packed >> shift) & 15u);
+  seen |= bit;
+  packed = static_cast<uint8_t>((packed & ~(15u << shift)) | (level << shift));
+}
+
+bool GfxRenderer::commitGrayscale16Text(const uint8_t animationMode, const bool reverse, const uint8_t animationSpeed) {
+  if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return false;
+  // Mode 0 keeps the full 4-bit text buffer but uses a non-spatial GL16
+  // presentation. Modes 1/2 select the spatial wipe animation.
+  const uint8_t driverMode = animationMode == 0 ? 3 : animationMode;
+  INX_SERIAL.printf("[%lu] [TEXT-AA] native gray16 commit animation=%s direction=%s speed=%u\n", millis(),
+                    animationMode == 0 ? "none" : "spatial-wipe",
+                    reverse ? "right-to-left" : "left-to-right", static_cast<unsigned>(animationSpeed));
+  setTextAaAnimation(driverMode, reverse);
+  display.setTextAaAnimationSpeed(animationSpeed);
+  const bool shown = display.displayGray16Image(gray16Buffer_, true, false);
+  display.setTextAaAnimation(false, false);
+  renderMode = BW;
+  return shown;
+}
+
+void GfxRenderer::cancelGrayscale16() {
+  renderMode = BW;
+}
+
+bool GfxRenderer::commitGrayscale16Page(const uint8_t animationMode, const bool reverse, const uint8_t animationSpeed,
+                                         const bool textAa) {
+  if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return false;
+  bool shown = false;
+  if (textAa || animationMode != 0) {
+    shown = commitGrayscale16Text(animationMode, reverse, animationSpeed);
+  } else {
+    display.setTextAaAnimation(0, false);
+    shown = display.displayGray16Image(gray16Buffer_, true, false);
+  }
+  renderMode = BW;
+  if (shown) {
+    // Keep the facade's B/W baseline on this page as well. Otherwise a later
+    // overlay sync could restore the blank image placeholder from before HQ.
+    uint8_t* bw = display.getFrameBuffer();
+    if (bw) {
+      for (size_t byte = 0; byte < frameBufferSize; ++byte) {
+        uint8_t pixels = 0;
+        for (unsigned bit = 0; bit < 8; ++bit) {
+          const size_t pixel = byte * 8u + bit;
+          const uint8_t level = (gray16Buffer_[pixel / 2u] >> ((pixel & 1u) ? 0 : 4)) & 15;
+          if (level < 8) pixels |= 0x80u >> bit;
+        }
+        bw[byte] = pixels;
+      }
+      display.cleanupGrayscaleBuffers(bw);
+    }
+  }
+  return shown;
+}
+
+void GfxRenderer::quantizeGrayscale16Image(const DisplayRegion& region) {
+  if (!gray16Buffer_ || renderMode != NATIVE_GRAY16) return;
+  const size_t rowBytes = (panelWidth + 1u) / 2u;
+  for (int y = std::max(0, region.y); y < std::min(getFullScreenHeight(), region.y + region.height); ++y) {
+    for (int x = std::max(0, region.x); x < std::min(getScreenWidth(), region.x + region.width); ++x) {
+      int nx = 0, ny = 0;
+      rotateCoordinates(x, y, &nx, &ny);
+      const uint8_t value = (gray16Buffer_[static_cast<size_t>(ny) * rowBytes + nx / 2u] >> ((nx & 1) ? 0 : 4)) & 15;
+      drawGrayscale16Pixel(x, y, static_cast<uint8_t>(((value * 3u + 7u) / 15u) * 5u));
+    }
+  }
+}
+
+bool GfxRenderer::composeGrayscale16Image(const uint8_t* levels, const DisplayRegion& region) {
+  if (!levels || !gray16Buffer_ || renderMode != NATIVE_GRAY16 || region.width <= 0 || region.height <= 0) return false;
+  const int right = std::min(getScreenWidth(), region.x + region.width);
+  const int bottom = std::min(getFullScreenHeight(), region.y + region.height);
+  if (std::max(0, region.x) >= right || std::max(0, region.y) >= bottom) return false;
+  for (int y = std::max(0, region.y); y < bottom; ++y) {
+    for (int x = std::max(0, region.x); x < right; ++x) {
+      int nx = 0, ny = 0;
+      rotateCoordinates(x, y, &nx, &ny);
+      const size_t pixel = static_cast<size_t>(ny) * panelWidth + nx;
+      const uint8_t mask = (pixel & 1u) ? 0x0F : 0xF0;
+      gray16Buffer_[pixel / 2u] = (gray16Buffer_[pixel / 2u] & ~mask) | (levels[pixel / 2u] & mask);
+    }
+  }
+  return true;
+}
+#endif
+
+void GfxRenderer::copyGrayscaleLsbBuffers() const { composeFrameOverlay(); display.copyGrayscaleLsbBuffers(display.getFrameBuffer()); }
+
+void GfxRenderer::copyGrayscaleMsbBuffers() const { composeFrameOverlay(); display.copyGrayscaleMsbBuffers(display.getFrameBuffer()); }
 
 void GfxRenderer::displayGrayBuffer(const bool quality, const bool trackForRevert) const {
 #ifdef SIMULATOR
@@ -514,15 +728,38 @@ void GfxRenderer::displayGrayBufferWindow(const DisplayRegion& region, const boo
     const int expectedPhysicalWidth = portrait ? region.height : region.width;
     const int expectedPhysicalHeight = portrait ? region.width : region.height;
     INX_SERIAL.printf(
-        "[%lu] [HQ-WINDOW] logical=%d,%d %dx%d physical=%u,%u %ux%u expected=%dx%d delta=%d,%d orient=%d\n",
+        "[%lu] [HQ-WINDOW] logical=%d,%d %dx%d physical=%u,%u %ux%u expected=%dx%d delta=%d,%d orient=%d fast=%d\n",
         millis(), region.x, region.y, region.width, region.height, x, y, width, height, expectedPhysicalWidth,
         expectedPhysicalHeight, static_cast<int>(width) - expectedPhysicalWidth,
-        static_cast<int>(height) - expectedPhysicalHeight, static_cast<int>(orientation));
+        static_cast<int>(height) - expectedPhysicalHeight, static_cast<int>(orientation), fastQuality ? 1 : 0);
     display.displayGrayBufferWindow(x, y, width, height, quality, fastQuality);
   }
 }
 
 bool GfxRenderer::supportsWindowedQuality() const { return display.supportsWindowedQuality(); }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool GfxRenderer::displayGray16ImageWindow(const uint8_t* levels, const DisplayRegion& region,
+                                            const bool turnOffScreen, const bool fast) const {
+  uint16_t x = 0;
+  uint16_t y = 0;
+  uint16_t width = 0;
+  uint16_t height = 0;
+  if (!levels) return false;
+  if (!mapDisplayRegion(region, &x, &y, &width, &height)) return false;
+  // Callers hold a full panel-native image. The driver window API consumes a
+  // tightly packed rectangle, not rows with the full-panel stride.
+  const size_t rowBytes = width / 2u;
+  uint8_t* window = allocateBwSnapshotChunk(rowBytes * height);
+  if (!window) return false;
+  for (uint16_t row = 0; row < height; ++row) {
+    memcpy(window + row * rowBytes, levels + (static_cast<size_t>(y + row) * panelWidth + x) / 2u, rowBytes);
+  }
+  const bool shown = display.displayGray16ImageWindow(window, x, y, width, height, turnOffScreen, fast);
+  freeBwSnapshotChunk(window);
+  return shown;
+}
+#endif
 
 void GfxRenderer::displayGrayscaleBase(const HalDisplay::RefreshMode fallback, const bool turnOffScreen) const {
   display.displayGrayscaleBase(fallback, turnOffScreen);
@@ -671,6 +908,20 @@ void GfxRenderer::cleanupGrayscaleWithFrameBuffer() const {
   if (frameBuffer) {
     display.cleanupGrayscaleBuffers(frameBuffer);
   }
+}
+
+void GfxRenderer::setTextAaAnimation(const uint8_t mode, const bool reverse) const {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t driverMode = mode;
+  if ((orientation == LandscapeClockwise || orientation == LandscapeCounterClockwise) && (mode == 1 || mode == 2)) {
+    // The panel's portrait-based wipe axes are perpendicular in landscape.
+    driverMode = mode == 1 ? 2 : 1;
+  }
+  display.setTextAaAnimation(driverMode, reverse);
+#else
+  (void)mode;
+  (void)reverse;
+#endif
 }
 
 void GfxRenderer::renderGrayscalePasses(const bool quality, const bool preserveText,

@@ -20,6 +20,10 @@
 #include "images/Check.h"
 #if FREEINK_DEVICE_X4PRO
 #include "images/X4ProWifiTransferSetup.h"
+#elif FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include "images/MetalioWifiTransferSetup.h"
+#elif FREEINK_DEVICE_EEGO_A4
+#include "images/EegoWifiTransferSetup.h"
 #elif FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
 #include "images/MurphyStickyWifiTransferSetup.h"
 #else
@@ -49,6 +53,10 @@ constexpr int SUCCESS_ICON_SIZE = 40;
 
 #if FREEINK_DEVICE_X4PRO
 const uint8_t* const kWifiTransferSetup = X4ProWifiTransferSetup;
+#elif FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+const uint8_t* const kWifiTransferSetup = MetalioWifiTransferSetup;
+#elif FREEINK_DEVICE_EEGO_A4
+const uint8_t* const kWifiTransferSetup = EegoWifiTransferSetup;
 #elif FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
 const uint8_t* const kWifiTransferSetup = MurphyStickyWifiTransferSetup;
 #else

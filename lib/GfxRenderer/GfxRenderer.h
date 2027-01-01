@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 
 /**
  * @file GfxRenderer.h
@@ -38,7 +39,14 @@
 
 class GfxRenderer {
  public:
-  enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB, GRAY2_LSB, GRAY2_MSB };
+  enum RenderMode {
+    BW,
+    GRAYSCALE_LSB,
+    GRAYSCALE_MSB,
+    GRAY2_LSB,
+    GRAY2_MSB,
+    NATIVE_GRAY16,
+  };
 
   enum Orientation { Portrait, LandscapeClockwise, PortraitInverted, LandscapeCounterClockwise };
 
@@ -60,11 +68,21 @@ class GfxRenderer {
   bool darkMode = false;
   bool imageRendering = false;
   bool deferImageDecode = false;
+  std::atomic<int> reservedBottomInset_{0};
+  void (*frameOverlay_)(void*) = nullptr;
+  void* frameOverlayContext_ = nullptr;
+  mutable bool composingOverlay_ = false;
+  void composeFrameOverlay() const;
   uint16_t panelWidth = HalDisplay::DISPLAY_WIDTH;
   uint16_t panelHeight = HalDisplay::DISPLAY_HEIGHT;
   uint16_t panelWidthBytes = HalDisplay::DISPLAY_WIDTH_BYTES;
   uint32_t frameBufferSize = HalDisplay::BUFFER_SIZE;
   std::vector<uint8_t*> bwBufferChunks;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t* gray16Buffer_ = nullptr;
+  uint8_t* gray16TextMask_ = nullptr;
+  size_t gray16BufferSize_ = 0;
+#endif
   struct FontSlot {
     int id;
     EpdFontFamily family;
@@ -118,6 +136,11 @@ class GfxRenderer {
 
   int getScreenWidth() const;
   int getScreenHeight() const;
+  /** Complete logical canvas, including space reserved for a sticky player. */
+  int getFullScreenHeight() const;
+  void setReservedBottomInset(int pixels) { reservedBottomInset_.store(pixels > 0 ? pixels : 0); }
+  int reservedBottomInset() const { return reservedBottomInset_.load(); }
+  void setFrameOverlay(void (*draw)(void*), void* context) { frameOverlay_ = draw; frameOverlayContext_ = context; }
   /** Native (unrotated) panel dimensions, as reported by the display at begin(). */
   uint16_t getPanelWidth() const { return panelWidth; }
   uint16_t getPanelHeight() const { return panelHeight; }
@@ -129,11 +152,15 @@ class GfxRenderer {
   void displayBufferAsync(const HalDisplay::RefreshMode refreshMode = HalDisplay::FAST_REFRESH) const;
   /** Synchronizes the writable framebuffer from the currently displayed frame for partial redraws. */
   void syncWriteBufferFromActive() const;
+  /** Completes an async page refresh before the writable/active buffers are synchronized. */
+  void waitRefreshComplete() const;
   /** True while the panel is still running a refresh started by displayBufferAsync(). */
   bool isRefreshBusy() const;
   void invertScreen() const;
   void invertRect(const DisplayRegion& region) const;
   void clearScreen(uint8_t color = 0xFF) const;
+  /** Clears both the writable and active panel buffers where the HAL supports dual buffering. */
+  void clearBothBuffers(uint8_t color = 0xFF) const;
   /** Clears only a logical-coordinate rectangle, preserving pixels outside it. */
   void clearRect(const DisplayRegion& region, uint8_t color = 0xFF) const;
   void begin();
@@ -169,6 +196,7 @@ class GfxRenderer {
   bool supportsWindowedQuality() const;
   void displayGrayscaleBase(HalDisplay::RefreshMode fallback = HalDisplay::HALF_REFRESH,
                             bool turnOffScreen = false) const;
+  void setTextAaAnimation(uint8_t mode, bool reverse = false) const;
   void prepareQualityGrayscale() const;
   void prepareQualityGrayscaleWindow(const DisplayRegion& region) const;
   bool storeBwBuffer();
@@ -177,6 +205,31 @@ class GfxRenderer {
   /** Drops a stored BW frame without restoring it or touching grayscale driver state. */
   void freeBwBufferChunks();
   void cleanupGrayscaleWithFrameBuffer() const;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  /** Begin RickyOS-style native 4bpp text rendering from the current B/W frame. */
+  bool beginGrayscale16(bool textLayer = false);
+  /** Paint one logical pixel into the native 4bpp frame (0 white .. 15 black). */
+  void drawGrayscale16Pixel(int x, int y, uint8_t level) const;
+  /** Replace B/W placeholders once, then combine overlapping glyph coverage. */
+  void drawGrayscale16TextPixel(int x, int y, uint8_t level) const;
+  /** Commit the native 4bpp frame with the Metalio text-turn waveform. */
+  bool commitGrayscale16Text(uint8_t animationMode, bool reverse = false, uint8_t animationSpeed = 1);
+  /** Commit composed AA text and HQ images together using one full-page quality waveform. */
+  bool commitGrayscale16Page(uint8_t animationMode = 0, bool reverse = false, uint8_t animationSpeed = 1,
+                             bool textAa = false);
+  /** Keep Medium images at four tones inside a native-AA page. */
+  void quantizeGrayscale16Image(const DisplayRegion& region);
+  /** Copy only this image rectangle from a full native cache into the composed page. */
+  bool composeGrayscale16Image(const uint8_t* levels, const DisplayRegion& region);
+  void cancelGrayscale16();
+  bool supportsGray16Image() const { return display.supportsGray16Image(); }
+  const uint8_t* getGrayscale16Buffer() const { return gray16Buffer_; }
+  bool displayGray16Image(const uint8_t* levels, bool turnOffScreen = true, bool fast = false) const {
+    return display.displayGray16Image(levels, turnOffScreen, fast);
+  }
+  bool displayGray16ImageWindow(const uint8_t* levels, const DisplayRegion& region,
+                                bool turnOffScreen = true, bool fast = false) const;
+#endif
 
   void renderGrayscalePasses(bool quality, bool preserveText, const std::function<void()>& drawPlane,
                              bool fastQuality = false, const DisplayRegion* window = nullptr);

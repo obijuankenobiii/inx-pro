@@ -6,10 +6,10 @@
 
 #include "components/global/Button.h"
 #include "components/search/SearchText.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "images/BookSmall.h"
 #include "images/Folder.h"
 #include "images/LibraryFilterRight.h"
-#include "images/Refresh.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
 #include "system/UiLayout.h"
@@ -20,7 +20,7 @@ extern void onSelectBook(const std::string& path);
 
 namespace {
 constexpr int kBottomMargin = 44;
-constexpr int kSideMargin = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kCaretSize = 40;
 constexpr int kKeyboardControlHeight = UiLayout::LIST_ITEM_HEIGHT;
 constexpr int kKeyboardControlWidth = 112;
@@ -90,7 +90,13 @@ void Search::onEnter() {
   keyboardCollapsed_ = false;
 }
 
-int Search::resultHeight() const { return UiLayout::LIST_ITEM_HEIGHT; }
+int Search::resultHeight() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return SettingsListLayout::kRowHeight;
+#else
+  return UiLayout::LIST_ITEM_HEIGHT;
+#endif
+}
 
 int Search::keyboardHeight() const { return keyboard.height(renderer); }
 
@@ -103,10 +109,6 @@ int Search::keyboardBottom() const {
 int Search::keyboardTop() const {
   return keyboardCollapsed_ ? renderer.getScreenHeight() : keyboardBottom() - keyboardHeight();
 }
-
-int Search::refreshX() const { return renderer.getScreenWidth() - 20 - 40; }
-
-int Search::refreshY() const { return SearchText::top() + (SearchText::height - 40) / 2; }
 
 int Search::resultsTop() const { return SearchText::top() + SearchText::height + 5; }
 
@@ -185,11 +187,6 @@ void Search::loop() {
         return;
       }
 
-      if (tapX >= refreshX() && tapX < refreshX() + 40 && tapY >= refreshY() && tapY < refreshY() + 40) {
-        refresh();
-        return;
-      }
-
       if (!keyboardCollapsed_ && keyboard.tap(renderer, keyboardTop(), keyboardBottom(), tapX, tapY, query)) {
         if (keyboard.consumeCollapse()) {
           keyboardCollapsed_ = true;
@@ -201,9 +198,9 @@ void Search::loop() {
         if (keyboard.consumeGo() && !results.empty()) {
           const LibraryIndex::Book& result = results.front();
           if (result.type == LibraryIndex::Book::Type::FOLDER) {
-            onGoToLibrary(result.path);
+            onGoToLibrary(LibraryIndex::toStdString(result.path));
           } else {
-            onSelectBook(result.path);
+            onSelectBook(LibraryIndex::toStdString(result.path));
           }
         }
         return;
@@ -219,9 +216,9 @@ void Search::loop() {
             rowY + resultHeight() <= last) {
           const LibraryIndex::Book& result = results[static_cast<size_t>(row)];
           if (result.type == LibraryIndex::Book::Type::FOLDER) {
-            onGoToLibrary(result.path);
+            onGoToLibrary(LibraryIndex::toStdString(result.path));
           } else {
-            onSelectBook(result.path);
+            onSelectBook(LibraryIndex::toStdString(result.path));
           }
           return;
         }
@@ -258,7 +255,6 @@ void Search::content() {
       renderer.bitmap.iconScaled(LibraryFilterRight, caret.x, caret.y, 30, 30, kCaretSize, kCaretSize, orientation);
     }
   }
-  renderer.bitmap.icon(Refresh, refreshX(), refreshY(), 40, 40);
 }
 
 void Search::drawResults() const {
@@ -277,13 +273,12 @@ void Search::drawResults() const {
   const int rowHeight = resultHeight();
   const int bottom = keyboardTop();
   const int currentScroll = std::min(maxScroll(), std::max(0, scroll));
-  constexpr int margin = 10;
   for (int i = 0; i < static_cast<int>(results.size()); ++i) {
     const int y = top + i * rowHeight - currentScroll;
     if (y < top || y + rowHeight > bottom) continue;
     const LibraryIndex::Book& result = results[static_cast<size_t>(i)];
     constexpr int iconSize = 24;
-    const int iconX = 15 + margin;
+    const int iconX = kSideMargin;
     const int iconY = y + (rowHeight - iconSize) / 2;
     if (result.type == LibraryIndex::Book::Type::FOLDER) {
       renderer.bitmap.icon(Folder, iconX, iconY, iconSize, iconSize);
@@ -291,12 +286,12 @@ void Search::drawResults() const {
       renderer.bitmap.icon(BookSmall, iconX, iconY + 2, iconSize, iconSize);
     }
 
-    constexpr int textX = 55 + margin;
-    const int available = std::max(40, width - textX - 20 - margin);
+    const int textX = kSideMargin + iconSize + 16;
+    const int available = std::max(40, width - textX - kSideMargin);
     const std::string title = renderer.text.truncate(font, result.title.c_str(), available);
     const int textY = y + (rowHeight - renderer.text.getLineHeight(font)) / 2;
     renderer.text.render(font, textX, textY, title.c_str(), true);
-    renderer.line.render(margin, y + rowHeight - 1, width - margin, y + rowHeight - 1, true,
+    renderer.line.render(kSideMargin, y + rowHeight - 1, width - kSideMargin, y + rowHeight - 1, true,
                          LineRender::Style::Dotted);
   }
 }

@@ -280,6 +280,7 @@ void XMLCALL ContentOpfParser::startElement(void* userData, const XML_Char* name
 
     serialization::writeString(self->tempItemStore, itemId);
     serialization::writeString(self->tempItemStore, href);
+    self->manifestRecords.push_back({itemId, href});
 
     if (itemId == self->coverItemId) {
       self->coverItemHref = href;
@@ -314,22 +315,11 @@ void XMLCALL ContentOpfParser::startElement(void* userData, const XML_Char* name
       for (int i = 0; atts[i]; i += 2) {
         if (strcmp(atts[i], "idref") == 0) {
           const std::string idref = atts[i + 1];
-          std::string href;
-          bool found = false;
-
-          self->tempItemStore.seek(0);
-          std::string itemId;
-          while (self->tempItemStore.available()) {
-            serialization::readString(self->tempItemStore, itemId);
-            serialization::readString(self->tempItemStore, href);
-            if (itemId == idref) {
-              found = true;
-              break;
-            }
-          }
-
-          if (found && self->cache) {
-            self->cache->createSpineEntry(href);
+          const auto manifest = std::find_if(
+              self->manifestRecords.begin(), self->manifestRecords.end(),
+              [&idref](const ContentOpfParser::ManifestRecord& item) { return item.id == idref; });
+          if (manifest != self->manifestRecords.end() && self->cache) {
+            self->cache->createSpineEntry(manifest->href);
           }
         }
       }

@@ -58,6 +58,8 @@ class EpubAnnotationUi {
 
   void ensureDiskListLoaded(EpubActivity& act);
   void updateStoredRangesForPage(const EpubActivity& act);
+  /** Builds a transient lattice highlight for the first word matching a reader search. */
+  void setSearchMatch(const std::string& query);
 
   void drawStoredOverlay(EpubActivity& act);
   void drawUiOverlay(EpubActivity& act);
@@ -117,6 +119,8 @@ class EpubAnnotationUi {
   bool touchGestureCandidate_ = false;
   bool touchSelectionUi_ = false;
   bool touchSelectionComplete_ = false;
+
+  bool noteInputMode_ = false;
   int touchGestureStartX_ = 0;
   int touchGestureStartY_ = 0;
   unsigned long touchGestureStartMs_ = 0;

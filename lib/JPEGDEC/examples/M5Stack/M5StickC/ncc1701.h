@@ -1,10 +1,10 @@
-//
-// ncc1701
-// Data size = 4912 bytes
-//
-// JFIF, Compression=JPEG, Size: 240 x 77, 24-Bpp
-//
-// for non-Arduino builds...
+
+
+
+
+
+
+
 #ifndef PROGMEM
 #define PROGMEM
 #endif

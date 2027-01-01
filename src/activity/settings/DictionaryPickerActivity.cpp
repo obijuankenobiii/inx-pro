@@ -121,7 +121,7 @@ void DictionaryPickerActivity::loop() {
     float tapNy = 0.0f;
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int screenH = renderer.getScreenHeight();
-      const int bodyTop = UiLayout::PAGE_HEADER_HEIGHT;
+      const int bodyTop = SettingsListLayout::kHeaderContentTop;
       const int visibleRows = std::max(1, (screenH - 44 - bodyTop) / kRowH);
       const int tapY = static_cast<int>(tapNy * screenH);
       if (tapY >= bodyTop && tapY < bodyTop + visibleRows * kRowH) {
@@ -223,7 +223,8 @@ void DictionaryPickerActivity::render() {
     }
     INX_SERIAL.printf("[%lu] [DICT-PICKER] before row text font=%d y=%d label='%s'\n", millis(), font, titleY,
                       label.c_str());
-    renderer.text.render(font, 20, titleY, label.c_str(), !selected, EpdFontFamily::REGULAR);
+    renderer.text.render(font, SettingsListLayout::kDividerInset, titleY, label.c_str(), !selected,
+                         EpdFontFamily::REGULAR);
     INX_SERIAL.printf("[%lu] [DICT-PICKER] row drawn index=%d label='%s'\n", millis(), i, label.c_str());
     if (i + 1 < endIndex) {
       renderer.line.render(SettingsListLayout::kDividerInset, y + kRowH - 1,

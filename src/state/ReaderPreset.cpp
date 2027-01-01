@@ -43,7 +43,10 @@ void ReaderPresetStore::load() {
     return;
   }
 
-  const size_t recordSize = version >= 9   ? BookSettings::kSerializedSize
+  const size_t recordSize = version >= 12  ? BookSettings::kSerializedSize
+                            : version >= 11  ? BookSettings::kSerializedSizeV11Legacy
+                            : version >= 10  ? BookSettings::kSerializedSizeV10
+                            : version >= 9 ? BookSettings::kSerializedSizeV9
                             : version >= 8 ? BookSettings::kSerializedSizeV8
                             : version >= 6 ? BookSettings::kSerializedSizeV6V7
                             : version >= 5 ? BookSettings::kSerializedSizeV5
@@ -64,7 +67,7 @@ void ReaderPresetStore::load() {
     }
     nameBuf[readLen] = '\0';
 
-    uint8_t record[BookSettings::kSerializedSize] = {0};
+    uint8_t record[BookSettings::kSerializedSizeV11Legacy] = {0};
     const size_t toRead = recordSize;
     if (f.read(record, toRead) != static_cast<int>(toRead)) {
       break;

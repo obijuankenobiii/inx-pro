@@ -35,9 +35,9 @@ class ReaderSetting {
 
   uint8_t statusBar = 2;
 
-  uint8_t statusBarLeft = 6;
-  uint8_t statusBarMiddle = 3;
-  uint8_t statusBarRight = 1;
+  uint8_t statusBarLeft = SystemSetting::STATUS_ITEM_NONE;
+  uint8_t statusBarMiddle = SystemSetting::STATUS_ITEM_PAGE_NUMBERS;
+  uint8_t statusBarRight = SystemSetting::STATUS_ITEM_NONE;
 
   /** Full-width bar - a second, independent bar stacked below the main status bar, spanning
    *  edge-to-edge (ignoring the left/right screen margin the main bar respects). Unlike the main bar
@@ -49,6 +49,17 @@ class ReaderSetting {
 
   uint8_t extraParagraphSpacing = 1;
   uint8_t textAntiAliasing = 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  /** Native Metalio text-AA animation direction. */
+  static constexpr uint8_t TEXT_AA_ANIMATION_NONE = 0;
+  static constexpr uint8_t TEXT_AA_ANIMATION_TOP_TO_BOTTOM = 1;
+  static constexpr uint8_t TEXT_AA_ANIMATION_LEFT_TO_RIGHT = 2;
+  uint8_t textAaAnimation = 0;
+  static constexpr uint8_t TEXT_AA_ANIMATION_SPEED_SLOW = 0;
+  static constexpr uint8_t TEXT_AA_ANIMATION_SPEED_NORMAL = 1;
+  static constexpr uint8_t TEXT_AA_ANIMATION_SPEED_FAST = 2;
+  uint8_t textAaAnimationSpeed = TEXT_AA_ANIMATION_SPEED_NORMAL;
+#endif
 
   /** Selected /dictionaries/<folder> for EPUB dictionary lookup. Empty = none selected. */
   char dictionaryFolder[64] = "";
@@ -59,24 +70,31 @@ class ReaderSetting {
   uint8_t orientation = 0;
 
   uint8_t fontFamily = SystemSetting::LIBRON;
-  uint8_t fontSize = SystemSetting::SMALL;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t fontSize = SystemSetting::EXTRA_LARGE;
+#else
+  uint8_t fontSize = SystemSetting::LARGE;
+#endif
+  uint8_t fontWeight = 10;
   uint8_t lineHeight = 100;
   uint8_t textSpace = 100;
   uint8_t paragraphAlignment = 4;
   /** When set, EPUB/CSS `text-indent` is applied (reader "Indent"; passed to Section as respectCssParagraphIndent). */
-  uint8_t paragraphCssIndentEnabled = 0;
+  uint8_t paragraphCssIndentEnabled = 1;
 
   uint8_t refreshFrequency = SystemSetting::REFRESH_OFF;
   uint8_t hyphenationEnabled = 1;
   uint8_t bionicReadingEnabled = 0;
+  /** When set, suppress the OceanofPDF.com watermark link/text while laying out EPUB chapters. */
+  uint8_t hideWatermark = 0;
   /** Reading-guide overlay style: 0 = off, 1 = Grid (vertical lines at 1/3 and 2/3 of content width, a
    *  speed-reading aid), 2 = Notebook (horizontal ruled lines like notebook paper). */
   uint8_t readingGuideLinesEnabled = 0;
 
-  uint8_t marginTop = 0;
-  uint8_t marginLeft = 0;
-  uint8_t marginRight = 0;
-  uint8_t marginBottom = 0;
+  uint8_t marginTop = 30;
+  uint8_t marginLeft = 30;
+  uint8_t marginRight = 30;
+  uint8_t marginBottom = 30;
 
   /**
    * @brief Page auto-turn interval in seconds
@@ -107,6 +125,18 @@ class ReaderSetting {
   uint8_t btnRightAction = SystemSetting::BTN_ACTION_PAGE_NEXT;
   uint8_t btnLeftLongAction = SystemSetting::BTN_ACTION_CHAPTER_SKIP_PREVIOUS;
   uint8_t btnRightLongAction = SystemSetting::BTN_ACTION_CHAPTER_SKIP_NEXT;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  /** Metalio bezel AI button action while an EPUB reader is active. */
+  uint8_t btnAiAction = SystemSetting::BTN_ACTION_NONE;
+  /** Metalio physical BOOT/Confirm side button action while an EPUB reader is active. */
+  uint8_t btnSideAction = SystemSetting::BTN_ACTION_NONE;
+  /** Independent actions for the physical side Up/Down keys in the EPUB reader. */
+  uint8_t btnSideUpAction = SystemSetting::BTN_ACTION_PAGE_PREVIOUS;
+  uint8_t btnSideDownAction = SystemSetting::BTN_ACTION_PAGE_NEXT;
+  uint8_t hapticPageTurns = 0;
+  uint8_t hapticNewChapters = 0;
+  uint8_t hapticLookupMode = 0;
+#endif
 
   /** Reader touch page-turn mode: 0 = swipe, 1 = tap. Tap preserves the existing default behavior. */
   static constexpr uint8_t PAGE_TURN_SWIPE = 0;
@@ -122,9 +152,6 @@ class ReaderSetting {
   /** When set, touch swiping cannot enter or extend EPUB text highlighting. */
   uint8_t disableSwipeHighlight = 0;
 
-  /** When set, build the next chapter incrementally in the background while reading. */
-  uint8_t seamlessChapters = 1;
-
   /** Reader double-tap action. BTN_ACTION_NONE disables the gesture. */
   uint8_t doubleTapAction = SystemSetting::BTN_ACTION_NONE;
 
@@ -135,7 +162,7 @@ class ReaderSetting {
   /** Storage remains 12 entries so settings files written by the previous 3x4 editor stay readable. */
   static constexpr uint8_t TAP_ZONE_STORAGE_COUNT = 12;
   uint8_t tapZoneActions[TAP_ZONE_STORAGE_COUNT] = {
-      SystemSetting::BTN_ACTION_PAGE_PREVIOUS, SystemSetting::BTN_ACTION_PAGE_NEXT,
+      SystemSetting::BTN_ACTION_PAGE_PREVIOUS, SystemSetting::BTN_ACTION_TABLE_OF_CONTENTS,
       SystemSetting::BTN_ACTION_PAGE_NEXT,     SystemSetting::BTN_ACTION_PAGE_PREVIOUS,
       SystemSetting::BTN_ACTION_PAGE_NEXT,     SystemSetting::BTN_ACTION_PAGE_NEXT,
       SystemSetting::BTN_ACTION_PAGE_PREVIOUS, SystemSetting::BTN_ACTION_PAGE_NEXT,

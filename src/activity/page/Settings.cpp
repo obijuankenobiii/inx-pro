@@ -30,12 +30,13 @@ extern void onGoToStatistics();
 
 namespace {
 
-constexpr int panelTabY = SettingsListLayout::kHeaderContentTop - 10;
+
+constexpr int panelTabY = SettingsListLayout::kTabStripTop;
 constexpr int panelTabHeight = Button::height + 25;
 constexpr int panelTabCount = 3;
 
 int panelTabHorizontalPadding() {
-  return 20;
+  return SettingsListLayout::kListTextInset;
 }
 
 int panelTabX(const GfxRenderer& renderer, const int index) {
@@ -99,6 +100,8 @@ std::vector<SettingInfo> buildSystemSettings() {
   settings.push_back(SettingInfo::Enum("Time to Sleep", &SystemSetting::sleepTimeout,
                                        {"1 min", "5 min", "10 min", "15 min", "30 min", "Never"},
                                        GroupType::DEVICE_ADVANCED));
+  settings.push_back(SettingInfo::Enum("Power off mode", &SystemSetting::powerOffMode,
+                                       {"Deep sleep", "Quick Wake"}, GroupType::DEVICE_ADVANCED));
   settings.push_back(SettingInfo::Enum("Boot Mode", &SystemSetting::bootSetting, {"Recent Book", "Home"},
                                        GroupType::DEVICE_ADVANCED));
   settings.push_back(SettingInfo::Action("Language", GroupType::DEVICE_ADVANCED));
@@ -106,7 +109,7 @@ std::vector<SettingInfo> buildSystemSettings() {
                                          GroupType::DEVICE_ADVANCED));
 
   settings.push_back(SettingInfo::Separator("Buttons", GroupType::BUTTONS));
-#if FREEINK_DEVICE_X4PRO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_EEGO_A4
   settings.push_back(SettingInfo::Enum("Home Button", &SystemSetting::x4proHomeButton, {"Back", "Home"},
                                        {SystemSetting::X4PRO_HOME_BUTTON_BACK,
                                         SystemSetting::X4PRO_HOME_BUTTON_HOME},
@@ -118,7 +121,7 @@ std::vector<SettingInfo> buildSystemSettings() {
                                         SystemSetting::X4PRO_HOME_DOUBLE_TAP_TOGGLE_LIGHT},
                                        GroupType::BUTTONS));
 #endif
-#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS
   settings.push_back(SettingInfo::Enum("Flick page turn", &SystemSetting::shakePageTurn,
                                        {"Off", "Normal", "Inverted"}, GroupType::BUTTONS));
   settings.push_back(SettingInfo::Enum("Flick sensitivity", &SystemSetting::shakePageTurnSensitivity,
@@ -129,6 +132,27 @@ std::vector<SettingInfo> buildSystemSettings() {
                                        {SystemSetting::SHORT_PWRBTN::SLEEP,
                                         SystemSetting::SHORT_PWRBTN::PAGE_REFRESH},
                                        GroupType::BUTTONS));
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  settings.push_back(SettingInfo::Enum("Ai Button", &SystemSetting::metalioAiButtonAction,
+                                       {"Home", "Back", "Toggle Light", "Refresh", "Dark Mode"},
+                                       {SystemSetting::METALIO_AI_BUTTON_HOME,
+                                        SystemSetting::METALIO_AI_BUTTON_BACK,
+                                        SystemSetting::METALIO_AI_BUTTON_TOGGLE_LIGHT,
+                                        SystemSetting::METALIO_AI_BUTTON_REFRESH,
+                                        SystemSetting::METALIO_AI_BUTTON_DARK_MODE},
+                                       GroupType::BUTTONS));
+  settings.push_back(SettingInfo::Enum("Side Button", &SystemSetting::metalioSideButtonAction,
+                                       {"None", "Home", "Back", "Toggle Light", "Refresh", "Dark Mode"},
+                                       {SystemSetting::METALIO_AI_BUTTON_ACTION_COUNT,
+                                        SystemSetting::METALIO_AI_BUTTON_HOME,
+                                        SystemSetting::METALIO_AI_BUTTON_BACK,
+                                        SystemSetting::METALIO_AI_BUTTON_TOGGLE_LIGHT,
+                                        SystemSetting::METALIO_AI_BUTTON_REFRESH,
+                                        SystemSetting::METALIO_AI_BUTTON_DARK_MODE},
+                                       GroupType::BUTTONS));
+  settings.push_back(SettingInfo::Toggle("Haptic feedback", &SystemSetting::metalioHapticFeedback,
+                                         GroupType::BUTTONS));
+#endif
 #if FREEINK_DEVICE_PICCO
   settings.push_back(SettingInfo::Enum("Toggle", &SystemSetting::piccoToggleMode,
                                        {"Light", "Power", "Dark mode", "Flick to turn", "Light + Lock"},
@@ -136,6 +160,7 @@ std::vector<SettingInfo> buildSystemSettings() {
 #endif
 
   settings.push_back(SettingInfo::Separator("Actions", GroupType::DEVICE_ACTIONS));
+  settings.push_back(SettingInfo::Action("Calibrate screen", GroupType::DEVICE_ACTIONS));
   settings.push_back(SettingInfo::Action("Delete Cache", GroupType::DEVICE_ACTIONS));
   settings.push_back(SettingInfo::Action("Generate Metadata", GroupType::DEVICE_ACTIONS));
   return settings;
@@ -164,7 +189,8 @@ void Settings::onExit() {
 }
 
 void Settings::loop() {
-#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_MURPHY_M4
+#if FREEINK_DEVICE_STICKY || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_MURPHY_M4 || \
+    FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 
 
 

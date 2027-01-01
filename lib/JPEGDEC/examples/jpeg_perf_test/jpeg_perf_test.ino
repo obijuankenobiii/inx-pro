@@ -1,19 +1,19 @@
-//
-// Perf Test
-//
+
+
+
 #include <JPEGDEC.h>
-#include "../test_images/tulips.h" // 640x480 56k byte test image
+#include "../test_images/tulips.h"
 JPEGDEC jpeg;
 
 int JPEGDraw(JPEGDRAW *pDraw)
 {
-  // do nothing
-  return 1; // continue decode
+
+  return 1;
 } /* JPEGDraw() */
 
 void setup() {
   Serial.begin(115200);
-  delay(100); // allow time for Serial to start
+  delay(100);
 } /* setup() */
 
 void loop() {
@@ -23,7 +23,7 @@ long lTime;
 
   if (jpeg.openFLASH((uint8_t *)tulips, sizeof(tulips), JPEGDraw)) {
     lTime = micros();
-    if (jpeg.decode(0,0,0)) { // full sized decode
+    if (jpeg.decode(0,0,0)) {
       lTime = micros() - lTime;
       Serial.printf("full sized decode in %d us\n", (int)lTime);
     }
@@ -31,7 +31,7 @@ long lTime;
   }
   if (jpeg.openFLASH((uint8_t *)tulips, sizeof(tulips), JPEGDraw)) {
     lTime = micros();
-    if (jpeg.decode(0,0,JPEG_SCALE_HALF)) { // 1/2 sized decode
+    if (jpeg.decode(0,0,JPEG_SCALE_HALF)) {
       lTime = micros() - lTime;
       Serial.printf("half sized decode in %d us\n", (int)lTime);
     }
@@ -39,7 +39,7 @@ long lTime;
   }
   if (jpeg.openFLASH((uint8_t *)tulips, sizeof(tulips), JPEGDraw)) {
     lTime = micros();
-    if (jpeg.decode(0,0,JPEG_SCALE_QUARTER)) { // 1/4 sized decode
+    if (jpeg.decode(0,0,JPEG_SCALE_QUARTER)) {
       lTime = micros() - lTime;
       Serial.printf("quarter sized decode in %d us\n", (int)lTime);
     }
@@ -47,7 +47,7 @@ long lTime;
   }
   if (jpeg.openFLASH((uint8_t *)tulips, sizeof(tulips), JPEGDraw)) {
     lTime = micros();
-    if (jpeg.decode(0,0,JPEG_SCALE_EIGHTH)) { // 1/8 sized decode
+    if (jpeg.decode(0,0,JPEG_SCALE_EIGHTH)) {
       lTime = micros() - lTime;
       Serial.printf("eighth sized decode in %d us\n", (int)lTime);
     }

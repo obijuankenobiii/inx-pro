@@ -1,9 +1,9 @@
-// JPEG perf test
-// Written by Larry Bank
-// 
-// Will open an arbitrary JPEG file if passed on the command line
-// or will use the sample image (tulips)
-//
+
+
+
+
+
+
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
@@ -11,7 +11,7 @@
 #include "../../../src/jpeg.inl"
 #include "../../../test_images/tulips.h"
 
-// Human readable error messages
+
 const char *szErrors[] = {"Success", "Invalid parameter", "Decode error", "Unsupported feature", "Invalid file"};
 
 /* Windows BMP header for RGB565 images */
@@ -39,12 +39,12 @@ uint8_t winbmphdr[54] =
 JPEGIMAGE jpg;
 uint8_t *pFrame;
 int iDestPitch;
-//uint8_t ucDitherBuffer[1024 * 16];
-int ucPixelType = RGB565_BIG_ENDIAN; // default output used for SPI LCDs
 
-//
-// Minimal code to save frames as Windows BMP files
-//
+int ucPixelType = RGB565_BIG_ENDIAN;
+
+
+
+
 void WriteBMP(char *fname, uint8_t *pBitmap, uint8_t *pPalette, int cx, int cy, int bpp, int iDestPitch)
 {
 FILE * oHandle;
@@ -68,7 +68,7 @@ int iHeaderSize;
     oHandle = fopen(fname, "w+b");
     bsize = (cx * bpp) >> 3;
     lsize = (bsize + 3) & 0xfffc; /* Width of each line */
-    pHdr[26] = 1; // number of planes
+    pHdr[26] = 1;
     pHdr[28] = (uint8_t)bpp;
 
    /* Write the BMP header */
@@ -77,21 +77,21 @@ int iHeaderSize;
     if (bpp <= 8)
         i += 1024;
    *l = (uint32_t)i; /* Store the file size */
-   l = (uint32_t *)&pHdr[34]; // data size
+   l = (uint32_t *)&pHdr[34];
    i = (cy * lsize);
-   *l = (uint32_t)i; // store data size
+   *l = (uint32_t)i;
    l = (uint32_t *)&pHdr[18];
    *l = (uint32_t)cx;      /* width */
    *(l+1) = (uint32_t)cy;  /* height */
-    l = (uint32_t *)&pHdr[10]; // OFFBITS
+    l = (uint32_t *)&pHdr[10];
     if (bpp <= 8) {
         *l = iHeaderSize + 1024;
-    } else { // no palette
+    } else {
         *l = iHeaderSize;
     }
    fwrite(pHdr, 1, iHeaderSize, oHandle);
     if (bpp <= 8) {
-    if (pPalette == NULL) {// create a grayscale palette
+    if (pPalette == NULL) {
         int iDelta, iCount = 1<<bpp;
         int iGray = 0;
         iDelta = 255/(iCount-1);
@@ -103,7 +103,7 @@ int iHeaderSize;
             iGray += iDelta;
         }
     } else {
-        for (i=0; i<256; i++) // change palette to WinBMP format
+        for (i=0; i<256; i++)
         {
             ucTemp[i*4 + 0] = pPalette[(i*3)+2];
             ucTemp[i*4 + 1] = pPalette[(i*3)+1];
@@ -112,12 +112,12 @@ int iHeaderSize;
         }
     }
     fwrite(ucTemp, 1, 1024, oHandle);
-    } // palette write
+    }
    /* Write the image data */
    for (i=cy-1; i>=0; i--)
     {
         s = &pBitmap[i*iDestPitch];
-        if (bpp == 24) { // swap R/B for Windows BMP byte order
+        if (bpp == 24) {
             int j, iBpp = bpp/8;
             uint8_t *d = ucTemp;
             for (j=0; j<cx; j++) {
@@ -158,10 +158,10 @@ int ConvertFileTest(char *argv[], int iFraction)
     } else if (iFraction == 8) {
        iOption = JPEG_SCALE_EIGHTH;
     } else {
-       iOption = 0; // full size
+       iOption = 0;
     }
 
-    ucPixelType = RGB565_LITTLE_ENDIAN; //RGB8888; // generate 32-bit pixels for a Windows BMP file
+    ucPixelType = RGB565_LITTLE_ENDIAN;
     rc = JPEG_openFile(&jpg, argv[1], NULL);
     if (!rc) {
         printf("Error opening file %s\n", argv[1]);
@@ -169,12 +169,12 @@ int ConvertFileTest(char *argv[], int iFraction)
     }
     cx = jpg.iWidth / iFraction;
     cy = jpg.iHeight / iFraction;
-    //cx = (cx + 7) & 0xfff8; // align on at least 16-byte boundary
+
     if (ucPixelType == RGB8888) {
-        iDestPitch = (cx * 4); // 32-bits per pixel
+        iDestPitch = (cx * 4);
         bpp = 32;
     } else {
-        iDestPitch = cx * 2; // 16-bpp
+        iDestPitch = cx * 2;
         bpp = 16;
     }
     i = iDestPitch * (cy+15);
@@ -210,7 +210,7 @@ int PerfTest(int argc, char *argv[])
     int rc;
     long lTime;
 
-    // first test full size decoding
+
     if (argc == 1) {
         rc = JPEG_openRAM(&jpg, (uint8_t *)tulips, sizeof(tulips), JPEGDraw);
     } else {
@@ -219,9 +219,9 @@ int PerfTest(int argc, char *argv[])
     if (rc)
     {
         lTime = micros();
-//        jpg.pDitherBuffer = ucDitherBuffer; // not used in this test
+
         jpg.ucPixelType = ucPixelType;
-        if (JPEG_decode(&jpg, 0, 0, 0)) { // full size
+        if (JPEG_decode(&jpg, 0, 0, 0)) {
             lTime = micros() - lTime;
             printf("full sized decode in %d us\n", (int)lTime);
         } else {
@@ -233,7 +233,7 @@ int PerfTest(int argc, char *argv[])
         printf("open() failed, last error = %d\n", JPEG_getLastError(&jpg));
         return -1;
     }
-// Half size scaled test
+
     if (argc == 2)
         rc = JPEG_openFile(&jpg, argv[1], JPEGDraw);
     else
@@ -241,13 +241,13 @@ int PerfTest(int argc, char *argv[])
     if (rc)
     {
         lTime = micros();
-        if (JPEG_decode(&jpg, 0, 0, JPEG_SCALE_HALF)) { // 1/2 size
+        if (JPEG_decode(&jpg, 0, 0, JPEG_SCALE_HALF)) {
             lTime = micros() - lTime;
             printf("half sized decode in %d us\n", (int)lTime);
         }
         JPEG_close(&jpg);
     }
-    // Quarter size scaled test
+
     if (argc == 2)
         rc = JPEG_openFile(&jpg, argv[1], JPEGDraw);
     else
@@ -255,13 +255,13 @@ int PerfTest(int argc, char *argv[])
     if (rc)
     {
         lTime = micros();
-        if (JPEG_decode(&jpg, 0, 0, JPEG_SCALE_QUARTER)) { // 1/4 size
+        if (JPEG_decode(&jpg, 0, 0, JPEG_SCALE_QUARTER)) {
             lTime = micros() - lTime;
             printf("quarter sized decode in %d us\n", (int)lTime);
         }
         JPEG_close(&jpg);
     }
-    // Eighth size scaled test
+
     if (argc == 2)
         rc = JPEG_openFile(&jpg, argv[1], JPEGDraw);
     else
@@ -269,13 +269,13 @@ int PerfTest(int argc, char *argv[])
     if (rc)
     {
         lTime = micros();
-        if (JPEG_decode(&jpg, 0, 0, JPEG_SCALE_EIGHTH)) { // 1/8 size
+        if (JPEG_decode(&jpg, 0, 0, JPEG_SCALE_EIGHTH)) {
             lTime = micros() - lTime;
             printf("eighth sized decode in %d us\n", (int)lTime);
         }
         JPEG_close(&jpg);
     }
-    return 0; // done
+    return 0;
 } /* PerfTest() */
 
 int main(int argc, char *argv[])
@@ -292,7 +292,7 @@ int rc = -1;
     if (argc == 1 || argc == 2) {
         rc = PerfTest(argc, argv);
     } else if (argc == 3) {
-        rc = ConvertFileTest(argv, 1); // change the 1 to 2/4/8 for fractional decode
+        rc = ConvertFileTest(argv, 1);
     } else {
         printf("Invalid number of parameters (re-read the above)\n");
         return rc;

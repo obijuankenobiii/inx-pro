@@ -26,10 +26,11 @@ void BaseTemperatureActivity::render() {
   const int textY = contentTop + (kRowHeight - renderer.text.getLineHeight(font)) / 2;
 
   renderer.rectangle.fill(0, contentTop, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-  renderer.text.render(font, 20, textY, "Unit", true, EpdFontFamily::REGULAR);
+  renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Unit", true, EpdFontFamily::REGULAR);
   const char* unit = fahrenheit_ ? "Fahrenheit" : "Celsius";
   const int unitWidth = renderer.text.getWidth(font, unit);
-  renderer.text.render(font, width - unitWidth - 20, textY, unit, true, EpdFontFamily::REGULAR);
+  renderer.text.render(font, width - unitWidth - SettingsListLayout::kDividerInset, textY, unit, true,
+                       EpdFontFamily::REGULAR);
   renderer.line.render(SettingsListLayout::kDividerInset, contentTop + kRowHeight - 1,
                        width - SettingsListLayout::kDividerInset, contentTop + kRowHeight - 1, true,
                        LineRender::Style::Dotted);
@@ -71,7 +72,7 @@ void BaseTemperatureActivity::handleTouch(const int x, const int y) {
     return;
   }
 
-  const int contentTop = FREEINK_DEVICE_X4PRO ? 80 : 70;
+  const int contentTop = SettingsListLayout::kHeaderContentTop;
   if (inside(x, y, 0, contentTop, renderer.getScreenWidth(), kRowHeight)) {
     unitPopup_ = true;
     render();

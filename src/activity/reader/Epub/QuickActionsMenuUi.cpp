@@ -22,8 +22,17 @@
 
 namespace {
 constexpr int kVisibleRows = 6;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kRowHeight = UiLayout::LIST_ITEM_HEIGHT + 20;
+constexpr int kOverlayHeaderHeight = UiLayout::LIST_ITEM_HEIGHT + 20;
+constexpr int kPopupMaxWidth = 400;
+#else
 constexpr int kRowHeight = UiLayout::LIST_ITEM_HEIGHT - 4;
+constexpr int kPopupMaxWidth = 320;
 constexpr int kOverlayHeaderHeight = UiLayout::LIST_ITEM_HEIGHT - 4;
+#endif
+
+constexpr int kPopupPadding = UiLayout::PAGE_INSET;
 
 bool isSupportedReaderAction(const int action) {
 #if INX_HAS_FRONTLIGHT
@@ -45,7 +54,7 @@ struct QuickActionsBounds {
 
 QuickActionsBounds popupBounds(const GfxRenderer& renderer, const int count) {
   const int rows = std::min(kVisibleRows, count);
-  const int boxW = std::min(renderer.getScreenWidth() - 60, 320);
+  const int boxW = std::min(renderer.getScreenWidth() - kPopupPadding * 2, kPopupMaxWidth);
   const int boxH = kOverlayHeaderHeight + rows * kRowHeight;
   return {(renderer.getScreenWidth() - boxW) / 2,
           (renderer.getScreenHeight() - boxH) / 2,
@@ -189,7 +198,10 @@ void QuickActionsMenuUi::render(EpubActivity& act) {
   const int titleFont = systemFontId();
   const int actionFont = systemFontId();
   const int titleY = box.y + (box.header - renderer.text.getLineHeight(titleFont)) / 2;
-  renderer.text.render(titleFont, box.x + 16, titleY, "Quick Actions", true, EpdFontFamily::BOLD);
+  const int titleMaxWidth = std::max(1, box.width - kPopupPadding * 2);
+  const std::string title = renderer.text.truncate(titleFont, "Quick Actions", titleMaxWidth,
+                                                   EpdFontFamily::BOLD);
+  renderer.text.render(titleFont, box.x + kPopupPadding, titleY, title.c_str(), true, EpdFontFamily::BOLD);
 
   clampScroll();
   for (int i = 0; i < rows; ++i) {
@@ -201,16 +213,20 @@ void QuickActionsMenuUi::render(EpubActivity& act) {
 
     const char* label = SystemSetting::readerButtonActionLabel(actions_[static_cast<size_t>(actionIdx)]);
     const int textY = rowY + (box.row - renderer.text.getLineHeight(actionFont)) / 2;
-    renderer.text.render(actionFont, box.x + 20, textY, label, true);
+    const int labelMaxWidth = std::max(1, box.width - kPopupPadding * 2 -
+                                             (count > rows ? kPopupPadding : 0));
+    const std::string shownLabel = renderer.text.truncate(actionFont, label, labelMaxWidth);
+    renderer.text.render(actionFont, box.x + kPopupPadding, textY, shownLabel.c_str(), true);
     if (i + 1 < rows) {
-      renderer.line.render(box.x, rowY + box.row, box.x + box.width, rowY + box.row, true,
+      renderer.line.render(box.x + kPopupPadding, rowY + box.row,
+                           box.x + box.width - kPopupPadding, rowY + box.row, true,
                            LineRender::Style::Dotted);
     }
   }
 
   if (count > rows) {
     const int maxScroll = std::max(1, count - rows);
-    const int trackX = box.x + box.width - 10;
+    const int trackX = box.x + box.width - kPopupPadding;
     const int trackY = box.y + box.header;
     const int trackH = rows * box.row;
     const int thumbH = std::max(8, trackH * rows / count);

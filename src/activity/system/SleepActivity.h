@@ -85,7 +85,7 @@ class SleepActivity final : public Activity {
    * Clears the screen to save power and prevent screen burn-in during sleep.
    */
   void renderBlankSleepScreen() const;
-  /** Picco Lock mode: overlays an unlock hint on the finished sleep screen. */
+  /** Picco Lock mode: draws an unlock hint into each sleep-image plane. */
   void renderSliderLockHint() const;
 
   /** Renders the configured Sleep theme widgets. */

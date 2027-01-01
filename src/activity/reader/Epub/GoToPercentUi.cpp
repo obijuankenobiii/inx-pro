@@ -24,7 +24,13 @@ constexpr int kCaretSize = 30;
 constexpr int kCaretGap = 8;
 constexpr int kCaretTouchPadding = 10;
 constexpr int kTrackHeight = 4;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kKnobRadius = 32;
+constexpr int kTitleOffsetY = -40;
+#else
 constexpr int kKnobRadius = 22;
+constexpr int kTitleOffsetY = 0;
+#endif
 
 struct PopupBounds {
   int x;
@@ -189,7 +195,7 @@ void GoToPercentUi::render(EpubActivity& act) {
 
   const int titleFont = systemFontId();
   const int titleHeight = renderer.text.getLineHeight(titleFont);
-  renderer.text.centered(titleFont, bounds.y + 25 + titleHeight / 2, "Go to Percent", true,
+  renderer.text.centered(titleFont, bounds.y + 25 + titleHeight / 2 + kTitleOffsetY, "Go to Percent", true,
                          EpdFontFamily::BOLD);
 
   renderer.bitmap.icon(LibraryFilterLeft, bounds.trackLeft - kCaretGap - kCaretSize,

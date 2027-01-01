@@ -5,11 +5,16 @@ on:
       - '*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-release:
+    name: Build ${{ matrix.environment }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [sticky, x4pro, murphy_m4, picco, t5s3, eego_a4, metalio]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,7 +25,7 @@ jobs:
           path: |
             ~/.cache/pip
             ~/.platformio/.cache
-          key: ${{ runner.os }}-pio
+          key: ${{ runner.os }}-pio-${{ matrix.environment }}
 
       - uses: actions/setup-python@v6
         with:
@@ -29,69 +34,69 @@ jobs:
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
 
-      - name: Build Sticky
+      - name: Verify fork sources
+        run: python scripts/verify_build_sources.py --environment "${{ matrix.environment }}"
+
+      - name: Build firmware
+        run: pio run -e "${{ matrix.environment }}"
+
+      - name: Verify resolved display libraries
+        run: python scripts/verify_build_sources.py --environment "${{ matrix.environment }}" --resolved
+
+      - name: Prepare release images
+        env:
+          TARGET: ${{ matrix.environment }}
         run: |
-          pio run -e sticky
           mkdir -p "${GITHUB_WORKSPACE}/release"
+          test -s ".pio/build/${TARGET}/firmware.bin"
+          cp ".pio/build/${TARGET}/firmware.bin" "release/${TARGET}.bin"
           # OTA writes this asset directly into an app OTA partition.  The
           # merged factory image also contains the bootloader, partition table,
           # and boot_app0 at offsets before the app, so it is only suitable for
           # a full-flash uploader and fails OTA image validation at install end.
-          test -s "${GITHUB_WORKSPACE}/.pio/build/sticky/firmware.bin"
-          test -s "${GITHUB_WORKSPACE}/.pio/build/sticky/firmware.factory.bin"
-          cp "${GITHUB_WORKSPACE}/.pio/build/sticky/firmware.bin" "${GITHUB_WORKSPACE}/release/sticky.bin"
-          cp "${GITHUB_WORKSPACE}/.pio/build/sticky/firmware.factory.bin" "${GITHUB_WORKSPACE}/release/sticky-merged.bin"
-
-      - name: Build X4 Pro
-        run: |
-          pio run -e x4pro
-          test -s "${GITHUB_WORKSPACE}/.pio/build/x4pro/firmware.bin"
-          cp "${GITHUB_WORKSPACE}/.pio/build/x4pro/firmware.bin" "${GITHUB_WORKSPACE}/release/x4pro.bin"
-
-      - name: Build Murphy M4
-        run: |
-          pio run -e murphy_m4
-          test -s "${GITHUB_WORKSPACE}/.pio/build/murphy_m4/firmware.bin"
-          cp "${GITHUB_WORKSPACE}/.pio/build/murphy_m4/firmware.bin" "${GITHUB_WORKSPACE}/release/murphy_m4.bin"
-
-      - name: Build Picco
-        run: |
-          pio run -e picco
-          test -s "${GITHUB_WORKSPACE}/.pio/build/picco/firmware.bin"
-          cp "${GITHUB_WORKSPACE}/.pio/build/picco/firmware.bin" "${GITHUB_WORKSPACE}/release/picco.bin"
-
-      - name: Build T5 S3
-        run: |
-          pio run -e t5s3
-          test -s "${GITHUB_WORKSPACE}/.pio/build/t5s3/firmware.bin"
-          cp "${GITHUB_WORKSPACE}/.pio/build/t5s3/firmware.bin" "${GITHUB_WORKSPACE}/release/t5s3.bin"
-
-      - name: Prepare release images
-        run: |
-          test -s "${GITHUB_WORKSPACE}/release/sticky.bin"
-          test -s "${GITHUB_WORKSPACE}/release/sticky-merged.bin"
-          test -s "${GITHUB_WORKSPACE}/release/x4pro.bin"
-          test -s "${GITHUB_WORKSPACE}/release/murphy_m4.bin"
-          test -s "${GITHUB_WORKSPACE}/release/picco.bin"
-          test -s "${GITHUB_WORKSPACE}/release/t5s3.bin"
+          if [ "${TARGET}" = sticky ]; then
+            test -s ".pio/build/sticky/firmware.factory.bin"
+            cp ".pio/build/sticky/firmware.factory.bin" "release/sticky-merged.bin"
+          fi
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
+          name: Inx-${{ github.ref_name }}-${{ matrix.environment }}
+          path: release/*.bin
+          if-no-files-found: error
+
+  publish-release:
+    needs: build-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Inx-${{ github.ref_name }}-*
+          path: release
+          merge-multiple: true
+
+      - name: Verify all release images
+        run: |
+          for image in sticky sticky-merged x4pro murphy_m4 picco t5s3 eego_a4 metalio; do
+            test -s "release/${image}.bin"
+          done
+
+      - name: Upload complete release artifact
+        uses: actions/upload-artifact@v4
+        with:
           name: Inx-${{ github.ref_name }}
-          path: |
-            release/sticky.bin
-            release/sticky-merged.bin
-            release/x4pro.bin
-            release/murphy_m4.bin
-            release/picco.bin
-            release/t5s3.bin
+          path: release/*.bin
+          if-no-files-found: error
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           prerelease: true
+          fail_on_unmatched_files: true
           files: |
             release/sticky.bin
             release/sticky-merged.bin
@@ -99,3 +104,5 @@ jobs:
             release/murphy_m4.bin
             release/picco.bin
             release/t5s3.bin
+            release/eego_a4.bin
+            release/metalio.bin

@@ -35,6 +35,10 @@ void EpubReadingStats::init(const Epub& epub, const Section* section, const int 
     stats_.sessionCount = 0;
   }
 
+  // Older statistics can have counters but no title. Repair metadata without
+  // resetting the existing reading history.
+  if (stats_.title.empty()) stats_.title = epub.getTitle();
+  if (stats_.author.empty()) stats_.author = epub.getAuthor();
   stats_.lastReadTimeMs = millis();
   pageStartTime_ = millis();
   lastSaveTime_ = millis();

@@ -28,7 +28,7 @@ class List final {
   void setPage(int value);
 
  private:
-  static constexpr int itemsPerPage = 9;
+  static constexpr int sideMargin = UiLayout::PAGE_INSET;
 
   GfxRenderer& renderer;
   MappedInputManager& mappedInput;
@@ -40,7 +40,9 @@ class List final {
 
   int top() const;
   int availableHeight() const;
-  int rowHeight() const;
+  int itemsPerPage() const;
+  int rowTop(int row) const;
+  int rowHeight(int row) const;
   int pageCount() const;
   int itemAt(int x, int y) const;
 };

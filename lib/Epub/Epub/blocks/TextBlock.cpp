@@ -17,6 +17,8 @@
 
 namespace {
 
+EpdFontFamily::Style gBodyFontStyle = EpdFontFamily::REGULAR;
+
 constexpr uint8_t kScriptScalePct = 70;
 
 EpdFontFamily::Style bionicStyleFor(EpdFontFamily::Style style) {
@@ -73,6 +75,16 @@ int measureWordSegment(const GfxRenderer& renderer, const int fontId, const std:
 
 }
 
+void TextBlock::setBodyFontWeight(const uint8_t halfStepWeight) {
+  gBodyFontStyle = halfStepWeight >= 20 ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+}
+
+EpdFontFamily::Style TextBlock::bodyFontStyle(const EpdFontFamily::Style style) {
+  return style == EpdFontFamily::REGULAR && gBodyFontStyle == EpdFontFamily::BOLD
+             ? EpdFontFamily::BOLD
+             : style;
+}
+
 uint8_t TextBlock::compactByteList(std::list<uint8_t>& values, const uint8_t emptyDefault) {
   if (values.empty()) {
     return emptyDefault;
@@ -118,13 +130,13 @@ void TextBlock::initWordStyles(std::vector<EpdFontFamily::Style>&& values) {
                                     [](EpdFontFamily::Style style) { return style == EpdFontFamily::REGULAR; })) {
     return;
   }
-  ensureExtra().wordStyles = std::move(values);
+  ensureExtra().wordStyles.assign(values.begin(), values.end());
 }
 
-std::vector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::list<std::string>& words,
-                                                          std::list<int16_t>& word_xpos) {
+TextBlock::TextPsramVector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::list<std::string>& words,
+                                                                         std::list<int16_t>& word_xpos) {
   const size_t count = std::min(words.size(), word_xpos.size());
-  std::vector<WordSlot> out;
+  TextPsramVector<WordSlot> out;
   out.reserve(count);
   auto wordIt = words.begin();
   auto xIt = word_xpos.begin();
@@ -134,10 +146,10 @@ std::vector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::list<std::string>
   return out;
 }
 
-std::vector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::vector<std::string>&& words,
-                                                          std::vector<int16_t>&& word_xpos) {
+TextBlock::TextPsramVector<TextBlock::WordSlot> TextBlock::makeWordSlots(std::vector<std::string>&& words,
+                                                                         std::vector<int16_t>&& word_xpos) {
   const size_t count = std::min(words.size(), word_xpos.size());
-  std::vector<WordSlot> out;
+  TextPsramVector<WordSlot> out;
   out.reserve(count);
   for (size_t i = 0; i < count; ++i) {
     out.push_back(WordSlot{std::move(words[i]), word_xpos[i]});
@@ -193,14 +205,14 @@ void TextBlock::initExtra(std::vector<uint8_t> bionic_prefix_bytes, std::vector<
   }
 
   Extra& extraRef = ensureExtra();
-  extraRef.bionicPrefixBytes = std::move(bionic_prefix_bytes);
-  extraRef.wordSmallCaps = std::move(word_small_caps);
-  extraRef.wordUnderline = std::move(word_underline);
-  extraRef.wordVerticalAlign = std::move(word_vertical_align);
-  extraRef.wordImagePaths = std::move(word_image_paths);
-  extraRef.wordImageW = std::move(word_image_w);
-  extraRef.wordImageH = std::move(word_image_h);
-  extraRef.wordFootnoteTargets = std::move(word_footnote_targets);
+  extraRef.bionicPrefixBytes.assign(bionic_prefix_bytes.begin(), bionic_prefix_bytes.end());
+  extraRef.wordSmallCaps.assign(word_small_caps.begin(), word_small_caps.end());
+  extraRef.wordUnderline.assign(word_underline.begin(), word_underline.end());
+  extraRef.wordVerticalAlign.assign(word_vertical_align.begin(), word_vertical_align.end());
+  extraRef.wordImagePaths.assign(word_image_paths.begin(), word_image_paths.end());
+  extraRef.wordImageW.assign(word_image_w.begin(), word_image_w.end());
+  extraRef.wordImageH.assign(word_image_h.begin(), word_image_h.end());
+  extraRef.wordFootnoteTargets.assign(word_footnote_targets.begin(), word_footnote_targets.end());
 }
 
 TextBlock::TextBlock(std::vector<std::string> words, std::vector<int16_t> word_xpos,
@@ -241,14 +253,14 @@ TextBlock::TextBlock(std::vector<std::string> words, std::vector<int16_t> word_x
     return;
   }
   Extra& extraRef = ensureExtra();
-  extraRef.bionicPrefixBytes = std::move(bionic_prefix_bytes);
-  extraRef.wordSmallCaps = std::move(word_small_caps);
-  extraRef.wordUnderline = std::move(word_underline);
-  extraRef.wordVerticalAlign = std::move(word_vertical_align);
-  extraRef.wordImagePaths = std::move(word_image_paths);
-  extraRef.wordImageW = std::move(word_image_w);
-  extraRef.wordImageH = std::move(word_image_h);
-  extraRef.wordFootnoteTargets = std::move(word_footnote_targets);
+  extraRef.bionicPrefixBytes.assign(bionic_prefix_bytes.begin(), bionic_prefix_bytes.end());
+  extraRef.wordSmallCaps.assign(word_small_caps.begin(), word_small_caps.end());
+  extraRef.wordUnderline.assign(word_underline.begin(), word_underline.end());
+  extraRef.wordVerticalAlign.assign(word_vertical_align.begin(), word_vertical_align.end());
+  extraRef.wordImagePaths.assign(word_image_paths.begin(), word_image_paths.end());
+  extraRef.wordImageW.assign(word_image_w.begin(), word_image_w.end());
+  extraRef.wordImageH.assign(word_image_h.begin(), word_image_h.end());
+  extraRef.wordFootnoteTargets.assign(word_footnote_targets.begin(), word_footnote_targets.end());
   initWordStyles(std::move(word_styles));
 }
 
@@ -292,6 +304,7 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
   const auto* wordImagePaths = extra ? &extra->wordImagePaths : nullptr;
   const auto* wordImageW = extra ? &extra->wordImageW : nullptr;
   const auto* wordImageH = extra ? &extra->wordImageH : nullptr;
+  const auto* wordFootnoteTargets = extra ? &extra->wordFootnoteTargets : nullptr;
 
   const size_t wordCount = wordSlots.size();
   if ((wordStyles && wordCount != wordStyles->size()) ||
@@ -299,7 +312,8 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
       (wordSmallCaps && !wordSmallCaps->empty() && wordSmallCaps->size() != wordCount) ||
       (wordUnderline && !wordUnderline->empty() && wordUnderline->size() != wordCount) ||
       (wordVerticalAlign && !wordVerticalAlign->empty() && wordVerticalAlign->size() != wordCount) ||
-      (wordImagePaths && !wordImagePaths->empty() && wordImagePaths->size() != wordCount)) {
+      (wordImagePaths && !wordImagePaths->empty() && wordImagePaths->size() != wordCount) ||
+      (wordFootnoteTargets && !wordFootnoteTargets->empty() && wordFootnoteTargets->size() != wordCount)) {
     INX_SERIAL.printf("[%lu] [TXB] Render skipped: size mismatch (words=%u, xpos=%u, styles=%u, bionic=%u, sc=%u, va=%u)\n",
                   millis(), (uint32_t)wordCount, (uint32_t)wordCount, (uint32_t)(wordStyles ? wordStyles->size() : 0),
                   (uint32_t)(bionicPrefixBytes ? bionicPrefixBytes->size() : 0),
@@ -313,6 +327,7 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
   const bool hasUnderlineVector = wordUnderline && !wordUnderline->empty();
   const bool hasVerticalAlignVector = wordVerticalAlign && !wordVerticalAlign->empty();
   const bool hasImages = wordImagePaths && !wordImagePaths->empty();
+  const bool hasLinkTargets = wordFootnoteTargets && !wordFootnoteTargets->empty();
 
   bool rtl = false;
   for (const auto& slot : wordSlots) {
@@ -332,13 +347,16 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
   for (size_t placementIndex = 0; placementIndex < wordCount; ++placementIndex) {
     const size_t dataIndex = rtl ? wordCount - placementIndex - 1 : placementIndex;
     const WordSlot& slot = wordSlots[dataIndex];
-    const EpdFontFamily::Style wordStyle = wordStyles ? (*wordStyles)[dataIndex] : EpdFontFamily::REGULAR;
+    EpdFontFamily::Style wordStyle = wordStyles ? (*wordStyles)[dataIndex] : EpdFontFamily::REGULAR;
+    wordStyle = TextBlock::bodyFontStyle(wordStyle);
 
 
     const uint8_t prefixBytes = !rtl && hasBionicVector ? (*bionicPrefixBytes)[dataIndex] : bionicPrefixDefault;
     const bool smallCaps = hasSmallCapsVector ? ((*wordSmallCaps)[dataIndex] != 0) : (smallCapsDefault != 0);
     const bool underline = hasUnderlineVector ? ((*wordUnderline)[dataIndex] != 0) : (underlineDefault != 0);
     const uint8_t verticalAlign = hasVerticalAlignVector ? (*wordVerticalAlign)[dataIndex] : verticalAlignDefault;
+    const std::string* linkTarget =
+        hasLinkTargets && dataIndex < wordFootnoteTargets->size() ? &(*wordFootnoteTargets)[dataIndex] : nullptr;
 
 
     const int startX = wordSlots[placementIndex].xpos + x;
@@ -373,6 +391,17 @@ void TextBlock::render(GfxRenderer& renderer, const int fontId, const int x, con
     }
     if (underline && endX <= startX) {
       endX = startX + measureWordSegment(renderer, fontId, slot.text, wordStyle, smallCaps, verticalAlign);
+    }
+    // An EPUB anchor is a phrase, not a collection of isolated word links. Extend
+    // each linked word to the next linked word on this line so the whitespace
+    // between words is visibly underlined as part of the same anchor.
+    if (underline && linkTarget != nullptr && !linkTarget->empty() && placementIndex + 1 < wordCount) {
+      const size_t nextDataIndex = rtl ? dataIndex - 1 : dataIndex + 1;
+      if (nextDataIndex < wordCount && nextDataIndex < wordFootnoteTargets->size() &&
+          (*wordFootnoteTargets)[nextDataIndex] == *linkTarget) {
+        const int nextX = wordSlots[placementIndex + 1].xpos + x;
+        if (nextX > endX) endX = nextX;
+      }
     }
     if (underline && endX > startX) {
       renderer.line.render(startX, underlineY, endX - 1, underlineY, black);

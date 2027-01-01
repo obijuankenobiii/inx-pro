@@ -19,16 +19,46 @@
 #include "activity/page/SubPage.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "activity/settings/SettingsListLayout.h"
+#include "images/LibraryFilterRight.h"
 
 namespace {
 
-constexpr int kRowHeight = 100;
-constexpr int kSideMargin = 20;
+constexpr int kRowHeight = SettingsListLayout::kPageRowHeight;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kSubtitleGap = 5;
-constexpr int kBottomMargin = 20;
+constexpr int kBottomMargin = 44;
+constexpr int kScrollCaretSize = 40;
 
-int listTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+ButtonBounds scrollCaretBounds(const GfxRenderer& renderer) {
+  return {renderer.getScreenWidth() - kSideMargin - kScrollCaretSize,
+          renderer.getScreenHeight() - kBottomMargin + 2, kScrollCaretSize, kScrollCaretSize};
+}
 
+bool contains(const ButtonBounds& bounds, const int x, const int y) {
+  return x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height;
+}
+
+void drawScrollBar(const GfxRenderer& renderer, const int x, const int y, const int height, const int total,
+                   const int visible, const int offset) {
+  if (total <= visible || height <= 0) return;
+
+  constexpr int width = 3;
+  const int maxOffset = std::max(1, total - visible);
+  const int thumbHeight = std::max(14, height * visible / total);
+  const int thumbTravel = std::max(1, height - thumbHeight);
+  const int thumbY = y + offset * thumbTravel / maxOffset;
+  renderer.rectangle.fill(x, y, width, height, static_cast<int>(GfxRenderer::FillTone::Gray), true);
+  renderer.rectangle.fill(x, thumbY, width, thumbHeight, static_cast<int>(GfxRenderer::FillTone::Ink), true);
+}
+
+int listTop(const GfxRenderer& renderer) {
+  const int labelFont = systemFontIdForPointSize(8);
+  const int valueFont = systemFontId();
+  const int contentHeight = renderer.text.getLineHeight(labelFont) + kSubtitleGap +
+                            renderer.text.getLineHeight(valueFont);
+  return SettingsListLayout::tabTextTop(renderer) - (kRowHeight - contentHeight) / 2;
+}
 std::string formatBytes(const size_t bytes) {
   char buffer[24];
   if (bytes >= 1024 * 1024) {
@@ -119,7 +149,7 @@ void DeviceInfoActivity::onEnter() {
 
 void DeviceInfoActivity::loop() {
   if (SubPage::closeInput(renderer, mappedInput, onClose)) return;
-  const int visibleRows = std::max(1, (renderer.getScreenHeight() - listTop() - kBottomMargin) / kRowHeight);
+  const int visibleRows = std::max(1, (renderer.getScreenHeight() - listTop(renderer) - kBottomMargin) / kRowHeight);
   const int maxScroll = std::max(0, static_cast<int>(rows.size()) - visibleRows);
   if (mappedInput.hasTouch()) {
     if (mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
@@ -128,6 +158,17 @@ void DeviceInfoActivity::loop() {
     } else if (mappedInput.wasTouchSwipeDownForRenderer(renderer)) {
       scrollOffset = std::max(0, scrollOffset - 1);
       updateRequired = true;
+    }
+
+    float tapNx = 0.0f;
+    float tapNy = 0.0f;
+    if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy) && maxScroll > 0) {
+      const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
+      const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
+      if (contains(scrollCaretBounds(renderer), tapX, tapY)) {
+        scrollOffset = scrollOffset >= maxScroll ? 0 : maxScroll;
+        updateRequired = true;
+      }
     }
   }
   if (mappedInput.wasPressed(MappedInputManager::Button::Up)) {
@@ -147,14 +188,14 @@ void DeviceInfoActivity::render() {
   renderer.clearScreen();
   SubPage::header(renderer, "Device Information");
   const int screenWidth = renderer.getScreenWidth();
-  const int startY = listTop();
-  const int visibleRows = std::max(1, (renderer.getScreenHeight() - startY - kBottomMargin) / kRowHeight);
-
   const int labelFont = systemFontIdForPointSize(8);
   const int valueFont = systemFontId();
   const int labelHeight = renderer.text.getLineHeight(labelFont);
   const int valueHeight = renderer.text.getLineHeight(valueFont);
   const int contentHeight = labelHeight + kSubtitleGap + valueHeight;
+  const int startY = listTop(renderer);
+  const int visibleRows = std::max(1, (renderer.getScreenHeight() - startY - kBottomMargin) / kRowHeight);
+  const int maxScroll = std::max(0, static_cast<int>(rows.size()) - visibleRows);
 
   for (int visible = 0; visible < visibleRows; ++visible) {
     const size_t index = static_cast<size_t>(scrollOffset + visible);
@@ -162,7 +203,7 @@ void DeviceInfoActivity::render() {
     const int itemY = startY + visible * kRowHeight;
     const int labelY = itemY + (kRowHeight - contentHeight) / 2;
     const int valueY = labelY + labelHeight + kSubtitleGap;
-    const int valueMaxW = screenWidth - 2 * kSideMargin;
+    const int valueMaxW = screenWidth - 2 * kSideMargin - (maxScroll > 0 ? kScrollCaretSize + 8 : 0);
     const std::string clippedValue = renderer.text.truncate(valueFont, rows[index].value.c_str(), valueMaxW);
 
     renderer.text.render(labelFont, kSideMargin, labelY, rows[index].label.c_str(), true, EpdFontFamily::BOLD);
@@ -171,6 +212,16 @@ void DeviceInfoActivity::render() {
       renderer.line.render(kSideMargin, itemY + kRowHeight - 1, screenWidth - kSideMargin,
                            itemY + kRowHeight - 1, true, LineRender::Style::Dotted);
     }
+  }
+
+  if (maxScroll > 0) {
+    drawScrollBar(renderer, screenWidth - 8, startY, visibleRows * kRowHeight, static_cast<int>(rows.size()),
+                  visibleRows, scrollOffset);
+    const auto caretOrientation = scrollOffset >= maxScroll ? BitmapRender::Orientation::Rotate270CW
+                                                             : BitmapRender::Orientation::Rotate90CW;
+    const ButtonBounds caretBounds = scrollCaretBounds(renderer);
+    renderer.bitmap.iconScaled(LibraryFilterRight, caretBounds.x, caretBounds.y, 30, 30, kScrollCaretSize,
+                               kScrollCaretSize, caretOrientation);
   }
 
   mappedInput.mapLabels("\xC2\xAB Back", "", "Up", "Down");

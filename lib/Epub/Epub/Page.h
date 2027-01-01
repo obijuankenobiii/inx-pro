@@ -160,6 +160,7 @@ class PageDropCap final : public PageElement {
   bool inlineFirstLine;
   EpdFontFamily::Style style;
   uint8_t textTone;
+  bool underlined;
 
  public:
   /**
@@ -169,19 +170,21 @@ class PageDropCap final : public PageElement {
    * @param fontId The specific large font ID to use
    */
   PageDropCap(std::string text, const int16_t xPos, const int16_t yPos, int fontId, bool inlineFirstLine = false,
-              EpdFontFamily::Style style = EpdFontFamily::BOLD, uint8_t textTone = 1)
+              EpdFontFamily::Style style = EpdFontFamily::BOLD, uint8_t textTone = 1, bool underlined = false)
       : PageElement(xPos, yPos),
         text(std::move(text)),
         dropCapFontId(fontId),
         inlineFirstLine(inlineFirstLine),
         style(style),
-        textTone(textTone) {}
+        textTone(textTone),
+        underlined(underlined) {}
 
   const std::string& getDropCapText() const { return text; }
   int getDropCapFontId() const { return dropCapFontId; }
   EpdFontFamily::Style getStyle() const { return style; }
   void setStyle(const EpdFontFamily::Style value) { style = value; }
   uint8_t getTextTone() const { return textTone; }
+  bool isUnderlined() const { return underlined; }
   bool isInlineFirstLine() const { return inlineFirstLine; }
   static constexpr int16_t VERTICAL_ADJUSTMENT = 0;
 
@@ -232,6 +235,7 @@ class PageImage final : public PageElement {
   int16_t width;
   int16_t height;
   bool grayscale;
+  bool topAligned = false;
 
   PagePsramBuffer grayscaleCaptureBuffer_;
   size_t grayscaleCaptureCapacity_ = 0;
@@ -244,19 +248,24 @@ class PageImage final : public PageElement {
 
  public:
   PageImage(std::string path, std::string source, const int16_t w, const int16_t h, const int16_t xPos,
-            const int16_t yPos, const bool grayscale = true)
+            const int16_t yPos, const bool grayscale = true, const bool topAligned = false)
       : PageElement(xPos, yPos),
         cachePath(std::move(path)),
         sourcePath(std::move(source)),
         width(w),
         height(h),
-        grayscale(grayscale) {}
+        grayscale(grayscale),
+        topAligned(topAligned) {}
 
   PageElementTag getTag() const override { return TAG_PageImage; }
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
               ImageRenderMode imageMode = ImageRenderMode::OneBit) override;
   void renderImage(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, ImageRenderMode imageMode,
-                   bool quality);
+                   bool quality, bool fastQuality = true);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool renderNativeQualityWindow(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
+                                 bool fastQuality = false, bool quality = true) const;
+#endif
   bool warmDisplayCache(GfxRenderer& renderer, int xOffset, int yOffset, ImageRenderMode imageMode, bool quality) const;
   bool hasCachedTwoBitImage(GfxRenderer& renderer, int xOffset, int yOffset, bool quality) const;
   bool serialize(FsFile& file) override;
@@ -267,6 +276,8 @@ class PageImage final : public PageElement {
   int16_t getWidth() const { return width; }
   int16_t getHeight() const { return height; }
   bool needsGrayscale() const { return grayscale; }
+  bool isTopAligned() const { return topAligned; }
+  bool isSlowForDeferredRender(const GfxRenderer& renderer) const;
 };
 
 class PageTable final : public PageElement {
@@ -390,6 +401,7 @@ class PageCssBorderBox final : public PageElement {
 
   PageElementTag getTag() const override { return TAG_PageCssBorderBox; }
   bool hasBackground() const { return backgroundTone != 0; }
+  uint8_t getBackgroundTone() const { return backgroundTone; }
   int16_t getWidth() const { return width; }
   int16_t getHeight() const { return height; }
   void setGeometry(const int16_t x, const int16_t y, const int16_t w, const int16_t h) {
@@ -426,6 +438,8 @@ class Page {
                        [](const std::unique_ptr<PageElement>& element) { return element->getTag() == TAG_PageImage; });
   }
 
+  bool hasSlowImages(const GfxRenderer& renderer) const;
+
   bool anyImageNeedsGrayscale() const;
   bool hasNonPngImages() const;
 
@@ -442,13 +456,19 @@ class Page {
                int* imageX = nullptr, int* imageY = nullptr, int* imageWidth = nullptr,
                int* imageHeight = nullptr) const;
 
-  void fillImageRects(GfxRenderer& renderer, int xOffset, int yOffset, bool value, bool onlyGrayscale = false) const;
+  void fillImageRects(GfxRenderer& renderer, int xOffset, int yOffset, bool value, bool onlyGrayscale = false,
+                      bool onlySlow = false) const;
 
   void render(GfxRenderer& renderer, int fontId, int headerFontId, int xOffset, int yOffset, bool skipImages = false,
-              ImageRenderMode imageMode = ImageRenderMode::OneBit, bool skipOnlyGrayscaleImages = false) const;
+              ImageRenderMode imageMode = ImageRenderMode::OneBit, bool skipOnlyGrayscaleImages = false,
+              bool skipSlowImages = false) const;
   void renderImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
                     ImageRenderMode imageMode = ImageRenderMode::OneBit, bool quality = false,
-                    bool onlyGrayscale = false) const;
+                    bool onlyGrayscale = false, bool fastQuality = true, bool onlySlow = false) const;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool renderNativeQualityImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
+                                 bool onlyGrayscale = true, bool fastQuality = false, bool quality = true) const;
+#endif
   int warmImageDisplayCache(GfxRenderer& renderer, int xOffset, int yOffset,
                             ImageRenderMode imageMode = ImageRenderMode::OneBit, bool quality = false) const;
   bool allGrayscaleImagesCachedTwoBit(GfxRenderer& renderer, int xOffset, int yOffset, bool quality) const;

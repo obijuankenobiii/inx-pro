@@ -9,6 +9,7 @@
 
 #include "state/BookSetting.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 namespace home {
 
@@ -39,7 +40,7 @@ bool preview(GfxRenderer& renderer, const std::string& cachePath, const int spin
   (void)right;
   (void)bottom;
 
-  constexpr int outerMargin = 20;
+  constexpr int outerMargin = UiLayout::PAGE_INSET;
   const int x = std::max(outerMargin, left + settings.marginLeft);
   const int naturalY = std::max(top, top + settings.marginTop -
                                        renderer.text.getGlyphTopInset(font, 'H', EpdFontFamily::REGULAR));

@@ -27,8 +27,9 @@ class EpubPsramAllocator {
     if (void* memory = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) {
       return static_cast<T*>(memory);
     }
-#endif
+#else
     if (void* memory = std::malloc(bytes)) return static_cast<T*>(memory);
+#endif
     throw std::bad_alloc();
   }
 
@@ -57,8 +58,10 @@ using EpubPsramString = std::basic_string<char, std::char_traits<char>, EpubPsra
 inline void* epubPsramObjectAllocate(const std::size_t bytes) {
 #if defined(ARDUINO_ARCH_ESP32)
   if (void* memory = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) return memory;
-#endif
+  throw std::bad_alloc();
+#else
   return ::operator new(bytes);
+#endif
 }
 
 inline void epubPsramObjectFree(void* memory) noexcept {

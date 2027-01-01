@@ -4,6 +4,7 @@
  */
 
 #include "ReaderPresetEditorActivity.h"
+#include "activity/page/navigation/Menu.h"
 
 #include <Arduino.h>
 
@@ -156,6 +157,11 @@ void ReaderPresetEditorActivity::onEnter() {
 
   if (isNew_) {
     working_ = READER_PRESETS.settingsOf(0);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    working_.fontSize = SystemSetting::EXTRA_LARGE;
+#else
+    working_.fontSize = SystemSetting::LARGE;
+#endif
     working_.paragraphAlignment = SystemSetting::FOLLOW_CSS;
     name_ = defaultPresetNameFor(working_);
   } else {
@@ -164,24 +170,47 @@ void ReaderPresetEditorActivity::onEnter() {
   }
   working_.useCustomSettings = true;
 
-  FontManager::ensureFontReady(working_.getReaderFontId(), renderer);
+  ensurePreviewFontsReady();
 
   const int screenH = renderer.getScreenHeight();
   const int screenW = renderer.getScreenWidth();
 
   drawer_.reset(new SettingsDrawer(renderer, working_, [this]() {
-    FontManager::ensureFontReady(working_.getReaderFontId(), renderer);
+    previewDirty_ = true;
+    ensurePreviewFontsReady();
   }));
 
   const int drawerRegionHeight = drawer_->snapEmbeddedHeight(screenH * 65 / 100);
   previewHeight_ = screenH - drawerRegionHeight;
   drawer_->setEmbeddedRegion(0, previewHeight_, screenW, drawerRegionHeight);
   drawer_->setEmbeddedInvalidate([this]() {
+    if (!previewDirty_) return false;
     renderPreview();
+    return true;
   });
 
   renderer.clearScreen(0xFF);
   drawer_->show();
+}
+
+void ReaderPresetEditorActivity::ensurePreviewFontsReady() {
+  const int fontId = working_.getReaderFontId();
+  if (previewFontId_ == fontId) return;
+  previewFontId_ = fontId;
+  FontManager::ensureFontReady(fontId, renderer);
+
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+
+
+
+  const int dropCapFontId =
+      READER_SETTINGS.getReaderFontIdForFamilyAndSize(working_.fontFamily, SystemSetting::EXTRA_LARGE);
+  FontManager::ensureFontReady(dropCapFontId, renderer);
+
+
+  (void)renderer.text.getWidth(working_.getReaderFontId(), "A", EpdFontFamily::BOLD);
+  (void)renderer.text.getWidth(dropCapFontId, "A", EpdFontFamily::BOLD);
+#endif
 }
 
 void ReaderPresetEditorActivity::onExit() {
@@ -190,15 +219,20 @@ void ReaderPresetEditorActivity::onExit() {
 }
 
 void ReaderPresetEditorActivity::renderPreview() {
+  previewDirty_ = false;
   const int screenW = renderer.getScreenWidth();
   const int marginTop = std::max<int>(6, working_.marginTop);
   const int marginLeft = std::max<int>(6, working_.marginLeft);
   const int marginRight = std::max<int>(6, working_.marginRight);
   const int marginBottom = std::max<int>(6, working_.marginBottom);
   const int fontId = working_.getReaderFontId();
+  const EpdFontFamily::Style bodyStyle = working_.fontWeight >= 20 ? EpdFontFamily::BOLD
+                                                                    : EpdFontFamily::REGULAR;
 
   renderer.rectangle.fill(0, 0, screenW, previewHeight_, false);
-  renderer.bitmap.icon(Close, screenW - 60, 20, 40, 40);
+  renderer.bitmap.iconScaled(Close, screenW - navigation::Menu::leftMargin - navigation::Menu::iconSize,
+                             navigation::Menu::headerContentTop, 40, 40, navigation::Menu::iconSize,
+                             navigation::Menu::iconSize);
 
   const bool hasStatusBar = (working_.statusBarLeft.item != StatusBarItem::NONE ||
                              working_.statusBarMiddle.item != StatusBarItem::NONE ||
@@ -232,12 +266,12 @@ void ReaderPresetEditorActivity::renderPreview() {
     char wordBuf[kPreviewWordBufferSize];
     const char* text = wordToBuffer(word, wordBuf, sizeof(wordBuf));
     if (smallCaps) {
-      renderer.text.renderSmallCaps(fontId, x, y, text, true, EpdFontFamily::REGULAR);
+      renderer.text.renderSmallCaps(fontId, x, y, text, true, bodyStyle);
       return;
     }
     const size_t len = std::strlen(text);
     if (!bionic || len < 2) {
-      renderer.text.render(fontId, x, y, text, true, EpdFontFamily::REGULAR);
+      renderer.text.render(fontId, x, y, text, true, bodyStyle);
       return;
     }
     const size_t boldLen = (len + 1) / 2;
@@ -247,9 +281,9 @@ void ReaderPresetEditorActivity::renderPreview() {
     head[boldLen] = '\0';
     std::strncpy(tail, text + boldLen, sizeof(tail) - 1);
     tail[sizeof(tail) - 1] = '\0';
-    renderer.text.render(fontId, x, y, head, true, EpdFontFamily::BOLD);
-    const int headW = renderer.text.getWidth(fontId, head, EpdFontFamily::BOLD);
-    renderer.text.render(fontId, x + headW, y, tail, true, EpdFontFamily::REGULAR);
+    renderer.text.render(fontId, x, y, head, true, bodyStyle == EpdFontFamily::BOLD ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+    const int headW = renderer.text.getWidth(fontId, head, bodyStyle);
+    renderer.text.render(fontId, x + headW, y, tail, true, bodyStyle);
   };
 
   constexpr int kDropCapLines = 2;
@@ -310,6 +344,11 @@ void ReaderPresetEditorActivity::renderPreview() {
       for (int k = 0; k < count; ++k) {
         renderWord(x, y, words[lineStart + k], p == 0 && (lineStart + k) < kSmallCapsWordCount);
         x += widths[k] + gap;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+
+
+        yield();
+#endif
       }
 
       drawGuideLineUnder(y);
@@ -481,6 +520,7 @@ void ReaderPresetEditorActivity::discardAndFinish() {
 
 void ReaderPresetEditorActivity::dismissSavePrompt() {
   savePromptOpen_ = false;
+  previewDirty_ = true;
   mappedInput.discardPendingButtonEdges();
   mappedInput.discardPendingTouchTap();
   mappedInput.discardPendingSwipe();
@@ -540,7 +580,7 @@ void ReaderPresetEditorActivity::handleSavePrompt() {
     }
   }
 
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     dismissSavePrompt();
     return;
   }
@@ -583,6 +623,17 @@ void ReaderPresetEditorActivity::loop() {
     return;
   }
 
+  const auto handleDrawerInput = [&]() {
+    const BookSettings before = working_;
+    drawer_->handleInput(mappedInput);
+    if (working_ != before) {
+      previewDirty_ = true;
+      ensurePreviewFontsReady();
+      renderPreview();
+      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    }
+  };
+
   float swipeStartNx = 0.0f;
   float swipeStartNy = 0.0f;
   const bool swipeUp = mappedInput.wasTouchSwipeUpInScreen(renderer, swipeStartNx, swipeStartNy);
@@ -599,7 +650,7 @@ void ReaderPresetEditorActivity::loop() {
       beginExit();
     } else if (drawer_) {
       INX_SERIAL.println("[PRESET_EDITOR][TOUCH] body swipe -> drawer");
-      drawer_->handleInput(mappedInput);
+      handleDrawerInput();
     }
     return;
   }
@@ -607,15 +658,20 @@ void ReaderPresetEditorActivity::loop() {
   const bool swipeDown = mappedInput.wasTouchSwipeDown() || mappedInput.wasTouchSwipeDownForRenderer(renderer);
   if (swipeDown) {
     if (drawer_) {
-      drawer_->handleInput(mappedInput);
+      handleDrawerInput();
     }
     return;
   }
 
 
 
-  if (drawer_ && drawer_->isMarginEditorOpen()) {
-    drawer_->handleInput(mappedInput);
+  if (drawer_ && drawer_->hasSubpageInput()) {
+    handleDrawerInput();
+    return;
+  }
+
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    beginExit();
     return;
   }
 
@@ -625,7 +681,9 @@ void ReaderPresetEditorActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapX, tapY)) {
       const int x = static_cast<int>(tapX * renderer.getScreenWidth());
       const int y = static_cast<int>(tapY * renderer.getScreenHeight());
-      if (x >= renderer.getScreenWidth() - 60 && x < renderer.getScreenWidth() - 20 && y >= 20 && y < 60) {
+      const int closeLeft = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize;
+      if (x >= closeLeft && x < closeLeft + navigation::Menu::iconSize && y >= navigation::Menu::headerContentTop &&
+          y < navigation::Menu::headerContentTop + navigation::Menu::iconSize) {
         beginExit();
         return;
       }
@@ -633,17 +691,12 @@ void ReaderPresetEditorActivity::loop() {
     }
 
     if (drawer_) {
-      drawer_->handleInput(mappedInput);
+      handleDrawerInput();
     }
     return;
   }
 
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
-    beginExit();
-    return;
-  }
-
   if (drawer_) {
-    drawer_->handleInput(mappedInput);
+    handleDrawerInput();
   }
 }

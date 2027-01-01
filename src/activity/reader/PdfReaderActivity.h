@@ -26,6 +26,7 @@
  */
 
 #pragma once
+#include <atomic>
 
 #include <Epub/Page.h>
 #include <Epub/blocks/TextBlock.h>
@@ -46,6 +47,7 @@ class PdfReaderActivity final : public ActivityWithSubactivity {
 
   std::unique_ptr<Pdf> pdf;
   TaskHandle_t displayTaskHandle = nullptr;
+  std::atomic<bool> overlaySuspended_{false};
   StaticTask_t taskControlBlock{};
   StackType_t* taskStack = nullptr;
   SemaphoreHandle_t renderingMutex = nullptr;
@@ -116,6 +118,14 @@ class PdfReaderActivity final : public ActivityWithSubactivity {
         onGoBack(onGoBack),
         onGoToHome(onGoToHome) {}
   void onEnter() override;
+  bool redrawAfterOverlay() override {
+    if (subActivity) return subActivity->redrawAfterOverlay();
+    updateRequired = true;
+    return true;
+  }
+  void onContentViewportChanged() override { textReady = false; updateRequired = true; }
+  void suspendForOverlay(bool paused) override;
+  bool withStableFrame(const std::function<void()>& draw) override;
   void onExit() override;
   void loop() override;
 };

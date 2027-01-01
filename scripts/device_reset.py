@@ -26,12 +26,13 @@ Import("env")
 # the in-band sequence for native USB and is what this board needs. The LilyGo T5 S3's USB-C
 # is the same native USB-Serial-JTAG port, so it uses `usb-reset` too.
 def _resetMode(env):
-    return "usb-reset" if env["PIOENV"] in ("x4pro", "t5s3") else "default-reset"
+    return "usb-reset" if env["PIOENV"] in ("x4pro", "t5s3", "metalio") else "default-reset"
 
 
 def _esptool(env, args, label):
     port = env.subst("$UPLOAD_PORT")
-    cmd = [env.subst("$PYTHONEXE"), env.subst("$UPLOADER"), "--chip", "esp32s3"]
+    chip = "esp32s31" if env["PIOENV"] == "metalio" else "esp32s3"
+    cmd = [env.subst("$PYTHONEXE"), env.subst("$UPLOADER"), "--chip", chip]
     if port:
         cmd += ["--port", port]
     else:
@@ -52,7 +53,10 @@ def device_flashall(*_, **__):
     image = env.subst("$BUILD_DIR/${PROGNAME}.factory.bin")
     _esptool(
         env,
-        ["--before", _resetMode(env), "--after", "hard-reset", "write-flash", "0x0", image],
+        [
+            "--before", _resetMode(env), "--after", "hard-reset",
+            "--no-stub", "write-flash", "--no-compress", "0x0", image,
+        ],
         "flashall",
     )
     print("[flashall] wrote the full factory image at 0x0 and reset; otadata now selects app0")
@@ -69,16 +73,6 @@ env.AddCustomTarget(
     description="Write bootloader+partitions+otadata+app, then reset",
 )
 
-# --- Note on `-t upload` ----------------------------------------------------
-# No override is needed here. PlatformIO's FLASH_EXTRA_IMAGES is populated on the
-# arduino path too, so a plain `-t upload` already writes:
-#     0x0000  bootloader.bin
-#     0x8000  partitions.bin
-#     0xe000  boot_app0.bin   <- otadata; re-selects app0
-#     0x10000 firmware.bin    <- the app
-# and UPLOADERFLAGS carries `--after hard-reset`, so the board reboots into the
-# firmware it just wrote. An earlier version of this script repointed UPLOADCMD at
-# the merged factory image at 0x0; that duplicated the three extra images and made
-# esptool fail with "Detected overlap at address: 0x0". Do not reintroduce it.
-# `flashall` below remains available for writing the single merged image, and it
-# builds its own esptool argv rather than reusing UPLOADERFLAGS, so it cannot clash.
+# A plain `-t upload` uses PlatformIO's normal uploader. The custom `flashall`
+# target above remains available for deliberately writing the merged factory
+# image during board recovery.

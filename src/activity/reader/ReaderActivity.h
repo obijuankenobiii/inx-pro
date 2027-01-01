@@ -94,6 +94,10 @@ class ReaderActivity final : public ActivityWithSubactivity {
    */
   static bool isMobiFile(const std::string& path);
 
+  static bool isMp3File(const std::string& path);
+  static bool isM4aFile(const std::string& path);
+  static bool isM4bFile(const std::string& path);
+
   /**
    * @brief Extracts the parent directory path from a file path
    * @param filePath Full path to a file
@@ -111,7 +115,7 @@ class ReaderActivity final : public ActivityWithSubactivity {
    * @brief Transitions to the EPUB reader activity with the loaded EPUB
    * @param epub Unique pointer to loaded Epub object
    */
-  void onGoToEpubReader(std::unique_ptr<Epub> epub);
+  void onGoToEpubReader(std::unique_ptr<Epub> epub, bool openingFeedbackDisplayed = false);
 
   /**
    * @brief Transitions to the XTC reader activity with the loaded XTC
@@ -130,6 +134,8 @@ class ReaderActivity final : public ActivityWithSubactivity {
    * @param pdf Unique pointer to loaded Pdf object
    */
   void onGoToPdfReader(std::unique_ptr<Pdf> pdf);
+
+  void onGoToMp3Reader(const std::string& path = "");
 
   /**
    * @brief Shows a recoverable error before returning to the previous activity

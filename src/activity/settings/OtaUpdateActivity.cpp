@@ -32,12 +32,13 @@
 namespace {
 constexpr uint32_t kDisplayTaskStack = 8192;
 constexpr int kFirmwareItemHeight = SettingsListLayout::kRowHeight;
-constexpr int kSourceSideMargin = 20;
+constexpr int kSourceSideMargin = UiLayout::PAGE_INSET;
 constexpr int kSourcePadding = 20;
 constexpr int kSourceCaretSize = 30;
 constexpr int kSourceCaretGap = 8;
 constexpr int kSourceItemGap = 0;
-constexpr int kUpdateContentGap = SettingsListLayout::kHeaderToContentGap + 5;
+
+constexpr int kUpdateContentGap = 0;
 const std::string kEmptyPath;
 
 int sourceTextTopPadding(const GfxRenderer& renderer, const int font) {
@@ -148,8 +149,10 @@ void drawUpdateListRow(const GfxRenderer& renderer, const int pageWidth, const i
   const int valueMaxW = pageWidth - 40;
   const std::string clippedValue = renderer.text.truncate(valueFont, value ? value : "", valueMaxW);
 
-  renderer.text.render(labelFont, 20, labelY, title, !selected, EpdFontFamily::BOLD);
-  renderer.text.render(valueFont, 20, valueY, clippedValue.c_str(), !selected, EpdFontFamily::REGULAR);
+  renderer.text.render(labelFont, SettingsListLayout::kDividerInset, labelY, title, !selected,
+                       EpdFontFamily::BOLD);
+  renderer.text.render(valueFont, SettingsListLayout::kDividerInset, valueY, clippedValue.c_str(), !selected,
+                       EpdFontFamily::REGULAR);
   if (drawDivider) {
     renderer.line.render(SettingsListLayout::kDividerInset, itemY + kFirmwareItemHeight - 1,
                          pageWidth - SettingsListLayout::kDividerInset, itemY + kFirmwareItemHeight - 1, true,
@@ -262,7 +265,9 @@ void OtaUpdateActivity::onEnter() {
   sourceSelectedIndex = 0;
   sourceSelectionVisible = false;
   sdFirmwareSelectionVisible = false;
-  updateRequired = true;
+  updateRequired = false;
+
+  render();
 
   xTaskCreateWithCaps(&OtaUpdateActivity::taskTrampoline, "OtaUpdateActivityTask", kDisplayTaskStack, this, 1,
                       &displayTaskHandle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -429,7 +434,7 @@ void OtaUpdateActivity::render() {
             systemFontId(), sdFirmwareFiles[static_cast<size_t>(i)].c_str(), pageWidth - 40);
         const int textY =
             itemY + (kFirmwareItemHeight - renderer.text.getLineHeight(systemFontId())) / 2;
-        renderer.text.render(systemFontId(), 20, textY, label.c_str(), !selected,
+        renderer.text.render(systemFontId(), SettingsListLayout::kDividerInset, textY, label.c_str(), !selected,
                              EpdFontFamily::REGULAR);
         if (i + 1 < endIndex) {
         renderer.line.render(SettingsListLayout::kDividerInset, itemY + kFirmwareItemHeight - 1,
@@ -567,7 +572,7 @@ void OtaUpdateActivity::loop() {
       const int screenHeight = renderer.getScreenHeight();
       const int tapX = static_cast<int>(tapNx * screenWidth);
       const int tapY = static_cast<int>(tapNy * screenHeight);
-      const int bodyTop = UiLayout::PAGE_HEADER_HEIGHT + kUpdateContentGap;
+      const int bodyTop = SettingsListLayout::kHeaderContentTop + kUpdateContentGap;
 
       if (state == SOURCE_SELECTION && tapY >= bodyTop) {
         const int sourceOffset = tapY - bodyTop;

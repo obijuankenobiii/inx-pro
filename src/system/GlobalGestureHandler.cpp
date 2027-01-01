@@ -3,8 +3,10 @@
 #include <GfxRenderer.h>
 
 #include "system/MappedInputManager.h"
+#include "system/BackgroundAudio.h"
 
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include "activity/page/navigation/LightDrawer.h"
 #endif
 
@@ -19,7 +21,8 @@ bool GlobalGestureHandler::handleInput(MappedInputManager& input, const bool all
                                        const bool allowGlobalDrawer,
                                        const std::function<void()>& onGlobalExit,
                                        const std::function<void()>& onGlobalLeftEdgeHome) {
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   auto& drawer = navigation::globalLightDrawer(renderer_);
   const navigation::LightDrawer::Action drawerAction = drawer.handleInput(input, allowGlobalDrawer);
 
@@ -31,6 +34,10 @@ bool GlobalGestureHandler::handleInput(MappedInputManager& input, const bool all
       const int tapY = static_cast<int>(tapNy * renderer_.getScreenHeight());
       const navigation::LightDrawer::Action tapAction = drawer.handleTap(tapX, tapY);
       if (tapAction != navigation::LightDrawer::Action::None) {
+        if (BackgroundAudio::instance().hasModal()) {
+          renderer_.displayBufferAsync();
+          return true;
+        }
         if (tapAction == navigation::LightDrawer::Action::Closed) {
           drawer.restoreStoredFrameForRender();
         } else {

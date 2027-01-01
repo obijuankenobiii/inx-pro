@@ -8,6 +8,7 @@ struct Settings {
   uint8_t enabled = 0;
   uint8_t brightness = 50;
   uint8_t warmPercent = 50;
+  uint8_t eegoBalance = 50;
 };
 
 bool load(Settings& settings);

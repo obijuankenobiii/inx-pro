@@ -25,6 +25,8 @@
 #include "font/libron_18_bolditalic.h"
 #include "font/libron_18_italic.h"
 #include "font/libron_18_regular.h"
+#include "font/libron_20_bold.h"
+#include "font/libron_20_regular.h"
 #include "font/libron_8_regular.h"
 #include "font/libron_clock_70_bold.h"
 #include "font/libron_clock_70_regular.h"
@@ -37,6 +39,7 @@
 #define LIBRON_14_FONT_ID (2504)
 #define LIBRON_16_FONT_ID (2505)
 #define LIBRON_18_FONT_ID (2506)
+#define LIBRON_20_FONT_ID (2507)
 
 #define LIBRON_CLOCK_70_FONT_ID (4001)
 

@@ -10,28 +10,51 @@
 #include "system/MappedInputManager.h"
 #include "system/Frontlight.h"
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <esp32-hal-cpu.h>
+#include <esp_heap_caps.h>
+#endif
+
 #if FREEINK_DEVICE_X4PRO
 #include <XteinkDetect.h>
 #endif
 
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || \
+    FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 FrontlightManager frontlight;
 #endif
 
 namespace DeviceRuntime {
 
 void earlyBoot() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+  // Preserve internal SRAM for DMA/RTOS and the small hot AA tables. The S31
+  // package's 4096-byte cutoff otherwise puts ordinary strings/maps/caches in
+  // internal RAM even though this board has 16 MB of external memory.
+  if (psramFound()) heap_caps_malloc_extmem_enable(0);
+#endif
 #if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
   HalGPIO::handleSliderLockWake();
 #endif
 }
 
 void initialize(HalGPIO& gpio) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+
+
+  setCpuFrequencyMhz(320);
+  INX_SERIAL.printf("[METALIO_PLUS][CPU] frequency=%luMHz\n",
+                    static_cast<unsigned long>(getCpuFrequencyMhz()));
+#endif
+
 #if FREEINK_DEVICE_X4PRO
   freeink::applyXteinkDisplayController();
 #endif
 
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || \
+    FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
   frontlight.begin();
 #endif
 
@@ -57,7 +80,8 @@ void beforeActivitySwitch(HalDisplay& display, GfxRenderer& renderer, MappedInpu
   renderer.syncWriteBufferFromActive();
 #endif
 
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   input.discardPendingTouchTap();
   input.discardPendingSwipe();
   input.ignoreCurrentTouch();
@@ -81,10 +105,28 @@ void startDeepSleep(HalGPIO& gpio) {
 #endif
 }
 
+void startPowerOff(HalGPIO& gpio) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  gpio.startPowerOff();
+#else
+
+
+  startDeepSleep(gpio);
+#endif
+}
+
 void refreshAfterPowerButton(HalDisplay& display, GfxRenderer& renderer) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+  (void)renderer;
+#else
   renderer.syncWriteBufferFromActive();
+#endif
 #if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4
   display.displayBuffer(HalDisplay::FULL_REFRESH);
+#elif FREEINK_DEVICE_METALIO_EINK4_PLUS
+  display.displayBuffer(HalDisplay::MANUAL_REFRESH);
 #else
   display.displayBuffer(HalDisplay::HALF_REFRESH);
 #endif
@@ -138,8 +180,8 @@ void poll(HalGPIO& gpio, HalDisplay& display, GfxRenderer& renderer,
       INX_SERIAL.printf("[INPUT][FLICK-SWITCH] %s\n", switchOn ? "on" : "off");
       break;
     case SystemSetting::PICCO_TOGGLE_LOCK:
-      // Awake, Lock mode is a light switch; the slider position only becomes the lock
-      // when the device goes to sleep (down/on = locked, see startDeepSleep()).
+
+
     case SystemSetting::PICCO_TOGGLE_LIGHT:
     default:
       if (switchOn) {

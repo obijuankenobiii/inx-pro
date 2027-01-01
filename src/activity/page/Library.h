@@ -55,7 +55,7 @@ class Library final : public UiPage {
   enum class View { List, Grid, Thumb, ListThumb, Thumb3x2 };
   enum class ControlTab { View, Sort, Filter };
   enum class FilterCategory : uint8_t { Categories, Title, Type, Author, Series, Tags, Options };
-  enum class StateFilter { None, Favorites, Reading, Finished, Metadata, Plugin };
+  enum class StateFilter { None, Favorites, Reading, Finished, Metadata, Plugin, Audio };
 
   struct MetadataKeyHash {
     using is_transparent = void;
@@ -90,7 +90,14 @@ class Library final : public UiPage {
   };
 
   static constexpr int buttonSize = 60;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+  static constexpr int bottomButtonSize = UiLayout::ICON_SIZE + UiLayout::PAGE_INSET * 2;
+  static constexpr int bottomBarHeight = bottomButtonSize;
+#else
+  static constexpr int bottomButtonSize = buttonSize;
   static constexpr int bottomBarHeight = UiLayout::LIBRARY_BOTTOM_BAR_HEIGHT;
+#endif
   static constexpr int buttonGap = 0;
   static constexpr int refreshTouchPadding = 10;
 
@@ -104,9 +111,9 @@ class Library final : public UiPage {
   views::library::ThumbnailList listThumb;
   views::library::Thumb thumb;
   Sort sort = Sort::TitleAZ;
-  View view = View::Grid;
+  View view = View::ListThumb;
   std::bitset<26> titleFilters_;
-  std::bitset<4> typeFilters_;
+  std::bitset<6> typeFilters_;
   std::array<MetadataFilterSelection, 3> metadataFilters_{{
       {MetadataIndex::Kind::Authors, {}, {}},
       {MetadataIndex::Kind::Series, {}, {}},
@@ -196,4 +203,5 @@ class Library final : public UiPage {
   bool handleSidebarTap();
   void drawSidebar() const;
   std::vector<std::string> groupCovers(const LibraryIndex::Book& group, int limit) const;
+  bool audioFiltersHidden() const;
 };

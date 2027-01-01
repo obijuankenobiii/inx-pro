@@ -1,28 +1,28 @@
-//
-// JPEG Decoder
-//
-// written by Larry Bank
-// bitbank@pobox.com
-// Arduino port started 8/2/2020
-// Original JPEG code written 26+ years ago :)
-// The goal of this code is to decode baseline JPEG images
-// using no more than 18K of RAM (if sent directly to an LCD display)
-//
-// Copyright 2020 BitBank Software, Inc. All Rights Reserved.
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//    http://www.apache.org/licenses/LICENSE-2.0
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-//===========================================================================
-//
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #include "JPEGDEC.h"
 
-// forward references
+
 JPEG_STATIC int JPEGInit(JPEGIMAGE *pJPEG);
 JPEG_STATIC int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb);
 JPEG_STATIC void JPEGGetMoreData(JPEGIMAGE *pPage);
@@ -32,7 +32,7 @@ void JPEG_setCropArea(JPEGIMAGE *pJPEG, int x, int y, int w, int h);
 void JPEG_getCropArea(JPEGIMAGE *pJPEG, int *x, int *y, int *w, int *h);
 void JPEG_setFramebuffer(JPEGIMAGE *pJPEG, void *pFramebuffer);
 
-// Include the C code which does the actual work
+
 #include "jpeg.inl"
 
 void JPEGDEC::setFramebuffer(void *pFramebuffer)
@@ -55,12 +55,12 @@ void JPEGDEC::setPixelType(int iType)
 void JPEGDEC::setMaxOutputSize(int iMaxMCUs)
 {
     if (iMaxMCUs < 1)
-        iMaxMCUs = 1; // don't allow invalid value
+        iMaxMCUs = 1;
     _jpeg.iMaxMCUs = iMaxMCUs;
 } /* setMaxOutputSize() */
-//
-// Memory initialization
-//
+
+
+
 int JPEGDEC::openRAM(uint8_t *pData, int iDataSize, JPEG_DRAW_CALLBACK *pfnDraw)
 {
     memset(&_jpeg, 0, sizeof(JPEGIMAGE));
@@ -72,7 +72,7 @@ int JPEGDEC::openRAM(uint8_t *pData, int iDataSize, JPEG_DRAW_CALLBACK *pfnDraw)
     _jpeg.pfnClose = NULL;
     _jpeg.JPEGFile.iSize = iDataSize;
     _jpeg.JPEGFile.pData = pData;
-    _jpeg.iMaxMCUs = 1000; // set to an unnaturally high value to start
+    _jpeg.iMaxMCUs = 1000;
     return JPEGInit(&_jpeg);
 } /* openRAM() */
 
@@ -87,7 +87,7 @@ int JPEGDEC::openFLASH(const uint8_t *pData, int iDataSize, JPEG_DRAW_CALLBACK *
     _jpeg.pfnClose = NULL;
     _jpeg.JPEGFile.iSize = iDataSize;
     _jpeg.JPEGFile.pData = (uint8_t *)pData;
-    _jpeg.iMaxMCUs = 1000; // set to an unnaturally high value to start
+    _jpeg.iMaxMCUs = 1000;
     return JPEGInit(&_jpeg);
 } /* openFLASH() */
 
@@ -164,10 +164,10 @@ int JPEGDEC::open(const char *szFilename, JPEG_DRAW_CALLBACK *pfnDraw)
     if (_jpeg.JPEGFile.fHandle == NULL) return 0;
     return JPEGInit(&_jpeg);
 } /* open() */
-#endif // __LINUX__
-//
-// File (SD/MMC) based initialization
-//
+#endif
+
+
+
 int JPEGDEC::open(const char *szFilename, JPEG_OPEN_CALLBACK *pfnOpen, JPEG_CLOSE_CALLBACK *pfnClose, JPEG_READ_CALLBACK *pfnRead, JPEG_SEEK_CALLBACK *pfnSeek, JPEG_DRAW_CALLBACK *pfnDraw)
 {
     memset(&_jpeg, 0, sizeof(JPEGIMAGE));
@@ -176,7 +176,7 @@ int JPEGDEC::open(const char *szFilename, JPEG_OPEN_CALLBACK *pfnOpen, JPEG_CLOS
     _jpeg.pfnDraw = pfnDraw;
     _jpeg.pfnOpen = pfnOpen;
     _jpeg.pfnClose = pfnClose;
-    _jpeg.iMaxMCUs = 1000; // set to an unnaturally high value to start
+    _jpeg.iMaxMCUs = 1000;
     _jpeg.JPEGFile.fHandle = (*pfnOpen)(szFilename, &_jpeg.JPEGFile.iSize);
     if (_jpeg.JPEGFile.fHandle == NULL)
        return 0;
@@ -184,9 +184,9 @@ int JPEGDEC::open(const char *szFilename, JPEG_OPEN_CALLBACK *pfnOpen, JPEG_CLOS
 
 } /* open() */
 
-//
-// data stream initialization
-//
+
+
+
 int JPEGDEC::open(void *fHandle, int iDataSize, JPEG_CLOSE_CALLBACK *pfnClose, JPEG_READ_CALLBACK *pfnRead, JPEG_SEEK_CALLBACK *pfnSeek, JPEG_DRAW_CALLBACK *pfnDraw)
 {
     memset(&_jpeg, 0, sizeof(JPEGIMAGE));
@@ -194,7 +194,7 @@ int JPEGDEC::open(void *fHandle, int iDataSize, JPEG_CLOSE_CALLBACK *pfnClose, J
     _jpeg.pfnSeek = pfnSeek;
     _jpeg.pfnDraw = pfnDraw;
     _jpeg.pfnClose = pfnClose;
-    _jpeg.iMaxMCUs = 1000; // set to an unnaturally high value to start
+    _jpeg.iMaxMCUs = 1000;
     _jpeg.JPEGFile.iSize = iDataSize;
     _jpeg.JPEGFile.fHandle = fHandle;
     return JPEGInit(&_jpeg);
@@ -227,7 +227,7 @@ int JPEGDEC::open(File &file, JPEG_DRAW_CALLBACK *pfnDraw)
     _jpeg.JPEGFile.iSize = file.size();
     return JPEGInit(&_jpeg);
 }
-#endif // FS_H
+#endif
 
 void JPEGDEC::close()
 {
@@ -235,12 +235,12 @@ void JPEGDEC::close()
         (*_jpeg.pfnClose)(_jpeg.JPEGFile.fHandle);
 } /* close() */
 
-//
-// Decode the image
-// returns:
-// 1 = good result
-// 0 = error
-//
+
+
+
+
+
+
 int JPEGDEC::decode(int x, int y, int iOptions)
 {
     _jpeg.iXOffset = x;
@@ -248,9 +248,9 @@ int JPEGDEC::decode(int x, int y, int iOptions)
     _jpeg.iOptions = iOptions;
     return DecodeJPEG(&_jpeg);
 } /* decode() */
-//
-// set draw callback user pointer variable
-//
+
+
+
 void JPEGDEC::setUserPointer(void *p)
 {
     _jpeg.pUser = p;

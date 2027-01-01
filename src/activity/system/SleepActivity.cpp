@@ -11,21 +11,17 @@
 #include <Epub.h>
 #include <Epub/Page.h>
 #include <Epub/Section.h>
-#include <GfxRenderer.h>
 #include <HalDisplay.h>
 #include <HalGPIO.h>
-#include <ImageRender.h>
 #include <ImageDisplayCache.h>
+#include <ImageRender.h>
 #include <PngRender.h>
 #include <SDCardManager.h>
 #include <Txt.h>
 #include <Xtc.h>
-#include <esp_system.h>
-#include <esp_task_wdt.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -51,20 +47,22 @@ bool isSupportedSleepImageFile(const std::string& filename) {
          StringUtils::checkFileExtension(filename, ".jpeg") || StringUtils::checkFileExtension(filename, ".png");
 }
 
-bool sleepTwoBitEnabled() {
-  return SETTINGS.sleepImageQuality != SystemSetting::SLEEP_IMAGE_LOW;
-}
-
-
-
-
+bool sleepTwoBitEnabled() { return SETTINGS.sleepImageQuality != SystemSetting::SLEEP_IMAGE_LOW; }
 
 #ifndef INX_GRAY_OVERLAY
 #define INX_GRAY_OVERLAY 0
 #endif
 
 bool sleepImageQualityEnabled() {
-  return !INX_GRAY_OVERLAY && SETTINGS.sleepImageQuality == SystemSetting::SLEEP_IMAGE_HIGH;
+  return SETTINGS.sleepImageQuality == SystemSetting::SLEEP_IMAGE_HIGH;
+}
+
+HalDisplay::RefreshMode sleepScreenRefreshMode() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return HalDisplay::FAST_REFRESH;
+#else
+  return HalDisplay::HALF_REFRESH;
+#endif
 }
 
 ImageRenderMode sleepImageRenderMode() {
@@ -87,13 +85,9 @@ bool hasSleepImageDisplayCache(GfxRenderer& renderer, const std::string& imagePa
   const int height = renderer.getScreenHeight();
   const ImageRender image = ImageRender::create(renderer, imagePath);
 
-
-
   if (options.mode == ImageRenderMode::TwoBit) {
     return image.hasCachedGrayscale(0, 0, width, height, options, options.quality);
   }
-
-
 
   ImageDisplayCacheOptions cacheOptions;
   cacheOptions.cropToFill = options.cropToFill;
@@ -110,10 +104,20 @@ void prepareSleepImageBuffer(GfxRenderer& renderer) {
   renderer.clearScreen(0xFF);
 }
 
+void submitSleepBitmapBase(GfxRenderer& renderer, const bool hasTwoBit) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (hasTwoBit && sleepImageQualityEnabled()) {
+    renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
+    return;
+  }
+#else
+  (void)hasTwoBit;
+#endif
+  renderer.displayBuffer(sleepImageQualityEnabled() ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
+}
+
 void runSleepImageTwoBitPasses(GfxRenderer& renderer, const std::string& imagePath,
                                const ImageRender::Options& baseOptions, const bool allowQuality = true) {
-
-
   if (!sleepTwoBitEnabled() || baseOptions.preserveTransparency) {
     return;
   }
@@ -129,38 +133,37 @@ void runSleepImageTwoBitPasses(GfxRenderer& renderer, const std::string& imagePa
       .displayGrayscale(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options, quality);
 }
 
-
-
-
-
 bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& imagePath) {
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();
   const bool cropToFill = SETTINGS.sleepScreenCoverMode == SystemSetting::SLEEP_SCREEN_COVER_MODE::FIT;
   PngRender png(renderer);
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Transparent pixels are skipped by the PNG renderer. Start Metalio from
+  // paper so they cannot retain gray from the previous page or image.
+  renderer.clearScreen(0xFF);
+#else
   renderer.syncWriteBufferFromActive();
-
-
-
+#endif
 
   renderer.setRenderMode(GfxRenderer::BW);
-  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f,
-                   nullptr, true)) {
+  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
+                    true, 0.5f, sleepImageQualityEnabled())) {
     return false;
   }
 
   if (!sleepTwoBitEnabled()) {
-    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    renderer.displayBuffer(sleepScreenRefreshMode());
     return true;
   }
 
-  renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
+  renderer.displayGrayscaleBase(sleepImageQualityEnabled() ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
 
   renderer.clearScreen(0x00);
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
-  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f,
-                    nullptr, true)) {
+  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
+                    true, 0.5f, sleepImageQualityEnabled())) {
     renderer.setRenderMode(GfxRenderer::BW);
     return true;
   }
@@ -168,8 +171,8 @@ bool renderTransparentPngSleepScreen(GfxRenderer& renderer, const std::string& i
 
   renderer.clearScreen(0x00);
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
-  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f,
-                    nullptr, true)) {
+  if (!png.fromPath(imagePath, 0, 0, screenWidth, screenHeight, cropToFill, ImageRenderMode::TwoBit, 0.5f, nullptr,
+                    true, 0.5f, sleepImageQualityEnabled())) {
     renderer.setRenderMode(GfxRenderer::BW);
     return true;
   }
@@ -349,9 +352,9 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
       const std::string coverBmpPath = book.getCoverBmpPath(cropped);
       const bool sourceIsPng = StringUtils::checkFileExtension(book.getCoverItemHref(), ".png");
       coverPath = sourceIsPng && SdMan.exists(coverPngPath.c_str()) ? coverPngPath
-                 : SdMan.exists(coverJpegPath.c_str()) ? coverJpegPath
-                 : SdMan.exists(coverPngPath.c_str()) ? coverPngPath
-                                                      : coverBmpPath;
+                  : SdMan.exists(coverJpegPath.c_str())             ? coverJpegPath
+                  : SdMan.exists(coverPngPath.c_str())              ? coverPngPath
+                                                                    : coverBmpPath;
       if (sourceIsPng && !SdMan.exists(coverPngPath.c_str())) {
         SdMan.remove(coverBmpPath.c_str());
         book.generateCoverBmp(cropped);
@@ -360,9 +363,9 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
       if (!SdMan.exists(coverPath.c_str())) {
         book.generateCoverBmp(cropped);
         coverPath = sourceIsPng && SdMan.exists(coverPngPath.c_str()) ? coverPngPath
-                   : SdMan.exists(coverJpegPath.c_str()) ? coverJpegPath
-                   : SdMan.exists(coverPngPath.c_str()) ? coverPngPath
-                                                        : coverBmpPath;
+                    : SdMan.exists(coverJpegPath.c_str())             ? coverJpegPath
+                    : SdMan.exists(coverPngPath.c_str())              ? coverPngPath
+                                                                      : coverBmpPath;
       }
       if (!SdMan.exists(coverPath.c_str())) {
         coverPath.clear();
@@ -404,18 +407,34 @@ std::string resolveLastReadCoverPathForSleep(const std::string& path) {
 void SleepActivity::onEnter() {
   Activity::onEnter();
 
+#if FREEINK_DEVICE_PICCO
+  const bool sliderLocked = SETTINGS.piccoToggleMode == SystemSetting::PICCO_TOGGLE_LOCK && gpio.isSliderLocked();
+  if (sliderLocked) {
+    renderer.setRenderMode(GfxRenderer::BW);
+    // Compose into the B/W image and both grayscale planes. A later window
+    // refresh would replace a grayscale wallpaper with an older B/W baseline.
+    renderer.setFrameOverlay([](void* context) {
+      static_cast<SleepActivity*>(context)->renderSliderLockHint();
+    }, this);
+  }
+#endif
+
   const uint8_t themeSleepMode = HomeTheme::sleep().sleepScreenMode;
   if (themeSleepMode == SystemSetting::CUSTOM || themeSleepMode == SystemSetting::COVER ||
       themeSleepMode == SystemSetting::TRANSPARENT) {
     SETTINGS.sleepScreen = themeSleepMode;
     SETTINGS.setSleepCustomBmpFromInput(HomeTheme::sleep().sleepCustomBmp);
-    SETTINGS.sleepImageQuality = HomeTheme::sleep().sleepImageQuality;
   }
 
-  const bool renderSleepImage = BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 &&
-                                (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
-                                 SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
-  if (renderSleepImage) {
+  const bool preclearSleepImage = (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179 ||
+#if defined(SIMULATOR)
+                                   false) &&
+#else
+                                   false) &&
+#endif
+                                  (SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::CUSTOM ||
+                                   SETTINGS.sleepScreen == SystemSetting::SLEEP_SCREEN_MODE::COVER);
+  if (preclearSleepImage) {
     prepareSleepImageBuffer(renderer);
     renderer.displayBuffer();
   }
@@ -442,17 +461,15 @@ void SleepActivity::onEnter() {
   }
 
 #if FREEINK_DEVICE_PICCO
-  if (SETTINGS.piccoToggleMode == SystemSetting::PICCO_TOGGLE_LOCK && gpio.isSliderLocked()) {
-    renderSliderLockHint();
-  }
+  if (sliderLocked) renderer.setFrameOverlay(nullptr, nullptr);
 #endif
 }
 
 /**
- * @brief Draws a "locked" pill near the bottom edge and refreshes only that window.
+ * @brief Draws a "locked" pill into the current sleep image plane.
  *
- * Drawn after the chosen sleep screen so it works with every sleep mode, including
- * the grayscale image paths, which leave the BW framebuffer in place when done.
+ * Called by the frame overlay before each image submission. Keep the current
+ * render mode and buffer: grayscale planes must retain the selected wallpaper.
  */
 void SleepActivity::renderSliderLockHint() const {
   static constexpr const char* kHint = "Locked \xC2\xB7 slide up to unlock";
@@ -460,7 +477,6 @@ void SleepActivity::renderSliderLockHint() const {
   static constexpr int kPadY = 10;
   static constexpr int kBottomMargin = 28;
 
-  renderer.setRenderMode(GfxRenderer::BW);
   const int font = systemFontId();
   const int textWidth = renderer.text.getWidth(font, kHint, EpdFontFamily::BOLD);
   const int lineHeight = renderer.text.getLineHeight(font);
@@ -473,7 +489,6 @@ void SleepActivity::renderSliderLockHint() const {
   renderer.rectangle.render(x, y, width, height, true, true);
   renderer.rectangle.render(x + 1, y + 1, width - 2, height - 2, true, true);
   renderer.text.render(font, x + kPadX, y + kPadY, kHint, true, EpdFontFamily::BOLD);
-  renderer.displayWindow({x, y, width, height}, HalDisplay::FAST_REFRESH);
 }
 
 /**
@@ -494,9 +509,7 @@ void SleepActivity::renderCustomSleepScreen() const {
       ImageRender::Options options = sleepImageOptions();
       if (ImageRender::create(renderer, imagePath)
               .render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-        if (!sleepImageQualityEnabled()) {
-          renderer.displayBuffer();
-        }
+        if (!sleepImageQualityEnabled()) renderer.displayBuffer(sleepScreenRefreshMode());
         runSleepImageTwoBitPasses(renderer, imagePath, options);
         return;
       }
@@ -547,7 +560,7 @@ void SleepActivity::renderTransparentSleepScreen() const {
       }
       if (ImageRender::create(renderer, imagePath)
               .render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+        renderer.displayBuffer(sleepScreenRefreshMode());
         runSleepImageTwoBitPasses(renderer, imagePath, options, /*allowQuality=*/false);
         return;
       }
@@ -560,7 +573,7 @@ void SleepActivity::renderTransparentSleepScreen() const {
           renderer.clearScreen();
         }
         renderer.bitmap.transparent(bitmap, 0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), 1);
-        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+        renderer.displayBuffer(sleepScreenRefreshMode());
         return;
       }
     }
@@ -587,13 +600,18 @@ void SleepActivity::renderCoverSleepScreen() const {
     ImageRender::Options options = sleepImageOptions();
     const ImageRender image = ImageRender::create(renderer, coverPath);
     if (!hasSleepImageDisplayCache(renderer, coverPath, options)) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      renderer.clearScreen();
+#else
       ScreenComponents::drawLoadingPopup(renderer);
+#endif
     }
-    if (image.render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
-      if (!sleepImageQualityEnabled()) {
-        renderer.displayBuffer();
+    if (sleepTwoBitEnabled()) {
+      if (image.displayGrayscale(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options, true)) {
+        return;
       }
-      runSleepImageTwoBitPasses(renderer, coverPath, options);
+    } else if (image.render(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options)) {
+      renderer.displayBuffer(sleepScreenRefreshMode());
       return;
     }
     return renderCustomSleepScreen();
@@ -643,8 +661,7 @@ void SleepActivity::renderFill(const Bitmap& bitmap) const {
   constexpr bool kCoverFill = true;
   renderer.bitmap.sleepScreen(bitmap, x, y, pageWidth, pageHeight, cropX, cropY, kCoverFill, sleepImageRenderMode());
 
-
-  renderer.displayBuffer();
+  submitSleepBitmapBase(renderer, hasTwoBit);
 
   if (hasTwoBit) {
     const bool quality = sleepImageQualityEnabled();
@@ -716,8 +733,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
 
   renderer.bitmap.sleepScreen(bitmap, x, y, pageWidth, pageHeight, cropX, cropY, coverFill, sleepImageRenderMode());
 
-
-  renderer.displayBuffer();
+  submitSleepBitmapBase(renderer, hasTwoBit);
 
   if (hasTwoBit) {
     const bool quality = sleepImageQualityEnabled();
@@ -768,14 +784,14 @@ void SleepActivity::renderDefaultSleepScreen() const {
     renderer.invertScreen();
   }
 
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  renderer.displayBuffer(sleepScreenRefreshMode());
 }
 
 void SleepActivity::renderWidgetSleepScreen() const {
   HomeTheme::load();
   renderer.clearScreen(0xff);
   widgetLayout_.renderSleep(HomeTheme::sleep());
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  renderer.displayBuffer(sleepScreenRefreshMode());
 }
 
 /**
@@ -785,5 +801,5 @@ void SleepActivity::renderWidgetSleepScreen() const {
  */
 void SleepActivity::renderBlankSleepScreen() const {
   renderer.clearScreen();
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  renderer.displayBuffer(sleepScreenRefreshMode());
 }

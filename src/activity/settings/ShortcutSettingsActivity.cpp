@@ -1,4 +1,5 @@
 #include "ShortcutSettingsActivity.h"
+#include "SettingsListLayout.h"
 
 #include <GfxRenderer.h>
 
@@ -70,11 +71,13 @@ void ShortcutSettingsActivity::render() {
     if (item >= kItemCount) break;
     const int y = contentTop + row * kRowHeight;
     renderer.rectangle.fill(0, y, width, kRowHeight, static_cast<int>(GfxRenderer::FillTone::Paper));
-    renderer.text.render(font, 20, y + (kRowHeight - lineHeight) / 2, Shortcut::itemLabel(item), true,
+    renderer.text.render(font, SettingsListLayout::kDividerInset, y + (kRowHeight - lineHeight) / 2,
+                         Shortcut::itemLabel(item), true,
                          EpdFontFamily::REGULAR);
-    Toggle::render(renderer, width - 24, y, kRowHeight, isSelected(item), false);
+    Toggle::render(renderer, width - SettingsListLayout::kDividerInset, y, kRowHeight, isSelected(item), false);
     if (row + 1 < rows && item + 1 < kItemCount) {
-      renderer.line.render(20, y + kRowHeight - 1, width - 20, y + kRowHeight - 1, true,
+      renderer.line.render(SettingsListLayout::kDividerInset, y + kRowHeight - 1,
+                           width - SettingsListLayout::kDividerInset, y + kRowHeight - 1, true,
                            LineRender::Style::Dotted);
     }
   }

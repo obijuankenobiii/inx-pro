@@ -18,6 +18,15 @@ translation-only package can update an existing language without replacing its
 fonts. The firmware requires one non-empty YAML file and limits the downloaded
 archive to 5 MB and extracted data to 16 MB.
 
+## `reader_settings.bin` (Metalio v20)
+
+Metalio stores reader preferences in `/.system/reader_settings.bin` with version
+20 and a settings count of 87. The v19 payload is followed by two action bytes:
+`btnSideUpAction` and `btnSideDownAction`, after `textAaAnimationSpeed`. Both use
+`SystemSetting::READER_BUTTON_ACTION` values. Older files inherit these actions
+from their existing left/right mappings; v19 tap-zone choices are preserved.
+Other device profiles retain their v14 format.
+
 ## `book.bin`
 
 ### Version 3

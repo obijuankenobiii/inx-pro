@@ -15,6 +15,7 @@
 #include "state/Statistics.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -213,18 +214,18 @@ void renderRow(GfxRenderer& renderer, const int x, const int y, const int width,
 
 void renderGoalMetric(GfxRenderer& renderer, const int cardX, const int cardY, const int cardWidth,
                       const int cardHeight, const char* value, const char* label, const bool clock,
-                      const bool compact) {
+                      const bool compact, const int cardInset) {
   renderer.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false, true);
   renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, true, true);
 
   const int iconSize = std::min(compact ? 30 : 40, std::max(18, cardHeight - 4));
-  const int iconX = cardX + 20;
+  const int iconX = cardX + cardInset;
   const int valueFont = systemFontIdForPointSize(compact ? 18 : 26);
   const int labelFont = systemFontIdForPointSize(compact ? 7 : 9);
   const int valueLine = renderer.text.getLineHeight(valueFont);
   const int labelLine = renderer.text.getLineHeight(labelFont);
   const int valueX = iconX + iconSize + (compact ? 8 : 12);
-  const int availableWidth = std::max(1, cardX + cardWidth - valueX - 20);
+  const int availableWidth = std::max(1, cardX + cardWidth - valueX - cardInset);
   const std::string valueDisplay = renderer.text.truncate(valueFont, value, availableWidth);
   const char* translatedLabel = LanguageManager::translateText(label);
   const std::string labelText(translatedLabel);
@@ -258,10 +259,8 @@ void renderGoalMetric(GfxRenderer& renderer, const int cardX, const int cardY, c
 
 void renderGoalSummary(GfxRenderer& renderer, const int x, const int y, const int width, const int height,
                        const DaySummary& summary, const bool sample, const bool compact,
-                       const bool compact20, const bool compact30) {
+                       const bool compact20, const bool compact30, const bool showProgress) {
   if (width <= 0 || height <= 0) return;
-  (void)compact20;
-  (void)compact30;
 
   ReadingGoal::Status goal = ReadingGoal::status();
   if (sample) goal.goalMinutes = 60;
@@ -274,15 +273,20 @@ void renderGoalSummary(GfxRenderer& renderer, const int x, const int y, const in
   const int cardWidth = std::max(1, (width - cardGap) / 2);
   const int barHeight = compact ? 8 : 12;
   const int barY = y + std::max(0, height - barHeight);
-  const int cardHeight = std::max(1, barY - y - progressGap);
+  const int cardHeight = showProgress ? std::max(1, barY - y - progressGap) : height;
+  int cardInset = UiLayout::PAGE_INSET;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+  if (compact20 || compact30) cardInset = 20;
+#endif
 
   const std::string timeText = durationText(summary.readingTimeMs);
   char pagesText[24];
   std::snprintf(pagesText, sizeof(pagesText), "%u", static_cast<unsigned>(summary.pagesRead));
-  renderGoalMetric(renderer, x, y, cardWidth, cardHeight, timeText.c_str(), "TODAY'S TIME", true, compact);
+  renderGoalMetric(renderer, x, y, cardWidth, cardHeight, timeText.c_str(), "TODAY'S TIME", true, compact, cardInset);
   renderGoalMetric(renderer, x + cardWidth + cardGap, y, cardWidth, cardHeight, pagesText, "PAGES READ", false,
-                   compact);
+                   compact, cardInset);
 
+  if (!showProgress) return;
   const int percentFont = systemFontIdForPointSize(compact ? 8 : 10);
   const std::string percentText = std::to_string(static_cast<int>(progress * 100.0f + 0.5f)) + "%";
   const int percentWidth = renderer.text.getWidth(percentFont, percentText.c_str());
@@ -303,14 +307,14 @@ void renderGoalSummary(GfxRenderer& renderer, const int x, const int y, const in
 
 void TodaysStat::render(const int x, const int y, const int width, const int height, const bool compact,
                            const bool compact20, const bool compact30,
-                           const HomeTheme::TodaysReadingStyle style) const {
-  renderContent(x, y, width, height, false, compact, compact20, compact30, style);
+                           const HomeTheme::TodaysReadingStyle style, const bool showProgress) const {
+  renderContent(x, y, width, height, false, compact, compact20, compact30, style, showProgress);
 }
 
 void TodaysStat::preview(const int x, const int y, const int width, const int height, const bool compact,
                             const bool compact20, const bool compact30,
-                            const HomeTheme::TodaysReadingStyle style) const {
-  renderContent(x, y, width, height, true, compact, compact20, compact30, style);
+                            const HomeTheme::TodaysReadingStyle style, const bool showProgress) const {
+  renderContent(x, y, width, height, true, compact, compact20, compact30, style, showProgress);
 }
 
 bool TodaysStat::buttonHitTest(const int tapX, const int tapY, const int areaX, const int areaY,
@@ -323,28 +327,32 @@ bool TodaysStat::buttonHitTest(const int tapX, const int tapY, const int areaX, 
 
 void TodaysStat::renderContent(int x, int y, int width, int height, const bool sample,
                                   const bool compact, const bool compact20, const bool compact30,
-                                  const HomeTheme::TodaysReadingStyle style) const {
+                                  const HomeTheme::TodaysReadingStyle style, const bool showProgress) const {
   if (width <= 0 || height <= 0) return;
   renderer_.rectangle.fill(x, y, width, height, false);
-  constexpr int kContentInset = 20;
-  if (width <= kContentInset * 2 || height <= kContentInset * 2) return;
+  constexpr int kContentInset = UiLayout::PAGE_INSET;
+  int verticalInset = UiLayout::WIDGET_VERTICAL_INSET;
+  if (compact30) {
+    verticalInset = 10;
+  } else if (compact20) {
+    verticalInset = 10;
+  }
+  if (width <= kContentInset * 2 || height <= verticalInset * 2) return;
   x += kContentInset;
-  y += kContentInset;
+  y += verticalInset;
   width -= kContentInset * 2;
-  height -= kContentInset * 2;
+  height -= verticalInset * 2;
   const uint32_t today = sample ? 20261130U : todayKey();
   const DaySummary todaySummary = summaryForDate(today, sample);
   const DaySummary yesterdaySummary = summaryForDate(today == 0 ? 0 : readingDayToDate(readingDateToDay(today) - 1),
                                                      sample);
   const uint8_t goalMinutes = sample ? 60 : ReadingGoal::status().goalMinutes;
   if (style == HomeTheme::TodaysReadingStyle::GoalSummary) {
-    renderGoalSummary(renderer_, x, y, width, height, todaySummary, sample, compact, compact20, compact30);
+    renderGoalSummary(renderer_, x, y, width, height, todaySummary, sample, compact, compact20, compact30, showProgress);
     renderedKey_ = static_cast<unsigned long long>(today) * 1000000ULL +
                    static_cast<unsigned long long>(todaySummary.readingTimeMs / 60000U) * 10ULL + goalMinutes;
     return;
   }
-  (void)compact20;
-  (void)compact30;
   if (compact) {
     renderRow(renderer_, x, y, width, height, todaySummary, sample);
     renderedKey_ = static_cast<unsigned long long>(today) * 1000000ULL +

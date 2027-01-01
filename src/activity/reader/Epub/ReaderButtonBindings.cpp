@@ -14,7 +14,8 @@
 #include "EpubNavigation.h"
 #include "state/ReaderSetting.h"
 #include "state/SystemSetting.h"
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
 #include "system/Frontlight.h"
 #endif
 
@@ -37,9 +38,9 @@ enum class SwipeDirection : uint8_t { Up, Down, Left, Right };
 }
 
 bool ReaderButtonBindings::handleTouchSwipe(EpubActivity& act) {
-  // The drawer is transient, while the activity value is restored from the
-  // book's settings when the reader opens. Use both so touch stays disabled
-  // after reopening the same book, without affecting physical buttons.
+
+
+
   const bool touchEnabled = act.readerTouchEnabled_ &&
                             (!act.settingsDrawer || act.settingsDrawer->isTouchEnabled());
   if (!touchEnabled || !act.mappedInput.hasTouch()) return false;
@@ -104,8 +105,8 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
     return true;
   }
 
-  // Do not use the drawer alone as the source of truth: it may not exist
-  // while the restored per-book touch setting is already disabled.
+
+
   const bool touchEnabled = act.readerTouchEnabled_ &&
                             (!act.settingsDrawer || act.settingsDrawer->isTouchEnabled());
   if (touchEnabled && act.mappedInput.hasTouch()) {
@@ -139,6 +140,21 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
     }
   }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool frontLeft = gpio.isFrontLeftPressed();
+  bool frontRight = gpio.isFrontRightPressed();
+  if (act.mappedInput.invertDirectionalAxes180()) std::swap(frontLeft, frontRight);
+  if (handlePress(act, frontLeft, upState_, READER_SETTINGS.btnLeftAction, READER_SETTINGS.btnLeftLongAction))
+    return true;
+  if (handlePress(act, frontRight, downState_, READER_SETTINGS.btnRightAction, READER_SETTINGS.btnRightLongAction))
+    return true;
+  if (handlePress(act, gpio.isVolumeUpPressed(), sideUpState_, READER_SETTINGS.btnSideUpAction,
+                  READER_SETTINGS.btnSideUpAction))
+    return true;
+  if (handlePress(act, gpio.isVolumeDownPressed(), sideDownState_, READER_SETTINGS.btnSideDownAction,
+                  READER_SETTINGS.btnSideDownAction))
+    return true;
+#else
   if (handleButton(act, MappedInputManager::Button::Up, upState_, READER_SETTINGS.btnLeftAction,
                    READER_SETTINGS.btnLeftLongAction)) {
     return true;
@@ -147,12 +163,27 @@ bool ReaderButtonBindings::handleInput(EpubActivity& act) {
                    READER_SETTINGS.btnRightLongAction)) {
     return true;
   }
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (handleButton(act, MappedInputManager::Button::Ai, aiState_, READER_SETTINGS.btnAiAction,
+                   READER_SETTINGS.btnAiAction)) {
+    return true;
+  }
+  if (handleButton(act, MappedInputManager::Button::Side, sideState_, READER_SETTINGS.btnSideAction,
+                   READER_SETTINGS.btnSideAction)) {
+    return true;
+  }
+#endif
   return false;
 }
 
 bool ReaderButtonBindings::handleButton(EpubActivity& act, const MappedInputManager::Button button,
                                         PressState& state, const uint8_t shortAction, const uint8_t longAction) {
-  const bool isPressed = act.mappedInput.isPressed(button);
+  return handlePress(act, act.mappedInput.isPressed(button), state, shortAction, longAction);
+}
+
+bool ReaderButtonBindings::handlePress(EpubActivity& act, const bool isPressed, PressState& state,
+                                       const uint8_t shortAction, const uint8_t longAction) {
   const unsigned long now = millis();
 
   if (isPressed && !state.active) {
@@ -183,6 +214,12 @@ bool ReaderButtonBindings::handleButton(EpubActivity& act, const MappedInputMana
 void ReaderButtonBindings::reset() {
   upState_ = PressState{};
   downState_ = PressState{};
+  aiState_ = PressState{};
+  sideState_ = PressState{};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  sideUpState_ = PressState{};
+  sideDownState_ = PressState{};
+#endif
   pendingDoubleTap_ = false;
   pendingDoubleTapAction_ = SystemSetting::BTN_ACTION_NONE;
   pendingDoubleTapZone_ = 0;
@@ -234,7 +271,8 @@ void ReaderButtonBindings::dispatch(EpubActivity& act, const uint8_t action) {
       act.goToPercentUi_.enter(act);
       break;
     case SystemSetting::BTN_ACTION_TOGGLE_LIGHT:
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
       if (frontlight.present()) {
         if (frontlight.brightness() > 0) {
           frontlight.off();
@@ -259,10 +297,15 @@ void ReaderButtonBindings::dispatch(EpubActivity& act, const uint8_t action) {
       break;
     case SystemSetting::BTN_ACTION_PAGE_REFRESH:
       act.invalidatePreparedPage();
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
       act.renderer.syncWriteBufferFromActive();
-      act.renderer.displayBuffer(FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 ? HalDisplay::FULL_REFRESH
-                                                                                     : HalDisplay::MANUAL_REFRESH);
+#endif
+      act.renderer.displayBuffer(FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4
+                                     ? HalDisplay::FULL_REFRESH
+                                     : HalDisplay::MANUAL_REFRESH);
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
       act.updateRequired = true;
+#endif
       break;
     case SystemSetting::BTN_ACTION_CHAPTER_SKIP_NEXT:
     case SystemSetting::BTN_ACTION_CHAPTER_SKIP_PREVIOUS: {

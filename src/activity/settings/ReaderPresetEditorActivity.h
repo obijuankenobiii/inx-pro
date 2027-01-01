@@ -34,6 +34,7 @@ class ReaderPresetEditorActivity final : public ActivityWithSubactivity {
   void loop() override;
 
  private:
+  void ensurePreviewFontsReady();
   void renderPreview();
   void renderPreviewStatusBar(int barTop, int barHeight);
   /** Full: a single full-width loading/progress-bar mock, not 3 text sections. */
@@ -55,6 +56,8 @@ class ReaderPresetEditorActivity final : public ActivityWithSubactivity {
 
   std::unique_ptr<SettingsDrawer> drawer_;
   int previewHeight_ = 0;
+  bool previewDirty_ = true;
+  int previewFontId_ = -1;
 
   bool finishRequested_ = false;
   bool savePromptOpen_ = false;

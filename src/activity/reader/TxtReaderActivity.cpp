@@ -178,12 +178,29 @@ void TxtReaderActivity::loop() {
   }
 }
 
+void TxtReaderActivity::suspendForOverlay(const bool paused) {
+  overlaySuspended_.store(paused);
+  if (paused && renderingMutex) {
+    xSemaphoreTake(renderingMutex, portMAX_DELAY);
+    xSemaphoreGive(renderingMutex);
+  }
+}
+
+bool TxtReaderActivity::withStableFrame(const std::function<void()>& draw) {
+  if (!renderingMutex) { draw(); return true; }
+  if (xSemaphoreTake(renderingMutex, 0) != pdTRUE) return false;
+  draw();
+  xSemaphoreGive(renderingMutex);
+  return true;
+}
+
 void TxtReaderActivity::displayTaskLoop() {
   while (true) {
-    if (updateRequired) {
+    if (!overlaySuspended_.load() && updateRequired) {
       updateRequired = false;
       xSemaphoreTake(renderingMutex, portMAX_DELAY);
-      renderScreen();
+      if (!overlaySuspended_.load()) renderScreen();
+      else updateRequired = true;
       xSemaphoreGive(renderingMutex);
     }
     vTaskDelay(10 / portTICK_PERIOD_MS);

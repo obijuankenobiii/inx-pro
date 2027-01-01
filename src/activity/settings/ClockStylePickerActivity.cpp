@@ -11,25 +11,25 @@
 
 #include "activity/page/SubPage.h"
 #include "activity/page/components/global/Paginator.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
 #include <ClockRender.h>
 
 namespace {
-constexpr int kPickerSideInset = 20;
-constexpr int kPickerTopInset = 10;
+constexpr int kPickerSideInset = UiLayout::PAGE_INSET;
 constexpr int kPickerBottomInset = 20;
 constexpr int kPickerRowGap = 10;
 constexpr int kItemsPerPage = 3;
 
-int pickerContentTop() {
-  constexpr int headerTop = FREEINK_DEVICE_X4PRO ? 20 : 15;
-  return headerTop + 40 + 20 + kPickerTopInset;
+int pickerContentTop(const GfxRenderer& renderer) {
+
+  return SettingsListLayout::tabTextTop(renderer) - 2;
 }
 
-int pickerRowHeight(const int screenHeight) {
-  return std::max(1, (screenHeight - pickerContentTop() - kPickerBottomInset -
+int pickerRowHeight(const int screenHeight, const int contentTop) {
+  return std::max(1, (screenHeight - contentTop - kPickerBottomInset -
                       kPickerRowGap * (kItemsPerPage - 1)) /
                          kItemsPerPage);
 }
@@ -101,8 +101,8 @@ void ClockStylePickerActivity::render() {
   pageIndex = std::max(0, std::min(pageCount - 1, pageIndex));
   const int pageStart = pageIndex * itemsPerPage;
   const int pageItems = std::min(itemsPerPage, styleCount - pageStart);
-  const int contentTop = pickerContentTop();
-  const int rowHeight = pickerRowHeight(pageHeight);
+  const int contentTop = pickerContentTop(renderer);
+  const int rowHeight = pickerRowHeight(pageHeight, contentTop);
 
   renderer.clearScreen();
   SubPage::header(renderer, "Clock face");
@@ -113,17 +113,18 @@ void ClockStylePickerActivity::render() {
     const bool selected = index == selectedIndex;
     const char* name = ClockRender::styleName(static_cast<uint8_t>(index));
     const int labelFont = systemFontId();
-    const int labelY = rowY + 2;
     const int labelLineHeight = renderer.text.getLineHeight(labelFont);
-    const int previewY = labelY + renderer.text.getLineHeight(labelFont) + 2;
-    const int previewHeight = std::max(1, rowHeight - (previewY - rowY) - 2);
+    const int labelY = rowY + rowHeight - labelLineHeight - 2;
+    const int previewY = rowY + 2;
+    const int previewHeight = std::max(1, labelY - previewY - 2);
 
     if (row + 1 < pageItems) {
       const int dividerY = rowY + rowHeight + kPickerRowGap / 2;
       renderer.line.render(kPickerSideInset, dividerY, pageWidth - kPickerSideInset - 1, dividerY, true,
                            LineRender::Style::Dotted);
     }
-    renderer.text.render(labelFont, kPickerSideInset, labelY, name, true, EpdFontFamily::REGULAR);
+    const int labelWidth = renderer.text.getWidth(labelFont, name);
+    renderer.text.render(labelFont, (pageWidth - labelWidth) / 2, labelY, name, true, EpdFontFamily::REGULAR);
     if (selected) {
       constexpr int tagHorizontalPadding = 8;
       const char* activeText = "Active";
@@ -188,9 +189,9 @@ void ClockStylePickerActivity::loop() {
       const int screenWidth = renderer.getScreenWidth();
       const int screenHeight = renderer.getScreenHeight();
       const int tapX = static_cast<int>(tapNx * screenWidth);
-      const int rowHeight = pickerRowHeight(screenHeight);
       const int tapY = static_cast<int>(tapNy * screenHeight);
-      const int contentTop = pickerContentTop();
+      const int contentTop = pickerContentTop(renderer);
+      const int rowHeight = pickerRowHeight(screenHeight, contentTop);
       if (tapX >= kPickerSideInset && tapX < screenWidth - kPickerSideInset && tapY >= contentTop) {
         const int row = (tapY - contentTop) / (rowHeight + kPickerRowGap);
         const int rowY = contentTop + row * (rowHeight + kPickerRowGap);

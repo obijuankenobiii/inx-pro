@@ -20,19 +20,28 @@ struct FourBookCarouselCard {
 };
 
 inline std::array<FourBookCarouselCard, 4> fourBookCarouselLayout(int x, int y, int width, int height,
-                                                               bool fullHeight, int sideReduction = 0) {
+                                                               bool fullHeight, int sideReduction = 0,
+                                                               bool fitAvailableHeight = false) {
   const int verticalPadding = fullHeight ? 0 : 10;
   if (!fullHeight) {
     y += verticalPadding;
     height = std::max(1, height - verticalPadding * 2);
   }
 
-
-
-  constexpr int gap = 10;
+  constexpr int gap = 20;
   const int sizingGap = fullHeight ? (width >= 360 ? 4 : 2) : gap;
   const int available = std::max(4, width - sizingGap * 3);
-  const auto main = carouselCoverSize(available * 5 / 13, std::min(300, height - (fullHeight ? 6 : 8)));
+  const int availableHeight = std::max(1, height - (fullHeight ? 6 : 8));
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+
+  const int maxCoverHeight = availableHeight;
+#else
+  const int maxCoverHeight = std::min(300, availableHeight);
+#endif
+  const int widthForHeight = fitAvailableHeight ? (maxCoverHeight * 2 + 1) / 3 : 0;
+  const auto main = carouselCoverSize(std::max(available * 5 / 13, widthForHeight), maxCoverHeight);
 
 
   const auto side = main;
@@ -65,20 +74,22 @@ inline std::array<FourBookCarouselCard, 4> fourBookCarouselLayout(int x, int y, 
 
 
 inline std::array<FourBookCarouselCard, 5> fiveBookCarouselLayout(int x, int y, int width, int height,
-                                                                    bool fullHeight) {
+                                                                    bool fullHeight, bool fitAvailableHeight = false) {
   const int verticalPadding = fullHeight ? 0 : 10;
   if (!fullHeight) {
     y += verticalPadding;
     height = std::max(1, height - verticalPadding * 2);
   }
 
-  constexpr int gap = 10;
+  constexpr int gap = 20;
   const int sizingGap = fullHeight ? (width >= 360 ? 4 : 2) : gap;
   const int available = std::max(4, width - sizingGap * 4);
   const int maxHeight = std::max(1, height - (fullHeight ? 6 : 8));
 
 
-  const auto card = carouselCoverSize(available / 3, std::min(300, maxHeight));
+  const int cardMaxHeight = fitAvailableHeight ? maxHeight : (fullHeight ? maxHeight : std::min(300, maxHeight));
+  const int widthForHeight = fitAvailableHeight ? (cardMaxHeight * 2 + 1) / 3 : 0;
+  const auto card = carouselCoverSize(std::max(available / 3, widthForHeight), cardMaxHeight);
   const int cardWidth = card.width;
   const int cardHeight = card.height;
   const int sizingStripWidth = cardWidth * 5 + sizingGap * 4;

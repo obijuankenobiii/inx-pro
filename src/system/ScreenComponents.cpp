@@ -18,6 +18,7 @@
 #include "state/SystemSetting.h"
 #include "images/Back.h"
 #include "images/ArrowLeft.h"
+#include "images/PageNoteIcon.h"
 #include "images/Battery.h"
 #include "images/BatteryLightning.h"
 #include "images/Library.h"
@@ -26,6 +27,7 @@
 #include "images/Stats.h"
 #include "images/Sync.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 extern HalGPIO gpio;
 
@@ -76,8 +78,6 @@ void ScreenComponents::drawBattery(const GfxRenderer& renderer, const int left, 
 #endif
   const int font = systemFontIdForPointSize(8);
   const auto percentageText = showPercentage ? std::to_string(percentage) + "%" : "";
-
-
 
   const int textY = top + BATTERY_ICON_TOP_OFFSET +
                     (BATTERY_ICON_HEIGHT - renderer.text.getLineHeight(font)) / 2;
@@ -457,13 +457,19 @@ constexpr int kMainTabIconSize = 38;
 constexpr int kSelectedBorderWidth = 38;
 constexpr int kSelectedBorderHeight = 5;
 constexpr int kBottomTabIconNudgeY = -3;
-constexpr int kPageHeaderBackIconSize = 40;
-constexpr int kPageHeaderBackRightMargin = 20;
+constexpr int kPageHeaderBackIconSize = UiLayout::ICON_SIZE;
+constexpr int kPageHeaderBackRightMargin = UiLayout::PAGE_INSET;
 constexpr int kMenuBatteryRightMargin = 70;
 constexpr int kBottomMenuClockLeftMargin = 20;
 
 bool gBackVisible = false;
 bool gReaderLinkBackVisible = false;
+bool gReaderSearchVisible = false;
+int gReaderSearchBackCenterX = 0;
+int gReaderSearchNextCenterX = 0;
+int gReaderSearchOriginalCenterX = 0;
+int gReaderSearchAcceptCenterX = 0;
+int gReaderSearchCenterY = 0;
 int gBackX = 0;
 int gBackY = 0;
 int gBackSize = 0;
@@ -473,8 +479,8 @@ void ScreenComponents::drawPageHeaderBackButton(const GfxRenderer& renderer, con
                                                 const int headerHeight) {
   const int backX = renderer.getScreenWidth() - kPageHeaderBackRightMargin - kPageHeaderBackIconSize;
   const int backY = startY + (headerHeight - kPageHeaderBackIconSize) / 2;
-  renderer.bitmap.icon(Back, backX, backY, kPageHeaderBackIconSize, kPageHeaderBackIconSize,
-                       BitmapRender::Orientation::None, false);
+  renderer.bitmap.iconScaled(Back, backX, backY, 40, 40, kPageHeaderBackIconSize, kPageHeaderBackIconSize,
+                             BitmapRender::Orientation::None, false);
   gBackX = backX;
   gBackY = backY;
   gBackSize = kPageHeaderBackIconSize;
@@ -509,6 +515,74 @@ void ScreenComponents::setReaderLinkBackButtonActive(const GfxRenderer& renderer
   INX_SERIAL.printf("[%lu] [EPUB-LINK][BUTTON] hit-register orientation=%d screen=%dx%d rect=%d,%d %dx%d\n",
                     millis(), static_cast<int>(renderer.getOrientation()), renderer.getScreenWidth(),
                     renderer.getScreenHeight(), gBackX, gBackY, gBackSize, gBackSize);
+}
+
+void ScreenComponents::drawReaderSearchButtons(const GfxRenderer& renderer) {
+  constexpr int radius = 35;
+  constexpr int rightMargin = 20;
+  constexpr int bottomMargin = 20;
+  constexpr int gap = 20;
+  gReaderSearchNextCenterX = renderer.getScreenWidth() - rightMargin - radius;
+  gReaderSearchBackCenterX = gReaderSearchNextCenterX - radius * 2 - gap;
+  gReaderSearchOriginalCenterX = rightMargin + radius;
+  gReaderSearchAcceptCenterX = renderer.getScreenWidth() / 2;
+  gReaderSearchCenterY = renderer.getScreenHeight() - bottomMargin - radius;
+  gReaderSearchVisible = true;
+  for (const int centerX : {gReaderSearchOriginalCenterX, gReaderSearchBackCenterX, gReaderSearchAcceptCenterX,
+                            gReaderSearchNextCenterX}) {
+    renderer.circle.render(centerX, gReaderSearchCenterY, radius, true);
+    renderer.circle.render(centerX, gReaderSearchCenterY, radius - 2, false);
+  }
+  renderer.bitmap.iconScaled(PageNoteIcon, gReaderSearchOriginalCenterX - 20, gReaderSearchCenterY - 20, 24, 24, 40,
+                             40);
+  renderer.bitmap.icon(ArrowLeft, gReaderSearchBackCenterX - 20, gReaderSearchCenterY - 20, 40, 40);
+  constexpr int crossHalf = 11;
+
+
+  for (int offset = -crossHalf; offset <= crossHalf; ++offset) {
+    for (int thickness = -1; thickness <= 1; ++thickness) {
+      renderer.drawPixel(gReaderSearchAcceptCenterX + offset + thickness, gReaderSearchCenterY + offset, true);
+      renderer.drawPixel(gReaderSearchAcceptCenterX + offset + thickness, gReaderSearchCenterY - offset, true);
+    }
+  }
+  renderer.bitmap.icon(ArrowLeft, gReaderSearchNextCenterX - 20, gReaderSearchCenterY - 20, 40, 40,
+                       BitmapRender::Orientation::Rotate180);
+}
+
+bool ScreenComponents::readerSearchBackButtonHit(const GfxRenderer& renderer, const int x, const int y) {
+  if (!gReaderSearchVisible) return false;
+  constexpr int radius = 35;
+  constexpr int padding = 24;
+  return std::abs(x - gReaderSearchBackCenterX) <= radius + padding &&
+         std::abs(y - gReaderSearchCenterY) <= radius + padding;
+}
+
+bool ScreenComponents::readerSearchNextButtonHit(const GfxRenderer& renderer, const int x, const int y) {
+  if (!gReaderSearchVisible) return false;
+  constexpr int radius = 35;
+  constexpr int padding = 24;
+  return std::abs(x - gReaderSearchNextCenterX) <= radius + padding &&
+         std::abs(y - gReaderSearchCenterY) <= radius + padding;
+}
+
+bool ScreenComponents::readerSearchOriginalPageButtonHit(const GfxRenderer& renderer, const int x, const int y) {
+  if (!gReaderSearchVisible) return false;
+  constexpr int radius = 35;
+  constexpr int padding = 24;
+  return std::abs(x - gReaderSearchOriginalCenterX) <= radius + padding &&
+         std::abs(y - gReaderSearchCenterY) <= radius + padding;
+}
+
+bool ScreenComponents::readerSearchAcceptButtonHit(const GfxRenderer& renderer, const int x, const int y) {
+  if (!gReaderSearchVisible) return false;
+  constexpr int radius = 35;
+  constexpr int padding = 24;
+  return std::abs(x - gReaderSearchAcceptCenterX) <= radius + padding &&
+         std::abs(y - gReaderSearchCenterY) <= radius + padding;
+}
+
+void ScreenComponents::resetReaderSearchButtons() {
+  gReaderSearchVisible = false;
 }
 
 bool ScreenComponents::pageHeaderBackButtonVisible() { return gBackVisible; }

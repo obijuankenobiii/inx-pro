@@ -206,6 +206,13 @@ class SystemSetting {
     SLEEP_TIMEOUT_COUNT
   };
 
+  /** Power-button sleep behavior. Quick wake is the existing light-sleep path. */
+  enum POWER_OFF_MODE {
+    POWER_OFF_DEEP_SLEEP = 0,
+    POWER_OFF_QUICK_WAKE = 1,
+    POWER_OFF_MODE_COUNT
+  };
+
   /**
    * @brief Screen refresh frequency options
    */
@@ -316,6 +323,7 @@ class SystemSetting {
     LIBRARY_VIEW_AUTHORS = 7,
     LIBRARY_VIEW_SERIES = 8,
     LIBRARY_VIEW_PLUGIN = 9,
+    LIBRARY_VIEW_AUDIO = 10,
     LIBRARY_VIEW_MODE_COUNT
   };
 
@@ -352,6 +360,18 @@ class SystemSetting {
     X4PRO_HOME_DOUBLE_TAP_COUNT
   };
 
+  /** Metalio Plus bezel AI/Home button action. */
+  enum METALIO_AI_BUTTON_ACTION {
+
+
+    METALIO_AI_BUTTON_BACK = 0,
+    METALIO_AI_BUTTON_HOME = 1,
+    METALIO_AI_BUTTON_TOGGLE_LIGHT = 2,
+    METALIO_AI_BUTTON_REFRESH = 3,
+    METALIO_AI_BUTTON_DARK_MODE = 4,
+    METALIO_AI_BUTTON_ACTION_COUNT
+  };
+
   uint8_t sleepScreen = LIGHT;
   uint8_t sleepScreenCoverMode = FIT;
   /** Sleep image quality for the sleep-screen image renderer. */
@@ -374,9 +394,9 @@ class SystemSetting {
   /** Show the ambient clock (ScreenComponents::drawMenuClock) in the tab-bar chrome. */
   uint8_t showMenuClock = 1;
   /** Hide the ambient clock from the page header. */
-  uint8_t hideMenuClock = 0;
+  uint8_t hideMenuClock = 1;
   /** Hide the bottom navigation bar and expose it through a bottom-edge swipe grid. */
-  uint8_t hiddenMenu = 0;
+  uint8_t hiddenMenu = 1;
   /** Show the curved/dithered visual when a swipe exits an activity. */
   uint8_t exitAnimation = 1;
   /** Hide reading statistics from the home shortcuts and statistics entry. */
@@ -406,6 +426,8 @@ class SystemSetting {
   char languageCode[33] = "";
 
   uint8_t sleepTimeout = SLEEP_10_MIN;
+  /** Keep the existing quick-wake behavior as the default for compatibility. */
+  uint8_t powerOffMode = POWER_OFF_QUICK_WAKE;
 
   char opdsServerUrl[128] = "";
   char opdsUsername[64] = "";
@@ -424,7 +446,7 @@ class SystemSetting {
   uint8_t refreshOnLoadSettings = 0;
   uint8_t refreshOnLoadSync = 0;
   uint8_t refreshOnLoadStatistics = 0;
-  uint8_t libraryMode = LIBRARY_GRID;
+  uint8_t libraryMode = LIBRARY_LIST_THUMBNAIL;
   uint8_t libraryViewMode = LIBRARY_VIEW_FOLDERS;
   /** Library sort mode persisted when leaving Library (0=Title A–Z … 7=Rating 10–1). */
   uint8_t librarySortMode = 0;
@@ -436,20 +458,28 @@ class SystemSetting {
   uint8_t bootSetting = RECENT_PAGE;
   uint8_t x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
   uint8_t x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
-
-
-
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  /** The Metalio bezel HOME/AI button; stored in the legacy X4 button slot. */
+  uint8_t metalioAiButtonAction = METALIO_AI_BUTTON_BACK;
+  /** The Metalio physical BOOT/Confirm side button; independent from the bezel AI button. */
+  uint8_t metalioSideButtonAction = METALIO_AI_BUTTON_ACTION_COUNT;
+#endif
+  /** Metalio Plus button vibration feedback; enabled by default. */
+  uint8_t metalioHapticFeedback = 1;
   /** Book image quality (READER_IMAGE_QUALITY): 0=Low(1-bit), 1=Medium(fast 2-bit grayscale),
-   *  2=High(quality 2-bit grayscale with text preserved). */
+   *  2=High(quality 2-bit grayscale with text preserved), 3=Metalio Ultra (quality waveform). */
   enum READER_IMAGE_QUALITY {
     READER_IMAGE_LOW = 0,
     READER_IMAGE_MEDIUM = 1,
     READER_IMAGE_HIGH = 2,
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    READER_IMAGE_ULTRA = 3,
+#endif
     READER_IMAGE_QUALITY_COUNT
   };
   /** When set, hub thumbnails use rounded clip on `GfxRenderer::drawBitmap` (Recent: sparse ink outside arc; stats:
    * paper). */
-  uint8_t bitmapRoundedCorners = 0;
+  uint8_t bitmapRoundedCorners = 2;
   /** Flick page-turn direction: 0=off, 1=normal direction, 2=inverted direction. */
   uint8_t shakePageTurn = 0;
   /** Motion gesture threshold: 0=low, 1=normal, 2=high sensitivity. */

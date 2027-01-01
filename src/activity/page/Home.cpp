@@ -37,6 +37,7 @@ extern void openHomeSubPage(HomeSubPage::Section section);
 extern void openHomeBookDetails(const std::string& bookPath, const std::string& cachePath);
 extern void onGoToStatistics();
 extern void onGoToHeatmapReport(HomeTheme::HeatmapView view);
+extern void openQuickThemeSwitcher();
 
 namespace {
 
@@ -101,6 +102,8 @@ void Home::onEnter() {
   flowIndex = 0;
   widgetLayout.invalidateFavorites();
   carouselThumbnailsPreloaded = false;
+
+
   deferThumbnailDecode_ = true;
   thumbnailWarmupPending_ = false;
   popupBook = -1;
@@ -109,6 +112,7 @@ void Home::onEnter() {
   heatmapPopupOpen = false;
   popupFavoritePath.clear();
   tapRejectLogged_ = false;
+  themeHold_ = {};
   logHomeHeap("ready");
 }
 
@@ -118,7 +122,7 @@ void Home::menu() {
 
 void Home::title() const {
   const int font = systemFontIdForPointSize(16);
-  const int textY = navigation::Menu::topPadding +
+  const int textY = navigation::Menu::headerContentTop +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2 - 2;
   const char* translatedTitle = LanguageManager::translateText("Home");
   const int availableWidth = std::max(8, headerStatusLeft() - 20 - navigation::Menu::leftMargin);
@@ -137,14 +141,15 @@ ButtonBounds Home::libraryButton() const {
 
 void Home::loop() {
   if ((popupBook >= 0 || favoritePopupOpen || statisticsPopupOpen || heatmapPopupOpen) && handlePopup()) return;
+  if (handleThemeHold()) return;
   if (menuInput()) return;
   if (isOpen()) {
     renderPage();
     return;
   }
-
-
-
+  // Keep polling the hold deadline instead of starting thumbnail work or a
+  // periodic widget redraw while the finger is still down.
+  if (themeHold_.pending()) return;
 
   if (thumbnailWarmupPending_ && !mappedInput.wasTouchActivity()) {
     INX_SERIAL.printf("[%lu] [HOME][THUMB-WARMUP] present pending=1 defer=%d update=%d\n", millis(),
@@ -317,6 +322,26 @@ void Home::preloadCarousel() {
   carouselThumbnailsPreloaded = true;
 }
 
+bool Home::handleThemeHold() {
+  float nx = 0.0f, ny = 0.0f;
+  const bool pressed = mappedInput.isTouchHeldInScreen(renderer, nx, ny);
+  const int x = static_cast<int>(nx * renderer.getScreenWidth());
+  const int y = static_cast<int>(ny * renderer.getScreenHeight());
+  bool eligible = !isOpen() && popupBook < 0 && !favoritePopupOpen && !statisticsPopupOpen && !heatmapPopupOpen &&
+                  y >= navigation::Menu::height && y < renderer.getScreenHeight() - navigation::Menu::bottomInset();
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_EEGO_A4
+  eligible = eligible && !isLightDrawerOpen();
+#endif
+  if (!themeHold_.update(pressed, eligible, x, y, millis())) return false;
+  mappedInput.discardPendingTouchTap();
+  mappedInput.discardPendingSwipe();
+  mappedInput.ignoreCurrentTouch();
+  INX_SERIAL.printf("[%lu] [HOME-THEME] live hold reached %lu ms\n", millis(),
+                    static_cast<unsigned long>(home::ThemeHold::thresholdMs));
+  openQuickThemeSwitcher();
+  return true;
+}
+
 bool Home::handleTap() {
   if (mappedInput.isTouchPressed()) {
     tapRejectLogged_ = false;
@@ -458,6 +483,11 @@ bool Home::handleTap() {
   }
   if (hit.type == HomeWidgetLayout::HitType::Library) {
     onGoToLibrary(widgetLayout.libraryFolder(HomeTheme::active(), hit.index));
+    return true;
+  }
+  if (hit.type == HomeWidgetLayout::HitType::Carousel) {
+
+    onGoToLibrary("/");
     return true;
   }
   return false;

@@ -6,7 +6,11 @@ class GfxRenderer;
 
 class RecentGrid final {
  public:
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr int kPageSize = 9;
+#else
   static constexpr int kPageSize = 6;
+#endif
 
   explicit RecentGrid(GfxRenderer& renderer) : renderer_(renderer) {}
 

@@ -41,7 +41,12 @@ constexpr uint8_t EPUB_PARAGRAPH_ALIGNMENT_FOLLOW_CSS = 4;
  */
 class ChapterHtmlSlimParser {
  private:
-  const std::string& filepath;
+  template <typename T>
+  using ParserPsramVector = std::vector<T, EpubPsramAllocator<T>>;
+
+
+
+  EpubPsramString filepath;
   const Epub& epub;
   const std::string cachePath;
   const std::string contentBasePath;
@@ -52,6 +57,7 @@ class ChapterHtmlSlimParser {
 
   int depth = 0;
   int skipUntilDepth = INT_MAX;
+  int watermarkUntilDepth_ = INT_MAX;
   int boldUntilDepth = INT_MAX;
   int italicUntilDepth = INT_MAX;
   int underlineUntilDepth = INT_MAX;
@@ -59,7 +65,7 @@ class ChapterHtmlSlimParser {
   int subscriptUntilDepth = INT_MAX;
   int footnoteLinkUntilDepth = INT_MAX;
   std::string currentFootnoteTarget;
-  std::vector<int> listNoIndentDepths_;
+  ParserPsramVector<int> listNoIndentDepths_;
 
   int fontId;
   int headerFontId;
@@ -82,6 +88,7 @@ class ChapterHtmlSlimParser {
   char partWordBuffer[MAX_WORD_SIZE + 1] = {};
   int partWordBufferIndex = 0;
   bool nextWordJoinsPrevious = false;
+  bool whitespaceSinceLastWord = true;
   std::unique_ptr<ParsedText> currentTextBlock = nullptr;
   std::unique_ptr<Page> currentPage = nullptr;
   int16_t currentPageNextY = 0;
@@ -96,6 +103,7 @@ class ChapterHtmlSlimParser {
   uint16_t viewportHeight;
   bool hyphenationEnabled;
   bool bionicReadingEnabled = false;
+  bool hideWatermark_ = false;
   /** Book/global "Indent": honor CSS `text-indent` when true (from paragraphCssIndentEnabled). */
   bool respectCssParagraphIndent = false;
 
@@ -104,6 +112,7 @@ class ChapterHtmlSlimParser {
   ImageRenderMode warmImageRenderMode = ImageRenderMode::OneBit;
   bool warmImageQuality = false;
   int warmImageYOffset = 0;
+  int currentBookPageNumber_ = -1;
 
   /** After cold image extract, yield occasionally so heap can consolidate (ZIP + converters). */
   unsigned imageExtractCountForYield_ = 0;
@@ -112,12 +121,12 @@ class ChapterHtmlSlimParser {
   const CssParser* sharedCssParser = nullptr;
   CssParser::UsageFilter cssUsageFilter_;
   bool cssLoaded;
-  std::vector<TextBlock::Style> cssAlignmentStack;
-  std::vector<bool> cssAlignmentExplicitStack;
-  std::vector<int> cssAlignmentDepths;
-  std::vector<int> cssDisplayBlockDepths;
-  std::vector<bool> ulBulletVisibleStack;
-  std::vector<int> ulBulletVisibleDepths;
+  ParserPsramVector<TextBlock::Style> cssAlignmentStack;
+  ParserPsramVector<bool> cssAlignmentExplicitStack;
+  ParserPsramVector<int> cssAlignmentDepths;
+  ParserPsramVector<int> cssDisplayBlockDepths;
+  ParserPsramVector<bool> ulBulletVisibleStack;
+  ParserPsramVector<int> ulBulletVisibleDepths;
   bool pendingListMarker_ = false;
   int16_t pendingListMarkerX_ = 0;
   int listMarkerIndentPx_ = 0;
@@ -126,14 +135,14 @@ class ChapterHtmlSlimParser {
     bool bold = false;
     bool italic = false;
   };
-  std::vector<CssFontStyleScope> cssFontStyleStack;
-  std::vector<bool> smallCapsStack;
-  std::vector<int> smallCapsDepths;
+  ParserPsramVector<CssFontStyleScope> cssFontStyleStack;
+  ParserPsramVector<bool> smallCapsStack;
+  ParserPsramVector<int> smallCapsDepths;
   struct InlineXOffsetScope {
     int depth = 0;
     int offset = 0;
   };
-  std::vector<InlineXOffsetScope> inlineXOffsetStack;
+  ParserPsramVector<InlineXOffsetScope> inlineXOffsetStack;
   int currentInlineXOffsetPx = 0;
   struct CssHorizontalInsetScope {
     int depth = 0;
@@ -173,9 +182,9 @@ class ChapterHtmlSlimParser {
     int16_t contentStartY = 0;
     bool stale = false;
   };
-  std::vector<CssHorizontalInsetScope> cssHorizontalInsetStack;
-  std::vector<CssBorderBoxScope> cssBorderBoxStack;
-  std::vector<BlockClosingScope> blockClosingStack;
+  ParserPsramVector<CssHorizontalInsetScope> cssHorizontalInsetStack;
+  ParserPsramVector<CssBorderBoxScope> cssBorderBoxStack;
+  ParserPsramVector<BlockClosingScope> blockClosingStack;
   /** Pushes a BlockClosingScope for the element that just called beginCssBlockBox(), if it has any CSS
    *  closing spacing of its own worth preserving against nested-child clobbering. */
   void pushBlockClosingScopeIfNeeded();
@@ -227,8 +236,8 @@ class ChapterHtmlSlimParser {
   int tableRowDepth_ = INT_MAX;
   int tableCellDepth_ = INT_MAX;
   bool tableLastWasSpace_ = true;
-  std::vector<std::vector<TableCellCapture>> tableRows_;
-  std::vector<TableCellCapture> currentTableRow_;
+  ParserPsramVector<ParserPsramVector<TableCellCapture>> tableRows_;
+  ParserPsramVector<TableCellCapture> currentTableRow_;
   std::unique_ptr<TableCellCapture> currentTableCell_;
   size_t tableTextBytes_ = 0;
   bool tableCaptureTruncated_ = false;
@@ -334,7 +343,7 @@ class ChapterHtmlSlimParser {
    * Adds an image to the current page layout.
    */
   void addImageToPage(const std::string& cachePath, const std::string& sourcePath, int imgW, int imgH,
-                      int reservedHeight = -1);
+                      int reservedHeight = -1, bool topAligned = false);
 
   /**
    * Ensures an image is cached as BMP format.
@@ -399,7 +408,8 @@ class ChapterHtmlSlimParser {
       const bool respectCssParagraphIndent, const bool bionicReadingEnabled,
       const std::function<void(std::unique_ptr<Page>)>& completePageFn, const bool warmImageDisplayCache = false,
       const ImageRenderMode warmImageRenderMode = ImageRenderMode::OneBit, const bool warmImageQuality = false,
-      const int warmImageYOffset = 0, const std::function<void()>& popupFn = nullptr)
+      const int warmImageYOffset = 0, const std::function<void()>& popupFn = nullptr,
+      const bool hideWatermark = false)
       : filepath(filepath),
         epub(epub),
         cachePath(cachePath),
@@ -416,6 +426,7 @@ class ChapterHtmlSlimParser {
         viewportHeight(viewportHeight),
         hyphenationEnabled(hyphenationEnabled),
         bionicReadingEnabled(bionicReadingEnabled),
+        hideWatermark_(hideWatermark),
         respectCssParagraphIndent(respectCssParagraphIndent),
         warmImageDisplayCache(warmImageDisplayCache),
         warmImageRenderMode(warmImageRenderMode),
@@ -462,4 +473,5 @@ class ChapterHtmlSlimParser {
   bool finishParse();
   void cancelParse();
   bool parseActive() const { return parseActive_; }
+  int currentBookPageNumber() const { return currentBookPageNumber_; }
 };

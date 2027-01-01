@@ -5,7 +5,7 @@ name: CI
   pull_request:
 
 jobs:
-  build:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -18,6 +18,12 @@ jobs:
 
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
+
+      - name: Verify fork sources
+        run: python scripts/verify_build_sources.py
+
+      - name: Test build source verification
+        run: python test/release_builds/run.py
 
       - name: Install clang-format-21
         run: |
@@ -33,5 +39,30 @@ jobs:
       - name: Run clang-format
         run: PATH="/usr/lib/llvm-21/bin:$PATH" ./bin/clang-format-fix && git diff --exit-code || (echo "Please run 'bin/clang-format-fix' to fix formatting issues" && exit 1)
 
-      - name: Build Inx
-        run: pio run -e sticky -e x4pro -e murphy_m4 -e picco -e t5s3
+  build:
+    name: Build ${{ matrix.environment }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [sticky, x4pro, murphy_m4, picco, t5s3, eego_a4, metalio]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Install PlatformIO Core
+        run: pip install --upgrade platformio
+
+      - name: Verify fork sources
+        run: python scripts/verify_build_sources.py --environment "${{ matrix.environment }}"
+
+      - name: Build firmware
+        run: pio run -e "${{ matrix.environment }}"
+
+      - name: Verify resolved display libraries
+        run: python scripts/verify_build_sources.py --environment "${{ matrix.environment }}" --resolved

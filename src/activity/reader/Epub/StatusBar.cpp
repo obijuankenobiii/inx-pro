@@ -22,13 +22,21 @@ static const int STATUS_BAR_RIGHT = 2;
 static constexpr int kFullProgressBarThickness = 4;
 static constexpr int kFullProgressBarWithPercentReserve = 12;
 static constexpr int kFullPageBarsHeight = 5;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+static constexpr int kCombinedStatusBarGap = 5;
+static constexpr int kStatusSectionGap = 10;
+static constexpr int kMainBarFullGap = 5;
+#else
 static constexpr int kCombinedStatusBarGap = 2;
+static constexpr int kStatusSectionGap = 0;
+static constexpr int kMainBarFullGap = 2;
+#endif
 static constexpr int kMainBarMargin = 5;
 static constexpr int kMainBarTopGap = 2;
 static constexpr int kMainBarCombinedTopGap = 1;
 static constexpr int kMainBarExtraPaddingMaxScreenMargin = 5;
-static constexpr int kMainBarFullGap = 2;
 static constexpr int kMainBarProgressMarginTop = 10;
+static constexpr int kMetalioFullPercentExtraGap = 10;
 
 /**
  * @brief Constructs a new StatusBar
@@ -74,7 +82,12 @@ int StatusBar::reservedBottomMargin(const GfxRenderer& renderer, const BookSetti
   const int mainBarHeight = renderer.text.getLineHeight(systemFontIdForPointSize(8)) + kMainBarMargin + mainBarTopGap;
   const int progressBarHeight = hasMiddleProgressBar ? ScreenComponents::BOOK_PROGRESS_BAR_HEIGHT + kMainBarProgressMarginTop
                                                        : 0;
-  const int fullBarGap = fullBarHeight > 0 ? kMainBarFullGap : 0;
+  int fullBarGap = fullBarHeight > 0 ? kMainBarFullGap : 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (static_cast<StatusBarItem>(settings.statusBarFullStyle) == StatusBarItem::PROGRESS_BAR_WITH_PERCENT) {
+    fullBarGap += kMetalioFullPercentExtraGap;
+  }
+#endif
   return mainBarHeight + progressBarHeight + fullBarGap + fullBarHeight;
 }
 
@@ -120,7 +133,13 @@ void StatusBar::render(const Section* section, int currentSpineIndex, int orient
     (void)oT;
     (void)oR;
     (void)oL;
-    textY = screenHeight - oB - fullHeight - kCombinedStatusBarGap - lineHeight;
+    int mainFullGap = kCombinedStatusBarGap;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (static_cast<StatusBarItem>(m_settings.statusBarFullStyle) == StatusBarItem::PROGRESS_BAR_WITH_PERCENT) {
+      mainFullGap += kMetalioFullPercentExtraGap;
+    }
+#endif
+    textY = screenHeight - oB - fullHeight - mainFullGap - lineHeight;
   }
 
   const int availableWidth = screenWidth - orientedMarginLeft - orientedMarginRight;
@@ -134,23 +153,25 @@ void StatusBar::render(const Section* section, int currentSpineIndex, int orient
     }
   }
 
+  const int sectionGaps = std::max(0, activeCount - 1) * kStatusSectionGap;
+  const int sectionsWidth = std::max(0, availableWidth - sectionGaps);
+  const int sectionWidth = activeCount > 0 ? sectionsWidth / activeCount : 0;
   for (int index = 0; index < activeCount; ++index) {
-    const int sectionStart = orientedMarginLeft + (availableWidth * index) / activeCount;
-    const int sectionEnd = orientedMarginLeft + (availableWidth * (index + 1)) / activeCount;
-    const int sectionWidth = sectionEnd - sectionStart;
+    const int sectionStart = orientedMarginLeft + index * (sectionWidth + kStatusSectionGap);
     const int sectionCenter = sectionStart + (sectionWidth / 2);
     renderSection(activePositions[index], sectionStart, sectionCenter, sectionWidth, textY, section, currentSpineIndex);
   }
 
   if (fullHeight > 0) {
-    renderFullBar(fullHeight, section, currentSpineIndex);
+    renderFullBar(fullHeight, section, currentSpineIndex, orientedMarginRight, orientedMarginLeft);
   }
 }
 
 /**
  * @brief Renders the Full bar hugging the very bottom edge of the screen, full edge-to-edge width.
  */
-void StatusBar::renderFullBar(const int barHeight, const Section* section, const int currentSpineIndex) const {
+void StatusBar::renderFullBar(const int barHeight, const Section* section, const int currentSpineIndex,
+                              const int orientedMarginRight, const int orientedMarginLeft) const {
   const StatusBarItem style = static_cast<StatusBarItem>(m_settings.statusBarFullStyle);
   if (style == StatusBarItem::NONE) {
     return;
@@ -162,8 +183,15 @@ void StatusBar::renderFullBar(const int barHeight, const Section* section, const
   m_renderer.getOrientedViewableTRBL(&oT, &oR, &oB, &oL);
   (void)oT;
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Keep Metalio's Full bar aligned with the same content margins as the
+  // three-section footer instead of spanning the whole panel.
+  const int x0 = orientedMarginLeft;
+  const int x1 = screenWidth - orientedMarginRight;
+#else
   const int x0 = oL;
   const int x1 = screenWidth - oR;
+#endif
   const int barBottom = screenHeight - oB;
 
   if (style == StatusBarItem::PAGE_BARS) {
@@ -288,12 +316,9 @@ void StatusBar::renderSection(int position, int sectionStart, int sectionCenter,
     case StatusBarItem::BATTERY_ICON_WITH_PERCENT: {
       int xPos;
       if (position == STATUS_BAR_RIGHT) {
-        xPos = getRightAlignedX(batteryPercentStr.c_str()) -
-               ScreenComponents::BATTERY_ICON_WIDTH - ScreenComponents::BATTERY_TEXT_GAP + 5;
+        xPos = sectionStart + sectionWidth - ScreenComponents::BATTERY_ICON_WIDTH - 5;
       } else if (position == STATUS_BAR_MIDDLE) {
-        const int groupWidth = ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP +
-                               m_renderer.text.getWidth(systemFontIdForPointSize(8), batteryPercentStr.c_str());
-        xPos = sectionCenter - groupWidth / 2;
+        xPos = sectionCenter - ScreenComponents::BATTERY_ICON_WIDTH / 2;
       } else {
         xPos = sectionStart + 5;
       }
@@ -411,7 +436,7 @@ void StatusBar::renderPageBars(int sectionStart, int sectionCenter, int sectionW
   const int barHeight = 5;
   const int minBarWidth = 2;
 
-  int pageCount = static_cast<int>(section->pageCount);
+  int pageCount = static_cast<int>(section->reportedPageCount());
   int barCount = (pageCount < maxBars) ? pageCount : maxBars;
   int pagesPerBar = pageCount / barCount;
   if (pagesPerBar < 1) pagesPerBar = 1;
@@ -475,7 +500,11 @@ StatusBarSectionConfig StatusBar::getConfig(int position) const {
 std::string StatusBar::getPageString(const Section* section) const {
   if (!section) return "0/0";
   char buffer[16];
-  snprintf(buffer, sizeof(buffer), "%d/%d", section->currentPage + 1, section->pageCount);
+  if (section->progressiveActive()) {
+    snprintf(buffer, sizeof(buffer), "%d/~", section->currentPage + 1);
+  } else {
+    snprintf(buffer, sizeof(buffer), "%d/%d", section->currentPage + 1, section->reportedPageCount());
+  }
   return std::string(buffer);
 }
 
@@ -546,6 +575,6 @@ std::string StatusBar::getChapterTitle(int currentSpineIndex) const {
  */
 float StatusBar::calculateBookProgress(const Section* section, int currentSpineIndex) const {
   if (!section || section->pageCount == 0) return 0;
-  float spineProgress = static_cast<float>(section->currentPage) / section->pageCount;
+  float spineProgress = static_cast<float>(section->currentPage) / section->reportedPageCount();
   return m_epub.calculateProgress(currentSpineIndex, spineProgress) * 100;
 }

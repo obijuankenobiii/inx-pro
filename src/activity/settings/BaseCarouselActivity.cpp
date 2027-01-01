@@ -17,6 +17,22 @@ namespace {
 bool inside(const int x, const int y, const int left, const int top, const int width, const int height) {
   return x >= left && x < left + width && y >= top && y < top + height;
 }
+int carouselStyleIndex(HomeTheme::CarouselStyle style) {
+  switch (style) {
+    case HomeTheme::CarouselStyle::Left: return 1;
+    case HomeTheme::CarouselStyle::Slide: return 2;
+    case HomeTheme::CarouselStyle::SlideFront: return 3;
+    case HomeTheme::CarouselStyle::Stack: return 4;
+    case HomeTheme::CarouselStyle::Panorama: return 5;
+    default: return 0;
+  }
+}
+HomeTheme::CarouselStyle carouselStyleAt(int index) {
+  constexpr HomeTheme::CarouselStyle styles[] = {HomeTheme::CarouselStyle::Centered, HomeTheme::CarouselStyle::Left,
+                                                HomeTheme::CarouselStyle::Slide, HomeTheme::CarouselStyle::SlideFront,
+                                                HomeTheme::CarouselStyle::Stack, HomeTheme::CarouselStyle::Panorama};
+  return styles[index];
+}
 }
 
 void BaseCarouselActivity::onEnter() { render(); }
@@ -38,60 +54,73 @@ void BaseCarouselActivity::render() {
     const int textY = rowY + (rowHeight - lineHeight) / 2;
     switch (item) {
       case 0: {
-        renderer.text.render(font, 20, textY, "Style", true, EpdFontFamily::REGULAR);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Style", true, EpdFontFamily::REGULAR);
         const char* value = recentStyle_ ? (style_ == HomeTheme::CarouselStyle::Right ? "Right" : "Left")
                                          : HomeTheme::carouselStyleLabel(style_);
         const char* translatedValue = LanguageManager::translateText(value);
-        renderer.text.render(font, width - renderer.text.getWidth(font, translatedValue) - 20, textY, translatedValue, true,
+        renderer.text.render(font, width - renderer.text.getWidth(font, translatedValue) - SettingsListLayout::kDividerInset,
+                             textY, translatedValue, true,
                              EpdFontFamily::REGULAR);
         break;
       }
       case 1:
-        renderer.text.render(font, 20, textY, "Background", true, EpdFontFamily::REGULAR);
-        Toggle::render(renderer, width - 20, rowY, rowHeight, background_);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Background", true,
+                             EpdFontFamily::REGULAR);
+        Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, rowHeight, background_);
         break;
       case 2: {
-        renderer.text.render(font, 20, textY, "Shadow style", true, EpdFontFamily::REGULAR);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Shadow style", true,
+                             EpdFontFamily::REGULAR);
         const char* value = HomeTheme::carouselShadowStyleLabel(shadowStyle_);
-        renderer.text.render(font, width - renderer.text.getWidth(font, value) - 20, textY, value, true,
+        renderer.text.render(font, width - renderer.text.getWidth(font, value) - SettingsListLayout::kDividerInset,
+                             textY, value, true,
                              EpdFontFamily::REGULAR);
         break;
       }
       case 3:
-        renderer.text.render(font, 20, textY, "Label", true, EpdFontFamily::REGULAR);
-        Toggle::render(renderer, width - 20, rowY, rowHeight, showLabel_);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Label", true,
+                             EpdFontFamily::REGULAR);
+        Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, rowHeight, showLabel_);
         break;
       case 4: {
-        renderer.text.render(font, 20, textY, "Label color", true, EpdFontFamily::REGULAR);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Label color", true,
+                             EpdFontFamily::REGULAR);
         const char* value = HomeTheme::carouselLabelColorLabel(labelColor_);
-        renderer.text.render(font, width - renderer.text.getWidth(font, value) - 20, textY, value, true,
+        renderer.text.render(font, width - renderer.text.getWidth(font, value) - SettingsListLayout::kDividerInset,
+                             textY, value, true,
                              EpdFontFamily::REGULAR);
         break;
       }
       case 5:
-        renderer.text.render(font, 20, textY, "Full height", true, EpdFontFamily::REGULAR);
-        Toggle::render(renderer, width - 20, rowY, rowHeight, fullHeight_);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Full height", true,
+                             EpdFontFamily::REGULAR);
+        Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, rowHeight, fullHeight_);
         break;
       case 6:
         if (recentStyle_) {
-          renderer.text.render(font, 20, textY, "Show title", true, EpdFontFamily::REGULAR);
-          Toggle::render(renderer, width - 20, rowY, rowHeight, showTitle_);
+          renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Show title", true,
+                               EpdFontFamily::REGULAR);
+          Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, rowHeight, showTitle_);
         } else {
-          renderer.text.render(font, 20, textY, "Show progress", true, EpdFontFamily::REGULAR);
-          Toggle::render(renderer, width - 20, rowY, rowHeight, showProgress_);
+          renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Show progress", true,
+                               EpdFontFamily::REGULAR);
+          Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, rowHeight, showProgress_);
         }
         break;
       case 7:
-        renderer.text.render(font, 20, textY, "Show author", true, EpdFontFamily::REGULAR);
-        Toggle::render(renderer, width - 20, rowY, rowHeight, showAuthor_);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Show author", true,
+                             EpdFontFamily::REGULAR);
+        Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, rowHeight, showAuthor_);
         break;
       case 8:
-        renderer.text.render(font, 20, textY, "Show rating", true, EpdFontFamily::REGULAR);
-        Toggle::render(renderer, width - 20, rowY, rowHeight, showRating_);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Show rating", true,
+                             EpdFontFamily::REGULAR);
+        Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, rowHeight, showRating_);
         break;
       case 9:
-        renderer.text.render(font, 20, textY, "Show progress", true, EpdFontFamily::REGULAR);
-        Toggle::render(renderer, width - 20, rowY, rowHeight, showProgress_);
+        renderer.text.render(font, SettingsListLayout::kDividerInset, textY, "Show progress", true,
+                             EpdFontFamily::REGULAR);
+        Toggle::render(renderer, width - SettingsListLayout::kDividerInset, rowY, rowHeight, showProgress_);
         break;
     }
     if (item > scrollOffset_) {
@@ -124,12 +153,16 @@ void BaseCarouselActivity::renderStylePopup() {
       recentStyle_ ? std::vector<std::string>{LanguageManager::translateText("Left"),
                                               LanguageManager::translateText("Right")}
                    : std::vector<std::string>{LanguageManager::translateText("Centered"),
-                                              LanguageManager::translateText("Left")};
+                                              LanguageManager::translateText("Left"),
+                                              LanguageManager::translateText("Slide"),
+                                              LanguageManager::translateText("Slide Front"),
+                                              LanguageManager::translateText("Stack"),
+                                              LanguageManager::translateText("Panorama")};
   const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(values.size()));
   PopUp::background(renderer, box);
   PopUp::title(renderer, box, "Style");
   const int selected = recentStyle_ ? (style_ == HomeTheme::CarouselStyle::Right ? 1 : 0)
-                                    : static_cast<int>(style_);
+                                    : carouselStyleIndex(style_);
   PopUp::list(renderer, box, values, selected, 0);
   PopUp::border(renderer, box);
 }
@@ -165,7 +198,7 @@ void BaseCarouselActivity::close() {
 
 void BaseCarouselActivity::handleTouch(const int x, const int y) {
   if (stylePopup_) {
-    const PopUpBounds box = PopUp::bounds(renderer, 2);
+    const PopUpBounds box = PopUp::bounds(renderer, recentStyle_ ? 2 : 6);
     if (!inside(x, y, box.x, box.y, box.width, box.height)) {
       stylePopup_ = false;
       render();
@@ -174,9 +207,9 @@ void BaseCarouselActivity::handleTouch(const int x, const int y) {
     const int optionY = y - box.y - box.header;
     if (optionY < 0 || optionY >= box.rows * box.row) return;
     const int selected = optionY / box.row;
-    if (selected >= 0 && selected <= 1) {
+    if (selected >= 0 && selected < (recentStyle_ ? 2 : 6)) {
       style_ = recentStyle_ ? (selected == 0 ? HomeTheme::CarouselStyle::Left : HomeTheme::CarouselStyle::Right)
-                            : static_cast<HomeTheme::CarouselStyle>(selected);
+                            : carouselStyleAt(selected);
       stylePopup_ = false;
       render();
     }
@@ -287,8 +320,8 @@ void BaseCarouselActivity::loop() {
         style_ = style_ == HomeTheme::CarouselStyle::Left ? HomeTheme::CarouselStyle::Right
                                                            : HomeTheme::CarouselStyle::Left;
       } else {
-        style_ = style_ == HomeTheme::CarouselStyle::Centered ? HomeTheme::CarouselStyle::Left
-                                                               : HomeTheme::CarouselStyle::Centered;
+        const int delta = mappedInput.wasPressed(MappedInputManager::Button::Up) ? 5 : 1;
+        style_ = carouselStyleAt((carouselStyleIndex(style_) + delta) % 6);
       }
       stylePopup_ = false;
       render();

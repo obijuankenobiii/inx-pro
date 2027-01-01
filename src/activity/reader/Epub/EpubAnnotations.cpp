@@ -381,6 +381,27 @@ void EpubAnnotations::ensurePageLoaded(const std::string& cachePath, const int s
   cachePage_ = page;
 }
 
+void EpubAnnotations::loadAll(const std::string& cachePath) {
+  records_.clear();
+  cacheSpine_ = -1;
+  cachePage_ = -1;
+  const std::string annDir = cachePath + "/" + std::string(kSubdir);
+  if (!SdMan.exists(annDir.c_str())) return;
+  const std::vector<String> files = SdMan.listFiles(annDir.c_str());
+  for (const String& file : files) {
+    if (!file.startsWith("s_") || !file.endsWith(".bin")) continue;
+    std::vector<EpubAnnotationRecord> shard;
+    if (!loadAnn3(annDir + "/" + file.c_str(), shard)) continue;
+    for (const auto& record : shard) {
+      if (std::find_if(records_.begin(), records_.end(), [&](const EpubAnnotationRecord& existing) {
+            return sameRecord(existing, record);
+          }) == records_.end()) {
+        records_.push_back(record);
+      }
+    }
+  }
+}
+
 void EpubAnnotations::clearPageShard(const std::string& cachePath, const int spine, const int page) {
   const std::string path = pageShardPath(cachePath, spine, page);
   if (SdMan.exists(path.c_str())) {

@@ -102,7 +102,8 @@ class StatusBar {
    * @param section Current section
    * @param currentSpineIndex Current spine index
    */
-  void renderFullBar(int barHeight, const Section* section, int currentSpineIndex) const;
+  void renderFullBar(int barHeight, const Section* section, int currentSpineIndex, int orientedMarginRight,
+                     int orientedMarginLeft) const;
 
   /**
    * @brief Renders a single status bar section

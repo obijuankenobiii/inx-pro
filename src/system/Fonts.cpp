@@ -1,10 +1,28 @@
 #include "Fonts.h"
 
+#include <algorithm>
+
 #ifndef INX_SIMULATOR_WEB_ONLY
 #include "system/FontManager.h"
 #endif
 
 namespace {
+
+int deviceUiPointSize(const int pointSize) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+
+
+  if (pointSize >= 50) return pointSize;
+
+
+
+  return pointSize >= 20 ? pointSize : std::min(18, pointSize + 4);
+#else
+  return pointSize;
+#endif
+}
 
 int libronSystemFontId() {
   switch (SETTINGS.systemTextSize) {
@@ -25,7 +43,7 @@ int libronFontIdForPointSize(const int pointSize) {
   if (pointSize <= 12) return LIBRON_12_FONT_ID;
   if (pointSize <= 14) return LIBRON_14_FONT_ID;
   if (pointSize <= 16) return LIBRON_16_FONT_ID;
-  return LIBRON_18_FONT_ID;
+  return LIBRON_20_FONT_ID;
 }
 
 int systemPointSize() {
@@ -43,7 +61,8 @@ int systemPointSize() {
 }
 
 int systemFontIdForPointSize(const int pointSize) {
-  const int fallback = libronFontIdForPointSize(pointSize);
+  const int effectivePointSize = deviceUiPointSize(pointSize);
+  const int fallback = libronFontIdForPointSize(effectivePointSize);
 
 #ifndef INX_SIMULATOR_WEB_ONLY
   if (SETTINGS.systemFontFamily == SystemSetting::LIBRON) {
@@ -51,7 +70,7 @@ int systemFontIdForPointSize(const int pointSize) {
   }
 
   const std::string family = FontManager::readerFontFamilyLabel(SETTINGS.systemFontFamily);
-  const int selected = FontManager::getFontIdAtOrBelowPointSize(family, pointSize);
+  const int selected = FontManager::getFontIdAtOrBelowPointSize(family, effectivePointSize);
   if (selected < FontManager::SD_FONT_START_ID) {
     return fallback;
   }

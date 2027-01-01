@@ -30,13 +30,14 @@
 #include "system/MappedInputManager.h"
 #include "system/Bluetooth.h"
 #include "system/ScreenComponents.h"
+#include "activity/settings/SettingsListLayout.h"
 
 extern HalGPIO gpio;
 
 namespace {
 constexpr int regularItemCount = 6;
 constexpr int hiddenItemCount = 7;
-constexpr int itemSize = 40;
+constexpr int itemSize = navigation::Menu::iconSize;
 constexpr int gridColumns = 3;
 constexpr int cellSize = 80;
 constexpr int itemGap = 16;
@@ -49,6 +50,30 @@ constexpr int hiddenSidebarRowGap = 8;
 constexpr int hiddenSidebarIconSourceSize = 40;
 constexpr int hiddenSidebarIconSize = 32;
 constexpr int hiddenSidebarIconLabelGap = 16;
+
+void drawDitheredSearchCircle(const GfxRenderer& renderer, const int centerX, const int centerY, const int radius) {
+  constexpr int kDitherSpacing = 3;
+  constexpr int kBorderWidth = 2;
+  const bool inkPixel = !(renderer.isDarkMode() && !renderer.isImageRendering());
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      if (dx * dx + dy * dy > radius * radius) continue;
+      if ((dx + radius) % kDitherSpacing == 0 && (dy + radius) % kDitherSpacing == 0) {
+        renderer.drawPixel(centerX + dx, centerY + dy, inkPixel);
+      }
+    }
+  }
+
+
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      const int distance = dx * dx + dy * dy;
+      if (distance <= radius * radius && distance > (radius - kBorderWidth) * (radius - kBorderWidth)) {
+        renderer.drawPixel(centerX + dx, centerY + dy, true);
+      }
+    }
+  }
+}
 
 
 
@@ -100,8 +125,8 @@ uint16_t currentBatteryPercentage() {
 
 int batteryPercentageWidth(const GfxRenderer& renderer, const bool showPercentage) {
   if (!showPercentage) return 0;
-  const std::string percentage = std::to_string(currentBatteryPercentage()) + "%";
-  return renderer.text.getWidth(systemFontIdForPointSize(8), percentage.c_str());
+  const std::string text = std::to_string(currentBatteryPercentage()) + "%";
+  return renderer.text.getWidth(systemFontIdForPointSize(8), text.c_str());
 }
 
 bool current(const navigation::Menu& menu, navigation::Menu::Action action);
@@ -221,12 +246,17 @@ void Menu::drawBattery(const GfxRenderer& renderer) const {
   const int width = showPercentage ? ScreenComponents::BATTERY_ICON_WIDTH + ScreenComponents::BATTERY_TEXT_GAP + textWidth
                                    : ScreenComponents::BATTERY_ICON_WIDTH;
   const int x = renderer.getScreenWidth() - ScreenComponents::BATTERY_RIGHT_MARGIN - width;
-  const int y = topPadding + (iconSize - 18) / 2;
+  const int y = headerContentTop + (iconSize - 18) / 2;
   ScreenComponents::drawBattery(renderer, x, y, showPercentage);
 }
 
 void Menu::drawHeaderStatus(const int rightMargin) const {
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+
+
+
+  if (!name() || std::strcmp(name(), "Home") != 0) return;
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
   if (isLightDrawerOpen()) return;
 #endif
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
@@ -236,7 +266,7 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
                                : ScreenComponents::BATTERY_ICON_WIDTH;
 
 
-  const int top = topPadding + (iconSize - ScreenComponents::BATTERY_ICON_HEIGHT) / 2 -
+  const int top = headerContentTop + (iconSize - ScreenComponents::BATTERY_ICON_HEIGHT) / 2 -
                   ScreenComponents::BATTERY_ICON_TOP_OFFSET;
   const int right = menuRenderer.getScreenWidth() - rightMargin;
   constexpr int bluetoothIconSize = 24;
@@ -261,7 +291,9 @@ void Menu::drawHeaderStatus(const int rightMargin) const {
 }
 
 int Menu::headerStatusLeft(const int rightMargin) const {
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+  if (!name() || std::strcmp(name(), "Home") != 0) return menuRenderer.getScreenWidth() - rightMargin;
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
   if (isLightDrawerOpen()) return menuRenderer.getScreenWidth() - rightMargin;
 #endif
   const bool showPercentage = SETTINGS.hideBatteryPercentage != SystemSetting::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
@@ -342,8 +374,8 @@ void Menu::render() const {
 }
 
 void Menu::title() const {
-  const int font = systemFontIdForPointSize(16);
-  const int textY = topPadding + (iconSize - menuRenderer.text.getLineHeight(font)) / 2 - 2;
+  const int font = systemFontIdForPointSize(SettingsListLayout::kHeaderFontSize);
+  const int textY = headerContentTop + (iconSize - menuRenderer.text.getLineHeight(font)) / 2 - 2;
   const char* title = name();
   if (title && title[0] != '\0') {
     const char* translatedTitle = LanguageManager::translateText(title);
@@ -356,16 +388,19 @@ void Menu::title() const {
 
 void Menu::navigation() const {
   if (SETTINGS.hiddenMenu != 0) return;
+
+
+
   constexpr int count = 6;
   const int left = leftMargin + iconSize / 2;
   const int right = menuRenderer.getScreenWidth() - leftMargin - iconSize / 2;
   const int step = count > 1 ? (right - left) / (count - 1) : 0;
-  const int centerY = menuRenderer.getScreenHeight() - bottomPadding - bottomSize / 2;
+  const int centerY = menuRenderer.getScreenHeight() - bottomPadding - searchCircleSize / 2;
   const int iconY = centerY - iconSize / 2;
   int slot = 0;
   const auto icon = [&](const uint8_t* image, const Action action) {
     const int centerX = left + slot++ * step;
-    menuRenderer.bitmap.icon(image, centerX - iconSize / 2, iconY, iconSize, iconSize);
+    menuRenderer.bitmap.iconScaled(image, centerX - iconSize / 2, iconY, 40, 40, iconSize, iconSize);
     if (current(*this, action)) {
       constexpr int underline = 36;
       const int underlineY = iconY + iconSize + 5;
@@ -379,15 +414,15 @@ void Menu::navigation() const {
 
   const int appsCenterX = left + slot++ * step;
   const bool appsActive = current(*this, Action::Apps);
-  menuRenderer.bitmap.icon(Apps, appsCenterX - iconSize / 2, iconY, iconSize, iconSize);
+  menuRenderer.bitmap.iconScaled(Apps, appsCenterX - iconSize / 2, iconY, 40, 40, iconSize, iconSize);
   if (appsActive) {
     constexpr int underline = 36;
     menuRenderer.rectangle.fill(appsCenterX - underline / 2, iconY + iconSize + 5, underline, 4, true);
   }
   const int searchCenterX = left + slot++ * step;
-  menuRenderer.circle.render(searchCenterX, centerY + 5, bottomSize / 2, true);
-  menuRenderer.bitmap.icon(Search, searchCenterX - iconSize / 2, iconY + 5, iconSize, iconSize,
-                           BitmapRender::Orientation::None, true);
+  drawDitheredSearchCircle(menuRenderer, searchCenterX, centerY + 5, searchCircleSize / 2);
+  menuRenderer.bitmap.iconScaled(Search, searchCenterX - iconSize / 2, iconY + 5, 40, 40, iconSize, iconSize,
+                                 BitmapRender::Orientation::None, false);
 }
 
 void Menu::bottom() const {}
@@ -415,7 +450,7 @@ void Menu::popup() const {
       if (active) {
         menuRenderer.rectangle.fill(0, itemY, drawerWidth, Sidebar::rowHeight, true);
       }
-      const int iconX = 24;
+      const int iconX = UiLayout::PAGE_INSET;
       const int iconY = itemY + (Sidebar::rowHeight - hiddenSidebarIconSize) / 2;
       const int labelX = iconX + hiddenSidebarIconSize + hiddenSidebarIconLabelGap;
       const int labelY = itemY + (Sidebar::rowHeight - lineHeight) / 2;
@@ -448,10 +483,11 @@ void Menu::popup() const {
     if (active) menuRenderer.rectangle.fill(itemX, itemY, cellSize, cellSize, true);
     const int iconX = itemX + (cellSize - itemSize) / 2;
     const int iconY = itemY + (cellSize - itemSize) / 2;
-    menuRenderer.bitmap.icon(itemForIndex(index).icon, iconX, iconY, itemSize, itemSize,
-                             BitmapRender::Orientation::None, active);
+    menuRenderer.bitmap.iconScaled(itemForIndex(index).icon, iconX, iconY, 40, 40, itemSize, itemSize,
+                                   BitmapRender::Orientation::None, active);
   }
-  menuRenderer.rectangle.render(left, top, popupW, popupH, true);
+
+
 }
 
 Menu::Action Menu::choose() const {

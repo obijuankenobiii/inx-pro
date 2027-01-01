@@ -10,6 +10,12 @@
 
 namespace {
 
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kPopupInset = 20;
+#else
+constexpr int kPopupInset = UiLayout::PAGE_INSET;
+#endif
+
 void drawLightGraySelection(const GfxRenderer& renderer, const int x, const int y, const int width,
                             const int height) {
 
@@ -27,19 +33,37 @@ void drawLightGraySelection(const GfxRenderer& renderer, const int x, const int 
 
 }
 
-PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const int contentTop) {
-  constexpr int margin = 20;
-  constexpr int width = 300;
-  constexpr int row = UiLayout::LIST_ITEM_HEIGHT;
+PopUpBounds PopUp::bounds(const GfxRenderer& renderer, const int count, const int /*contentTop*/,
+                          const int rowHeightOverride) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int width = 450;
+#else
+  constexpr int width = 330;
+#endif
+
+
+
+  constexpr int margin = kPopupInset;
+  const int row = rowHeightOverride > 0
+                      ? rowHeightOverride
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+                      : UiLayout::LIST_ITEM_HEIGHT + 20;
+#else
+                      : UiLayout::LIST_ITEM_HEIGHT;
+#endif
   const int boxWidth = std::min(renderer.getScreenWidth() - margin * 2, width);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int header = row;
+#else
   const int header = UiLayout::LIST_ITEM_HEIGHT - 4;
+#endif
   const int boxX = (renderer.getScreenWidth() - boxWidth) / 2;
   const int requestedRows = std::min(maxRows, std::max(0, count));
-  const int minBoxY = contentTop > 0 ? contentTop + 8 : margin;
-  const int availableHeight = std::max(row, renderer.getScreenHeight() - margin - minBoxY);
+  const int screenHeight = renderer.getFullScreenHeight();
+  const int availableHeight = std::max(row, screenHeight - margin * 2);
   const int rows = std::min(requestedRows, std::max(1, (availableHeight - header) / row));
   const int boxHeight = header + rows * row;
-  const int boxY = contentTop > 0 ? minBoxY : std::max(margin, (renderer.getScreenHeight() - boxHeight) / 2);
+  const int boxY = (screenHeight - boxHeight) / 2;
   return {boxX, boxY, boxWidth, boxHeight, header, row, rows};
 }
 
@@ -50,14 +74,17 @@ void PopUp::background(GfxRenderer& renderer, const PopUpBounds& box) {
 
 void PopUp::title(GfxRenderer& renderer, const PopUpBounds& box, const std::string& value) {
   const int font = systemFontId();
-  const std::string shown = renderer.text.truncate(font, value.c_str(), box.width - 32, EpdFontFamily::BOLD);
+  constexpr int horizontalInset = kPopupInset;
+  const std::string shown = renderer.text.truncate(font, value.c_str(), box.width - horizontalInset * 2,
+                                                   EpdFontFamily::BOLD);
   const int y = box.y + (box.header - renderer.text.getLineHeight(font)) / 2;
-  renderer.text.render(font, box.x + 16, y, shown.c_str(), true, EpdFontFamily::BOLD);
+  renderer.text.render(font, box.x + horizontalInset, y, shown.c_str(), true, EpdFontFamily::BOLD);
 }
 
 void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vector<std::string>& values,
                  const int selected, const int scroll) {
-  constexpr int dividerInset = 20;
+  constexpr int dividerInset = kPopupInset;
+  constexpr int textInset = kPopupInset;
   const int font = systemFontId();
   const int maxScroll = std::max(0, static_cast<int>(values.size()) - box.rows);
   const int start = std::max(0, std::min(scroll, maxScroll));
@@ -68,9 +95,9 @@ void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vecto
     const bool active = index == selected;
     if (active) drawLightGraySelection(renderer, box.x + 1, y, box.width - 2, box.row);
     const std::string shown = renderer.text.truncate(font, values[static_cast<size_t>(index)].c_str(),
-                                                     box.width - 44);
+                                                     box.width - textInset * 2 - 4);
     const int textY = y + (box.row - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, box.x + 20, textY, shown.c_str(), true);
+    renderer.text.render(font, box.x + textInset, textY, shown.c_str(), true);
     if (i + 1 < box.rows && index + 1 < static_cast<int>(values.size())) {
       renderer.line.render(box.x + dividerInset, y + box.row, box.x + box.width - dividerInset, y + box.row,
                            !active, LineRender::Style::Dotted);
@@ -88,7 +115,7 @@ void PopUp::list(GfxRenderer& renderer, const PopUpBounds& box, const std::vecto
 }
 
 void PopUp::border(GfxRenderer& renderer, const PopUpBounds& box) {
-  constexpr int dividerInset = 20;
+  constexpr int dividerInset = kPopupInset;
   const int dividerY = box.y + box.header;
   renderer.line.render(box.x + dividerInset, dividerY, box.x + box.width - dividerInset, dividerY, true,
                        LineRender::Style::Dotted);

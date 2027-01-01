@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "system/UiLayout.h"
+
 class GfxRenderer;
 
 struct TabInfo {
@@ -32,6 +34,13 @@ class ScreenComponents {
   static bool readerLinkBackButtonVisible();
   /** Hit-tests the reader link-return control, including its forgiving touch target. */
   static bool readerLinkBackButtonHit(const GfxRenderer& renderer, int x, int y);
+  /** Draws the search navigation back/next controls in the reader footer. */
+  static void drawReaderSearchButtons(const GfxRenderer& renderer);
+  static bool readerSearchBackButtonHit(const GfxRenderer& renderer, int x, int y);
+  static bool readerSearchNextButtonHit(const GfxRenderer& renderer, int x, int y);
+  static bool readerSearchOriginalPageButtonHit(const GfxRenderer& renderer, int x, int y);
+  static bool readerSearchAcceptButtonHit(const GfxRenderer& renderer, int x, int y);
+  static void resetReaderSearchButtons();
   /** Clears the recorded icon; call on activity transitions so a stale box is not hit. */
   static void resetPageHeaderBackButton();
   /** Hit-test a tap against the recorded icon (with a small touch margin). */
@@ -42,7 +51,7 @@ class ScreenComponents {
   static constexpr int BATTERY_ICON_HEIGHT = 14;
   static constexpr int BATTERY_TEXT_GAP = 5;
   static constexpr int BATTERY_ICON_TOP_OFFSET = 8;
-  static constexpr int BATTERY_RIGHT_MARGIN = 20;
+  static constexpr int BATTERY_RIGHT_MARGIN = UiLayout::PAGE_INSET;
 
   struct PopupLayout {
     int x;

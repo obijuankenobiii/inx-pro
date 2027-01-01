@@ -113,6 +113,19 @@ void buildPageWordIndex(const Page& page, GfxRenderer& renderer, const int bodyF
                           tb.isWordSmallCapsAt(wi), tb.getWordVerticalAlignAt(wi));
           h.isDropCap = false;
           h.footnoteTarget = footnoteTarget;
+          if (!footnoteTarget.empty() && !out.empty() && out.back().isDropCap &&
+              out.back().elementIndex + 1 == ei) {
+            // A linked first letter may be rendered as the preceding drop-cap
+            // element. Give that glyph the same target as the first body word.
+            out.back().footnoteTarget = footnoteTarget;
+          }
+          if (!footnoteTarget.empty() && !out.empty() && out.back().elementIndex == ei &&
+              out.back().footnoteTarget == footnoteTarget) {
+            // Keep the clickable area continuous across the whitespace in a
+            // linked phrase, matching TextBlock's underline span.
+            const int right = std::max(out.back().screenX + out.back().screenW, h.screenX);
+            if (right > out.back().screenX) out.back().screenW = right - out.back().screenX;
+          }
           out.push_back(std::move(h));
         });
         break;
@@ -140,6 +153,15 @@ void buildPageWordIndex(const Page& page, GfxRenderer& renderer, const int bodyF
                           tb.isWordSmallCapsAt(wi), tb.getWordVerticalAlignAt(wi));
           h.isDropCap = false;
           h.footnoteTarget = footnoteTarget;
+          if (!footnoteTarget.empty() && !out.empty() && out.back().isDropCap &&
+              out.back().elementIndex + 1 == ei) {
+            out.back().footnoteTarget = footnoteTarget;
+          }
+          if (!footnoteTarget.empty() && !out.empty() && out.back().elementIndex == ei &&
+              out.back().footnoteTarget == footnoteTarget) {
+            const int right = std::max(out.back().screenX + out.back().screenW, h.screenX);
+            if (right > out.back().screenX) out.back().screenW = right - out.back().screenX;
+          }
           out.push_back(std::move(h));
         });
         break;
@@ -173,6 +195,7 @@ void buildPageWordIndex(const Page& page, GfxRenderer& renderer, const int bodyF
         }
         h.screenH = renderer.text.getLineHeight(df);
         h.isDropCap = true;
+        h.footnoteTarget.clear();
         out.push_back(std::move(h));
         break;
       }

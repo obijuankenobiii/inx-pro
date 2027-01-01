@@ -75,7 +75,7 @@ void RectangleRender::dotted(const int x, const int y, const int width, const in
   const int x2 = x + width - 1;
   const int y2 = y + height - 1;
   const int sw = gfx.getScreenWidth();
-  const int sh = gfx.getScreenHeight();
+  const int sh = gfx.getFullScreenHeight();
 
   auto hSeg = [&](const int cy, int xa, int xb) {
     if (cy < 0 || cy >= sh) {
@@ -136,7 +136,7 @@ void RectangleRender::fill(const int x, const int y, const int width, const int 
     const int x1 = std::max(0, x);
     const int y1 = std::max(0, y);
     const int x2 = std::min(gfx.getScreenWidth(), x + width);
-    const int y2 = std::min(gfx.getScreenHeight(), y + height);
+    const int y2 = std::min(gfx.getFullScreenHeight(), y + height);
     const int radius = rounded ? RoundedRectCornerRadius(width, height, subtle) : 0;
     for (int fy = y1; fy < y2; fy++) {
       for (int fx = x1; fx < x2; fx++) {
@@ -161,6 +161,11 @@ void RectangleRender::fill(const int x, const int y, const int width, const int 
   if (!rounded) {
     for (int fillY = y; fillY < y + height; fillY++) {
       gfx.line.render(x, fillY, x + width - 1, fillY, state);
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+
+
+      if (((fillY - y) & 0x0F) == 0x0F) yield();
+#endif
     }
     return;
   }

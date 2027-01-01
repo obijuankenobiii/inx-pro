@@ -29,6 +29,10 @@ constexpr size_t kMinimumStreamChunkSize = 16 * 1024;
 constexpr size_t kPsramStreamChunkSize = 64 * 1024;
 constexpr size_t kPsramStreamReserveBytes = 128 * 1024;
 #endif
+
+
+
+constexpr size_t kMaxZipReadChunkSize = 16 * 1024;
 constexpr size_t kZipServiceByteBudget = 64 * 1024;
 constexpr uint32_t kZipServiceTimeBudgetMs = 8;
 
@@ -97,6 +101,10 @@ bool inflateOneShot(const uint8_t* inputBuf, const size_t deflatedSize, uint8_t*
 }
 
 bool ZipFile::loadAllFileStatSlims() {
+  if (fileStatSlimsLoaded) {
+    return true;
+  }
+
   const bool wasOpen = isOpen();
   if (!wasOpen && !open()) {
     return false;
@@ -372,6 +380,25 @@ int ZipFile::fillUncompressedSizes(std::vector<SizeTarget>& targets, std::vector
     return 0;
   }
 
+  if (loadAllFileStatSlims()) {
+    int matched = 0;
+    for (const IndexedFileStat& entry : fileStatSlimCache) {
+      const uint64_t hash = fnvHash64(entry.name.c_str(), entry.name.size());
+      SizeTarget key = {hash, static_cast<uint16_t>(std::min<size_t>(entry.name.size(), UINT16_MAX)), 0};
+      auto it = std::lower_bound(targets.begin(), targets.end(), key, [](const SizeTarget& a, const SizeTarget& b) {
+        return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
+      });
+      while (it != targets.end() && it->hash == hash && it->len == key.len) {
+        if (it->index < sizes.size()) {
+          sizes[it->index] = entry.stat.uncompressedSize;
+          matched++;
+        }
+        ++it;
+      }
+    }
+    return matched;
+  }
+
   const bool wasOpen = isOpen();
   if (!wasOpen && !open()) {
     return 0;
@@ -626,7 +653,7 @@ ZipFile::Stream::Result ZipFile::Stream::pump(Print& out, const size_t maxOutput
   if (failed_) {
     return Result::Error;
   }
-  if (finished_) {
+  if (finished_ && pendingBytes_ == 0) {
     return Result::Done;
   }
   if (maxOutputBytes == 0) {
@@ -732,13 +759,14 @@ bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t re
   constexpr bool usePsramBuffers = false;
   const size_t chunkSize = baseChunkSize;
 #endif
+  const size_t readChunkSize = std::min(chunkSize, kMaxZipReadChunkSize);
   ZipServiceBudget service;
 
   if (fileStat.method == MZ_NO_COMPRESSION) {
-    size_t effectiveChunkSize = chunkSize;
-    auto buffer = static_cast<uint8_t*>(allocateZipStreamBuffer(chunkSize, usePsramBuffers));
+    size_t effectiveChunkSize = readChunkSize;
+    auto buffer = static_cast<uint8_t*>(allocateZipStreamBuffer(effectiveChunkSize, usePsramBuffers));
     if (!buffer && usePsramBuffers) {
-      effectiveChunkSize = baseChunkSize;
+      effectiveChunkSize = std::min(baseChunkSize, kMaxZipReadChunkSize);
       buffer = static_cast<uint8_t*>(allocateZipStreamBuffer(effectiveChunkSize, false));
     }
     if (!buffer) {
@@ -793,10 +821,10 @@ bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t re
     memset(inflator, 0, sizeof(tinfl_decompressor));
     tinfl_init(inflator);
 
-    auto fileReadBuffer = static_cast<uint8_t*>(allocateZipStreamBuffer(chunkSize, usePsramBuffers));
-    size_t effectiveChunkSize = chunkSize;
+    auto fileReadBuffer = static_cast<uint8_t*>(allocateZipStreamBuffer(readChunkSize, usePsramBuffers));
+    size_t effectiveChunkSize = readChunkSize;
     if (!fileReadBuffer && usePsramBuffers) {
-      effectiveChunkSize = baseChunkSize;
+      effectiveChunkSize = std::min(baseChunkSize, kMaxZipReadChunkSize);
       fileReadBuffer = static_cast<uint8_t*>(allocateZipStreamBuffer(effectiveChunkSize, false));
     }
     if (!fileReadBuffer) {

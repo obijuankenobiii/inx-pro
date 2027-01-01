@@ -31,32 +31,36 @@ void ImageSettingsActivity::render() {
   const int lineHeight = renderer.text.getLineHeight(font);
 
   renderer.rectangle.fill(0, contentTop_, width, kRowHeight * 4, static_cast<int>(GfxRenderer::FillTone::Paper));
-  renderer.text.render(font, 20, contentTop_ + (kRowHeight - lineHeight) / 2, "Choose an image", true,
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       contentTop_ + (kRowHeight - lineHeight) / 2, "Choose an image", true,
                        EpdFontFamily::REGULAR);
   constexpr int caretWidth = 32;
   constexpr int caretHeight = 30;
-  renderer.bitmap.icon(LibraryFilterRight, width - 24 - caretWidth,
+  renderer.bitmap.icon(LibraryFilterRight, width - SettingsListLayout::kDividerInset - caretWidth,
                        contentTop_ + (kRowHeight - caretHeight) / 2, caretWidth, caretHeight);
 
   const int toggleY = contentTop_ + kRowHeight;
-  renderer.text.render(font, 20, toggleY + (kRowHeight - lineHeight) / 2, "Crop to fill", true,
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       toggleY + (kRowHeight - lineHeight) / 2, "Crop to fill", true,
                        EpdFontFamily::REGULAR);
-  Toggle::render(renderer, width - 20, toggleY, kRowHeight, cropToFill_);
+  Toggle::render(renderer, width - SettingsListLayout::kDividerInset, toggleY, kRowHeight, cropToFill_);
   renderer.line.render(SettingsListLayout::kDividerInset, toggleY - 1,
                        width - SettingsListLayout::kDividerInset, toggleY - 1, true,
                        LineRender::Style::Dotted);
   const int paddingY = contentTop_ + kRowHeight * 2;
-  renderer.text.render(font, 20, paddingY + (kRowHeight - lineHeight) / 2, "Padding", true,
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       paddingY + (kRowHeight - lineHeight) / 2, "Padding", true,
                        EpdFontFamily::REGULAR);
-  Toggle::render(renderer, width - 20, paddingY, kRowHeight, padding_);
+  Toggle::render(renderer, width - SettingsListLayout::kDividerInset, paddingY, kRowHeight, padding_);
   renderer.line.render(SettingsListLayout::kDividerInset, paddingY - 1,
                        width - SettingsListLayout::kDividerInset, paddingY - 1, true,
                        LineRender::Style::Dotted);
   const int positionY = contentTop_ + kRowHeight * 3;
-  renderer.text.render(font, 20, positionY + (kRowHeight - lineHeight) / 2, "Position", true,
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       positionY + (kRowHeight - lineHeight) / 2, "Position", true,
                        EpdFontFamily::REGULAR);
   const char* position = positionLabel(cropAnchorX_, cropAnchorY_);
-  renderer.text.render(font, width - renderer.text.getWidth(font, position) - 20,
+  renderer.text.render(font, width - renderer.text.getWidth(font, position) - SettingsListLayout::kDividerInset,
                        positionY + (kRowHeight - lineHeight) / 2, position, true, EpdFontFamily::REGULAR);
   renderer.line.render(SettingsListLayout::kDividerInset, positionY - 1,
                        width - SettingsListLayout::kDividerInset, positionY - 1, true,

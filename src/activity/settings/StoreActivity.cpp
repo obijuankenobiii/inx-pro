@@ -11,12 +11,14 @@
 #include "activity/settings/DictionaryManagerActivity.h"
 #include "activity/settings/FontManagerActivity.h"
 #include "activity/settings/PluginManagerActivity.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "images/BookAtlas.h"
 #include "images/Language.h"
 #include "images/Plugins.h"
 #include "images/PresetFont.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 struct StoreItem {
@@ -31,16 +33,21 @@ constexpr StoreItem kMenuItems[] = {
     {"Dictionary", "Browse and install dictionaries", BookAtlas},
     {"Plugins", "Explore optional reading extensions", Plugins},
 };
-constexpr int kIconSize = 40;
-constexpr int kSideMargin = 20;
-constexpr int kIconX = 24;
+constexpr int kIconSize = UiLayout::ICON_SIZE;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
+constexpr int kIconX = kSideMargin;
 constexpr int kTextX = 88;
-constexpr int kSubtitleGap = 5;
+constexpr int kSubtitleGap = 4;
 
 bool comingSoonItem(const int index) { return index == 1; }
 }
 
-int StoreActivity::bodyTop() { return FREEINK_DEVICE_X4PRO ? 80 : 70; }
+int StoreActivity::bodyTop() const {
+  const int titleFont = systemFontId();
+
+
+  return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, titleFont);
+}
 
 void StoreActivity::onEnter() {
   ActivityWithSubactivity::onEnter();
@@ -101,8 +108,9 @@ void StoreActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, nx, ny)) {
       const int y = static_cast<int>(ny * renderer.getScreenHeight());
       const int top = bodyTop();
-      if (y >= top && y < top + kMenuItemCount * kRowHeight) {
-        selectedIndex_ = (y - top) / kRowHeight;
+      const int rowHeight = SettingsListLayout::describedRowHeight(renderer, systemFontIdForPointSize(8));
+      if (y >= top && y < top + kMenuItemCount * rowHeight) {
+        selectedIndex_ = (y - top) / rowHeight;
         openSelected();
       }
       return;
@@ -132,19 +140,16 @@ void StoreActivity::render() {
   const int screenW = renderer.getScreenWidth();
   const int maxTextWidth = std::max(1, screenW - kTextX - kSideMargin);
 
-
-
   const int firstRowY = bodyTop();
   const int subtitleFont = systemFontIdForPointSize(8);
-  const int contentHeight = renderer.text.getLineHeight(font) + kSubtitleGap +
-                            renderer.text.getLineHeight(subtitleFont);
+  const int rowHeight = SettingsListLayout::describedRowHeight(renderer, subtitleFont);
+  const int titleTopPadding = std::max(0, (SettingsListLayout::kRowHeight - renderer.text.getLineHeight(font)) / 2);
   for (int i = 0; i < kMenuItemCount; ++i) {
-    const int y = firstRowY + i * kRowHeight;
-    const int nextY = y + kRowHeight;
-    const int rowHeight = kRowHeight;
+    const int y = firstRowY + i * rowHeight;
     const bool disabled = comingSoonItem(i);
-    renderer.bitmap.icon(kMenuItems[i].icon, kIconX, y + (rowHeight - kIconSize) / 2, kIconSize, kIconSize);
-    const int titleY = y + (rowHeight - contentHeight) / 2;
+    renderer.bitmap.iconScaled(kMenuItems[i].icon, kIconX, y + (rowHeight - kIconSize) / 2,
+                               40, 40, kIconSize, kIconSize);
+    const int titleY = y + titleTopPadding;
     if (disabled) {
       renderer.text.renderGray(font, kTextX, titleY, kMenuItems[i].label, true, EpdFontFamily::REGULAR);
     } else {
@@ -160,7 +165,7 @@ void StoreActivity::render() {
                            EpdFontFamily::REGULAR);
     }
     if (i + 1 < kMenuItemCount) {
-      renderer.line.render(kSideMargin, nextY - 1, screenW - kSideMargin, nextY - 1, true,
+      renderer.line.render(kSideMargin, y + rowHeight - 1, screenW - kSideMargin, y + rowHeight - 1, true,
                            LineRender::Style::Dotted);
     }
   }

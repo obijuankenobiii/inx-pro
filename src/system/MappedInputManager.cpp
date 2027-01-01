@@ -107,6 +107,18 @@ bool MappedInputManager::mapButton(const Button button, bool (HalGPIO::*fn)(uint
 #else
       return (gpio.*fn)(HalGPIO::BTN_POWER);
 #endif
+    case Button::Ai:
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      return (gpio.*fn)(HalGPIO::BTN_AI);
+#else
+      return false;
+#endif
+    case Button::Side:
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      return (gpio.*fn)(HalGPIO::BTN_SIDE);
+#else
+      return false;
+#endif
     case Button::PageBack:
       return (gpio.*fn)(side.pageBack);
     case Button::PageForward:
@@ -132,6 +144,10 @@ bool MappedInputManager::wasPressed(const Button button) const {
                                  ? (sideNavigation ? Button::Right : Button::Down)
                                  : (sideNavigation ? Button::Left : Button::Up);
   return button == swipeButton;
+}
+
+bool MappedInputManager::wasPhysicalPressed(const Button button) const {
+  return mapButton(button, &HalGPIO::wasPressed);
 }
 
 bool MappedInputManager::wasReleased(const Button button) const {
@@ -165,6 +181,28 @@ bool MappedInputManager::wasAnyReleased() const { return gpio.wasAnyReleased(); 
 HalGPIO::TouchSwipe MappedInputManager::swipeForRenderer(const GfxRenderer& renderer) const {
   const auto raw = gpio.touchSwipe();
   auto mapped = inx::touch::forOrientation(renderer.getOrientation(), raw);
+#if FREEINK_DEVICE_EEGO_A4
+
+
+
+  float startX = 0.0f;
+  float startY = 0.0f;
+  float endX = 0.0f;
+  float endY = 0.0f;
+  if (raw != HalGPIO::TouchSwipe::None && gpio.touchSwipeStart(startX, startY) &&
+      gpio.touchSwipeEnd(endX, endY)) {
+    float screenStartX = 0.0f;
+    float screenStartY = 0.0f;
+    float screenEndX = 0.0f;
+    float screenEndY = 0.0f;
+    inx::touch::nativeToScreen(renderer.getOrientation(), startX, startY, screenStartX, screenStartY);
+    inx::touch::nativeToScreen(renderer.getOrientation(), endX, endY, screenEndX, screenEndY);
+    const float dx = screenEndX - screenStartX;
+    const float dy = screenEndY - screenStartY;
+    mapped = std::fabs(dy) >= std::fabs(dx) ? (dy < 0.0f ? HalGPIO::TouchSwipe::Up : HalGPIO::TouchSwipe::Down)
+                                            : (dx < 0.0f ? HalGPIO::TouchSwipe::Left : HalGPIO::TouchSwipe::Right);
+  }
+#endif
 #if FREEINK_DEVICE_PICCO
 
 
@@ -191,7 +229,7 @@ HalGPIO::TouchSwipe MappedInputManager::swipeForRenderer(const GfxRenderer& rend
     }
   }
 #endif
-#if FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS
   static HalGPIO::TouchSwipe lastRaw = HalGPIO::TouchSwipe::None;
   if (raw == HalGPIO::TouchSwipe::None) {
     lastRaw = HalGPIO::TouchSwipe::None;
@@ -254,7 +292,8 @@ bool MappedInputManager::wasTouchTapInScreen(const GfxRenderer& renderer, float&
     constexpr float kBottomBandNy = 0.97f;
     constexpr unsigned long kMinPhantomHoldMs = 600;
     const unsigned long heldMs = gpio.lastTouchHeldMs();
-    if (ny >= kBottomBandNy && heldMs >= kMinPhantomHoldMs) {
+    const float fullNy = ny * renderer.getScreenHeight() / renderer.getFullScreenHeight();
+    if (fullNy >= kBottomBandNy && heldMs >= kMinPhantomHoldMs) {
       INX_SERIAL.printf("[TOUCH] tap ignored: bottom-edge swipe tail ny=%.3f held=%lums\n", ny, heldMs);
       return false;
     }
@@ -327,11 +366,15 @@ void MappedInputManager::mapNativeTouchToScreen(const GfxRenderer& renderer, con
   inx::touch::nativeToScreen(renderer.getOrientation(), nativeNx, nativeNy, nx, ny);
   nx = std::max(0.0f, std::min(1.0f, nx));
   ny = std::max(0.0f, std::min(1.0f, ny));
+
+
+  ny *= static_cast<float>(renderer.getFullScreenHeight()) / renderer.getScreenHeight();
 }
 
 void MappedInputManager::mapScreenTouchToNative(const GfxRenderer& renderer, const float screenNx,
                                                 const float screenNy, float& nx, float& ny) const {
-  inx::touch::screenToNative(renderer.getOrientation(), screenNx, screenNy, nx, ny);
+  const float fullNy = screenNy * renderer.getScreenHeight() / renderer.getFullScreenHeight();
+  inx::touch::screenToNative(renderer.getOrientation(), screenNx, fullNy, nx, ny);
   nx = std::max(0.0f, std::min(1.0f, nx));
   ny = std::max(0.0f, std::min(1.0f, ny));
 }

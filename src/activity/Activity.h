@@ -8,6 +8,7 @@
 #include <HardwareSerial.h>
 
 #include <string>
+#include <functional>
 #include <utility>
 
 class MappedInputManager;
@@ -57,6 +58,9 @@ class Activity {
    */
   virtual void onExit() {}
 
+  /** Announces sleep before normal exit cleanup and state saving run. */
+  virtual void prepareForSleep() {}
+
   /**
    * @brief Main update loop for the activity
    *
@@ -98,4 +102,15 @@ class Activity {
 
   /** Reader parent activities handle the configured short power-button action themselves. */
   virtual bool handlesReaderPowerButton() const { return false; }
+
+  /** Active playback can handle power without entering system sleep. */
+  virtual bool ownsPowerButton() const { return false; }
+  /** Suppresses global gestures, mapped bezel actions and restart chords. */
+  virtual bool isSoftLocked() const { return false; }
+  /** Redraw the same screen after a temporary global overlay. */
+  virtual bool redrawAfterOverlay() { return false; }
+  virtual void onContentViewportChanged() { redrawAfterOverlay(); }
+  virtual void suspendForOverlay(bool) {}
+  /** Run an overlay update only while no asynchronous page render owns the framebuffer. */
+  virtual bool withStableFrame(const std::function<void()>& draw) { draw(); return true; }
 };

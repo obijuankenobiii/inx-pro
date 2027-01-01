@@ -47,6 +47,8 @@ class MetadataGeneratorActivity final : public Activity {
   volatile int processedCount = 0;
   volatile int totalCount = 0;
   volatile int failedBookCount = 0;
+  int nextHalfRefreshBook = 5;
+  bool halfRefreshPending = false;
   char currentStage[48] = {0};
   char currentBook[256] = {0};
   char completionSummary[120] = {0};

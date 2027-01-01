@@ -30,6 +30,10 @@ extern "C" {
 #include "images/WifiLock.h"
 #if FREEINK_DEVICE_X4PRO
 #include "images/X4ProWifiTransferSetup.h"
+#elif FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include "images/MetalioWifiTransferSetup.h"
+#elif FREEINK_DEVICE_EEGO_A4
+#include "images/EegoWifiTransferSetup.h"
 #elif FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
 #include "images/MurphyStickyWifiTransferSetup.h"
 #else
@@ -55,7 +59,13 @@ constexpr int LANDING_ACTION_MARGIN = 20;
 constexpr int LANDING_BUTTON_GAP = 20;
 constexpr int LANDING_PANEL_BUTTON_GAP = 20;
 constexpr int TRANSFER_QR_VERSION = 3;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+constexpr int TRANSFER_QR_PIXEL_SIZE = 8;
+#else
 constexpr int TRANSFER_QR_PIXEL_SIZE = 6;
+#endif
 constexpr int TRANSFER_QR_SIZE = TRANSFER_QR_PIXEL_SIZE * (17 + 4 * TRANSFER_QR_VERSION);
 constexpr uint32_t scanMaxMs = 120;
 
@@ -65,6 +75,10 @@ constexpr uint32_t WIFI_DISPLAY_TASK_STACK = 8192;
 
 #if FREEINK_DEVICE_X4PRO
 const uint8_t* const kWifiTransferSetup = X4ProWifiTransferSetup;
+#elif FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+const uint8_t* const kWifiTransferSetup = MetalioWifiTransferSetup;
+#elif FREEINK_DEVICE_EEGO_A4
+const uint8_t* const kWifiTransferSetup = EegoWifiTransferSetup;
 #elif FREEINK_DEVICE_STICKY || FREEINK_DEVICE_MURPHY_M4
 const uint8_t* const kWifiTransferSetup = MurphyStickyWifiTransferSetup;
 #else
@@ -145,6 +159,7 @@ void WifiSelectionActivity::onEnter() {
 
   state = WifiSelectionState::SAVED_NETWORKS;
   updateRequired = true;
+  cleanLandingRefreshPending = true;
 
   selectedNetworkIndex = 0;
   networkPage = 0;
@@ -193,7 +208,10 @@ void WifiSelectionActivity::onEnter() {
   }
 
   if (state != WifiSelectionState::CONNECTING) {
-    if (!usesLandingLayout()) {
+
+
+
+    if (!usesLandingLayout() || networks.empty()) {
       startWifiScan();
     } else {
       render();
@@ -293,9 +311,9 @@ void WifiSelectionActivity::scanTaskLoop() {
   INX_SERIAL.printf("[%lu] [WIFI] native scan complete result=%d (%s) elapsed=%lums\n", millis(),
                  static_cast<int>(started), esp_err_to_name(started), elapsed);
 
-  // Scan records can be large (wifi_ap_record_t contains the full radio
-  // metadata). Keep both the driver-output buffer and the published list in
-  // PSRAM so a later TLS handshake still has internal DRAM available.
+
+
+
   std::vector<WifiNetworkInfo, EpubPsramAllocator<WifiNetworkInfo>> foundNetworks;
   if (started == ESP_OK && !scanCancelled) {
     uint16_t count = 0;
@@ -443,10 +461,10 @@ void WifiSelectionActivity::attemptConnection() {
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   const bool sleepDisabled = WiFi.setSleep(false);
-  // Keep the station configuration and driver allocation alive. The previous
-  // disconnect(true, true) erased the AP config and forced a full station
-  // teardown/rebuild, which is particularly fragile on Picco's tight internal
-  // heap and is unnecessary before WiFi.begin().
+
+
+
+
   const bool disconnected = WiFi.disconnect(false, false);
   delay(50);
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
@@ -848,6 +866,7 @@ void WifiSelectionActivity::displayTaskLoop() {
  * @brief Renders the current screen content
  */
 void WifiSelectionActivity::render() const {
+  renderer.syncWriteBufferFromActive();
   renderer.clearScreen();
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();
@@ -897,7 +916,9 @@ void WifiSelectionActivity::render() const {
       break;
   }
 
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  const bool cleanLandingRefresh = usesLandingLayout() && cleanLandingRefreshPending;
+  renderer.displayBuffer(cleanLandingRefresh ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
+  if (cleanLandingRefresh) cleanLandingRefreshPending = false;
 }
 
 void WifiSelectionActivity::renderSavedNetworks(const int screenWidth, const int screenHeight,
@@ -933,8 +954,8 @@ void WifiSelectionActivity::renderSavedNetworks(const int screenWidth, const int
                                         maxVisibleNetworks);
   const int activePage = std::max(0, std::min(networkPage, pageCount - 1));
   const int pageStart = activePage * maxVisibleNetworks;
-  // Wi-Fi transfer cards are utility panels, not thumbnails. Keep every
-  // card state in this flow square, including saved/searching network cards.
+
+
   constexpr bool rounded = false;
   if (state == WifiSelectionState::SCANNING) {
     BaseCarousel::renderShadow(renderer, cardX + 4, listStartY + 4, cardWidth, itemHeight,
@@ -1030,8 +1051,8 @@ void WifiSelectionActivity::renderConnectionCard(const int screenWidth, const in
   const int desiredCardHeight = state == WifiSelectionState::CONNECTING ? LIST_ITEM_HEIGHT
                                                                          : connectedCardHeight;
   const int cardHeight = std::max(1, std::min(panelHeight - LANDING_CARD_PADDING, desiredCardHeight));
-  // The Wi-Fi transfer/QR card is a utility panel, not a thumbnail. Keep its
-  // geometry square regardless of the library thumbnail-corner preference.
+
+
   constexpr bool rounded = false;
   BaseCarousel::renderShadow(renderer, cardX + 4, cardY + 4, cardWidth, cardHeight,
                              HomeTheme::CarouselShadowStyle::Gray);
@@ -1143,6 +1164,9 @@ void WifiSelectionActivity::renderScanning(const int screenWidth, const int scre
  */
 void WifiSelectionActivity::renderNetworkList(int screenWidth, int screenHeight, int startY) const {
   const int dividerY = SubPage::header(renderer, "WiFi Networks");
+  const int contentLeft = UiLayout::PAGE_INSET;
+  const int contentRight = screenWidth - UiLayout::PAGE_INSET;
+  const int contentWidth = std::max(1, contentRight - contentLeft);
 
   const int listStartY = dividerY;
   const int visibleAreaHeight = screenHeight - listStartY - 80;
@@ -1166,13 +1190,14 @@ void WifiSelectionActivity::renderNetworkList(int screenWidth, int screenHeight,
       const bool isSelected = selectedNetworkVisible && (static_cast<int>(i) == selectedNetworkIndex);
 
       if (isSelected) {
-        renderer.rectangle.fill(0, itemY, screenWidth, LIST_ITEM_HEIGHT, static_cast<int>(GfxRenderer::FillTone::Ink));
+        renderer.rectangle.fill(contentLeft, itemY, contentWidth, LIST_ITEM_HEIGHT,
+                               static_cast<int>(GfxRenderer::FillTone::Ink));
       }
 
-      const int textX = 20;
+      const int textX = contentLeft;
       const int titleY = itemY + (LIST_ITEM_HEIGHT - renderer.text.getLineHeight(systemFontId())) / 2;
 
-      const int signalIconX = screenWidth - 60;
+      const int signalIconX = contentRight - 35;
       const int lockIconSize = 24;
       const int lockIconGap = 12;
       const int lockIconX = signalIconX - lockIconGap - lockIconSize;
@@ -1196,7 +1221,8 @@ void WifiSelectionActivity::renderNetworkList(int screenWidth, int screenHeight,
       }
 
       if (i < networks.size() - 1) {
-        renderer.line.render(LIST_DIVIDER_INSET, itemY + LIST_ITEM_HEIGHT - 1, screenWidth - LIST_DIVIDER_INSET,
+        renderer.line.render(contentLeft + LIST_DIVIDER_INSET, itemY + LIST_ITEM_HEIGHT - 1,
+                             contentRight - LIST_DIVIDER_INSET,
                              itemY + LIST_ITEM_HEIGHT - 1, true, LineRender::Style::Dotted);
       }
     }

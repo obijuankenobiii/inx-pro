@@ -14,13 +14,14 @@
 #include "GfxRenderer.h"
 
 namespace {
-/** Corner radius for rounded fillRect/drawRect: subtle, not pill-shaped (was min/4). */
+/** Corner radius shared with RectangleRender so bitmap masks and card borders
+ * have identical geometry at every corner. */
 int roundedRectCornerRadius(const int width, const int height) {
   const int m = std::min(width, height);
   if (m < 5) {
     return 1;
   }
-  int r = m / 10;
+  int r = m / 14;
   if (r < 2) {
     r = 2;
   }
@@ -39,8 +40,18 @@ int cornerSpanFromRy(const int r, const int ry) {
 }
 
 int roundedOutsideRadius(const int width, const int height, const bool subtle) {
-  return subtle ? std::max(1, roundedRectCornerRadius(width, height) / 3)
-                : roundedRectCornerRadius(width, height);
+  if (!subtle) return roundedRectCornerRadius(width, height);
+
+
+
+
+
+  const int m = std::min(width, height);
+  if (m < 5) return 1;
+  int r = m / 25;
+  if (r < 2) r = 2;
+  if (2 * r > m) r = m / 2;
+  return std::max(1, r);
 }
 
 /** Same interior as `fillRect(..., rounded=true)` — O(1) per pixel (must match fillRect scanlines). */
@@ -84,7 +95,7 @@ void maskBitmapCornersOutsideRounded(const GfxRenderer& gfx, const int x, const 
     return;
   }
   const int sw = gfx.getScreenWidth();
-  const int sh = gfx.getScreenHeight();
+  const int sh = gfx.getFullScreenHeight();
 
   auto applyCorner = [&](const int px, const int py) {
     if (px < 0 || px >= sw || py < 0 || py >= sh) {
@@ -301,10 +312,10 @@ void BitmapRender::render(const Bitmap& bitmap, const int x, const int y, const 
     if (replicateUpscale) {
       const int y0 = y + static_cast<int>(std::floor(static_cast<float>(uY) * scale));
       const int y1 = y + static_cast<int>(std::floor(static_cast<float>(uY + 1) * scale));
-      if (y0 >= gfx.getScreenHeight()) {
+      if (y0 >= gfx.getFullScreenHeight()) {
         break;
       }
-      for (int sy = y0; sy < y1 && sy < gfx.getScreenHeight(); ++sy) {
+      for (int sy = y0; sy < y1 && sy < gfx.getFullScreenHeight(); ++sy) {
         if (sy < 0) {
           continue;
         }
@@ -329,7 +340,7 @@ void BitmapRender::render(const Bitmap& bitmap, const int x, const int y, const 
         screenY = static_cast<int>(std::floor(static_cast<float>(t) * scale));
       }
       screenY += y;
-      if (screenY >= gfx.getScreenHeight()) {
+      if (screenY >= gfx.getFullScreenHeight()) {
         break;
       }
       if (screenY < 0) {
@@ -439,10 +450,10 @@ void BitmapRender::oneBit(const Bitmap& bitmap, const int x, const int y, const 
     if (replicateUpscale) {
       const int y0 = y + static_cast<int>(std::floor(static_cast<float>(vr) * scale));
       const int y1 = y + static_cast<int>(std::floor(static_cast<float>(vr + 1) * scale));
-      if (y0 >= gfx.getScreenHeight()) {
+      if (y0 >= gfx.getFullScreenHeight()) {
         continue;
       }
-      for (int sy = y0; sy < y1 && sy < gfx.getScreenHeight(); ++sy) {
+      for (int sy = y0; sy < y1 && sy < gfx.getFullScreenHeight(); ++sy) {
         if (sy < 0) {
           continue;
         }
@@ -460,7 +471,7 @@ void BitmapRender::oneBit(const Bitmap& bitmap, const int x, const int y, const 
       }
     } else {
       const int screenY = y + (isScaled ? static_cast<int>(std::floor(static_cast<float>(vr) * scale)) : vr);
-      if (screenY >= gfx.getScreenHeight()) {
+      if (screenY >= gfx.getFullScreenHeight()) {
         continue;
       }
       if (screenY < 0) {
@@ -696,7 +707,7 @@ void BitmapRender::transparent(const Bitmap& bitmap, int x, int y, int maxWidth,
     int srcY = bitmap.isTopDown() ? bmpY : tgtH - 1 - bmpY;
     int destY = y + static_cast<int>(srcY * scale);
 
-    if (destY < 0 || destY >= gfx.getScreenHeight()) continue;
+    if (destY < 0 || destY >= gfx.getFullScreenHeight()) continue;
 
     for (int bmpX = 0; bmpX < tgtW; bmpX++) {
       uint8_t val = (outRow[bmpX / 4] >> (6 - ((bmpX * 2) % 8))) & 0x03;
@@ -760,7 +771,7 @@ static void renderBitmap1Bit(const GfxRenderer& gfx, const Bitmap& bitmap, const
 
     const int bmpYOffset = bitmap.isTopDown() ? bmpY : bitmap.getHeight() - 1 - bmpY;
     int screenY = y + (isScaled ? static_cast<int>(std::floor(static_cast<float>(bmpYOffset) * scale)) : bmpYOffset);
-    if (screenY >= gfx.getScreenHeight()) {
+    if (screenY >= gfx.getFullScreenHeight()) {
       continue;
     }
     if (screenY < 0) {
@@ -847,7 +858,7 @@ void BitmapRender::sleepScreen(const Bitmap& bitmap, const int x, const int y, c
   }
 
   const int screenW = gfx.getScreenWidth();
-  const int screenH = gfx.getScreenHeight();
+  const int screenH = gfx.getFullScreenHeight();
 
   auto plotSleepPixel = [this, mode](const int sx, const int sy, const uint8_t val) {
     const uint8_t displayVal = displayLevel2bpp(val, mode);

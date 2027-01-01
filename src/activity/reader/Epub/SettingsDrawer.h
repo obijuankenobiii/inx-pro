@@ -100,14 +100,16 @@ class SettingsDrawer {
   /** Largest height <= maxHeight that fits a whole number of menu rows (no dead space below the list). */
   int snapEmbeddedHeight(int maxHeight) const;
 
-  /** Host callback invoked whenever the embedded drawer needs the rest of the screen redrawn. */
-  void setEmbeddedInvalidate(std::function<void()> cb) { onEmbeddedInvalidate_ = std::move(cb); }
+  /** Repaint changed host content; return true when a full-screen refresh is required. */
+  void setEmbeddedInvalidate(std::function<bool()> cb) { onEmbeddedInvalidate_ = std::move(cb); }
 
   /** True while an embedded region is active. */
   bool isEmbedded() const { return embedded_; }
 
+  bool hasSubpageInput() const { return selectorOpen_ || marginEditorOpen_ || numberEditorTarget_ >= 0; }
+
   /** True while the independent margin editor owns drawer input. */
-  bool isMarginEditorOpen() const { return marginEditorOpen_; }
+  bool isMarginEditorOpen() const { return marginEditorOpen_ || numberEditorTarget_ >= 0; }
 
   /** True when reader touch actions are enabled. */
   bool isTouchEnabled() const { return touchEnabled_; }
@@ -150,6 +152,7 @@ class SettingsDrawer {
 
     FontFamily,
     FontSize,
+    FontWeight,
 
     LineHeight,
     TextSpace,
@@ -199,7 +202,7 @@ class SettingsDrawer {
   std::function<void(bool)> onTouchEnabledChanged_;
 
   bool embedded_ = false;
-  std::function<void()> onEmbeddedInvalidate_;
+  std::function<bool()> onEmbeddedInvalidate_;
   bool visible = false;
   bool dismissed = false;
   bool storedFrame_ = false;
@@ -225,6 +228,15 @@ class SettingsDrawer {
   size_t selectorFrameSize_ = 0;
   bool selectorFrameRestored_ = false;
   GroupType selectorGroup_ = GroupType::FONT;
+
+  int numberEditorTarget_ = -1;
+  std::string numberEditorText_;
+  bool numberEditorReplace_ = true;
+  void openNumberEditor(int target);
+  void drawNumberEditor();
+  void handleNumberEditorInput(MappedInputManager& input);
+  void applyNumberEditorValue(int value);
+  uint8_t& numberEditorValue();
 
   bool marginEditorOpen_ = false;
   int marginEditorSelected_ = 0;

@@ -98,6 +98,7 @@ struct BookSettings {
   /** Preferred language package for this book. Empty means follow the system/default reader language. */
   char languageCode[33] = "";
   uint8_t fontSize = SystemSetting::SMALL;
+  uint8_t fontWeight = 10;
   uint8_t lineHeight = 100;
   uint8_t textSpace = 100;
   uint8_t paragraphAlignment = SystemSetting::FOLLOW_CSS;
@@ -181,7 +182,9 @@ struct BookSettings {
   static constexpr size_t kSerializedSizeV6V7 = 24;
   static constexpr size_t kSerializedSizeV8 = kSerializedSizeV6V7 + sizeof(languageCode);
   static constexpr size_t kSerializedSizeV9 = kSerializedSizeV6V7 + 3 + sizeof(languageCode);
-  static constexpr size_t kSerializedSize = kSerializedSizeV9;
+  static constexpr size_t kSerializedSizeV10 = kSerializedSizeV9 + 1;
+  static constexpr size_t kSerializedSizeV11Legacy = kSerializedSizeV10 + 1;
+  static constexpr size_t kSerializedSize = kSerializedSizeV10;
 
   void markCustomSettings() {
     useCustomSettings = true;
@@ -236,6 +239,7 @@ struct BookSettings {
     if (textSpace < 10 || textSpace > 200) {
       textSpace = 100;
     }
+    if (fontWeight < 10 || fontWeight > 30) fontWeight = 10;
     if (paragraphAlignment >= SystemSetting::PARAGRAPH_ALIGNMENT_COUNT) {
       paragraphAlignment = SystemSetting::FOLLOW_CSS;
     }
@@ -336,6 +340,7 @@ struct BookSettings {
     std::memset(data + offset, 0, sizeof(languageCode));
     std::memcpy(data + offset, languageCode, std::min(sizeof(languageCode) - 1, std::strlen(languageCode)));
     offset += sizeof(languageCode);
+    data[offset++] = fontWeight;
   }
 
   /**
@@ -463,6 +468,8 @@ struct BookSettings {
       languageCode[sizeof(languageCode) - 1] = '\0';
       offset += sizeof(languageCode);
     }
+    if (bytesAvailable >= offset + 1) fontWeight = data[offset++];
+    else fontWeight = 10;
     normalize();
 
     return true;
@@ -476,6 +483,11 @@ struct BookSettings {
   bool loadFromFile(const std::string& bookCachePath) {
     std::string settingsPath = bookCachePath + "/settings.bin";
     FsFile f;
+    if (!SdMan.exists(settingsPath.c_str())) {
+      loadFromGlobalSettings();
+      useCustomSettings = false;
+      return false;
+    }
     if (SdMan.openFileForRead("BST", settingsPath.c_str(), f)) {
       size_t fileSize = f.size();
 
@@ -514,6 +526,7 @@ struct BookSettings {
     }
     if (lineHeight < 10 || lineHeight > 200) lineHeight = 100;
     if (textSpace < 10 || textSpace > 200) textSpace = 100;
+    if (fontWeight < 10 || fontWeight > 30) fontWeight = 10;
     std::string settingsPath = bookCachePath + "/settings.bin";
     FsFile f;
     if (SdMan.openFileForWrite("BST", settingsPath.c_str(), f)) {
@@ -541,6 +554,7 @@ struct BookSettings {
     std::strncpy(languageCode, global.defaultLanguageCode, sizeof(languageCode) - 1);
     languageCode[sizeof(languageCode) - 1] = '\0';
     fontSize = global.fontSize;
+    fontWeight = global.fontWeight;
     lineHeight = global.lineHeight;
     textSpace = global.textSpace;
     extraParagraphSpacing = global.extraParagraphSpacing;
@@ -603,6 +617,7 @@ struct BookSettings {
     std::strncpy(global.defaultLanguageCode, languageCode, sizeof(global.defaultLanguageCode) - 1);
     global.defaultLanguageCode[sizeof(global.defaultLanguageCode) - 1] = '\0';
     global.fontSize = fontSize;
+    global.fontWeight = fontWeight;
     global.lineHeight = lineHeight;
     global.textSpace = textSpace;
     global.extraParagraphSpacing = extraParagraphSpacing;
@@ -614,6 +629,7 @@ struct BookSettings {
     global.marginLeft = marginLeft;
     global.marginRight = marginRight;
     global.marginBottom = marginBottom;
+    global.readingGuideLinesEnabled = readingGuideLinesEnabled;
 
     switch (refreshFrequency) {
       case 1:
@@ -691,8 +707,8 @@ struct BookSettings {
    * @return true if all settings match
    */
   bool operator==(const BookSettings& other) const {
-    return fontFamily == other.fontFamily && fontSize == other.fontSize && lineHeight == other.lineHeight &&
-           textSpace == other.textSpace && paragraphAlignment == other.paragraphAlignment &&
+    return fontFamily == other.fontFamily && fontSize == other.fontSize && fontWeight == other.fontWeight &&
+           lineHeight == other.lineHeight && textSpace == other.textSpace && paragraphAlignment == other.paragraphAlignment &&
            paragraphCssIndentEnabled == other.paragraphCssIndentEnabled &&
            extraParagraphSpacing == other.extraParagraphSpacing && textAntiAliasing == other.textAntiAliasing &&
            hyphenationEnabled == other.hyphenationEnabled && bionicReadingEnabled == other.bionicReadingEnabled &&

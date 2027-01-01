@@ -18,11 +18,11 @@
 extern "C" void* esp_mbedtls_mem_calloc(const size_t count, const size_t size) {
   const size_t bytes = count > 0 && size > static_cast<size_t>(-1) / count ? 0 : count * size;
 
-  // Keep small mbedTLS contexts, counters, and crypto metadata in internal
-  // RAM. The ESP-IDF TLS path is sensitive to those objects being directly
-  // accessible during the handshake. The large record/work buffers are the
-  // allocations that materially pressure Picco's internal heap, so move those
-  // to PSRAM first.
+
+
+
+
+
   constexpr size_t kLargeTlsBufferBytes = 4096;
   if (bytes >= kLargeTlsBufferBytes) {
     if (void* memory = heap_caps_calloc(count, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) {

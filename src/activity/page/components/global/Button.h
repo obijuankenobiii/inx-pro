@@ -13,8 +13,18 @@ struct ButtonBounds {
 
 class Button {
  public:
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr int horizontalPadding = 30;
+#else
   static constexpr int horizontalPadding = 25;
+#endif
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+  static constexpr int height = UiLayout::LIST_ITEM_HEIGHT + 20;
+#else
   static constexpr int height = UiLayout::LIST_ITEM_HEIGHT;
+#endif
 
   static int width(const GfxRenderer& renderer, const char* label, int font);
   static void render(const GfxRenderer& renderer, const ButtonBounds& bounds, const char* label, bool fill,

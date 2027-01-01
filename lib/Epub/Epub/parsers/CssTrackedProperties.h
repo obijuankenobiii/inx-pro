@@ -21,9 +21,9 @@ inline bool isTrackedCssProperty(const std::string& name) {
   static const char* const kTracked[] = {
       "background",      "background-color", "background-image",
       "block-size",      "border",           "border-bottom",
-      "border-color",    "border-left",      "border-radius",
-      "border-right",    "border-style",     "border-top",       "color",
-	      "border-width",    "display",          "float",
+      "border-bottom-left-radius", "border-bottom-right-radius", "border-color", "border-left", "border-radius",
+      "border-right",    "border-style",     "border-top",       "border-top-left-radius",
+      "border-top-right-radius", "border-width", "color", "display", "float",
 	      "font-size",       "font-style",       "font-variant",
 	      "font-variant-caps",
       "font-weight",     "height",           "initial-letter",

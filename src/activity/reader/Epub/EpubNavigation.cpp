@@ -5,6 +5,9 @@
 #include <Epub/Section.h>
 #include <esp_task_wdt.h>
 
+#include <algorithm>
+#include <cctype>
+
 #include "EpubActivity.h"
 #include "KOReaderSyncActivity.h"
 #include "ProgressMapper.h"
@@ -44,16 +47,88 @@ void EpubNavigation::openTableOfContents() {
     return;
   }
 
+  INX_SERIAL.printf("[%lu] [EPUB-TOC][OPEN] path=%s spine=%d toc=%d loaded=%d current_spine=%d page=%d "
+                    "mode=%d dark=%d image=%d busy=%d\n",
+                    millis(), activity_.epub->getPath().c_str(), activity_.epub->getSpineItemsCount(),
+                    activity_.epub->getTocItemsCount(), activity_.epub->isLoaded() ? 1 : 0,
+                    activity_.currentSpineIndex, activity_.section ? activity_.section->currentPage : -1,
+                    static_cast<int>(activity_.renderer.getRenderMode()), activity_.renderer.isDarkMode() ? 1 : 0,
+                    activity_.renderer.isImageRendering() ? 1 : 0, activity_.renderer.isRefreshBusy() ? 1 : 0);
+
   if (!tocSidebar_) {
     tocSidebar_ = std::make_unique<TocSidebar>(
-        activity_.renderer, [this](const int spineIndex) { onTocChapterSelected(spineIndex); },
-        [this]() { onDrawerDismissed(); }, [this]() { onKoreaderSyncRequested(); });
+        activity_.renderer, [this](const int spineIndex, const int pageNumber) {
+          activity_.nextPageNumber = pageNumber;
+          onTocChapterSelected(spineIndex);
+        },
+        [this]() { onDrawerDismissed(); }, [this]() { onKoreaderSyncRequested(); },
+        [this](const std::string& query, std::vector<TocSidebar::SearchResult>& results) {
+          if (!activity_.epub) return;
+          std::string needle = query;
+          std::transform(needle.begin(), needle.end(), needle.begin(),
+                         [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+          for (int spine = 0; spine < activity_.epub->getSpineItemsCount(); ++spine) {
+            if (spine == activity_.currentSpineIndex && activity_.section) {
+              const int savedPage = activity_.section->currentPage;
+              const int pages = activity_.section->reportedPageCount();
+              for (int page = 0; page < pages; ++page) {
+                activity_.section->currentPage = page;
+                Page* activePage = activity_.section->loadPageFromSectionFile();
+                if (!activePage) continue;
+                std::string text = activePage->extractPlainText(8192);
+                std::transform(text.begin(), text.end(), text.begin(),
+                               [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (text.find(needle) == std::string::npos) continue;
+                TocSidebar::SearchResult result;
+                result.spineIndex = spine;
+                result.pageNumber = page;
+                result.label = "Page " + std::to_string(page + 1);
+                results.push_back(std::move(result));
+              }
+              activity_.section->currentPage = savedPage;
+              continue;
+            }
+            Section cachedSection(activity_.epub->getCachePath(), spine, activity_.renderer);
+            if (!cachedSection.loadSectionFileForPreview()) continue;
+            const int pages = cachedSection.reportedPageCount();
+            for (int page = 0; page < pages; ++page) {
+              std::unique_ptr<Page> cached = Section::loadCachedPage(activity_.epub->getCachePath(), spine, page);
+              if (!cached) continue;
+              std::string text = cached->extractPlainText(8192);
+              std::string folded = text;
+              std::transform(folded.begin(), folded.end(), folded.begin(),
+                             [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+              if (folded.find(needle) == std::string::npos) continue;
+              TocSidebar::SearchResult result;
+              result.spineIndex = spine;
+              result.pageNumber = page;
+          result.label = "Page " + std::to_string(page + 1);
+              results.push_back(std::move(result));
+            }
+          }
+        },
+        [this]() { activity_.readerLoadingPopup(); },
+        [this](const std::string& query, const std::vector<TocSidebar::SearchResult>& results) {
+          std::vector<std::pair<int, int>> pages;
+          pages.reserve(results.size());
+          for (const auto& result : results) pages.emplace_back(result.spineIndex, result.pageNumber);
+          if (pages.empty()) {
+
+
+
+            activity_.renderScreen(true);
+            if (tocSidebar_) tocSidebar_->showSearchMessage(query, "No search results");
+            return;
+          }
+          activity_.beginSearchNavigation(query, pages);
+        });
   }
 
   activity_.invalidatePreparedPage();
   activity_.pauseReadingStats();
   activity_.saveBookStats();
-  tocSidebar_->show(activity_.epub.get(), activity_.currentSpineIndex);
+  tocSidebar_->show(activity_.epub.get(), activity_.currentSpineIndex, &activity_.bookmarks_,
+                    &activity_.annUi_.annotations());
 }
 
 void EpubNavigation::onKoreaderSyncRequested() {
@@ -151,10 +226,41 @@ void EpubNavigation::onDrawerDismissed() {
 }
 
 void EpubNavigation::onTocChapterSelected(const int spineIndex) {
-  activity_.renderScreen(true);
+  if (!activity_.epub || spineIndex < 0 || spineIndex >= activity_.epub->getSpineItemsCount()) {
+    return;
+  }
+
+  const int previousSpineIndex = activity_.currentSpineIndex;
+  const int previousPageNumber = activity_.section ? activity_.section->currentPage : activity_.nextPageNumber;
+  // A TOC jump changes the active section immediately. Stop the background
+  // next-chapter reader first so it cannot race the selected chapter's build.
+  activity_.stopNextChapterPrefetch(true);
+  activity_.stopInitialSectionBuild();
   activity_.currentSpineIndex = spineIndex;
   activity_.nextPageNumber = 0;
   activity_.section.reset();
+  activity_.invalidatePreparedPage();
+
+
+
+
+  const bool started = activity_.startInitialSectionBuild(activity_.calculateViewport(), 1, true);
+  if (!started || !activity_.section) {
+    INX_SERIAL.printf("[%lu] [EPUB-TOC] chapter unavailable spine=%d; restoring spine=%d page=%d\n", millis(),
+                      spineIndex, previousSpineIndex, previousPageNumber + 1);
+    activity_.currentSpineIndex = previousSpineIndex;
+    activity_.nextPageNumber = previousPageNumber;
+    activity_.section.reset();
+    activity_.loadCurrentSection(false);
+    activity_.readerPopup("Chapter unavailable");
+    activity_.updateRequired = true;
+    activity_.startPageTimer();
+    return;
+  }
+  if (started) {
+    INX_SERIAL.printf("[%lu] [EPUB-TOC] first page ready spine=%d; background pump deferred\n", millis(), spineIndex);
+  }
   activity_.updateRequired = true;
   activity_.startPageTimer();
+  INX_SERIAL.printf("[%lu] [EPUB-TOC] navigate spine=%d page=0\n", millis(), spineIndex);
 }

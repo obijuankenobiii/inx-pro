@@ -1,3 +1,4 @@
 [submodule "freeink-sdk"]
-	path = freeink-sdk
-	url = https://github.com/Free-Ink/freeink-sdk.git
+path = freeink-sdk
+url = https://github.com/obijuankenobiii/freeink-sdk.git
+branch = inx-pro

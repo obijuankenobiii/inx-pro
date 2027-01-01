@@ -16,6 +16,7 @@
 #include "state/RecentBooks.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -127,7 +128,7 @@ void drawFlowCard(GfxRenderer& renderer, const RecentBook& book, const int x, co
   const int authorFont = center ? systemFontIdForPointSize(10) : systemFontIdForPointSize(8);
   constexpr int detailTopPadding = 10;
   constexpr int titleAuthorGap = 5;
-  constexpr int detailBottomMargin = 20;
+  constexpr int detailBottomMargin = UiLayout::WIDGET_VERTICAL_INSET;
   const int detailHeight = detailTopPadding + renderer.text.getLineHeight(font) + titleAuthorGap +
                             renderer.text.getLineHeight(authorFont) + detailBottomMargin;
   const int cardHeight = std::max(height, detailHeight + 20);
@@ -136,7 +137,7 @@ void drawFlowCard(GfxRenderer& renderer, const RecentBook& book, const int x, co
   renderer.rectangle.render(x, y, width, cardHeight, true, SETTINGS.bitmapRoundedCorners != 0,
                            SETTINGS.bitmapRoundedCorners == 2);
   drawCover(renderer, book, x, y, width, coverHeight);
-  constexpr int detailMargin = 20;
+  constexpr int detailMargin = UiLayout::PAGE_INSET;
   const int detailWidth = std::max(1, width - detailMargin * 2);
   const int detailY = y + coverHeight;
   const std::string title = renderer.text.truncate(font, titleFor(book).c_str(), detailWidth,
@@ -154,7 +155,7 @@ void drawFlowCard(GfxRenderer& renderer, const RecentBook& book, const int x, co
 
 void drawProgressAndRating(GfxRenderer& renderer, const RecentBook& book, const int x, const int rowY, const int width,
                            const int stars) {
-  constexpr int margin = 20;
+  constexpr int margin = UiLayout::PAGE_INSET;
   const int percentageFont = systemFontIdForPointSize(8);
   constexpr int barHeight = 5;
   const int percentage = book.progress < 0.0f
@@ -190,7 +191,7 @@ void drawProgressAndRating(GfxRenderer& renderer, const RecentBook& book, const 
 
 void drawFlowProgressTrack(GfxRenderer& renderer, const RecentBook& book, const int x, const int rowY,
                            const int width) {
-  constexpr int margin = 20;
+  constexpr int margin = UiLayout::PAGE_INSET;
   constexpr int activeTrackHeight = 8;
   constexpr int inactiveTrackHeight = 4;
   constexpr int indicatorSize = 32;
@@ -226,7 +227,7 @@ void drawDescription(GfxRenderer& renderer, const std::string& description, cons
                      const int width, const int maxLines) {
   if (description.empty()) return;
   const int font = systemFontIdForPointSize(10);
-  constexpr int margin = 20;
+  constexpr int margin = UiLayout::PAGE_INSET;
   const int maxWidth = std::max(1, width - margin * 2);
   const int lineHeight = renderer.text.getLineHeight(font);
   size_t position = 0;
@@ -263,7 +264,7 @@ void drawPreviewCard(GfxRenderer& renderer, const int x, const int y, const int 
   const int authorFont = center ? systemFontIdForPointSize(10) : systemFontIdForPointSize(8);
   constexpr int detailTopPadding = 10;
   constexpr int titleAuthorGap = 5;
-  constexpr int detailBottomMargin = 20;
+  constexpr int detailBottomMargin = UiLayout::WIDGET_VERTICAL_INSET;
   const int detailHeight = detailTopPadding + renderer.text.getLineHeight(titleFont) + titleAuthorGap +
                             renderer.text.getLineHeight(authorFont) + detailBottomMargin;
   const int cardHeight = std::max(height, detailHeight + 20);
@@ -274,7 +275,7 @@ void drawPreviewCard(GfxRenderer& renderer, const int x, const int y, const int 
   const int coverY = y;
   RecentBook placeholder;
   drawCover(renderer, placeholder, x, coverY, width, coverH);
-  constexpr int detailMargin = 20;
+  constexpr int detailMargin = UiLayout::PAGE_INSET;
   const int detailY = y + coverH;
   const int detailWidth = std::max(1, width - detailMargin * 2);
   const std::string shownTitle = renderer.text.truncate(titleFont, title, detailWidth, EpdFontFamily::BOLD);
@@ -333,12 +334,18 @@ void Flow::render(const int x, const int y, const int width, const int height, c
   const int metadataFontHeight = renderer_.text.getLineHeight(systemFontIdForPointSize(10));
   const bool oneByOne = limitCardsToAvailableBooks;
   const int progressRowHeight = oneByOne ? 32 : metadataFontHeight;
-  const int descriptionY = y + height - 20 - descriptionLines * metadataFontHeight;
+  const int descriptionY = y + height - UiLayout::WIDGET_VERTICAL_INSET - descriptionLines * metadataFontHeight;
   const int progressRowY = descriptionY - 8 - progressRowHeight;
-  constexpr int carouselInset = 20;
+  constexpr int carouselInset = UiLayout::PAGE_INSET;
   const int carouselX = x + std::min(carouselInset, width / 4);
   const int carouselWidth = std::max(1, width - (carouselX - x) * 2);
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int centerWidth = oneByOne
+                              ? std::min(carouselWidth, std::max(300, width * 3 / 4))
+                              : std::min(400, std::max(300, carouselWidth * 40 / 100));
+#else
   const int centerWidth = std::min(400, std::max(300, carouselWidth * 40 / 100));
+#endif
   const int sideWidth = std::max(240, centerWidth * 94 / 100);
   const int cardStep = std::max(140, centerWidth * 52 / 100);
   const int centerX = carouselX + (carouselWidth - centerWidth) / 2;
@@ -386,10 +393,10 @@ void Flow::preview(const int x, const int y, const int width, const int height, 
   constexpr int descriptionLines = 5;
   constexpr int carouselMetadataGap = 40;
   const int metadataFontHeight = renderer_.text.getLineHeight(systemFontIdForPointSize(10));
-  const int descriptionY = y + height - 20 - descriptionLines * metadataFontHeight;
+  const int descriptionY = y + height - UiLayout::WIDGET_VERTICAL_INSET - descriptionLines * metadataFontHeight;
   const int progressRowHeight = oneByOne ? 32 : metadataFontHeight;
   const int progressRowY = descriptionY - 8 - progressRowHeight;
-  constexpr int carouselInset = 20;
+  constexpr int carouselInset = UiLayout::PAGE_INSET;
   const int carouselX = x + std::min(carouselInset, width / 4);
   const int carouselWidth = std::max(1, width - (carouselX - x) * 2);
   const int centerWidth = std::min(400, std::max(300, carouselWidth * 40 / 100));
@@ -428,9 +435,9 @@ bool Flow::hitTest(const int x, const int y, const int boundsX, const int bounds
   constexpr int descriptionLines = 5;
   constexpr int carouselMetadataGap = 40;
   const int metadataFontHeight = renderer_.text.getLineHeight(systemFontIdForPointSize(10));
-  const int descriptionY = boundsY + boundsHeight - 20 - descriptionLines * metadataFontHeight;
+  const int descriptionY = boundsY + boundsHeight - UiLayout::WIDGET_VERTICAL_INSET - descriptionLines * metadataFontHeight;
   const int progressRowY = descriptionY - 8 - metadataFontHeight;
-  constexpr int carouselInset = 20;
+  constexpr int carouselInset = UiLayout::PAGE_INSET;
   const int carouselX = boundsX + std::min(carouselInset, boundsWidth / 4);
   const int carouselWidth = std::max(1, boundsWidth - (carouselX - boundsX) * 2);
   const int centerWidth = std::min(400, std::max(300, carouselWidth * 40 / 100));

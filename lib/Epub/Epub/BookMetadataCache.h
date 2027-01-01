@@ -10,10 +10,13 @@
 #include "PsramAllocator.h"
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+class ZipFile;
 
 class BookMetadataCache {
  private:
@@ -123,10 +126,15 @@ class BookMetadataCache {
   uint16_t tocCount;
   uint16_t cssCount;
   bool loaded;
+  bool temporaryLoaded;
+  bool memoryLoaded;
   bool buildMode;
   mutable bool writeFailed;
 
   FsFile bookFile;
+  FsFile temporarySpineFile;
+  FsFile temporaryTocFile;
+  FsFile temporaryCssFile;
 
   FsFile spineFile;
   FsFile tocFile;
@@ -134,6 +142,12 @@ class BookMetadataCache {
 
 
   SpineIndexMap spineIndexByHref;
+  // A cache miss must not rewrite the SD card while the reader is opening.
+  // Keep the parsed metadata in memory for this session and commit it only
+  // after a clean reader exit.
+  std::vector<SpineEntry> memorySpineEntries;
+  std::vector<TocEntry> memoryTocEntries;
+  std::vector<CssEntry> memoryCssEntries;
 
   static constexpr uint32_t MAX_CSS_SIZE = 1024 * 1024;
 
@@ -152,6 +166,7 @@ class BookMetadataCache {
   SpineEntry readSpineEntry(FsFile& file) const;
   TocEntry readTocEntry(FsFile& file) const;
   CssEntry readCssEntry(FsFile& file) const;
+  bool materializeMemoryCacheTemps();
 
  public:
   BookMetadata coreMetadata;
@@ -163,6 +178,8 @@ class BookMetadataCache {
         tocCount(0),
         cssCount(0),
         loaded(false),
+        temporaryLoaded(false),
+        memoryLoaded(false),
         buildMode(false),
         writeFailed(false) {}
   ~BookMetadataCache() = default;
@@ -181,7 +198,8 @@ class BookMetadataCache {
   void createCssEntry(const std::string& path, const std::string& content);
   bool endCssPass();
 
-  bool extractAndCacheCssFiles(const std::string& epubPath);
+  bool extractAndCacheCssFiles(const std::string& epubPath, ZipFile* reusableZip = nullptr,
+                               const std::string* opfPath = nullptr, const std::string* opfContent = nullptr);
 
   bool endWrite();
   void abortWrite();
@@ -192,7 +210,17 @@ class BookMetadataCache {
   bool loadImageMetadata(std::vector<ImageMetadataEntry>& out) const;
   bool saveImageMetadata(const std::vector<ImageMetadataEntry>& entries) const;
 
-  bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata);
+  bool buildBookBin(const BookMetadata& metadata,
+                    const std::function<bool(const std::string&, size_t*)>& sizeLookup = {});
+  std::vector<std::string> spineHrefsForBuild() const;
+
+  bool activateBuiltCache(const BookMetadata& metadata);
+  bool activateTemporaryCache(const BookMetadata& metadata);
+  void closeTemporaryCache();
+  // Close all cache files before shared application state is written on exit.
+  // The metadata remains in RAM, so readers of the already-loaded book keep
+  // working without holding an SD handle open.
+  void closeFilesForExit();
 
   bool load();
   SpineEntry getSpineEntry(int index);

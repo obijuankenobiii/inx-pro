@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "activity/page/Page.h"
+#include "activity/settings/SettingsListLayout.h"
 
 /** Main page for the shortcuts previously exposed by Home's hamburger drawer. */
 class AppsActivity final : public UiPage {
@@ -22,8 +23,8 @@ class AppsActivity final : public UiPage {
   bool back() override;
 
  private:
-  static constexpr int kRowHeight = 100;
-  static constexpr int kCompactRowHeight = 92;
+  static constexpr int kRowHeight = SettingsListLayout::kPageRowHeight;
+  static constexpr int kCompactRowHeight = SettingsListLayout::kCompactPageRowHeight;
   static constexpr int kMenuItemCount = 7;
 
   std::function<void()> onBack_;
@@ -31,7 +32,7 @@ class AppsActivity final : public UiPage {
   int selectedIndex_ = 0;
   bool subActivityFinished_ = false;
 
-  static int bodyTop();
+  int bodyTop() const;
   int rowHeight() const;
   int visibleItemCount() const;
   int itemIndex(int visibleIndex) const;

@@ -45,7 +45,11 @@ void readAndValidate(FsFile& file, uint8_t& member, const uint8_t maxValue) {
 
 namespace {
 constexpr uint8_t SETTINGS_FILE_VERSION = 1;
-constexpr uint8_t SETTINGS_COUNT = 49;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr uint8_t SETTINGS_COUNT = 52;
+#else
+constexpr uint8_t SETTINGS_COUNT = 51;
+#endif
 constexpr uint8_t RESERVED_THUMBNAIL_TITLE_SETTING = 0;
 constexpr uint8_t RESERVED_SLEEP_COVER_FILTER_SETTING = 0;
 constexpr char SETTINGS_FILE[] = "/.system/settings.bin";
@@ -234,9 +238,16 @@ uint32_t settingsHash(const SystemSetting& settings) {
   hashPod(hash, settings.piccoToggleMode);
   hashPod(hash, settings.hideMenuClock);
   hashPod(hash, settings.disableStatistics);
+  hashPod(hash, settings.powerOffMode);
   hashPod(hash, settings.systemFontFamily);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  hashPod(hash, settings.metalioAiButtonAction);
+  hashPod(hash, settings.metalioSideButtonAction);
+#else
   hashPod(hash, settings.x4proHomeButton);
+#endif
   hashPod(hash, settings.x4proHomeDoubleTap);
+  hashPod(hash, settings.metalioHapticFeedback);
   return hash;
 }
 
@@ -286,7 +297,7 @@ bool SystemSetting::saveToFile() const {
   {
     SystemSetting* mut = const_cast<SystemSetting*>(this);
     if (mut->librarySortMode > 7) mut->librarySortMode = 0;
-    if (mut->libraryMode >= LIBRARY_MODE_COUNT) mut->libraryMode = LIBRARY_GRID;
+    if (mut->libraryMode >= LIBRARY_MODE_COUNT) mut->libraryMode = LIBRARY_LIST_THUMBNAIL;
     if (mut->libraryViewMode >= LIBRARY_VIEW_MODE_COUNT)
       mut->libraryViewMode = LIBRARY_VIEW_FOLDERS;
     if (mut->sleepClockStyle >= SLEEP_CLOCK_STYLE_COUNT) mut->sleepClockStyle = CLOCK_CENTERED_DATE;
@@ -365,8 +376,15 @@ bool SystemSetting::saveToFile() const {
   serialization::writePod(outputFile, exitAnimation);
   serialization::writePod(outputFile, disableStatistics);
   serialization::writePod(outputFile, systemFontFamily);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  serialization::writePod(outputFile, metalioAiButtonAction);
+  serialization::writePod(outputFile, metalioSideButtonAction);
+#else
   serialization::writePod(outputFile, x4proHomeButton);
+#endif
   serialization::writePod(outputFile, x4proHomeDoubleTap);
+  serialization::writePod(outputFile, metalioHapticFeedback);
+  serialization::writePod(outputFile, powerOffMode);
 
   outputFile.close();
 
@@ -401,7 +419,8 @@ bool SystemSetting::loadFromFile() {
   uint8_t fileSettingsCount = 0;
   serialization::readPod(inputFile, fileSettingsCount);
 
-  if (fileSettingsCount > SETTINGS_COUNT) {
+  const bool hasLegacySlowSdCard = fileSettingsCount == SETTINGS_COUNT + 1;
+  if (fileSettingsCount > SETTINGS_COUNT && !hasLegacySlowSdCard) {
     INX_SERIAL.printf("[%lu] [CPS] Deserialization failed: Expected %u settings, found %u\n", millis(),
                       SETTINGS_COUNT, fileSettingsCount);
     inputFile.close();
@@ -626,8 +645,22 @@ bool SystemSetting::loadFromFile() {
       ++settingsRead;
     }
     if (settingsRead < fileSettingsCount) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      serialization::readPod(inputFile, metalioAiButtonAction);
+      if (metalioAiButtonAction >= METALIO_AI_BUTTON_ACTION_COUNT) {
+        metalioAiButtonAction = METALIO_AI_BUTTON_BACK;
+      }
+      if (fileSettingsCount >= SETTINGS_COUNT) {
+        serialization::readPod(inputFile, metalioSideButtonAction);
+        if (metalioSideButtonAction > METALIO_AI_BUTTON_ACTION_COUNT) {
+          metalioSideButtonAction = METALIO_AI_BUTTON_ACTION_COUNT;
+        }
+        ++settingsRead;
+      }
+#else
       serialization::readPod(inputFile, x4proHomeButton);
       if (x4proHomeButton >= X4PRO_HOME_BUTTON_COUNT) x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
+#endif
       ++settingsRead;
     }
     if (settingsRead < fileSettingsCount) {
@@ -637,7 +670,21 @@ bool SystemSetting::loadFromFile() {
       }
       ++settingsRead;
     }
-
+    if (settingsRead < fileSettingsCount) {
+      serialization::readPod(inputFile, metalioHapticFeedback);
+      if (metalioHapticFeedback > 1) metalioHapticFeedback = 1;
+      ++settingsRead;
+    }
+    if (hasLegacySlowSdCard && settingsRead < fileSettingsCount) {
+      uint8_t ignoredSlowSdCard = 0;
+      serialization::readPod(inputFile, ignoredSlowSdCard);
+      ++settingsRead;
+    }
+    if (settingsRead < fileSettingsCount) {
+      serialization::readPod(inputFile, powerOffMode);
+      if (powerOffMode >= POWER_OFF_MODE_COUNT) powerOffMode = POWER_OFF_QUICK_WAKE;
+      ++settingsRead;
+    }
   } while (false);
 
   inputFile.close();
@@ -647,10 +694,23 @@ bool SystemSetting::loadFromFile() {
   if (hiddenMenu > 1) hiddenMenu = 0;
   if (exitAnimation > 1) exitAnimation = 1;
   if (disableStatistics > 1) disableStatistics = 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (metalioAiButtonAction >= METALIO_AI_BUTTON_ACTION_COUNT) {
+    metalioAiButtonAction = METALIO_AI_BUTTON_BACK;
+  }
+#else
   if (x4proHomeButton >= X4PRO_HOME_BUTTON_COUNT) x4proHomeButton = X4PRO_HOME_BUTTON_BACK;
+#endif
   if (x4proHomeDoubleTap >= X4PRO_HOME_DOUBLE_TAP_COUNT) {
     x4proHomeDoubleTap = X4PRO_HOME_DOUBLE_TAP_NONE;
   }
+  if (metalioHapticFeedback > 1) metalioHapticFeedback = 1;
+  if (powerOffMode >= POWER_OFF_MODE_COUNT) powerOffMode = POWER_OFF_QUICK_WAKE;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (metalioSideButtonAction > METALIO_AI_BUTTON_ACTION_COUNT) {
+    metalioSideButtonAction = METALIO_AI_BUTTON_ACTION_COUNT;
+  }
+#endif
   if (keyboardLayout >= KEYBOARD_LAYOUT_COUNT) keyboardLayout = KEYBOARD_QWERTY;
   if (systemTextSize >= SYSTEM_TEXT_SIZE_COUNT) systemTextSize = SYSTEM_TEXT_SMALL;
 #ifndef INX_SIMULATOR_WEB_ONLY
@@ -679,7 +739,7 @@ bool SystemSetting::loadFromFile() {
   if (timeZoneQuarterOffset > 104) timeZoneQuarterOffset = 80;
   if (timeZoneAutoDetectEnabled > 1) timeZoneAutoDetectEnabled = 1;
   sanitizeTimeZoneId(timeZoneId);
-  if (libraryMode >= LIBRARY_MODE_COUNT) libraryMode = LIBRARY_GRID;
+  if (libraryMode >= LIBRARY_MODE_COUNT) libraryMode = LIBRARY_LIST_THUMBNAIL;
   if (libraryViewMode >= LIBRARY_VIEW_MODE_COUNT) {
     libraryViewMode = LIBRARY_VIEW_FOLDERS;
   }

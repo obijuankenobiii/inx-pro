@@ -15,30 +15,32 @@ class Carousel final : public BaseCarousel {
               HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,
               HomeTheme::CarouselShadowStyle shadowStyle = HomeTheme::CarouselShadowStyle::None,
               bool showProgress = true, bool hideFirst = false, bool fullHeight = false,
-              bool fourBooks = false, bool centerLeftNoMenu = false, bool center50Preview = false) const;
+              bool fourBooks = false, bool centerLeftNoMenu = false, bool center50Preview = false,
+              int verticalInset = -1, int slideCards = 0) const;
   /** Promote all capped recent-thumbnail display caches into PSRAM without drawing. */
   void preload(int index, int x, int y, int width, int height,
                HomeTheme::CarouselStyle style = HomeTheme::CarouselStyle::Centered, bool showLabel = true,
                HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,
                bool hideFirst = false, bool fullHeight = false, bool fourBooks = false,
-               bool centerLeftNoMenu = false, bool center50Preview = false) const;
+               bool centerLeftNoMenu = false, bool center50Preview = false, int slideCards = 0) const;
   void preview(int x, int y, int width, int height, bool background = true,
                HomeTheme::CarouselStyle style = HomeTheme::CarouselStyle::Centered, bool showLabel = true,
                HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,
                HomeTheme::CarouselShadowStyle shadowStyle = HomeTheme::CarouselShadowStyle::None,
                bool showProgress = true, bool fullHeight = false, bool fourBooks = false,
-               bool center50Preview = false) const;
+               bool center50Preview = false, int verticalInset = -1, int slideCards = 0) const;
   int hitTest(int index, int count, int x, int y, int areaX, int areaY, int areaW, int areaH,
               HomeTheme::CarouselStyle style = HomeTheme::CarouselStyle::Centered, bool showLabel = true,
               HomeTheme::CarouselLabelColor labelColor = HomeTheme::CarouselLabelColor::Black,
               bool hideFirst = false, bool fullHeight = false, bool fourBooks = false,
-              bool centerLeftNoMenu = false, bool center50Preview = false) const;
+              bool centerLeftNoMenu = false, bool center50Preview = false, int slideCards = 0) const;
 
  private:
   void renderLeft(int index, int x, int y, int width, int height, HomeTheme::CarouselShadowStyle shadowStyle,
-                  bool showProgress, bool hideFirst, bool fullHeight, bool centerNoMenu) const;
+                  bool showProgress, bool hideFirst, bool fullHeight, bool centerNoMenu, bool ditherCorners,
+                  bool fitAvailableHeight) const;
   void previewLeft(int x, int y, int width, int height, HomeTheme::CarouselShadowStyle shadowStyle,
-                   bool showProgress, bool fullHeight) const;
+                   bool showProgress, bool fullHeight, bool ditherCorners, bool fitAvailableHeight) const;
   int hitTestLeft(int index, int count, int x, int y, int areaX, int areaY, int areaW, int areaH, bool hideFirst,
                   bool fullHeight, bool centerNoMenu) const;
 };

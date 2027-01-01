@@ -14,6 +14,7 @@
 #include <FsHelpers.h>
 #include <HardwareSerial.h>
 #include <JpegToBmpConverter.h>
+#include <ProgressiveCoverCache.h>
 #include <PngToBmpConverter.h>
 #include <SDCardManager.h>
 #include <ZipFile.h>
@@ -23,9 +24,11 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <unordered_map>
 
 #include "../../src/system/EpubPerf.h"
 #include "../../src/util/StringUtils.h"
+#include "../../src/util/SdIoMutex.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/TocNavParser.h"
@@ -33,6 +36,89 @@
 #include "Epub/ImagePrefetch.h"
 
 namespace {
+
+struct EpubSourceSignature {
+  uint64_t size = 0;
+  uint64_t hash = 0;
+};
+
+uint64_t updateEpubSignatureHash(uint64_t hash, const uint8_t* data, const size_t length) {
+  for (size_t i = 0; i < length; ++i) {
+    hash ^= data[i];
+    hash *= 1099511628211ull;
+  }
+  return hash;
+}
+
+bool computeEpubSourceSignature(const std::string& path, EpubSourceSignature* signature) {
+  if (!signature) return false;
+  FsFile file;
+  if (!SdMan.openFileForRead("EBP", path, file)) return false;
+  const uint64_t size = file.size();
+  constexpr size_t kSampleBytes = 4096;
+  const size_t sampleSize = static_cast<size_t>(std::min<uint64_t>(size, kSampleBytes));
+  std::vector<uint8_t> sample(sampleSize);
+  uint64_t hash = 14695981039346656037ull ^ size;
+  if (sampleSize > 0) {
+    if (file.read(sample.data(), sampleSize) != sampleSize) {
+      file.close();
+      return false;
+    }
+    hash = updateEpubSignatureHash(hash, sample.data(), sampleSize);
+    if (size > sampleSize) {
+      if (!file.seek(size - sampleSize) || file.read(sample.data(), sampleSize) != sampleSize) {
+        file.close();
+        return false;
+      }
+      hash = updateEpubSignatureHash(hash, sample.data(), sampleSize);
+    }
+  }
+  file.close();
+  signature->size = size;
+  signature->hash = hash;
+  return true;
+}
+
+bool loadEpubSourceSignature(const std::string& path, EpubSourceSignature* signature) {
+  if (!signature) return false;
+  FsFile file;
+  if (!SdMan.openFileForRead("EBP", path, file)) return false;
+  const bool ok = file.read(reinterpret_cast<uint8_t*>(signature), sizeof(*signature)) == sizeof(*signature);
+  file.close();
+  return ok;
+}
+
+bool saveEpubSourceSignature(const std::string& path, const EpubSourceSignature& signature) {
+  const std::string tempPath = path + ".tmp";
+  const std::string backupPath = path + ".bak";
+  FsFile file;
+  if (!SdMan.openFileForWrite("EBP", tempPath, file)) return false;
+  const bool written = file.write(reinterpret_cast<const uint8_t*>(&signature), sizeof(signature)) == sizeof(signature);
+  file.flush();
+  file.close();
+  if (!written) {
+    SdMan.remove(tempPath.c_str());
+    return false;
+  }
+
+  const bool hadPrevious = SdMan.exists(path.c_str());
+  if (hadPrevious) {
+    SdMan.remove(backupPath.c_str());
+    if (!SdMan.rename(path.c_str(), backupPath.c_str())) {
+      SdMan.remove(tempPath.c_str());
+      return false;
+    }
+  }
+
+  if (SdMan.rename(tempPath.c_str(), path.c_str())) {
+    if (hadPrevious) SdMan.remove(backupPath.c_str());
+    return true;
+  }
+
+  SdMan.remove(tempPath.c_str());
+  if (hadPrevious && !SdMan.exists(path.c_str())) SdMan.rename(backupPath.c_str(), path.c_str());
+  return false;
+}
 
 bool spineHrefLooksLikeRenderableHtml(const std::string& href) {
   if (href.empty()) {
@@ -100,6 +186,23 @@ class PrefixSink final : public Print {
   uint8_t* data_ = nullptr;
   size_t capacity_ = 0;
   size_t size_ = 0;
+};
+
+class TeePrint final : public Print {
+ public:
+  TeePrint(Print& parser, std::string& copy) : parser_(parser), copy_(copy) {}
+
+  size_t write(const uint8_t* data, const size_t size) override {
+    if (!data || parser_.write(data, size) != size) return 0;
+    copy_.append(reinterpret_cast<const char*>(data), size);
+    return size;
+  }
+
+  size_t write(const uint8_t value) override { return write(&value, 1); }
+
+ private:
+  Print& parser_;
+  std::string& copy_;
 };
 
 class FileAndPsramSink final : public Print {
@@ -192,7 +295,19 @@ Epub::Epub(std::string filepath, const std::string& oldCacheDir) : filepath(std:
   cachePath = "/.metadata/epub/" + hash;
 }
 
-Epub::~Epub() = default;
+Epub::~Epub() { closeFilesForExit(); }
+
+void Epub::closeFilesForExit() {
+  if (bookMetadataCache) bookMetadataCache->closeFilesForExit();
+  if (zipFile_) zipFile_->close();
+  if (nestedZipFile_) nestedZipFile_->close();
+  zipFile_.reset();
+  nestedZipFile_.reset();
+  parsedCssParser_.reset();
+  zipIndexAttempted_ = false;
+  nestedZipIndexAttempted_ = false;
+  zipStreamDepth_ = 0;
+}
 
 void Epub::clearCoverJpegPsram() const {
   std::vector<uint8_t, EpubPsramAllocator<uint8_t>> empty;
@@ -235,9 +350,10 @@ bool Epub::extractCoverJpegToPathAndPsram(const std::string& itemHref, const std
   return ok;
 }
 
-void Epub::loadPersistedImageMetadata() {
+void Epub::loadPersistedImageMetadata() const {
   imageMetadata_.clear();
   imageMetadataDirty_ = false;
+  imageMetadataLoaded_ = true;
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
     return;
   }
@@ -338,6 +454,12 @@ std::string Epub::getCacheImgPath(const std::string& internalHref) const {
   if (dot != std::string::npos) {
     fileName = fileName.substr(0, dot);
   }
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+
+  fileName += "_metalio";
+#endif
   if (isJpegFile(internalHref)) {
     return cachePath + "/images/" + fileName + ".jpg";
   }
@@ -389,7 +511,8 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
 }
 
 struct Epub::ItemStream::Impl {
-  Impl(const Epub& epubIn, std::unique_ptr<ZipFile::Stream> streamIn) : epub(epubIn), stream(std::move(streamIn)) {
+  Impl(const Epub& epubIn, std::unique_ptr<ZipFile> zipIn, std::unique_ptr<ZipFile::Stream> streamIn)
+      : epub(epubIn), streamZip(std::move(zipIn)), stream(std::move(streamIn)) {
     ++epub.zipStreamDepth_;
   }
 
@@ -400,12 +523,21 @@ struct Epub::ItemStream::Impl {
   }
 
   const Epub& epub;
+
+
+
+  std::unique_ptr<ZipFile> streamZip;
   std::unique_ptr<ZipFile::Stream> stream;
 };
 
 Epub::ItemStream::ItemStream(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
-Epub::ItemStream::~ItemStream() = default;
+Epub::ItemStream::~ItemStream() {
+  // Reset while the lock is alive: Impl's members close their ZIP/FsFile
+  // handles after its destructor body, including on cancellation/failure.
+  EpubImagePrefetch::IoLock ioLock;
+  impl_.reset();
+}
 
 Epub::ItemStream::Result Epub::ItemStream::pump(Print& out, const size_t maxOutputBytes) {
   if (!impl_ || !impl_->stream) {
@@ -433,12 +565,15 @@ std::unique_ptr<Epub::ItemStream> Epub::openItemStream(const std::string& itemHr
 
   EpubImagePrefetch::IoLock ioLock;
   const std::string path = FsHelpers::normalisePath(FsHelpers::decodeUriPath(itemHref));
-  ZipFile& reader = zipForNestedOperation();
-  std::unique_ptr<ZipFile::Stream> stream = reader.openStream(path.c_str());
+
+
+  auto streamZip = std::make_unique<ZipFile>(filepath);
+  std::unique_ptr<ZipFile::Stream> stream = streamZip->openStream(path.c_str());
   if (!stream) {
     return nullptr;
   }
-  return std::unique_ptr<ItemStream>(new ItemStream(std::make_unique<ItemStream::Impl>(*this, std::move(stream))));
+  return std::unique_ptr<ItemStream>(
+      new ItemStream(std::make_unique<ItemStream::Impl>(*this, std::move(streamZip), std::move(stream))));
 }
 
 /**
@@ -1014,25 +1149,13 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata) {
  */
 bool Epub::parseTocNcxFile() const {
   if (tocNcxItem.empty()) return false;
-  const auto tmp = cachePath + "/toc.ncx";
-  FsFile f;
-  if (!SdMan.openFileForWrite("EBP", tmp, f)) return false;
-  readItemContentsToStream(tocNcxItem, f, 1024);
-  f.close();
-  if (!SdMan.openFileForRead("EBP", tmp, f)) return false;
-  TocNcxParser parser(contentBasePath, f.size(), bookMetadataCache.get());
+  size_t xmlSize = 0;
+  if (!getItemSize(tocNcxItem, &xmlSize) || xmlSize == 0) return false;
+  TocNcxParser parser(contentBasePath, xmlSize, bookMetadataCache.get());
   if (!parser.setup()) {
-    f.close();
     return false;
   }
-  uint8_t buf[1024];
-  while (f.available()) {
-    size_t r = f.read(buf, 1024);
-    if (parser.write(buf, r) != r) break;
-  }
-  f.close();
-  SdMan.remove(tmp.c_str());
-  return true;
+  return readItemContentsToStream(tocNcxItem, parser, 16 * 1024);
 }
 
 /**
@@ -1042,26 +1165,14 @@ bool Epub::parseTocNcxFile() const {
  */
 bool Epub::parseTocNavFile() const {
   if (tocNavItem.empty()) return false;
-  const auto tmp = cachePath + "/toc.nav";
-  FsFile f;
-  if (!SdMan.openFileForWrite("EBP", tmp, f)) return false;
-  readItemContentsToStream(tocNavItem, f, 1024);
-  f.close();
-  if (!SdMan.openFileForRead("EBP", tmp, f)) return false;
+  size_t xmlSize = 0;
+  if (!getItemSize(tocNavItem, &xmlSize) || xmlSize == 0) return false;
   const std::string navBase = tocNavItem.substr(0, tocNavItem.find_last_of('/') + 1);
-  TocNavParser parser(navBase, f.size(), bookMetadataCache.get());
+  TocNavParser parser(navBase, xmlSize, bookMetadataCache.get());
   if (!parser.setup()) {
-    f.close();
     return false;
   }
-  uint8_t buf[1024];
-  while (f.available()) {
-    size_t r = f.read(buf, 1024);
-    if (parser.write(buf, r) != r) break;
-  }
-  f.close();
-  SdMan.remove(tmp.c_str());
-  return true;
+  return readItemContentsToStream(tocNavItem, parser, 16 * 1024);
 }
 
 /**
@@ -1086,24 +1197,49 @@ bool Epub::load(const bool buildIfMissing) {
   clearCoverJpegPsram();
   imageMetadata_.clear();
   imageMetadataDirty_ = false;
+  imageMetadataLoaded_ = false;
   parsedCssParser_.reset();
   parsedCssLoaded_ = false;
+  pendingMetadataBuild_ = false;
   bookMetadataCache.reset(new BookMetadataCache(cachePath));
 
-  if (bookMetadataCache->load()) {
-    loadPersistedImageMetadata();
+  const unsigned long metadataStart = millis();
+  EpubSourceSignature sourceSignature;
+  const bool sourceSignatureReady = computeEpubSourceSignature(filepath, &sourceSignature);
+  const std::string sourceSignaturePath = cachePath + "/source.sig";
+  EpubSourceSignature cachedSignature;
+  const bool sourceMatches = sourceSignatureReady && loadEpubSourceSignature(sourceSignaturePath, &cachedSignature) &&
+                             sourceSignature.size == cachedSignature.size && sourceSignature.hash == cachedSignature.hash;
+  if (sourceSignatureReady && !sourceMatches && SdMan.exists((cachePath + kBookMetadataCacheFile).c_str())) {
+    INX_SERIAL.printf("[%lu] [BMC] source changed; rebuilding metadata cache size=%lu hash=%llu\n", millis(),
+                      static_cast<unsigned long>(sourceSignature.size),
+                      static_cast<unsigned long long>(sourceSignature.hash));
+  }
+
+  if (sourceMatches && bookMetadataCache->load()) {
+
+
+
+    INX_SERIAL.printf("[%lu] [BMC-TIMING] validated cache load elapsed=%lu ms\n", millis(), millis() - metadataStart);
     return true;
   }
 
   if (!buildIfMissing) {
-    INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB metadata cache missing and build disabled: %s\n", millis(), filepath.c_str());
     return false;
   }
 
-  // A failed cache load means book.bin is not trustworthy. Remove only that
-  // derived file before rebuilding; the original EPUB remains untouched.
-  SdMan.remove((cachePath + kBookMetadataCacheFile).c_str());
-  bookMetadataCache->cleanupTmpFiles();
+  // A replaced book or an explicitly rebuilt metadata cache must not reuse
+  // the old cover's prepared baseline thumbnail.
+  {
+    SdIoMutex::Lock ioLock;
+    ProgressiveCoverCache::invalidate(cachePath);
+    SdMan.remove((cachePath + "/thumb-detail-v1.jpg").c_str());
+    SdMan.remove((cachePath + "/thumb-detail-v1.jpg.tmp").c_str());
+  }
+
+
+
+
   const auto abortBuild = [this]() {
     bookMetadataCache->abortWrite();
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB metadata cache build aborted: %s\n", millis(), filepath.c_str());
@@ -1139,7 +1275,10 @@ bool Epub::load(const bool buildIfMissing) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: OPF parser setup failed opf=%s\n", millis(), opfPath.c_str());
     return abortBuild();
   }
-  if (!readItemContentsToStream(opfPath, opfParser, 1024)) {
+  std::string opfContent;
+  opfContent.reserve(opfSize);
+  TeePrint opfTee(opfParser, opfContent);
+  if (!readItemContentsToStream(opfPath, opfTee, 16 * 1024)) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: OPF read failed opf=%s book=%s\n", millis(), opfPath.c_str(),
                   filepath.c_str());
     return abortBuild();
@@ -1150,11 +1289,13 @@ bool Epub::load(const bool buildIfMissing) {
   meta = opfParser.takeMetadata();
 
   if (!bookMetadataCache->endContentOpfPass()) return abortBuild();
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] OPF pass elapsed=%lu ms\n", millis(), millis() - metadataStart);
 
+  const unsigned long cssPassStart = millis();
   if (!bookMetadataCache->beginCssPass()) return abortBuild();
   bool cssExtracted = false;
   try {
-    cssExtracted = bookMetadataCache->extractAndCacheCssFiles(filepath);
+    cssExtracted = bookMetadataCache->extractAndCacheCssFiles(filepath, &zip(), &opfPath, &opfContent);
   } catch (const std::bad_alloc&) {
     INX_SERIAL.printf("[EBP] Warning: Skipping CSS extraction due to low heap\n");
   } catch (...) {
@@ -1164,25 +1305,82 @@ bool Epub::load(const bool buildIfMissing) {
     INX_SERIAL.printf("[EBP] Warning: Failed to extract CSS files\n");
   }
   if (!bookMetadataCache->endCssPass()) return abortBuild();
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] CSS pass elapsed=%lu ms\n", millis(), millis() - cssPassStart);
 
+  const unsigned long tocPassStart = millis();
   if (!bookMetadataCache->beginTocPass()) return abortBuild();
   bool tocParsed = (!tocNavItem.empty()) ? parseTocNavFile() : false;
   if (!tocParsed && !tocNcxItem.empty()) tocParsed = parseTocNcxFile();
   bookMetadataCache->appendSyntheticTocFromSpineIfEmpty();
   if (!bookMetadataCache->endTocPass()) return abortBuild();
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] TOC pass elapsed=%lu ms\n", millis(), millis() - tocPassStart);
 
   if (!bookMetadataCache->endWrite()) return abortBuild();
-  if (!bookMetadataCache->buildBookBin(filepath, meta)) return abortBuild();
-  bookMetadataCache->cleanupTmpFiles();
-  bookMetadataCache.reset(new BookMetadataCache(cachePath));
-  const bool loaded = bookMetadataCache->load();
+  // Do not commit book.bin while the reader is opening. The old path wrote
+  // several temporary files, renamed book.bin, deleted its backup, and wrote
+  // source.sig before the first page was stable. Keep the parsed metadata in
+  // memory and let the caller commit it only after a clean exit.
+  const bool loaded = bookMetadataCache->activateTemporaryCache(meta);
   if (loaded) {
-    loadPersistedImageMetadata();
+    pendingMetadataBuild_ = true;
+    pendingMetadata_ = meta;
+    pendingSourceSize_ = sourceSignatureReady ? sourceSignature.size : 0;
+    pendingSourceHash_ = sourceSignatureReady ? sourceSignature.hash : 0;
+    imageMetadataLoaded_ = false;
+    INX_SERIAL.printf("[%lu] [BMC-TIMING] memory-only metadata load elapsed=%lu ms; SD commit deferred\n", millis(),
+                      millis() - metadataStart);
   }
   if (!loaded) {
     INX_SERIAL.printf("[%lu] [THUMB-DEBUG] EPUB load failed: rebuilt metadata cache could not be reopened cache=%s book=%s\n",
                   millis(), cachePath.c_str(), filepath.c_str());
   }
+  return loaded;
+}
+
+bool Epub::finalizePendingMetadataCache() {
+  if (!pendingMetadataBuild_ || !bookMetadataCache) return true;
+  const unsigned long start = millis();
+  // Keep the temporary cache open until the durable book.bin has been
+  // validated and activated. If the commit fails, the parsed TOC/spine data
+  // is still valid and must remain available for this reader session.
+  const std::vector<std::string> spineHrefs = bookMetadataCache->spineHrefsForBuild();
+  std::vector<ZipFile::SizeTarget> sizeTargets;
+  std::vector<uint32_t> spineSizes(spineHrefs.size(), 0);
+  std::unordered_map<std::string, size_t> spineSizeIndex;
+  sizeTargets.reserve(spineHrefs.size());
+  spineSizeIndex.reserve(spineHrefs.size());
+  for (size_t index = 0; index < spineHrefs.size(); ++index) {
+    const std::string href = FsHelpers::normalisePath(spineHrefs[index]);
+    spineSizeIndex.emplace(href, index);
+    sizeTargets.push_back({ZipFile::fnvHash64(href.c_str(), href.size()),
+                           static_cast<uint16_t>(std::min<size_t>(href.size(), UINT16_MAX)),
+                           static_cast<uint16_t>(index)});
+  }
+  std::sort(sizeTargets.begin(), sizeTargets.end(), [](const ZipFile::SizeTarget& left,
+                                                       const ZipFile::SizeTarget& right) {
+    return left.hash < right.hash || (left.hash == right.hash && left.len < right.len);
+  });
+  zip().fillUncompressedSizes(sizeTargets, spineSizes);
+  const auto sizeLookup = [this, &spineSizeIndex, &spineSizes](const std::string& href, size_t* size) {
+    const auto it = spineSizeIndex.find(FsHelpers::normalisePath(href));
+    if (it != spineSizeIndex.end() && it->second < spineSizes.size() && spineSizes[it->second] != 0) {
+      *size = spineSizes[it->second];
+      return true;
+    }
+    return getItemSize(href, size);
+  };
+  if (!bookMetadataCache->buildBookBin(pendingMetadata_, sizeLookup)) {
+    pendingMetadataBuild_ = false;
+    INX_SERIAL.printf("[%lu] [BMC] deferred metadata commit failed; temporary cache preserved\n", millis());
+    return false;
+  }
+  const bool loaded = bookMetadataCache->activateBuiltCache(pendingMetadata_);
+  if (loaded) bookMetadataCache->cleanupTmpFiles();
+  if (loaded && pendingSourceSize_ != 0) {
+    saveEpubSourceSignature(cachePath + "/source.sig", {pendingSourceSize_, pendingSourceHash_});
+  }
+  pendingMetadataBuild_ = false;
+  INX_SERIAL.printf("[%lu] [BMC-TIMING] deferred metadata commit elapsed=%lu ms\n", millis(), millis() - start);
   return loaded;
 }
 
@@ -1196,11 +1394,14 @@ bool Epub::isLoaded() const { return bookMetadataCache && bookMetadataCache->isL
  * @return true if the cache was successfully cleared, false otherwise
  */
 bool Epub::clearCache() {
+  EpubImagePrefetch::IoLock ioLock;
+  ProgressiveCoverCache::invalidate(cachePath);
   parsedCssParser_.reset();
   parsedCssLoaded_ = false;
   clearCoverJpegPsram();
   imageMetadata_.clear();
   imageMetadataDirty_ = false;
+  imageMetadataLoaded_ = false;
   if (bookMetadataCache) {
     bookMetadataCache.reset();
   }
@@ -1326,6 +1527,7 @@ std::string Epub::getSmallThumbBmpPath() const { return cachePath + "/small_thum
  * @return true if the size was successfully retrieved, false otherwise
  */
 bool Epub::getItemSize(const std::string& href, size_t* size) const {
+  EpubImagePrefetch::IoLock ioLock;
   return zipForNestedOperation().getInflatedFileSize(
       FsHelpers::normalisePath(FsHelpers::decodeUriPath(href)).c_str(), size);
 }
@@ -1343,6 +1545,7 @@ bool Epub::probeImageDimensions(const std::string& itemHref, int* width, int* he
 }
 
 bool Epub::getImageMetadata(const std::string& path, int* width, int* height, const uint8_t format) const {
+  if (!imageMetadataLoaded_) loadPersistedImageMetadata();
   for (const ImageMetadata& item : imageMetadata_) {
     if (item.path.compare(path.c_str()) == 0 && item.format == format) {
       if (width) *width = item.width;
@@ -1355,6 +1558,7 @@ bool Epub::getImageMetadata(const std::string& path, int* width, int* height, co
 
 void Epub::setImageMetadata(const std::string& path, const int width, const int height, const uint8_t format,
                             const bool valid) const {
+  if (!imageMetadataLoaded_) loadPersistedImageMetadata();
   for (ImageMetadata& item : imageMetadata_) {
     if (item.path.compare(path.c_str()) == 0 && item.format == format) {
       item.width = width;
@@ -1372,6 +1576,7 @@ void Epub::setImageMetadata(const std::string& path, const int width, const int 
 }
 
 void Epub::invalidateImageMetadata(const std::string& path) const {
+  if (!imageMetadataLoaded_) loadPersistedImageMetadata();
   for (auto it = imageMetadata_.begin(); it != imageMetadata_.end();) {
     if (it->path.compare(path.c_str()) == 0) {
       it = imageMetadata_.erase(it);
@@ -1419,6 +1624,7 @@ int Epub::getSpineItemsCount() const {
  */
 BookMetadataCache::SpineEntry Epub::getSpineItem(int spineIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getSpineEntry(spineIndex);
 }
 
@@ -1439,6 +1645,7 @@ int Epub::getTocItemsCount() const {
  */
 BookMetadataCache::TocEntry Epub::getTocItem(int tocIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getTocEntry(tocIndex);
 }
 
@@ -1459,6 +1666,7 @@ int Epub::getCssItemsCount() const {
  */
 BookMetadataCache::CssEntry Epub::getCssItem(int cssIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getCssEntry(cssIndex);
 }
 
@@ -1470,6 +1678,7 @@ BookMetadataCache::CssEntry Epub::getCssItem(int cssIndex) const {
  */
 std::string Epub::getCssContent(const std::string& cssPath) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return "";
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getCssContent(cssPath);
 }
 
@@ -1480,6 +1689,7 @@ std::string Epub::getCssContent(const std::string& cssPath) const {
  */
 std::vector<std::string> Epub::getAllCssPaths() const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  EpubImagePrefetch::IoLock ioLock;
   return bookMetadataCache->getAllCssPaths();
 }
 
@@ -1567,7 +1777,11 @@ const CssParser* Epub::getParsedCssParser(const CssParser::UsageFilter* usageFil
   }
   parsedCssLoaded_ = true;
 
+  const unsigned long cssDictionaryStart = millis();
+
   if (loadParsedCssCache()) {
+    INX_SERIAL.printf("[%lu] [EBP-TIMING] parsed CSS cache load elapsed=%lu ms\n", millis(),
+                  millis() - cssDictionaryStart);
     return parsedCssParser_.get();
   }
 
@@ -1589,6 +1803,8 @@ const CssParser* Epub::getParsedCssParser(const CssParser::UsageFilter* usageFil
 
   const int cssCount = getCssItemsCount();
   if (cssCount <= 0) {
+    INX_SERIAL.printf("[%lu] [EBP-TIMING] shared CSS dictionary empty elapsed=%lu ms\n", millis(),
+                  millis() - cssDictionaryStart);
     return parsedCssParser_.get();
   }
 
@@ -1638,6 +1854,8 @@ const CssParser* Epub::getParsedCssParser(const CssParser::UsageFilter* usageFil
   if (!saveParsedCssCache()) {
     INX_SERIAL.printf("[EBP] Parsed CSS cache was not saved\n");
   }
+  INX_SERIAL.printf("[%lu] [EBP-TIMING] shared CSS dictionary elapsed=%lu ms\n", millis(),
+                millis() - cssDictionaryStart);
   return parsedCssParser_.get();
 }
 
@@ -1686,35 +1904,22 @@ int Epub::getSpineIndexForTextReference() const {
 }
 
 int Epub::getSpineIndexForInitialOpen() const {
-  if (!bookMetadataCache || !bookMetadataCache->isLoaded() || getSpineItemsCount() <= 0) {
-    return 0;
+  const int textReferenceSpine = getSpineIndexForTextReference();
+  if (textReferenceSpine >= 0 && textReferenceSpine < getSpineItemsCount() &&
+      spineHrefLooksLikeRenderableHtml(getSpineItem(textReferenceSpine).href)) {
+    return textReferenceSpine;
   }
 
-  const std::string& ref = bookMetadataCache->coreMetadata.textReferenceHref;
-  if (!ref.empty()) {
-    const int tr = getSpineIndexForTextReference();
-    if (tr >= 0 && tr < getSpineItemsCount()) {
-      const std::string& sh = getSpineItem(tr).href;
-      if (spineHrefLooksLikeRenderableHtml(sh)) {
-        return tr;
-      }
-    }
-  }
-
-  for (int ti = 0; ti < getTocItemsCount(); ++ti) {
-    const int sp = getTocItem(ti).spineIndex;
-    if (sp < 0 || sp >= getSpineItemsCount()) {
-      continue;
-    }
-    if (spineHrefLooksLikeRenderableHtml(getSpineItem(sp).href)) {
-      return sp;
+  for (int tocIndex = 0; tocIndex < getTocItemsCount(); ++tocIndex) {
+    const int tocSpine = getTocItem(tocIndex).spineIndex;
+    if (tocSpine >= 0 && tocSpine < getSpineItemsCount() &&
+        spineHrefLooksLikeRenderableHtml(getSpineItem(tocSpine).href)) {
+      return tocSpine;
     }
   }
 
   for (int i = 0; i < getSpineItemsCount(); ++i) {
-    if (spineHrefLooksLikeRenderableHtml(getSpineItem(i).href)) {
-      return i;
-    }
+    if (spineHrefLooksLikeRenderableHtml(getSpineItem(i).href)) return i;
   }
 
   return 0;

@@ -13,7 +13,7 @@ class GfxRenderer;
 
 class MappedInputManager {
  public:
-  enum class Button { Back, Confirm, Left, Right, Up, Down, Power, PageBack, PageForward };
+  enum class Button { Back, Confirm, Left, Right, Up, Down, Power, Ai, Side, PageBack, PageForward };
   enum class MotionGesture : uint8_t { None, Previous, Next };
 
   struct Labels {
@@ -40,6 +40,8 @@ class MappedInputManager {
   bool invertDirectionalAxes180() const { return invertDirectionalAxes180_; }
 
   bool wasPressed(Button button) const;
+  /** Physical button edge only; unlike wasPressed(), this never consumes touch swipes. */
+  bool wasPhysicalPressed(Button button) const;
   bool wasReleased(Button button) const;
   bool isPressed(Button button) const;
   bool wasAnyPressed() const;
@@ -94,13 +96,15 @@ class MappedInputManager {
   void discardPendingTouchTap() const { pendingTouchTap_ = false; }
   /** Discards a latched swipe before an activity transition, so the gesture that ended one
    *  activity is not handled again by the next one. */
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   void discardPendingSwipe() const { gpio.discardTouchSwipe(); }
 #else
   void discardPendingSwipe() const {}
 #endif
   /** Swallow a touch still held across an activity transition, including its release. */
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || \
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
   void ignoreCurrentTouch() const { gpio.ignoreCurrentTouchUntilRelease(); }
 #else
   void ignoreCurrentTouch() const {}

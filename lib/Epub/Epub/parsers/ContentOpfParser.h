@@ -35,6 +35,11 @@ class ContentOpfParser final : public Print {
   ParserState state = START;
   BookMetadataCache* cache;
   FsFile tempItemStore;
+  struct ManifestRecord {
+    std::string id;
+    std::string href;
+  };
+  std::vector<ManifestRecord, EpubPsramAllocator<ManifestRecord>> manifestRecords;
   std::string coverItemId;
   int metadataElementDepth = -1;
   int activeMetadataField = -1;

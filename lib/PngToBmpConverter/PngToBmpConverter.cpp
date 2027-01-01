@@ -30,6 +30,15 @@ constexpr bool USE_ATKINSON = false;
 constexpr bool USE_FLOYD_STEINBERG = true;
 constexpr bool USE_PRESCALE = true;
 
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+constexpr int kEpubBodyImageMaxWidth = 1216;
+constexpr int kEpubBodyImageMaxHeight = 1216;
+#else
+constexpr int kEpubBodyImageMaxWidth = 500;
+constexpr int kEpubBodyImageMaxHeight = 820;
+#endif
+
 static inline uint8_t darkenOneBitPngGray(const uint8_t gray) {
   return gray > 22 ? static_cast<uint8_t>(gray - 22) : 0;
 }
@@ -943,7 +952,7 @@ bool PngToBmpConverter::pngFileToEpubWebStyle2BitBmpStream(FsFile& pngFile, Prin
   const int sh = static_cast<int>(ctx.height);
   int dw = 0;
   int dh = 0;
-  epubWebContainDimensionsFloor(sw, sh, 500, 820, &dw, &dh);
+  epubWebContainDimensionsFloor(sw, sh, kEpubBodyImageMaxWidth, kEpubBodyImageMaxHeight, &dw, &dh);
 
   epubWebWrite2BitBmpHeader(bmpOut, dw, dh);
 

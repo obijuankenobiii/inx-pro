@@ -245,13 +245,30 @@ void PdfReaderActivity::loop() {
   }
 }
 
+void PdfReaderActivity::suspendForOverlay(const bool paused) {
+  overlaySuspended_.store(paused);
+  if (paused && renderingMutex) {
+    xSemaphoreTake(renderingMutex, portMAX_DELAY);
+    xSemaphoreGive(renderingMutex);
+  }
+}
+
+bool PdfReaderActivity::withStableFrame(const std::function<void()>& draw) {
+  if (!renderingMutex) { draw(); return true; }
+  if (xSemaphoreTake(renderingMutex, 0) != pdTRUE) return false;
+  draw();
+  xSemaphoreGive(renderingMutex);
+  return true;
+}
+
 void PdfReaderActivity::displayTaskLoop() {
   idleSinceMs = millis();
   while (true) {
-    if (updateRequired) {
+    if (!overlaySuspended_.load() && updateRequired) {
       updateRequired = false;
       xSemaphoreTake(renderingMutex, portMAX_DELAY);
-      renderScreen();
+      if (!overlaySuspended_.load()) renderScreen();
+      else updateRequired = true;
       xSemaphoreGive(renderingMutex);
       idleSinceMs = millis();
     } else if (textReady && millis() - idleSinceMs > kIdleNextChunkBuildDelayMs) {

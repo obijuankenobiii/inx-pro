@@ -22,6 +22,8 @@ class EpubAnnotations {
 
   /** Load shard for (spine, page) if not already cached. */
   void ensurePageLoaded(const std::string& cachePath, int spine, int page);
+  /** Load all saved highlight shards for a book for the reader notes view. */
+  void loadAll(const std::string& cachePath);
 
   /** Deletes the ANN3 shard for this page and clears the in-memory cache when it matches. */
   void clearPageShard(const std::string& cachePath, int spine, int page);

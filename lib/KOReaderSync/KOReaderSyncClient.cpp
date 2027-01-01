@@ -18,7 +18,11 @@
 #include "KOReaderCredentialStore.h"
 #include <MD5Builder.h>
 #ifndef SIMULATOR
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include "sha/sha_core.h"
+#else
 #include "mbedtls/sha256.h"
+#endif
 #endif
 #ifndef SIMULATOR
 #include "esp_http_client.h"
@@ -35,13 +39,13 @@ namespace {
 
 constexpr char DEVICE_NAME[] = "CrossPoint";
 constexpr char DEVICE_ID[] = "crosspoint-reader";
-// KOReader responses are accumulated by the event handler, so the transport
-// buffers can stay small and leave more internal DRAM available for TLS.
+
+
 constexpr int HTTP_BUF_SIZE = 1024;
-// mbedTLS working buffers are PSRAM-backed on PSRAM targets. Keep a
-// conservative internal-heap floor for Wi-Fi/lwIP and small TLS metadata, but
-// do not reject a request merely because the old all-internal 55 KB threshold
-// is unavailable.
+
+
+
+
 constexpr uint32_t MIN_HEAP_FOR_TLS = 32000;
 constexpr size_t METADATA_FIELD_MAX_BYTES = 512;
 constexpr size_t CLIPPING_BATCH_SIZE = 50;
@@ -94,6 +98,12 @@ std::string clippingId(const KOReaderClipping& clipping) {
   return md5Hex(seed).substr(0, 16);
 #else
   unsigned char digest[32] = {};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+
+  esp_sha(SHA2_256, reinterpret_cast<const unsigned char*>(seed.data()), seed.size(), digest);
+#else
   mbedtls_sha256_context context;
   mbedtls_sha256_init(&context);
   if (mbedtls_sha256_starts(&context, 0) != 0 ||
@@ -103,6 +113,7 @@ std::string clippingId(const KOReaderClipping& clipping) {
     return "";
   }
   mbedtls_sha256_free(&context);
+#endif
   char id[17] = {};
   for (size_t i = 0; i < 8; ++i) {
     snprintf(id + i * 2, 3, "%02x", digest[i]);

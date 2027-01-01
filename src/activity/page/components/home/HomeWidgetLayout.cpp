@@ -1,8 +1,10 @@
 #include "HomeWidgetLayout.h"
 
 #include <GfxRenderer.h>
+#include "../widget/SlideCarouselLayout.h"
 
 #include "../../navigation/Menu.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -149,8 +151,34 @@ bool isMostCompactRow(const HomeTheme::Layout layout, const int slot) {
          (isFourStackLayout(layout) ? fourStackRowPercent(layout, slot) : halfStackRowPercent(layout, slot)) <= 25;
 }
 
+
+int compactWidgetVerticalInset(const HomeTheme::Layout layout, const int slot) {
+  if (isHalfStackLayout(layout) || isFourStackLayout(layout)) {
+    const int percent = isFourStackLayout(layout) ? fourStackRowPercent(layout, slot) : halfStackRowPercent(layout, slot);
+    if (percent == 20) return 10;
+    if (percent == 25) return 10;
+    if (percent == 30) return 10;
+  }
+  return -1;
+}
+
 bool isHalfStack50Row(const HomeTheme::Layout layout, const int slot) {
   return isHalfStackLayout(layout) && halfStackRowPercent(layout, slot) == 50;
+}
+
+bool metalioRecentFitsRowHeight(const HomeTheme::Layout layout, const int slot) {
+  if (layout == HomeTheme::Layout::OneByThree) return true;
+  if (!isHalfStackLayout(layout) && !isFourStackLayout(layout)) return false;
+  const int percent = isFourStackLayout(layout) ? fourStackRowPercent(layout, slot)
+                                                : halfStackRowPercent(layout, slot);
+  return percent == 50 || percent == 20 || percent == 25 || percent == 30 || percent == 40;
+}
+
+bool metalioCarouselFitsRowHeight(const HomeTheme::Layout layout, const int slot) {
+  if (layout == HomeTheme::Layout::OneByThree) return true;
+  if (!isHalfStackLayout(layout)) return false;
+  const int percent = halfStackRowPercent(layout, slot);
+  return percent == 30 || percent == 40;
 }
 
 
@@ -169,13 +197,17 @@ bool todaysReadingUsesCompactLayout(const HomeTheme::Layout layout, const int sl
 
 bool useLargeCenterCarousel(const HomeTheme::Theme& theme, const int slot,
                             const HomeTheme::CarouselStyle style) {
+  if (HomeTheme::isProjectedCarouselStyle(style)) return false;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (theme.layout == HomeTheme::Layout::OneByOne &&
+      theme.widgets[slot] == HomeTheme::Widget::Carousel) {
+    return true;
+  }
+#endif
   if (style != HomeTheme::CarouselStyle::Centered) return false;
   return (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 50) ||
          (theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0);
 }
-
-
-
 
 bool useFourBookCarousel(const HomeTheme::Theme& theme, const int slot) {
   return isCompactLayout(theme.layout) &&
@@ -265,7 +297,8 @@ void HomeWidgetLayout::preloadCarousel(const HomeTheme::Theme& theme, const int 
                       theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot], hideFirst,
                       theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),
                       theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                      useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]));
+                      useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
+                      projectedCarouselCardCount(theme.layout, slot, theme.carouselStyles[slot]));
   }
 }
 
@@ -400,9 +433,13 @@ HomeWidgetLayout::Bounds HomeWidgetLayout::slotBounds(const Grid& layout, const 
 
 void HomeWidgetLayout::renderClassic(const int carouselIndex) const {
   carousel_.render(carouselIndex, 0, navigation::Menu::height, renderer_.getScreenWidth(), Carousel::kHeight);
+  const int horizontalInset = UiLayout::PAGE_INSET;
+  const int verticalInset = UiLayout::WIDGET_VERTICAL_INSET;
   shortcut_.render(
-      20, navigation::Menu::height + Carousel::kHeight + 20, renderer_.getScreenWidth() - 40,
-      renderer_.getScreenHeight() - navigation::Menu::height - Carousel::kHeight - navigation::Menu::bottomInset() - 40);
+      horizontalInset, navigation::Menu::height + Carousel::kHeight + verticalInset,
+      renderer_.getScreenWidth() - horizontalInset * 2,
+      renderer_.getScreenHeight() - navigation::Menu::height - Carousel::kHeight - navigation::Menu::bottomInset() -
+          verticalInset * 2);
 }
 
 void HomeWidgetLayout::renderGrid(const HomeTheme::Theme& theme, const int carouselIndex, const int favoriteIndex,
@@ -479,19 +516,49 @@ int HomeWidgetLayout::recentGridPageCount(const HomeTheme::Theme& theme, const i
   return 0;
 }
 
-void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot, const Bounds& bounds,
+void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot, const Bounds& rawBounds,
                                   const int carouselIndex, const int favoriteIndex, const int descriptionRecentIndex,
                                   const bool hideFirst, const int recentGridPageIndex, const int flowIndex) const {
+  Bounds bounds = rawBounds;
+  const bool slide = HomeTheme::isProjectedCarouselStyle(theme.carouselStyles[slot]) &&
+                     (theme.widgets[slot] == HomeTheme::Widget::Carousel ||
+                      theme.widgets[slot] == HomeTheme::Widget::Favorites);
+  int compactInset = compactWidgetVerticalInset(theme.layout, slot);
+  const bool carousel40 = theme.widgets[slot] == HomeTheme::Widget::Carousel &&
+                          (isHalfStackLayout(theme.layout) || isFourStackLayout(theme.layout)) &&
+                          (isFourStackLayout(theme.layout) ? fourStackRowPercent(theme.layout, slot)
+                                                           : halfStackRowPercent(theme.layout, slot)) == 40;
+  const bool carouselCompactRow = metalioCarouselFitsRowHeight(theme.layout, slot);
+  if (carousel40 || carouselCompactRow) {
+    compactInset = 10;
+  }
+  const bool carouselKeepsInternalInset =
+      theme.widgets[slot] == HomeTheme::Widget::Carousel &&
+      ((theme.carouselStyles[slot] == HomeTheme::CarouselStyle::Centered && isHalfStack50Row(theme.layout, slot)) ||
+       carousel40 || carouselCompactRow);
+  const bool widgetKeepsInternalInset = theme.widgets[slot] == HomeTheme::Widget::TodaysReading ||
+                                       theme.widgets[slot] == HomeTheme::Widget::TodaysStat ||
+                                       theme.widgets[slot] == HomeTheme::Widget::Heatmap ||
+                                       (theme.widgets[slot] == HomeTheme::Widget::Recent &&
+                                        metalioRecentFitsRowHeight(theme.layout, slot)) ||
+                                       carouselKeepsInternalInset;
+  if (compactInset >= 0 && !widgetKeepsInternalInset && !slide) {
+    bounds.y += compactInset;
+    bounds.height = std::max(1, bounds.height - compactInset * 2);
+  }
   const bool compactWidgetLayout = useOneByTwoWidgetLayout(theme.layout, slot);
   const bool mostCompactRow = isMostCompactRow(theme.layout, slot);
   switch (theme.widgets[slot]) {
     case HomeTheme::Widget::Carousel:
-      carousel_.render(carouselIndex, bounds.x, bounds.y, bounds.width, bounds.height, theme.backgrounds[slot] != 0,
+    carousel_.render(carouselIndex, bounds.x, bounds.y, bounds.width, bounds.height, theme.backgrounds[slot] != 0,
                        theme.carouselStyles[slot], theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot],
                        theme.carouselShadowStyles[slot], theme.carouselProgress[slot] != 0, hideFirst,
                        theme.carouselFullHeight[slot] != 0, useFourBookCarousel(theme, slot),
                        theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                       useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]));
+                       useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
+                       (!slide && (carousel40 || carouselCompactRow))
+                           ? (theme.carouselFullHeight[slot] != 0 ? 10 : 20)
+                           : -1, projectedCarouselCardCount(theme.layout, slot, theme.carouselStyles[slot]));
       break;
     case HomeTheme::Widget::Shortcuts:
       shortcut_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout, theme.shortcutItems);
@@ -507,7 +574,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                      theme.carouselStyles[slot], theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot],
                      theme.carouselShadowStyles[slot], theme.recentTitles[slot] != 0, theme.recentAuthors[slot] != 0,
                      theme.recentProgress[slot] != 0, theme.recentRatings[slot] != 0,
-                     theme.carouselFullHeight[slot] != 0);
+                     theme.carouselFullHeight[slot] != 0, metalioRecentFitsRowHeight(theme.layout, slot));
       break;
     case HomeTheme::Widget::RecentGrid:
       recentGrid_.render(bounds.x, bounds.y, bounds.width, bounds.height, recentGridPageIndex);
@@ -528,7 +595,8 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                             todaysReadingUsesCompactLayout(theme.layout, slot), mostCompactRow,
                             theme.layout == HomeTheme::Layout::OneByThree ||
                                 (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
-                                (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30));
+                                (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30),
+                            compactWidgetVerticalInset(theme.layout, slot));
       break;
     case HomeTheme::Widget::TodaysStat:
       todaysStat_.render(bounds.x, bounds.y, bounds.width, bounds.height,
@@ -536,12 +604,15 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                          theme.layout == HomeTheme::Layout::OneByThree ||
                              (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
                              (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30),
-                         theme.todaysReadingStyles[slot]);
+                         theme.todaysReadingStyles[slot], theme.todaysStatProgress[slot] != 0);
       break;
     case HomeTheme::Widget::Statistics:
       weeklyStatistics_.render(bounds.x, bounds.y, bounds.width, bounds.height, compactWidgetLayout,
-                               theme.carouselStyles[slot] == HomeTheme::CarouselStyle::Left,
-                               theme.statisticsSummary[slot] != 0);
+                               theme.statisticsStyles[slot],
+                               theme.statisticsSummary[slot] != 0 &&
+                                   !(theme.statisticsStyles[slot] == HomeTheme::StatisticsStyle::TopBooks &&
+                                     theme.layout != HomeTheme::Layout::OneByThree &&
+                                     todaysReadingUsesCompactLayout(theme.layout, slot)));
       break;
     case HomeTheme::Widget::Image:
       imageWidget_.render(bounds.x, bounds.y, bounds.width, bounds.height, theme.imagePaths[slot],
@@ -565,16 +636,22 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
       favorites_.render(favoriteIndex, bounds.x, bounds.y, bounds.width, bounds.height, theme.backgrounds[slot] != 0,
                         theme.carouselStyles[slot], theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot],
                         theme.carouselShadowStyles[slot], theme.carouselFullHeight[slot] != 0,
-                        compactWidgetLayout);
+                        compactWidgetLayout, projectedCarouselCardCount(theme.layout, slot, theme.carouselStyles[slot]));
       break;
     case HomeTheme::Widget::Heatmap:
       {
-
-
-
         const bool heatmapOneByTwo = theme.layout == HomeTheme::Layout::OneByTwo ||
                                      isHalfStack50Row(theme.layout, slot);
         const bool heatmapCompact = compactWidgetLayout || heatmapOneByTwo;
+        const bool heatmapThirtyPercent =
+            (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) == 30) ||
+            (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) == 30);
+        const int heatmapVerticalInset =
+            heatmapThirtyPercent
+                ? 10
+                : theme.layout == HomeTheme::Layout::OneByThree
+                ? UiLayout::WIDGET_VERTICAL_INSET
+                : compactWidgetVerticalInset(theme.layout, slot);
       heatmap_.render(bounds.x, bounds.y, bounds.width, bounds.height, HomeTheme::HeatmapView::Monthly, false,
                       theme.carouselLabelColors[slot], heatmapCompact,
                       compactWidgetLayout && !mostCompactRow, mostCompactRow,
@@ -582,7 +659,7 @@ void HomeWidgetLayout::renderSlot(const HomeTheme::Theme& theme, const int slot,
                       theme.layout == HomeTheme::Layout::OneByThree ||
                           (isHalfStackLayout(theme.layout) && halfStackRowPercent(theme.layout, slot) < 40) ||
                           (isFourStackLayout(theme.layout) && fourStackRowPercent(theme.layout, slot) < 40),
-                      mostCompactRow);
+                      mostCompactRow, heatmapVerticalInset);
       }
       break;
     case HomeTheme::Widget::Library:
@@ -759,7 +836,8 @@ int HomeWidgetLayout::carouselAt(const HomeTheme::Theme& theme, const int carous
                            hideFirst, theme.carouselFullHeight[slot] != 0,
                            useFourBookCarousel(theme, slot),
                            theme.layout == HomeTheme::Layout::OneByTwo && SETTINGS.hiddenMenu != 0,
-                           useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]));
+                           useLargeCenterCarousel(theme, slot, theme.carouselStyles[slot]),
+                           projectedCarouselCardCount(theme.layout, slot, theme.carouselStyles[slot]));
 }
 
 bool HomeWidgetLayout::hideFirstCarouselBook(const HomeTheme::Theme& theme) const {
@@ -793,10 +871,26 @@ HomeWidgetLayout::HitResult HomeWidgetLayout::hitTest(const HomeTheme::Theme& th
     for (int slot = 0; slot < HomeTheme::slotCount(theme.layout); ++slot) {
       if (theme.widgets[slot] == HomeTheme::Widget::Empty) continue;
       if (page-- != 0) continue;
-      if (theme.widgets[slot] != HomeTheme::Widget::Flow &&
-          theme.widgets[slot] != HomeTheme::Widget::VerticalBookshelf) break;
       const int areaY = navigation::Menu::height;
       const int areaH = renderer_.getScreenHeight() - areaY - navigation::Menu::bottomInset();
+      if (HomeTheme::isProjectedCarouselStyle(theme.carouselStyles[slot])) {
+        if (theme.widgets[slot] == HomeTheme::Widget::Carousel) {
+          const int book = carousel_.hitTest(carouselIndex, bookCount, x, y, 0, areaY,
+              renderer_.getScreenWidth(), areaH, theme.carouselStyles[slot], theme.carouselLabels[slot] != 0,
+              theme.carouselLabelColors[slot], hideFirstCarouselBook(theme), theme.carouselFullHeight[slot] != 0,
+              false, false, false, projectedCarouselCardCount(theme.layout, slot, theme.carouselStyles[slot]));
+          return {book >= 0 ? HitType::Carousel : HitType::None, book};
+        }
+        if (theme.widgets[slot] == HomeTheme::Widget::Favorites) {
+          const int book = favorites_.hitTest(favoriteIndex, x, y, 0, areaY, renderer_.getScreenWidth(), areaH,
+              theme.carouselStyles[slot], theme.carouselLabels[slot] != 0, theme.carouselLabelColors[slot],
+              theme.carouselFullHeight[slot] != 0, false,
+              projectedCarouselCardCount(theme.layout, slot, theme.carouselStyles[slot]));
+          return {book >= 0 ? HitType::Favorites : HitType::None, book};
+        }
+      }
+      if (theme.widgets[slot] != HomeTheme::Widget::Flow &&
+          theme.widgets[slot] != HomeTheme::Widget::VerticalBookshelf) break;
       if (theme.widgets[slot] == HomeTheme::Widget::VerticalBookshelf) {
         const int bookIndex = verticalBookshelf_.hitTest(0, areaY, renderer_.getScreenWidth(), areaH, x, y);
         if (bookIndex >= 0) return {HitType::Flow, bookIndex};
@@ -908,7 +1002,8 @@ int HomeWidgetLayout::favoritesAt(const HomeTheme::Theme& theme, const int carou
     const int hit = favorites_.hitTest(carouselIndex, x, y, bounds.x, bounds.y, bounds.width, bounds.height,
                                        theme.carouselStyles[slot], theme.carouselLabels[slot] != 0,
                                        theme.carouselLabelColors[slot], theme.carouselFullHeight[slot] != 0,
-                                       useOneByTwoWidgetLayout(theme.layout, slot));
+                                       useOneByTwoWidgetLayout(theme.layout, slot),
+                                       projectedCarouselCardCount(theme.layout, slot, theme.carouselStyles[slot]));
     if (hit >= 0) return hit;
   }
   return -1;
@@ -926,7 +1021,8 @@ int HomeWidgetLayout::todaysReadingAt(const HomeTheme::Theme& theme, const int x
                             y < bounds.y + bounds.height)
                          : todaysReading_.buttonHitTest(x, y, bounds.x, bounds.y, bounds.width, bounds.height,
                                                         useOneByTwoWidgetLayout(theme.layout, slot),
-                                                        isMostCompactRow(theme.layout, slot));
+                                                        isMostCompactRow(theme.layout, slot),
+                                                        compactWidgetVerticalInset(theme.layout, slot));
     if (hit)
       return slot;
   }
@@ -962,10 +1058,13 @@ const char* HomeWidgetLayout::libraryFolder(const HomeTheme::Theme& theme, const
 
 int HomeWidgetLayout::shortcutAt(const HomeTheme::Theme& theme, const int x, const int y) const {
   if (theme.layout == HomeTheme::Layout::Classic) {
-    const int visible = shortcut_.hitTest(x, y, 20, navigation::Menu::height + Carousel::kHeight + 20,
-                                          renderer_.getScreenWidth() - 40,
+    const int horizontalInset = UiLayout::PAGE_INSET;
+    const int verticalInset = UiLayout::WIDGET_VERTICAL_INSET;
+    const int visible = shortcut_.hitTest(x, y, horizontalInset,
+                                          navigation::Menu::height + Carousel::kHeight + verticalInset,
+                                          renderer_.getScreenWidth() - horizontalInset * 2,
                                           renderer_.getScreenHeight() - navigation::Menu::height - Carousel::kHeight -
-                                              navigation::Menu::bottomInset() - 40, false);
+                                              navigation::Menu::bottomInset() - verticalInset * 2, false);
     return shortcut_.itemForVisibleIndex(visible);
   }
   if (theme.layout == HomeTheme::Layout::OneByOne) return -1;

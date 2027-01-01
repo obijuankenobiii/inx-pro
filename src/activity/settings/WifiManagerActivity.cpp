@@ -7,6 +7,7 @@
 
 #include "activity/network/WifiSelectionActivity.h"
 #include "activity/page/SubPage.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "images/LibraryFilterRight.h"
 #include "images/Trash.h"
 #include "state/NetworkCredential.h"
@@ -17,30 +18,30 @@
 #include "system/UiLayout.h"
 
 namespace {
-constexpr int kSideMargin = 20;
-constexpr int kCardGap = 12;
-constexpr int kCardPadding = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kTrashSize = 40;
 constexpr int kTrashTouchWidth = 60;
-constexpr int kCardHeight = UiLayout::LIST_ITEM_HEIGHT + 34;
+int rowHeight(const GfxRenderer& renderer) {
+  return SettingsListLayout::describedRowHeight(renderer, systemFontIdForPointSize(8));
+}
 
-int listTop() {
-  return navigation::Menu::topPadding + navigation::Menu::iconSize + 20;
+int listTop(const GfxRenderer& renderer) {
+  return SettingsListLayout::centeredRowTop(renderer, SettingsListLayout::kRowHeight, systemFontId());
 }
 
 int visibleCardCount(const GfxRenderer& renderer) {
-  return std::max(1, (renderer.getScreenHeight() - listTop() - 20 + kCardGap) / (kCardHeight + kCardGap));
+  return std::max(1, (renderer.getScreenHeight() - listTop(renderer) - 20) / rowHeight(renderer));
 }
 
 void renderCard(GfxRenderer& renderer, const int x, const int y, const int width, const std::string& title,
                 const char* subtitle, const bool addCard) {
   const int font = systemFontId();
   const int smallFont = systemFontIdForPointSize(8);
-  const int titleY = y + kCardPadding;
+  const int titleY = SettingsListLayout::rowTextTop(renderer, y, font);
   const int subtitleY = titleY + renderer.text.getLineHeight(font) + 4;
   const int textLeft = x;
   constexpr int caretSize = 30;
-  const int rightInset = addCard ? kSideMargin + caretSize + 8 : kTrashSize + 12;
+  const int rightInset = addCard ? caretSize + 8 : kTrashSize + 12;
   const std::string shownTitle = renderer.text.truncate(
       font, title.c_str(), std::max(1, width - rightInset), EpdFontFamily::REGULAR);
   renderer.text.render(font, textLeft, titleY, shownTitle.c_str(), true, EpdFontFamily::REGULAR);
@@ -54,9 +55,9 @@ void renderCard(GfxRenderer& renderer, const int x, const int y, const int width
 
   if (addCard) {
     renderer.bitmap.icon(LibraryFilterRight, x + width - caretSize,
-                         y + (kCardHeight - caretSize) / 2, caretSize, caretSize);
+                         y + (rowHeight(renderer) - caretSize) / 2, caretSize, caretSize);
   } else {
-    renderer.bitmap.icon(Trash, x + width - kTrashSize, y + (kCardHeight - kTrashSize) / 2,
+    renderer.bitmap.icon(Trash, x + width - kTrashSize, y + (rowHeight(renderer) - kTrashSize) / 2,
                          kTrashSize, kTrashSize);
   }
 }
@@ -74,11 +75,9 @@ void WifiManagerActivity::onExit() {
 }
 
 void WifiManagerActivity::startAddNetwork() {
+  wifiSelectionCompleted_ = false;
   enterNewActivity(new WifiSelectionActivity(renderer, mappedInput, [this](const bool) {
-    exitActivity();
-    WIFI_STORE.loadFromFile();
-    scrollOffset_ = 0;
-    render();
+    wifiSelectionCompleted_ = true;
   }, "Wifi", "", false));
 }
 
@@ -103,6 +102,13 @@ void WifiManagerActivity::removeNetwork(const int index) {
 void WifiManagerActivity::loop() {
   if (subActivity) {
     subActivity->loop();
+    if (wifiSelectionCompleted_) {
+      wifiSelectionCompleted_ = false;
+      exitActivity();
+      WIFI_STORE.loadFromFile();
+      scrollOffset_ = 0;
+      render();
+    }
     return;
   }
 
@@ -129,15 +135,15 @@ void WifiManagerActivity::loop() {
     if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
       const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
       const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-      const int top = listTop();
-      if (tapY >= top && tapY < top + visible * (kCardHeight + kCardGap)) {
-        const int row = (tapY - top) / (kCardHeight + kCardGap);
-        const int cardY = top + row * (kCardHeight + kCardGap);
-        if (tapY < cardY + kCardHeight) {
+      const int top = listTop(renderer);
+      if (tapY >= top && tapY < top + visible * rowHeight(renderer)) {
+        const int row = (tapY - top) / rowHeight(renderer);
+        const int cardY = top + row * rowHeight(renderer);
+        if (tapY < cardY + rowHeight(renderer)) {
           const int index = scrollOffset_ + row;
           if (index == 0) {
             startAddNetwork();
-          } else if (index > 0 && tapX >= renderer.getScreenWidth() - kTrashTouchWidth) {
+          } else if (index > 0 && tapX >= renderer.getScreenWidth() - kSideMargin - kTrashTouchWidth) {
             removeNetwork(index - 1);
           } else if (index > 0) {
             setDefault(index - 1);
@@ -164,7 +170,8 @@ void WifiManagerActivity::render() {
   WIFI_STORE.loadFromFile();
   renderer.syncWriteBufferFromActive();
   renderer.clearScreen();
-  const int top = SubPage::header(renderer, "Wifi");
+  SubPage::header(renderer, "Wifi");
+  const int top = listTop(renderer);
   const int width = renderer.getScreenWidth() - 2 * kSideMargin;
   const int visible = visibleCardCount(renderer);
   const int itemCount = static_cast<int>(WIFI_STORE.getCredentials().size()) + 1;
@@ -173,13 +180,13 @@ void WifiManagerActivity::render() {
   for (int row = 0; row < visible; ++row) {
     const int index = scrollOffset_ + row;
     if (index >= itemCount) break;
-    const int y = top + row * (kCardHeight + kCardGap);
+    const int y = top + row * rowHeight(renderer);
     if (index == 0) {
       renderCard(renderer, kSideMargin, y, width, LanguageManager::translateText("Add WiFi network"),
                  "Select a WiFi network", true);
       if (row + 1 < visible && index + 1 < itemCount) {
-        renderer.line.render(kSideMargin, y + kCardHeight + kCardGap / 2, renderer.getScreenWidth() - kSideMargin,
-                             y + kCardHeight + kCardGap / 2, true, LineRender::Style::Dotted);
+        renderer.line.render(kSideMargin, y + rowHeight(renderer) - 1, renderer.getScreenWidth() - kSideMargin,
+                             y + rowHeight(renderer) - 1, true, LineRender::Style::Dotted);
       }
       continue;
     }
@@ -188,13 +195,13 @@ void WifiManagerActivity::render() {
     const char* subtitle = index == 1 ? "Default" : "Set default";
     renderCard(renderer, kSideMargin, y, width, credential.ssid, subtitle, false);
     if (row + 1 < visible && index + 1 < itemCount) {
-      renderer.line.render(kSideMargin, y + kCardHeight + kCardGap / 2, renderer.getScreenWidth() - kSideMargin,
-                           y + kCardHeight + kCardGap / 2, true, LineRender::Style::Dotted);
+      renderer.line.render(kSideMargin, y + rowHeight(renderer) - 1, renderer.getScreenWidth() - kSideMargin,
+                           y + rowHeight(renderer) - 1, true, LineRender::Style::Dotted);
     }
   }
 
   if (itemCount > visible) {
-    const int listHeight = visible * (kCardHeight + kCardGap) - kCardGap;
+    const int listHeight = visible * rowHeight(renderer);
     const int thumbHeight = std::max(12, visible * listHeight / itemCount);
     const int thumbY = top + scrollOffset_ * std::max(1, listHeight - thumbHeight) / maxScroll;
     renderer.rectangle.fill(renderer.getScreenWidth() - 4, thumbY, 2, thumbHeight, true);

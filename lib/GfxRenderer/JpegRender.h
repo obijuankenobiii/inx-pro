@@ -5,6 +5,7 @@
  * @brief Direct JPEG rendering helpers for page images.
  */
 
+#include <cstddef>
 #include <string>
 
 #include "BitmapUtil.h"
@@ -30,11 +31,16 @@ struct JpegLevelCapture {
   int drawOffsetX = 0;
   int drawOffsetY = 0;
   bool captured = false;
+
+  uint8_t* gray16Values = nullptr;
+  size_t gray16Capacity = 0;
+  bool gray16Captured = false;
 };
 
 class JpegRender {
  public:
   explicit JpegRender(GfxRenderer& renderer) : renderer_(renderer) {}
+  static bool isProgressive(const std::string& path);
 
   bool render(FsFile& jpegFile, int x, int y, int targetWidth, int targetHeight, bool cropToFill = false,
               ImageRenderMode mode = ImageRenderMode::OneBit, bool quality = false,
@@ -44,6 +50,10 @@ class JpegRender {
                 ImageRenderMode mode = ImageRenderMode::OneBit, bool quality = false,
                 JpegLevelCapture* capture = nullptr, float cropAnchorX = 0.5f, float cropAnchorY = 0.5f,
                 bool fastQuality = false) const;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool fromPathNativeGray16(const std::string& path, int x, int y, int targetWidth, int targetHeight,
+                            bool cropToFill = false, float cropAnchorX = 0.5f, float cropAnchorY = 0.5f) const;
+#endif
 
   void replayCapture(const JpegLevelCapture& capture, ImageRenderMode mode) const;
 

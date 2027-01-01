@@ -5,6 +5,7 @@
 
 #include "ClearCacheActivity.h"
 #include "SettingsListLayout.h"
+#include "system/UiLayout.h"
 
 #include <GfxRenderer.h>
 #include <HardwareSerial.h>
@@ -40,8 +41,16 @@ constexpr uint32_t kDisplayTaskStack = 8192;
 constexpr int kListItemHeight = SettingsListLayout::kRowHeight;
 constexpr int kActionButtonWidth = 180;
 constexpr int kActionButtonHeight = Button::height;
-constexpr int kActionButtonSideMargin = 20;
+constexpr int kActionButtonSideMargin = UiLayout::PAGE_INSET;
 constexpr int kActionButtonBottomMargin = 20;
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kSuccessTitleOffset = -25;
+constexpr int kSuccessResultOffset = 15;
+#else
+constexpr int kSuccessTitleOffset = -20;
+constexpr int kSuccessResultOffset = 10;
+#endif
 
 ButtonBounds actionButtonBounds(const int screenWidth, const int screenHeight) {
   return {screenWidth - kActionButtonSideMargin - kActionButtonWidth,
@@ -146,8 +155,8 @@ void ClearCacheActivity::render() {
     constexpr const char* names[GROUP_COUNT] = {"Display", "Book", "Thumbnails", "Recent", "Library index",
                                                  "Network", "Daily Reading", "Statistics"};
     constexpr int rowH = kListItemHeight;
-    const int listTop = SettingsListLayout::kHeaderContentTop;
-    const int left = 20;
+    const int listTop = SettingsListLayout::centeredRowTop(renderer, rowH, systemFontId());
+    const int left = UiLayout::PAGE_INSET;
     for (int i = 0; i < GROUP_COUNT; ++i) {
       const int y = listTop + i * rowH;
       const bool focused = i == selectedGroup;
@@ -157,7 +166,8 @@ void ClearCacheActivity::render() {
       const int font = systemFontId();
       const int textY = y + (rowH - renderer.text.getLineHeight(font)) / 2;
       renderer.text.render(font, left, textY, names[i], !focused, EpdFontFamily::REGULAR);
-      ReaderFontSettingsDraw::drawToggleCheckbox(renderer, pageWidth - 24, y, rowH, focused, selectedGroups[i]);
+      ReaderFontSettingsDraw::drawToggleCheckbox(renderer, pageWidth - UiLayout::PAGE_INSET, y, rowH, focused,
+                                                 selectedGroups[i]);
       if (i + 1 < GROUP_COUNT) {
         renderer.line.render(SettingsListLayout::kDividerInset, y + rowH - 1,
                              pageWidth - SettingsListLayout::kDividerInset, y + rowH - 1, true,
@@ -185,12 +195,13 @@ void ClearCacheActivity::render() {
   }
 
   if (state == SUCCESS) {
-    renderer.text.centered(systemFontId(), pageHeight / 2 - 20, "Cache cleared", true, EpdFontFamily::BOLD);
+    renderer.text.centered(systemFontId(), pageHeight / 2 + kSuccessTitleOffset, "Cache cleared", true,
+                           EpdFontFamily::BOLD);
     String resultText = String(clearedCount) + " items removed";
     if (failedCount > 0) {
       resultText += ", " + String(failedCount) + " failed";
     }
-    renderer.text.centered(systemFontId(), pageHeight / 2 + 10, resultText.c_str());
+    renderer.text.centered(systemFontId(), pageHeight / 2 + kSuccessResultOffset, resultText.c_str());
 
     const auto labels = mappedInput.mapLabels("« Back", "", "", "");
     renderer.displayBuffer();
@@ -536,7 +547,7 @@ void ClearCacheActivity::loop() {
       if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
         const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
         const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-        const int listTop = SettingsListLayout::kHeaderContentTop;
+        const int listTop = SettingsListLayout::centeredRowTop(renderer, kListItemHeight, systemFontId());
         const int tappedRow = (tapY - listTop) / kListItemHeight;
         const ButtonBounds actionBounds = actionButtonBounds(renderer.getScreenWidth(), renderer.getScreenHeight());
 

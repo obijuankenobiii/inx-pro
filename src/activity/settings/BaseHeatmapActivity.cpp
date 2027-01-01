@@ -31,21 +31,24 @@ void BaseHeatmapActivity::render() {
     renderer.rectangle.fill(0, contentTop + row * kRowHeight, width, kRowHeight,
                             static_cast<int>(GfxRenderer::FillTone::Paper));
   }
-  renderer.text.render(font, 20, contentTop + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "View", true,
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       contentTop + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "View", true,
                        EpdFontFamily::REGULAR);
   const char* label = HomeTheme::heatmapViewLabel(view_);
   const int labelWidth = renderer.text.getWidth(font, label);
-  renderer.text.render(font, width - labelWidth - 20,
+  renderer.text.render(font, width - labelWidth - SettingsListLayout::kDividerInset,
                        contentTop + (kRowHeight - renderer.text.getLineHeight(font)) / 2, label, true,
                        EpdFontFamily::REGULAR);
-  renderer.text.render(font, 20, labelY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "Label", true,
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       labelY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, "Label", true,
                        EpdFontFamily::REGULAR);
-  Toggle::render(renderer, width - 20, labelY, kRowHeight, showLabel_);
-  renderer.text.render(font, 20, labelColorY + (kRowHeight - renderer.text.getLineHeight(font)) / 2,
+  Toggle::render(renderer, width - SettingsListLayout::kDividerInset, labelY, kRowHeight, showLabel_);
+  renderer.text.render(font, SettingsListLayout::kDividerInset,
+                       labelColorY + (kRowHeight - renderer.text.getLineHeight(font)) / 2,
                        "Label color", true, EpdFontFamily::REGULAR);
   const char* labelColor = HomeTheme::carouselLabelColorLabel(labelColor_);
   const int labelColorWidth = renderer.text.getWidth(font, labelColor);
-  renderer.text.render(font, width - labelColorWidth - 20,
+  renderer.text.render(font, width - labelColorWidth - SettingsListLayout::kDividerInset,
                        labelColorY + (kRowHeight - renderer.text.getLineHeight(font)) / 2, labelColor, true,
                        EpdFontFamily::REGULAR);
   renderer.line.render(SettingsListLayout::kDividerInset, labelY - 1,
@@ -120,7 +123,7 @@ void BaseHeatmapActivity::handleTouch(const int x, const int y) {
     return;
   }
 
-  const int contentTop = FREEINK_DEVICE_X4PRO ? 80 : 70;
+  const int contentTop = SettingsListLayout::kHeaderContentTop;
   if (inside(x, y, 0, contentTop, renderer.getScreenWidth(), kRowHeight)) {
     viewPopup_ = true;
     render();

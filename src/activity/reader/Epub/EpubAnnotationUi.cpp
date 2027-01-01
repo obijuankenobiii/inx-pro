@@ -4,6 +4,7 @@
 #include <HalGPIO.h>
 
 #include <algorithm>
+#include <cctype>
 #include <climits>
 #include <ctime>
 
@@ -65,6 +66,7 @@ void EpubAnnotationUi::resetTouchGestureState() {
   touchGestureCandidate_ = false;
   touchSelectionUi_ = false;
   touchSelectionComplete_ = false;
+  noteInputMode_ = false;
   touchGestureStartX_ = 0;
   touchGestureStartY_ = 0;
   touchGestureStartMs_ = 0;
@@ -364,6 +366,23 @@ void EpubAnnotationUi::updateStoredRangesForPage(const EpubActivity& act) {
                                             words_, storedRanges_);
 }
 
+void EpubAnnotationUi::setSearchMatch(const std::string& query) {
+  storedRanges_.clear();
+  if (query.empty() || words_.empty()) return;
+  std::string needle = query;
+  std::transform(needle.begin(), needle.end(), needle.begin(),
+                 [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  for (size_t index = 0; index < words_.size(); ++index) {
+    std::string word = words_[index].text;
+    std::transform(word.begin(), word.end(), word.begin(),
+                   [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (word.find(needle) != std::string::npos) {
+      storedRanges_.push_back({index, index});
+      return;
+    }
+  }
+}
+
 void EpubAnnotationUi::clampSelectionToValidWords() {
   if (words_.empty()) {
     pendingSpans_.clear();
@@ -440,7 +459,10 @@ void EpubAnnotationUi::drawStoredOverlay(EpubActivity& act) {
   if (storedRanges_.empty()) {
     return;
   }
-  act.renderer.setRenderMode(GfxRenderer::BW);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (act.renderer.getRenderMode() != GfxRenderer::NATIVE_GRAY16)
+#endif
+    act.renderer.setRenderMode(GfxRenderer::BW);
   for (const auto& pr : storedRanges_) {
     drawLatticeHighlightForWordIndexRange(act, pr.first, pr.second);
   }
@@ -587,9 +609,15 @@ bool EpubAnnotationUi::handleTouchSelectionActionTap(EpubActivity& act, const in
     act.readerPopup("Select text first");
     return true;
   }
-  act.startVoiceNoteForSelection(selectedText, static_cast<uint16_t>(std::min<size_t>(lo, 0xFFFEu)),
-                                 static_cast<uint16_t>(std::min<size_t>(hi, 0xFFFEu)));
-  act.startPageTimer();
+
+
+  pendingSpans_.push_back({lo, hi});
+  normalizeSpans(pendingSpans_);
+  selectingStarted_ = false;
+  touchSelectionUi_ = false;
+  touchSelectionComplete_ = false;
+  noteInputMode_ = true;
+  act.updateRequired = true;
   return true;
 }
 
@@ -613,9 +641,16 @@ void EpubAnnotationUi::drawUiOverlay(EpubActivity& act) {
     const ButtonBounds save{act.renderer.getScreenWidth() - margin - saveWidth,
                             act.renderer.getScreenHeight() - margin - Button::height, saveWidth, Button::height};
     Button::render(act.renderer, save, "Save", true, font);
-    const int noteWidth = Button::width(act.renderer, "Add note", font);
-    const ButtonBounds note{save.x - margin - noteWidth, save.y, noteWidth, Button::height};
-    Button::render(act.renderer, note, "Add note", true, font);
+    const char* secondaryLabel = noteInputMode_ ? "Speak" : "Add note";
+    const int secondaryWidth = Button::width(act.renderer, secondaryLabel, font);
+    const ButtonBounds secondary{save.x - margin - secondaryWidth, save.y, secondaryWidth, Button::height};
+
+    Button::render(act.renderer, secondary, secondaryLabel, false, font);
+    if (noteInputMode_) {
+      const int typeWidth = Button::width(act.renderer, "Type", font);
+      const ButtonBounds type{secondary.x - margin - typeWidth, save.y, typeWidth, Button::height};
+      Button::render(act.renderer, type, "Type", false, font);
+    }
   }
   act.renderer.setOrientation(GfxRenderer::Portrait);
   const char* backHint = hasSaveableContent() ? "Save" : "Exit";
@@ -686,8 +721,11 @@ void EpubAnnotationUi::handleInput(EpubActivity& act) {
         const int saveWidth = Button::width(act.renderer, "Save", font);
         const ButtonBounds save{act.renderer.getScreenWidth() - margin - saveWidth,
                                 act.renderer.getScreenHeight() - margin - Button::height, saveWidth, Button::height};
-        const int noteWidth = Button::width(act.renderer, "Add note", font);
-        const ButtonBounds note{save.x - margin - noteWidth, save.y, noteWidth, Button::height};
+        const char* secondaryLabel = noteInputMode_ ? "Speak" : "Add note";
+        const int secondaryWidth = Button::width(act.renderer, secondaryLabel, font);
+        const ButtonBounds secondary{save.x - margin - secondaryWidth, save.y, secondaryWidth, Button::height};
+        const int typeWidth = noteInputMode_ ? Button::width(act.renderer, "Type", font) : 0;
+        const ButtonBounds type{secondary.x - margin - typeWidth, save.y, typeWidth, Button::height};
         INX_SERIAL.printf("[%lu] [ANNOTATION] touch=(%d,%d) save=(%d,%d,%d,%d) spine=%d page=%d\n", millis(), x, y,
                       save.x, save.y, save.width, save.height, act.currentSpineIndex,
                       act.section ? act.section->currentPage : -1);
@@ -699,7 +737,28 @@ void EpubAnnotationUi::handleInput(EpubActivity& act) {
           act.startPageTimer();
           return;
         }
-        if (x >= note.x && x < note.x + note.width && y >= note.y && y < note.y + note.height) {
+        if (noteInputMode_ && typeWidth > 0 && x >= type.x && x < type.x + type.width &&
+            y >= type.y && y < type.y + type.height) {
+          std::vector<std::pair<size_t, size_t>> spans = pendingSpans_;
+          normalizeSpans(spans);
+          if (spans.empty()) {
+            act.readerPopup("Select text first");
+            return;
+          }
+          const size_t lo = spans.front().first;
+          const size_t hi = spans.front().second;
+          const std::string selectedText = extractRangeText(lo, hi);
+          if (selectedText.empty()) {
+            act.readerPopup("Select text first");
+            return;
+          }
+          act.startVoiceNoteForSelection(selectedText, static_cast<uint16_t>(std::min<size_t>(lo, 0xFFFEu)),
+                                         static_cast<uint16_t>(std::min<size_t>(hi, 0xFFFEu)), false, true);
+          act.startPageTimer();
+          return;
+        }
+        if (x >= secondary.x && x < secondary.x + secondary.width && y >= secondary.y &&
+            y < secondary.y + secondary.height) {
         std::vector<std::pair<size_t, size_t>> spans = pendingSpans_;
         if (selectingStarted_ && !words_.empty()) {
           const size_t lo = std::min(anchor_, focus_);
@@ -718,8 +777,8 @@ void EpubAnnotationUi::handleInput(EpubActivity& act) {
           act.readerPopup("Select text first");
           return;
         }
-        act.startVoiceNoteForSelection(selectedText, static_cast<uint16_t>(std::min<size_t>(lo, 0xFFFEu)),
-                                       static_cast<uint16_t>(std::min<size_t>(hi, 0xFFFEu)));
+          act.startVoiceNoteForSelection(selectedText, static_cast<uint16_t>(std::min<size_t>(lo, 0xFFFEu)),
+                                         static_cast<uint16_t>(std::min<size_t>(hi, 0xFFFEu)), false, false);
         act.startPageTimer();
           return;
         }

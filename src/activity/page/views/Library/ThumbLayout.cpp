@@ -1,14 +1,45 @@
 #include "ThumbLayout.h"
 
+#include <algorithm>
+
 namespace views {
 namespace library {
 
 namespace {
-int standardCellHeight(const int, const int fullHeight) { return fullHeight; }
+int standardCellHeight(const int cellWidth, const int) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  constexpr int kMetalioHeightExtra = 20;
+#else
+  constexpr int kMetalioHeightExtra = 0;
+#endif
+  return std::max(40, (cellWidth * 3) / 2 + kMetalioHeightExtra);
+}
+
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+
+
+constexpr int kEegoThumbnailWidthReduction = 10;
+constexpr int kEegoRowGap = 10;
+constexpr int kEegoBottomGap = 0;
+constexpr int kEegoThumbnailHeightExpansion = -10;
+#else
+constexpr int kEegoThumbnailWidthReduction = 0;
+constexpr int kEegoRowGap = 25;
+constexpr int kEegoBottomGap = 15;
+constexpr int kEegoThumbnailHeightExpansion = 0;
+#endif
 }
 
 ThumbLayout standardThumbLayout() {
-  return {2, 2, standardCellHeight, 25, false, false, 1, 0, 20, -5, 0, 2, 0, 10, 0, true, 15};
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+  constexpr int topGap = -30;
+#else
+  constexpr int topGap = -5;
+#endif
+  return {2, 2, standardCellHeight, kEegoRowGap, false, false, 1, 0, 20, topGap, 0, 2,
+          kEegoThumbnailHeightExpansion,
+          kEegoThumbnailWidthReduction, kEegoThumbnailWidthReduction, true, kEegoBottomGap};
 }
 
 }

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ThumbLayout.h"
+#include "system/UiLayout.h"
 #include "util/LibraryIndex.h"
 
 class GfxRenderer;
@@ -62,10 +63,11 @@ class Thumb final {
     int height = 0;
   };
 
-  static constexpr int maxItemsPerPage = 6;
-  static constexpr int margin = 20;
-  static constexpr int sideMargin = 20;
-  static constexpr int gap = 20;
+
+
+  static constexpr int maxItemsPerPage = 9;
+  static constexpr int margin = UiLayout::PAGE_INSET;
+  static constexpr int sideMargin = UiLayout::PAGE_INSET;
   static constexpr int rowGap = 10;
 
   GfxRenderer& renderer;

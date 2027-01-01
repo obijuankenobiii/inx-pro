@@ -3,7 +3,7 @@
 #include <cmath>
 
 #if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
-    FREEINK_DEVICE_LILYGO
+    FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
 #include <FrontlightManager.h>
 
 #include <algorithm>
@@ -120,6 +120,9 @@ inline void persist() {
   if (frontlight.brightness() > 0) settings.brightness = frontlight.brightness();
   settings.enabled = frontlight.brightness() > 0 ? 1 : 0;
   settings.warmPercent = frontlight.colorTemperature();
+#if FREEINK_DEVICE_EEGO_A4
+  settings.eegoBalance = frontlight.eegoBalance();
+#endif
   frontlight_preferences::save(settings);
 }
 

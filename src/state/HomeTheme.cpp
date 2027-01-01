@@ -16,7 +16,8 @@ bool validTodaysReadingStyle(const TodaysReadingStyle style) {
 }
 
 constexpr char kThemeFile[] = "/.system/home_themes.bin";
-constexpr uint8_t kVersion = 36;
+constexpr uint8_t kVersion = 38;
+constexpr uint8_t kStatisticsStylesVersion = 38;
 constexpr uint8_t kSleepThemesVersion = 27;
 constexpr uint8_t kDescriptionOptionsVersion = 17;
 constexpr uint8_t kRecentOptionsVersion = 18;
@@ -32,6 +33,7 @@ constexpr uint8_t kSleepScreenModeVersion = 33;
 constexpr uint8_t kSleepSettingsVersion = 34;
 constexpr uint8_t kShortcutItemsVersion = 35;
 constexpr uint8_t kTodaysReadingStyleVersion = 36;
+constexpr uint8_t kTodaysStatProgressVersion = 37;
 constexpr uint8_t kBookDetailsOptionsVersion = 20;
 constexpr uint8_t kLegacyFavoriteIconOptionVersion = 20;
 constexpr uint8_t kVersionBeforeRecentRatingOptions = 21;
@@ -46,9 +48,6 @@ constexpr uint8_t kLegacyCarouselShadowStyleVersion = 9;
 constexpr uint8_t kSleepThemeVersion = 3;
 constexpr int kMaxThemes = 32;
 
-
-
-
 Theme* themeStorage = nullptr;
 Theme* themes = nullptr;
 Theme* sleepThemeStorage = nullptr;
@@ -59,6 +58,8 @@ int selectedTheme = 0;
 int sleepThemeCount = 0;
 int selectedSleepTheme = 0;
 bool loaded = false;
+unsigned saveBatchDepth = 0;
+bool saveBatchPending = false;
 
 bool ensureStorage() {
   if (themeStorage != nullptr) return true;
@@ -95,6 +96,7 @@ void setDefaultCarouselShadowStyles(Theme& theme);
 void setDefaultDescriptionOptions(Theme& theme);
 void setDefaultRecentOptions(Theme& theme);
 void setDefaultCarouselProgress(Theme& theme);
+void setDefaultTodaysStatProgress(Theme& theme);
 void setDefaultHeatmapViews(Theme& theme);
 void setDefaultLibraryFolders(Theme& theme);
 void setDefaultImageCropAnchors(Theme& theme);
@@ -112,10 +114,11 @@ void makeDefault() {
   selectedSleepTheme = 0;
   themes[0] = {};
   setName(themes[0], "Home");
-  themes[0].layout = Layout::OneByTwo;
+  themes[0].layout = Layout::HalfTop50Middle30;
   for (Widget& widget : themes[0].widgets) widget = Widget::Empty;
   themes[0].widgets[0] = Widget::Carousel;
-  themes[0].widgets[1] = Widget::Description;
+  themes[0].widgets[1] = Widget::Heatmap;
+  themes[0].widgets[2] = Widget::TodaysReading;
   setDefaultBackgrounds(themes[0]);
   setDefaultCarouselStyles(themes[0]);
   setDefaultCarouselLabels(themes[0]);
@@ -124,11 +127,12 @@ void makeDefault() {
   setDefaultDescriptionOptions(themes[0]);
   setDefaultRecentOptions(themes[0]);
   setDefaultCarouselProgress(themes[0]);
+  setDefaultTodaysStatProgress(themes[0]);
   setDefaultHeatmapViews(themes[0]);
   setDefaultLibraryFolders(themes[0]);
   setDefaultImageCropAnchors(themes[0]);
   setDefaultShortcutItems(themes[0]);
-  themes[0].carouselStyles[0] = CarouselStyle::Left;
+  themes[0].carouselStyles[0] = CarouselStyle::Centered;
   themes[0].borders[0] = Border::Normal;
   themes[0].carouselLabels[0] = 0;
   themes[0].backgrounds[0] = 1;
@@ -140,6 +144,7 @@ void makeDefault() {
   setName(sleepTheme, "Sleep");
   sleepTheme.layout = Layout::OneByTwo;
   sleepTheme.widgets[0] = Widget::Clock;
+  setDefaultTodaysStatProgress(sleepTheme);
   setDefaultLibraryFolders(sleepTheme);
   setDefaultImageCropAnchors(sleepTheme);
   setDefaultShortcutItems(sleepTheme);
@@ -196,7 +201,7 @@ bool validBorder(const uint8_t value) {
 }
 
 bool validCarouselStyle(const uint8_t value) {
-  return value <= static_cast<uint8_t>(CarouselStyle::Right);
+  return value <= static_cast<uint8_t>(CarouselStyle::Panorama);
 }
 
 bool validCarouselShadowStyle(const uint8_t value) {
@@ -265,6 +270,10 @@ void setDefaultHeatmapViews(Theme& theme) {
   for (HeatmapView& view : theme.heatmapViews) view = HeatmapView::Weekly;
 }
 
+void setDefaultTodaysStatProgress(Theme& theme) {
+  for (uint8_t& value : theme.todaysStatProgress) value = 1;
+}
+
 void setDefaultLibraryFolders(Theme& theme) {
   for (auto& library : theme.libraryFolders) {
     for (char (&folder)[128] : library) {
@@ -319,7 +328,7 @@ void load() {
        version != kImageCropToFillVersion &&
        version != kImagePaddingVersion && version != kImageCropAnchorVersion &&
        version != kSleepScreenModeVersion && version != kSleepSettingsVersion && version != kShortcutItemsVersion &&
-       version != kVersion) || storedCount == 0 ||
+       version != kTodaysReadingStyleVersion && version != kTodaysStatProgressVersion && version != kVersion) || storedCount == 0 ||
       storedCount > kMaxThemes) {
     file.close();
     return;
@@ -493,6 +502,11 @@ void load() {
       theme.statisticsSummary[i] = theme.statisticsSummary[i] != 0 ? 1 : 0;
     }
     for (int i = 0; i < 4; ++i) {
+      uint8_t value = theme.carouselStyles[i] == CarouselStyle::Left ? 1 : 0;
+      if (version >= kStatisticsStylesVersion) serialization::readPod(file, value);
+      theme.statisticsStyles[i] = validStatisticsStyle(value);
+    }
+    for (int i = 0; i < 4; ++i) {
       if (version < kStreakCompactVersion) {
         theme.streakCompact[i] = 0;
         continue;
@@ -509,6 +523,14 @@ void load() {
       serialization::readPod(file, value);
       const TodaysReadingStyle storedStyle = static_cast<TodaysReadingStyle>(value);
       style = validTodaysReadingStyle(storedStyle) ? storedStyle : TodaysReadingStyle::Activity;
+    }
+    for (uint8_t& value : theme.todaysStatProgress) {
+      if (version < kTodaysStatProgressVersion) {
+        value = 1;
+        continue;
+      }
+      serialization::readPod(file, value);
+      value = value != 0 ? 1 : 0;
     }
     for (int i = 0; i < 4; ++i) {
       if (version < kHeatmapViewVersion) {
@@ -608,6 +630,7 @@ void load() {
       for (uint8_t& value : theme.statisticsSummary) value = 1;
       for (uint8_t& value : theme.streakCompact) value = 0;
       for (TodaysReadingStyle& style : theme.todaysReadingStyles) style = TodaysReadingStyle::Activity;
+      setDefaultTodaysStatProgress(theme);
       for (HeatmapView& view : theme.heatmapViews) view = HeatmapView::Weekly;
       setDefaultLibraryFolders(theme);
     }
@@ -671,8 +694,24 @@ void load() {
   }
 }
 
+SaveBatch::SaveBatch() {
+  ensureLoaded();
+  ++saveBatchDepth;
+}
+
+SaveBatch::~SaveBatch() {
+  if (--saveBatchDepth == 0 && saveBatchPending) {
+    saveBatchPending = false;
+    save();
+  }
+}
+
 bool save() {
   ensureLoaded();
+  if (saveBatchDepth) {
+    saveBatchPending = true;
+    return true;
+  }
   SdMan.mkdir("/.system");
 
   FsFile file;
@@ -721,10 +760,12 @@ bool save() {
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.carouselProgress[i]);
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.carouselFullHeight[i]);
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.statisticsSummary[i]);
+    for (const auto style : theme.statisticsStyles) serialization::writePod(file, static_cast<uint8_t>(style));
     for (int i = 0; i < 4; ++i) serialization::writePod(file, theme.streakCompact[i]);
     for (const TodaysReadingStyle style : theme.todaysReadingStyles) {
       serialization::writePod(file, static_cast<uint8_t>(style));
     }
+    for (const uint8_t value : theme.todaysStatProgress) serialization::writePod(file, value);
     for (const HeatmapView view : theme.heatmapViews) {
       serialization::writePod(file, static_cast<uint8_t>(view));
     }
@@ -902,6 +943,7 @@ int add(const Layout layout, const Widget* widgets, const Border* borders, const
     theme.carouselFullHeight[i] = layout != Layout::Classic && carouselFullHeight && i < slotCountValue
                                       ? (carouselFullHeight[i] != 0 ? 1 : 0)
                                       : 0;
+    theme.statisticsStyles[i] = StatisticsStyle::BarChart;
     theme.statisticsSummary[i] = layout != Layout::Classic && statisticsSummary && i < slotCountValue
                                      ? (statisticsSummary[i] != 0 ? 1 : 0)
                                      : 1;
@@ -1159,6 +1201,36 @@ void setTodaysReadingStyles(const int index, const bool sleepMode, const TodaysR
   save();
 }
 
+void setStatisticsStyles(const int index, const bool sleepMode, const StatisticsStyle* values) {
+  ensureLoaded();
+  Theme* themeList = sleepMode ? sleepThemes : themes;
+  const int count = sleepMode ? sleepThemeCount : themeCount;
+  if (!values || index < 0 || index >= count) return;
+  for (int slot = 0; slot < 4; ++slot)
+    themeList[index].statisticsStyles[slot] = validStatisticsStyle(static_cast<uint8_t>(values[slot]));
+  save();
+}
+
+const char* statisticsStyleLabel(StatisticsStyle style) {
+  switch (style) {
+    case StatisticsStyle::LineChart: return "Line Chart";
+    case StatisticsStyle::DailyReading: return "Daily Reading";
+    case StatisticsStyle::ReadingTrend: return "Reading Trend";
+    case StatisticsStyle::WeeklyGoals: return "Weekly Goals";
+    case StatisticsStyle::TopBooks: return "Top Books";
+    default: return "Bar Chart";
+  }
+}
+
+void setTodaysStatProgress(const int index, const bool sleepMode, const uint8_t* values) {
+  ensureLoaded();
+  Theme* themeList = sleepMode ? sleepThemes : themes;
+  const int themeCountValue = sleepMode ? sleepThemeCount : themeCount;
+  if (values == nullptr || index < 0 || index >= themeCountValue) return;
+  for (int slot = 0; slot < 4; ++slot) themeList[index].todaysStatProgress[slot] = values[slot] != 0 ? 1 : 0;
+  save();
+}
+
 void setImageSettings(const int index, const bool sleepMode, const char (*paths)[128], const uint8_t* cropToFill,
                       const uint8_t* padding, const uint8_t* cropAnchorX, const uint8_t* cropAnchorY) {
   ensureLoaded();
@@ -1359,6 +1431,14 @@ const char* carouselStyleLabel(const CarouselStyle style) {
       return "Left";
     case CarouselStyle::Right:
       return "Right";
+    case CarouselStyle::Slide:
+      return "Slide";
+    case CarouselStyle::SlideFront:
+      return "Slide Front";
+    case CarouselStyle::Stack:
+      return "Stack";
+    case CarouselStyle::Panorama:
+      return "Panorama";
     default:
       return "Centered";
   }

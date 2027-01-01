@@ -14,10 +14,14 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "util/SdIoMutex.h"
+
 namespace {
 constexpr uint8_t BOOKS_FILE_VERSION = 2;
 constexpr uint8_t BOOKS_FILE_VERSION_V1 = 1;
 constexpr char BOOKS_FILE[] = "/.metadata/books.bin";
+constexpr char BOOKS_TEMP_FILE[] = "/.metadata/books.bin.tmp";
+constexpr char BOOKS_BACKUP_FILE[] = "/.metadata/books.bin.bak";
 constexpr uint32_t MAX_BOOK_STATE_STRING_LENGTH = 4096;
 
 template <typename T>
@@ -54,10 +58,12 @@ bool readBookString(FsFile& file, std::string& value) {
  *  books" that ever exists. Callers use it and let it fall out of scope; nothing is cached between
  *  calls. Returns the file's stored next-id counter (1 if the file is missing/unreadable). */
 uint32_t loadAllBooks(std::vector<BookState::Book>& out) {
+  SdIoMutex::Lock ioLock;
   out.clear();
 
   FsFile inputFile;
-  if (!SdMan.openFileForRead("BKS", BOOKS_FILE, inputFile)) {
+  if (!SdMan.openFileForRead("BKS", BOOKS_FILE, inputFile) &&
+      !SdMan.openFileForRead("BKS", BOOKS_BACKUP_FILE, inputFile)) {
     return 1;
   }
 
@@ -149,10 +155,12 @@ void compactForWrite(std::vector<BookState::Book>& books) {
 }
 
 bool writeAllBooks(const std::vector<BookState::Book>& books, const uint32_t nextId) {
+  SdIoMutex::Lock ioLock;
   SdMan.mkdir("/.metadata");
 
+  SdMan.remove(BOOKS_TEMP_FILE);
   FsFile outputFile;
-  if (!SdMan.openFileForWrite("BKS", BOOKS_FILE, outputFile)) {
+  if (!SdMan.openFileForWrite("BKS", BOOKS_TEMP_FILE, outputFile)) {
     return false;
   }
 
@@ -177,7 +185,27 @@ bool writeAllBooks(const std::vector<BookState::Book>& books, const uint32_t nex
     }
   }
 
-  outputFile.close();
+  const bool synced = outputFile.sync();
+  const bool closed = outputFile.close();
+  if (!synced || !closed) {
+    SdMan.remove(BOOKS_TEMP_FILE);
+    return false;
+  }
+
+  SdMan.remove(BOOKS_BACKUP_FILE);
+  const bool hadPrevious = SdMan.exists(BOOKS_FILE);
+  if (hadPrevious && !SdMan.rename(BOOKS_FILE, BOOKS_BACKUP_FILE)) {
+    SdMan.remove(BOOKS_TEMP_FILE);
+    return false;
+  }
+
+  if (!SdMan.rename(BOOKS_TEMP_FILE, BOOKS_FILE)) {
+    if (hadPrevious && !SdMan.exists(BOOKS_FILE)) SdMan.rename(BOOKS_BACKUP_FILE, BOOKS_FILE);
+    SdMan.remove(BOOKS_TEMP_FILE);
+    return false;
+  }
+
+  if (hadPrevious) SdMan.remove(BOOKS_BACKUP_FILE);
   return true;
 }
 

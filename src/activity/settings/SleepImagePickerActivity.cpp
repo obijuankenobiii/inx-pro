@@ -16,12 +16,14 @@
 #include <iterator>
 
 #include "state/SystemSetting.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "activity/page/navigation/Menu.h"
 #include "images/Close.h"
 #include "images/LibraryFilterLeft.h"
 #include "images/LibraryFilterRight.h"
 #include "system/Fonts.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 #include "ReaderFontSettingsDraw.h"
 #include "util/StringUtils.h"
 
@@ -29,15 +31,15 @@ namespace {
 constexpr int GRID_COLS = 2;
 constexpr int GRID_ROWS = 3;
 constexpr int GRID_ITEMS = GRID_COLS * GRID_ROWS;
-constexpr int GRID_MARGIN_X = 18;
+constexpr int GRID_MARGIN_X = UiLayout::PAGE_INSET;
 constexpr int GRID_GAP_X = 12;
 constexpr int GRID_GAP_Y = 12;
-constexpr int GRID_TOP = 90;
+constexpr int GRID_TOP = SettingsListLayout::kHeaderContentTop;
 constexpr int THUMB_INSET_X = 18;
 constexpr int THUMB_INSET_Y = 12;
 constexpr int RANDOM_BUTTON_W = 178;
 constexpr int RANDOM_BUTTON_H = 28;
-constexpr int FOOTER_SIDE_PAD = 20;
+constexpr int FOOTER_SIDE_PAD = UiLayout::PAGE_INSET;
 constexpr int BOTTOM_BAR_HEIGHT = 70;
 constexpr int BOTTOM_BAR_CELL_WIDTH = 60;
 
@@ -170,12 +172,13 @@ void SleepImagePickerActivity::drawPickerChrome(const int pageStart, const int r
                                                 const bool localRandomEnabled, const bool drawCells) {
   const int pageWidth = renderer.getScreenWidth();
   const int pageHeight = renderer.getScreenHeight();
-  constexpr int headerTop = navigation::Menu::topPadding;
+  constexpr int headerTop = navigation::Menu::headerContentTop;
   constexpr int headerSize = navigation::Menu::iconSize;
   const int titleFont = systemFontIdForPointSize(16);
   const int titleY = headerTop + (headerSize - renderer.text.getLineHeight(titleFont)) / 2 - 2;
   renderer.text.render(titleFont, navigation::Menu::leftMargin, titleY, title.c_str(), true, EpdFontFamily::BOLD);
-  renderer.bitmap.icon(Close, pageWidth - 60, headerTop, headerSize, headerSize);
+  renderer.bitmap.iconScaled(Close, pageWidth - navigation::Menu::leftMargin - headerSize, headerTop, 40, 40,
+                             headerSize, headerSize);
 
   const int buttonX = pageWidth - RANDOM_BUTTON_W - FOOTER_SIDE_PAD;
   const int buttonY = pageHeight - BOTTOM_BAR_HEIGHT;

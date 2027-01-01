@@ -27,6 +27,7 @@
 
 #if defined(ARDUINO_ARCH_ESP32)
 #include <esp_heap_caps.h>
+#include <esp_task_wdt.h>
 #endif
 
 #include "../../../../src/util/StringUtils.h"
@@ -51,14 +52,12 @@ constexpr size_t MAX_TABLE_TEXT_BYTES = 256 * 1024;
 #if defined(ARDUINO_ARCH_ESP32)
 void* expatPsramMalloc(const size_t size) {
   const size_t request = std::max<size_t>(1, size);
-  void* memory = heap_caps_malloc(request, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return memory != nullptr ? memory : heap_caps_malloc(request, MALLOC_CAP_8BIT);
+  return heap_caps_malloc(request, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
 void* expatPsramRealloc(void* memory, const size_t size) {
   const size_t request = std::max<size_t>(1, size);
-  void* resized = heap_caps_realloc(memory, request, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return resized != nullptr ? resized : heap_caps_realloc(memory, request, MALLOC_CAP_8BIT);
+  return heap_caps_realloc(memory, request, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
 void expatPsramFree(void* memory) { heap_caps_free(memory); }
@@ -109,7 +108,8 @@ uint8_t imageFormat(const std::string& path) {
   return 4;
 }
 
-void addSortedUnique(std::vector<std::string>& values, std::string value) {
+template <typename StringVector>
+void addSortedUnique(StringVector& values, std::string value) {
   if (value.empty()) {
     return;
   }
@@ -540,6 +540,19 @@ constexpr int NUM_SKIP_TAGS = sizeof(SKIP_TAGS) / sizeof(SKIP_TAGS[0]);
  * @return true if the character is space, carriage return, newline, or tab
  */
 bool isWhitespace(const char c) { return c == ' ' || c == '\r' || c == '\n' || c == '\t'; }
+int utf8WhitespaceLength(const XML_Char* text, const int index, const int length) {
+  if (index < 0 || index >= length) return 0;
+  const unsigned char c0 = static_cast<unsigned char>(text[index]);
+  if (isWhitespace(text[index])) return 1;
+  if (c0 == 0xC2 && index + 1 < length && static_cast<unsigned char>(text[index + 1]) == 0xA0) return 2;
+
+  if (c0 == 0xE2 && index + 2 < length && static_cast<unsigned char>(text[index + 1]) == 0x80 &&
+      (static_cast<unsigned char>(text[index + 2]) == 0xAF ||
+       static_cast<unsigned char>(text[index + 2]) == 0x89)) {
+    return 3;
+  }
+  return 0;
+}
 
 /**
  * Checks if a tag name matches any tag in a list of possible tags.
@@ -615,6 +628,7 @@ bool isKnownHiddenFallbackImageClass(const std::string& classAttr) {
 void ChapterHtmlSlimParser::resetStructuralStateForParsePass() {
   depth = 0;
   skipUntilDepth = INT_MAX;
+  watermarkUntilDepth_ = INT_MAX;
   boldUntilDepth = INT_MAX;
   italicUntilDepth = INT_MAX;
   underlineUntilDepth = INT_MAX;
@@ -631,6 +645,7 @@ void ChapterHtmlSlimParser::resetStructuralStateForParsePass() {
   dropCapLineCount = 3;
   partWordBufferIndex = 0;
   nextWordJoinsPrevious = false;
+  whitespaceSinceLastWord = true;
   currentTextBlock.reset();
   currentPage.reset();
   currentPageNextY = 0;
@@ -695,7 +710,7 @@ bool ChapterHtmlSlimParser::parseHtmlThroughExpat(const bool callProgressPopup) 
   }
 
   size_t fileSize = 0;
-  const std::string& chapterHref = internalPath.empty() ? filepath : internalPath;
+  const std::string chapterHref = internalPath.empty() ? std::string(filepath.c_str()) : internalPath;
   if (!epub.getItemSize(chapterHref, &fileSize)) {
     INX_SERIAL.printf("[%lu] [SCT] Failed to get chapter ZIP entry size path=%s internal=%s\n", millis(), filepath.c_str(),
                   internalPath.c_str());
@@ -833,7 +848,7 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
     }
   }
 
-  std::string base = internalPath.empty() ? filepath : internalPath;
+  std::string base = internalPath.empty() ? std::string(filepath.c_str()) : internalPath;
   std::string fullInternalPath = FsHelpers::resolveRelativePath(base, src);
   std::string cacheImgPath = epub.getCacheImgPath(fullInternalPath);
   EPUB_PERF_LOG("[%lu] [CHAPTER-IMG] source=%s resolved=%s cache=%s explicit=%dx%d\n", millis(), src.c_str(),
@@ -891,6 +906,8 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
     }
   };
 
+  const bool hasAuthoredWidth = imgWidth > 0;
+  const bool hasAuthoredHeight = imgHeight > 0;
   completeImageDimensions();
   imageAvailable = imgWidth > 0 && imgHeight > 0;
   if (!imageAvailable && ensureImageCached(fullInternalPath, cacheImgPath, &actualW, &actualH)) {
@@ -898,6 +915,37 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
     completeImageDimensions();
     imageAvailable = imgWidth > 0 && imgHeight > 0;
   }
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio has a larger page raster than the other targets.  A cache created
+  // at a smaller device's image limit can still have valid dimensions, but
+  // those dimensions are not the EPUB image's intrinsic geometry.  Recover the
+  // source geometry before the final fit so the image is not laid out small or
+  // with the wrong aspect ratio on Metalio.  The existing non-Metalio cache
+  // behavior is intentionally unchanged.
+  if (actualW > 0 && actualH > 0) {
+    int sourceW = 0;
+    int sourceH = 0;
+    if (epub.probeImageDimensions(fullInternalPath, &sourceW, &sourceH) && sourceW > actualW && sourceH > actualH) {
+      actualW = sourceW;
+      actualH = sourceH;
+      hasIntrinsicDimensions = true;
+      if (!hasAuthoredWidth && !hasAuthoredHeight) {
+        imgWidth = actualW;
+        imgHeight = actualH;
+      } else if (hasAuthoredWidth && !hasAuthoredHeight) {
+        imgHeight = std::max(1, static_cast<int>((static_cast<int64_t>(actualH) * imgWidth) /
+                                                  std::max(1, actualW)));
+      } else if (!hasAuthoredWidth && hasAuthoredHeight) {
+        imgWidth = std::max(1, static_cast<int>((static_cast<int64_t>(actualW) * imgHeight) /
+                                                 std::max(1, actualH)));
+      }
+      EPUB_PERF_LOG("[%lu] [CHAPTER-IMG] Metalio restored source geometry cache=%dx%d source=%dx%d\n", millis(),
+                    actualW, actualH, sourceW, sourceH);
+    }
+  }
+#endif
+
   needsHighQualityGeometry = imgWidth > 100 && imgHeight > 100 &&
                              !StringUtils::checkFileExtension(cacheImgPath, ".png");
   if (imageAvailable && needsHighQualityGeometry && !hasIntrinsicDimensions &&
@@ -974,13 +1022,21 @@ void ChapterHtmlSlimParser::processImageElement(const char** atts) {
         currentTextBlock->addImage(cacheImgPath, static_cast<uint16_t>(dispW), static_cast<uint16_t>(dispH));
       }
     } else {
+
+
+
+      const bool topAlignedHeaderImage = inHeader && (!currentPage || currentPage->elements.empty()) &&
+                                         (!currentTextBlock || currentTextBlock->isEmpty());
+      if (topAlignedHeaderImage) {
+        currentPageNextY = 0;
+      }
       if (applyCssTextLayout && css().hasParagraphSpacingSpecified("img", classAttr, idAttr, styleAttr)) {
         if (currentPageNextY > 0) {
           applyVerticalSpacing(
               css().getParagraphSpacingTopPx("img", classAttr, idAttr, styleAttr, viewportWidth, viewportHeight));
         }
       }
-      addImageToPage(cacheImgPath, fullInternalPath, imgWidth, imgHeight);
+      addImageToPage(cacheImgPath, fullInternalPath, imgWidth, imgHeight, -1, topAlignedHeaderImage);
       if (applyCssTextLayout && css().hasParagraphSpacingSpecified("img", classAttr, idAttr, styleAttr)) {
         const int defaultGap = renderer.text.getLineHeight(fontId) / 2;
         const int cssBottom =
@@ -1017,6 +1073,16 @@ void ChapterHtmlSlimParser::processBackgroundImageElement(const std::string& tag
                   skipImages ? 1 : 0);
     return;
   }
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  int sourceWidth = 0;
+  int sourceHeight = 0;
+  if (epub.probeImageDimensions(internalImagePath, &sourceWidth, &sourceHeight) && sourceWidth > imageWidth &&
+      sourceHeight > imageHeight) {
+    imageWidth = sourceWidth;
+    imageHeight = sourceHeight;
+  }
+#endif
 
   const int cssWidth = css().getWidth(classAttr, idAttr, styleAttr, viewportWidth, viewportHeight, tagLower);
   const int cssHeight = css().getHeight(classAttr, idAttr, styleAttr, viewportWidth, viewportHeight, tagLower);
@@ -1061,7 +1127,7 @@ void ChapterHtmlSlimParser::processBackgroundImageElement(const std::string& tag
   }
   const int imageX = imageWidth < viewportWidth ? (viewportWidth - imageWidth) / 2 : 0;
   currentPage->elements.emplace_back(new PageImage(cacheImagePath, internalImagePath, imageWidth, imageHeight,
-                                                    static_cast<int16_t>(imageX), currentPageNextY));
+                                                    static_cast<int16_t>(imageX), currentPageNextY, true, inHeader));
   currentPageNextY += imageHeight;
 }
 
@@ -1129,7 +1195,7 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
                       dropCapInfo ? dropCapInfo->size : 0);
     currentPage->elements.emplace_back(
         new PageDropCap(dropCapText, 0, currentPageNextY, dropCapFontId, inlineFirstLine, dropCapStyle,
-                        dropCapTextTone));
+                        dropCapTextTone, underlineUntilDepth < depth));
 
     int dropCapWidth = renderer.text.getUntranslatedWidth(dropCapFontId, dropCapText.c_str(), dropCapStyle) + 3;
 
@@ -1199,13 +1265,15 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
     startNewTextBlock(fallbackStyle);
   }
 
-  currentTextBlock->addWord(partWordBuffer, fontStyle, smallCapsActive, underlineActive, nextWordJoinsPrevious,
+  const bool wordJoinsPrevious = nextWordJoinsPrevious && !whitespaceSinceLastWord;
+  currentTextBlock->addWord(partWordBuffer, fontStyle, smallCapsActive, underlineActive, wordJoinsPrevious,
                             verticalAlign,
                             static_cast<int16_t>(std::max<int>(
                                 std::numeric_limits<int16_t>::min(),
                                 std::min<int>(std::numeric_limits<int16_t>::max(), currentInlineXOffsetPx))),
                             footnoteActive ? currentFootnoteTarget : std::string());
   nextWordJoinsPrevious = false;
+  whitespaceSinceLastWord = false;
   partWordBufferIndex = 0;
 }
 
@@ -1609,7 +1677,15 @@ void ChapterHtmlSlimParser::applyInlineFormattingTags(const XML_Char* name, cons
   if (matches(name, BOLD_TAGS, NUM_BOLD_TAGS)) {
     boldUntilDepth = depth;
   }
-  if (strcmp(name, "a") == 0) {
+  if (equalsAsciiInsensitive(name, "a")) {
+    // An anchor can begin immediately after punctuation (for example: “<a>all...)
+    // or after another inline element. Finish that preceding token before the
+    // link state is enabled so punctuation is not accidentally underlined or
+    // merged into the link's first word.
+    if (partWordBufferIndex > 0) {
+      flushPartWordBuffer();
+      nextWordJoinsPrevious = true;
+    }
     underlineUntilDepth = depth;
     const std::string footnoteTarget = classifyFootnoteLink(atts);
     if (!footnoteTarget.empty()) {
@@ -1667,7 +1743,7 @@ std::string ChapterHtmlSlimParser::classifyFootnoteLink(const XML_Char** atts) c
                                                  startsWithAsciiInsensitive(fragmentId, "fn"));
   std::string resolvedPath;
   if (!hrefPath.empty()) {
-    const std::string base = internalPath.empty() ? filepath : internalPath;
+    const std::string base = internalPath.empty() ? std::string(filepath.c_str()) : internalPath;
     resolvedPath = FsHelpers::resolveRelativePath(base, hrefPath);
   }
 
@@ -1725,6 +1801,7 @@ void ChapterHtmlSlimParser::captureCurrentTextBlockBox() {
 
 void ChapterHtmlSlimParser::startNewTextBlock(TextBlock::Style style) {
   nextWordJoinsPrevious = false;
+  whitespaceSinceLastWord = true;
   if (currentTextBlock) {
     if (currentTextBlock->isEmpty()) {
       currentTextBlock->resetParagraphLayoutHints();
@@ -1886,11 +1963,11 @@ void ChapterHtmlSlimParser::beginCssBlockBox(const std::string& tagLower, const 
   const int paddingRight = applyCssTextLayout
                                ? css().getPaddingRightPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight)
                                : 0;
-  const int borderTop = css().getBorderTopPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
-  const int borderRight = css().getBorderRightPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
-  const int borderBottom =
+  int borderTop = css().getBorderTopPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
+  int borderRight = css().getBorderRightPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
+  int borderBottom =
       css().getBorderBottomPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
-  const int borderLeft = css().getBorderLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
+  int borderLeft = css().getBorderLeftPx(tagLower, classAttr, idAttr, styleAttr, viewportWidth, viewportHeight);
   int horizontalLeft = marginLeft + borderLeft + paddingLeft;
   int horizontalRight = marginRight + borderRight + paddingRight;
   if (applyCssTextLayout && marginLeft > 0) {
@@ -2135,6 +2212,10 @@ void ChapterHtmlSlimParser::finalizeBorderWidth(PageCssBorderLine* elem, const i
  */
 void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char* name, const XML_Char** atts) {
   auto* self = static_cast<ChapterHtmlSlimParser*>(userData);
+  if (self->watermarkUntilDepth_ != INT_MAX) {
+    ++self->depth;
+    return;
+  }
   const bool followCssParagraphLayout = (self->paragraphAlignment == EPUB_PARAGRAPH_ALIGNMENT_FOLLOW_CSS);
   const TextBlock::Style inheritedCssStyle =
       self->cssAlignmentStack.empty() ? TextBlock::LEFT_ALIGN : self->cssAlignmentStack.back();
@@ -2145,6 +2226,60 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   std::string styleAttr;
   std::string tagLower;
   extractSelectorAttributes(name, atts, tagLower, classAttr, idAttr, styleAttr);
+  if (self->hideWatermark_ && tagLower == "a") {
+    bool isWatermarkLink = false;
+    for (int i = 0; atts != nullptr && atts[i] != nullptr; i += 2) {
+      const std::string attributeName(atts[i]);
+      if (containsAsciiInsensitive(attributeName, "href") || containsAsciiInsensitive(attributeName, "title") ||
+          containsAsciiInsensitive(attributeName, "aria-label")) {
+        isWatermarkLink = containsAsciiInsensitive(std::string(atts[i + 1]), "oceanofpdf.com");
+        if (isWatermarkLink) break;
+      }
+    }
+    if (isWatermarkLink) {
+      self->flushPartWordBuffer();
+      self->partWordBufferIndex = 0;
+      self->nextWordJoinsPrevious = false;
+      self->whitespaceSinceLastWord = true;
+      self->watermarkUntilDepth_ = self->depth;
+      ++self->depth;
+      return;
+    }
+  }
+  std::string epubType;
+  std::string role;
+  std::string title;
+  std::string ariaLabel;
+  if (atts != nullptr) {
+    for (int i = 0; atts[i]; i += 2) {
+      if (strcmp(atts[i], "epub:type") == 0) epubType = atts[i + 1];
+      else if (strcmp(atts[i], "role") == 0) role = atts[i + 1];
+      else if (strcmp(atts[i], "title") == 0) title = atts[i + 1];
+      else if (strcmp(atts[i], "aria-label") == 0) ariaLabel = atts[i + 1];
+    }
+  }
+  const bool isBookPageMarker = containsAsciiInsensitive(epubType, "pagebreak") ||
+                                containsAsciiInsensitive(role, "doc-pagebreak") ||
+                                hasExactClassToken(classAttr, "pagebreak") ||
+                                hasExactClassToken(classAttr, "page-break") ||
+                                containsAsciiInsensitive(idAttr, "page_") ||
+                                containsAsciiInsensitive(idAttr, "page-");
+  if (isBookPageMarker) {
+    const std::string candidates[] = {title, ariaLabel, idAttr};
+    for (const std::string& candidate : candidates) {
+      int value = 0;
+      size_t end = candidate.size();
+      while (end > 0 && !std::isdigit(static_cast<unsigned char>(candidate[end - 1]))) --end;
+      if (end == 0) continue;
+      size_t start = end;
+      while (start > 0 && std::isdigit(static_cast<unsigned char>(candidate[start - 1]))) --start;
+      for (size_t i = start; i < end; ++i) value = value * 10 + (candidate[i] - '0');
+      if (value > 0) {
+        self->currentBookPageNumber_ = value;
+        break;
+      }
+    }
+  }
   const bool applyCssTextLayout = self->shouldApplyCssTextLayout(tagLower);
 
 
@@ -2165,6 +2300,13 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
        self->css().getBorderRightPx(tagLower, classAttr, idAttr, styleAttr, self->viewportWidth, self->viewportHeight) >
            0);
   const bool isBlockLikeElement = isHeaderTag || isBlockTag || isCustomDisplayBlock;
+  // CSS paragraph mode should preserve the user's reading size for actual body text.
+  // EPUBs commonly encode body paragraphs as smaller justified blocks, while
+  // decorative text such as "China, 1967" is centered and should retain its CSS size.
+  const bool isJustifiedReadingBlock =
+      applyCssTextLayout && isBlockLikeElement && !isHeaderTag &&
+      self->css().computeParagraphAlignment(classAttr, idAttr, styleAttr, tagLower) == TextBlock::JUSTIFIED;
+  const bool applyBlockCssFontSize = hasCssFontSize && !isJustifiedReadingBlock;
   const int inlineFloatOffset =
       (applyCssTextLayout && !isBlockLikeElement && self->css().isFloatLeft(tagLower, classAttr, idAttr, styleAttr))
           ? self->css().getMarginLeftPx(tagLower, classAttr, idAttr, styleAttr, self->viewportWidth, self->viewportHeight)
@@ -2250,8 +2392,11 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     }
     self->beginCssBlockBox(tagLower, classAttr, idAttr, styleAttr);
     self->pushBlockClosingScopeIfNeeded();
+    self->currentBlockFontId = -1;
     self->currentBlockFontId =
-        hasCssFontSize ? self->blockFontIdForEm(self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr)) : -1;
+        applyBlockCssFontSize
+            ? self->blockFontIdForEm(self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr))
+            : -1;
     if (self->currentBlockFontId >= 0 &&
         !FontManager::ensureFontReady(self->currentBlockFontId, self->renderer)) {
       self->currentBlockFontId = -1;
@@ -2345,7 +2490,8 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       self->startNewTextBlock(blockStyle);
       self->beginCssBlockBox(tagLower, classAttr, idAttr, styleAttr);
       self->pushBlockClosingScopeIfNeeded();
-      self->currentBlockFontId = hasCssFontSize
+      self->currentBlockFontId = -1;
+      self->currentBlockFontId = applyBlockCssFontSize
                                      ? self->blockFontIdForEm(
                                            self->css().getFontSizeEm(tagLower, classAttr, idAttr, styleAttr))
                                      : -1;
@@ -2391,9 +2537,19 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     self->skipUntilDepth = self->depth;
   }
 
+
+
+
+
+
+
   if (isBlockLikeElement && self->currentTextBlock) {
+    if (tagLower == "p") {
+
+      self->currentBlockLineHeightPx = 0;
+    }
     const float cssLineHeightEm = self->css().getLineHeightEm(tagLower, classAttr, idAttr, styleAttr);
-    if (cssLineHeightEm > 0.0f) {
+    if (tagLower != "p" && cssLineHeightEm > 0.0f) {
       self->currentBlockLineHeightPx = std::max(
           1, static_cast<int>(std::lround(self->renderer.text.getLineHeight(self->activeBlockFontId()) *
                                            cssLineHeightEm)));
@@ -2438,14 +2594,34 @@ void XMLCALL ChapterHtmlSlimParser::defaultHandlerExpand(void* userData, const X
  */
 void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char* s, int len) {
   auto* self = static_cast<ChapterHtmlSlimParser*>(userData);
+  if (self->watermarkUntilDepth_ != INT_MAX) return;
   if (self->inTable_) {
     self->appendTableText(s, len);
     return;
   }
   if (self->skipUntilDepth < self->depth) return;
 
-  // The book uses two adjacent em dashes as a decorative divider. Keep the
-  // pair separate so the center gap survives the reader's word layout.
+  std::string filteredWatermarkText;
+  if (self->hideWatermark_ && s != nullptr && len > 0) {
+    filteredWatermarkText.assign(reinterpret_cast<const char*>(s), static_cast<size_t>(len));
+    std::string lower = filteredWatermarkText;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    constexpr const char* kWatermark = "oceanofpdf.com";
+    constexpr size_t kWatermarkLength = 14;
+    size_t match = lower.find(kWatermark);
+    while (match != std::string::npos) {
+      filteredWatermarkText.erase(match, kWatermarkLength);
+      lower.erase(match, kWatermarkLength);
+      match = lower.find(kWatermark, match);
+    }
+    if (filteredWatermarkText.empty()) return;
+    s = reinterpret_cast<const XML_Char*>(filteredWatermarkText.c_str());
+    len = static_cast<int>(filteredWatermarkText.size());
+  }
+
+
+
   if (self->currentDecorativeDivider_ && self->partWordBufferIndex == 0 && len == 6 &&
       std::memcmp(s, "\xE2\x80\x94\xE2\x80\x94", 6) == 0) {
     std::memcpy(self->partWordBuffer, "\xE2\x80\x94", 3);
@@ -2466,11 +2642,14 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
   }
 
   for (int i = 0; i < len; i++) {
-    if (isWhitespace(s[i])) {
+    const int whitespaceLength = utf8WhitespaceLength(s, i, len);
+    if (whitespaceLength > 0) {
       if (!self->inDropCap) {
         self->flushPartWordBuffer();
         self->nextWordJoinsPrevious = false;
       }
+      self->whitespaceSinceLastWord = true;
+      i += whitespaceLength - 1;
       continue;
     }
 
@@ -2518,6 +2697,23 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
 void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* name) {
   auto* self = static_cast<ChapterHtmlSlimParser*>(userData);
 
+  if (self->watermarkUntilDepth_ != INT_MAX) {
+    if (self->depth > self->watermarkUntilDepth_ + 1) {
+      --self->depth;
+      return;
+    }
+    // startElement normalizes the tag before recognizing a watermark link.
+    // Match the closing tag the same way so XHTML using <A> cannot leave the
+    // parser in watermark-skip mode for the remainder of the chapter.
+    if (self->depth == self->watermarkUntilDepth_ + 1 && equalsAsciiInsensitive(name, "a")) {
+      --self->depth;
+      self->watermarkUntilDepth_ = INT_MAX;
+      return;
+    }
+    --self->depth;
+    return;
+  }
+
   if (strcmp(name, "li") == 0) {
     self->pendingListMarker_ = false;
     self->currentCssInsetLeftPx -= self->listMarkerIndentPx_;
@@ -2544,7 +2740,8 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
   }
 
   if (self->partWordBufferIndex > 0) {
-    if (matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS) || matches(name, HEADER_TAGS, NUM_HEADER_TAGS) ||
+    if (equalsAsciiInsensitive(name, "a") || matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS) ||
+        matches(name, HEADER_TAGS, NUM_HEADER_TAGS) ||
         matches(name, BOLD_TAGS, NUM_BOLD_TAGS) || matches(name, ITALIC_TAGS, NUM_ITALIC_TAGS) || self->depth == 1) {
       self->flushPartWordBuffer();
     }
@@ -2666,6 +2863,25 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
       }
       if (scope.marginBottom > 0) {
         self->applyVerticalSpacing(scope.marginBottom);
+      }
+
+
+
+
+
+      if (scope.elem && scope.shrinkToContent && self->currentPageNextY >= scope.y) {
+        int16_t finalWidth = scope.width;
+        if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
+          const int contentWidth = static_cast<int>(self->currentTextBlock->maxLineContentWidth());
+          if (contentWidth > 0) {
+            finalWidth = static_cast<int16_t>(std::max<int>(1, std::min<int>(scope.width,
+                                                                               contentWidth + scope.horizontalChrome)));
+          }
+        }
+        scope.elem->setGeometry(scope.x, scope.y, finalWidth,
+                                static_cast<int16_t>(std::max<int>(1, static_cast<int>(self->currentPageNextY) -
+                                                                          static_cast<int>(scope.y))));
+        scope.finalized = true;
       }
     }
     const bool completedBorderBox = scope.finalized;
@@ -2863,9 +3079,14 @@ void ChapterHtmlSlimParser::completeCurrentPage() {
 
   if (currentPage->elements.size() == 1 && currentPage->elements[0]->getTag() == TAG_PageImage) {
     auto& img = static_cast<PageImage&>(*currentPage->elements[0]);
-    const int extraSpace = viewportHeight - img.getHeight();
-    if (extraSpace > 0) {
-      img.yPos = static_cast<int16_t>(extraSpace / 2);
+
+
+
+    if (!img.isTopAligned()) {
+      const int extraSpace = viewportHeight - img.getHeight();
+      if (extraSpace > 0) {
+        img.yPos = static_cast<int16_t>(extraSpace / 2);
+      }
     }
   }
 
@@ -2929,6 +3150,14 @@ void ChapterHtmlSlimParser::addHorizontalRule(const std::string& tagLower, const
     int imgW = 0;
     int imgH = 0;
     if (ensureImageCached(bgInternalPath, cacheImgPath, &imgW, &imgH) && imgW > 0 && imgH > 0) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+      int sourceW = 0;
+      int sourceH = 0;
+      if (epub.probeImageDimensions(bgInternalPath, &sourceW, &sourceH) && sourceW > imgW && sourceH > imgH) {
+        imgW = sourceW;
+        imgH = sourceH;
+      }
+#endif
       const int cssWidth = css().getWidth(classAttr, idAttr, styleAttr, viewportWidth, viewportHeight, tagLower);
       const int cssHeight = css().getHeight(classAttr, idAttr, styleAttr, viewportWidth, viewportHeight, tagLower);
       if (cssWidth > 0 && cssHeight > 0) {
@@ -3172,13 +3401,18 @@ bool ChapterHtmlSlimParser::ensureImageCached(const std::string& internalPath, c
     return true;
   }
 
+  bool cacheExists = false;
   {
     EpubImagePrefetch::IoLock ioLock;
-    if (SdMan.exists(cacheImgPath.c_str())) {
-      if (getImageDimensions(cacheImgPath, w, h)) {
-        return true;
-      }
-      epub.invalidateImageMetadata(cacheImgPath);
+    cacheExists = SdMan.exists(cacheImgPath.c_str());
+  }
+  if (cacheExists) {
+    if (getImageDimensions(cacheImgPath, w, h)) {
+      return true;
+    }
+    epub.invalidateImageMetadata(cacheImgPath);
+    {
+      EpubImagePrefetch::IoLock ioLock;
       SdMan.remove(cacheImgPath.c_str());
     }
   }
@@ -3243,13 +3477,14 @@ bool shouldUseGrayscaleForImageDimensions(const int imgW, const int imgH) {
 }
 
 void ChapterHtmlSlimParser::addImageToPage(const std::string& cachePath, const std::string& sourcePath, int imgW,
-                                           int imgH, int reservedHeight) {
+                                           int imgH, int reservedHeight, const bool topAligned) {
   const int layoutHeight = std::max(imgH, reservedHeight);
   bool isExtraLarge = (imgW >= viewportWidth * 0.95 && imgH >= viewportHeight * 0.65);
   const bool grayscale = shouldUseGrayscaleForImageDimensions(imgW, imgH);
 
-  const auto addPlacedImage = [this, &cachePath, &sourcePath, imgW, imgH, grayscale](const int16_t x, const int16_t y) {
-    auto image = std::unique_ptr<PageImage>(new PageImage(cachePath, sourcePath, imgW, imgH, x, y, grayscale));
+  const auto addPlacedImage = [this, &cachePath, &sourcePath, imgW, imgH, grayscale, topAligned](const int16_t x,
+                                                                                                  const int16_t y) {
+    auto image = std::unique_ptr<PageImage>(new PageImage(cachePath, sourcePath, imgW, imgH, x, y, grayscale, topAligned));
     PageImage* rawImage = image.get();
     currentPage->elements.push_back(std::move(image));
     if (warmImageDisplayCache) {
@@ -3435,10 +3670,28 @@ bool ChapterHtmlSlimParser::feedParse(const uint8_t* data, const size_t size) {
       size > static_cast<size_t>(INT_MAX)) {
     return false;
   }
-  const XML_Status status = XML_Parse(xmlParser_, reinterpret_cast<const char*>(data), static_cast<int>(size), XML_FALSE);
-  if (status != XML_STATUS_OK) {
-    recordParseXmlError();
-    return false;
+
+
+
+  constexpr size_t kFeedSlice = 256;
+  size_t offset = 0;
+  while (offset < size) {
+    const size_t slice = std::min(kFeedSlice, size - offset);
+    const XML_Status status =
+        XML_Parse(xmlParser_, reinterpret_cast<const char*>(data + offset), static_cast<int>(slice), XML_FALSE);
+    if (status != XML_STATUS_OK) {
+      recordParseXmlError();
+      INX_SERIAL.printf("[%lu] [SCT][EXPAT] feed error=%d line=%lu col=%lu byte=%ld size=%lu chapter=%s internal=%s\n",
+                        millis(), static_cast<int>(parseXmlError_), static_cast<unsigned long>(parseXmlLine_),
+                        static_cast<unsigned long>(parseXmlColumn_), static_cast<long>(parseXmlByte_),
+                        static_cast<unsigned long>(slice), filepath.c_str(), internalPath.c_str());
+      return false;
+    }
+    offset += slice;
+#if defined(ARDUINO_ARCH_ESP32)
+    esp_task_wdt_reset();
+    vTaskDelay(pdMS_TO_TICKS(1));
+#endif
   }
   return true;
 }

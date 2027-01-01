@@ -14,14 +14,24 @@
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
 #include "system/MappedInputManager.h"
+#include "system/UiLayout.h"
 
 extern void openDictionaryLookupFromDetails(const std::string& word, const std::string& bookPath,
                                             const std::string& cachePath, std::function<void()> returnToCaller);
 
 namespace {
 
-constexpr int kSideMargin = 20;
+constexpr int kSideMargin = UiLayout::PAGE_INSET;
 constexpr int kSubtitleGap = 5;
+
+int listTop(const GfxRenderer& renderer) {
+  const int labelFont = systemFontIdForPointSize(8);
+  const int valueFont = systemFontId();
+  const int contentHeight = renderer.text.getLineHeight(labelFont) + kSubtitleGap +
+                            renderer.text.getLineHeight(valueFont);
+  return SettingsListLayout::tabTextTop(renderer) -
+         (SettingsListLayout::kPageRowHeight - contentHeight) / 2;
+}
 
 std::string joinTags(const std::vector<std::string>& tags) {
   std::string result;
@@ -72,7 +82,7 @@ void BookDetailsActivity::onEnter() {
   descriptionPages_.clear();
   descriptionWordHits_.clear();
   descriptionHtml_.clear();
-  descriptionBodyTop_ = kListTop;
+  descriptionBodyTop_ = listTop(renderer);
   descriptionBottom_ = renderer.getScreenHeight() - kBottomMargin;
   selectedDescriptionWord_ = -1;
   lookupButtonX_ = -1;
@@ -121,7 +131,7 @@ void BookDetailsActivity::loadDescription() {
   descriptionLines_ = layoutDefinitionBlocks(renderer, parseHtmlToBlocks(descriptionHtml_),
                                               renderer.getScreenWidth() - kSideMargin * 2,
                                               systemFontIdForPointSize(13));
-  descriptionBodyTop_ = kListTop;
+  descriptionBodyTop_ = listTop(renderer);
   descriptionBottom_ = renderer.getScreenHeight() - kBottomMargin -
                        renderer.text.getLineHeight(systemFontIdForPointSize(10)) - 12;
   makeDescriptionPages();
@@ -167,7 +177,7 @@ void BookDetailsActivity::makeDescriptionPages() {
 }
 
 int BookDetailsActivity::visibleMetadataRows() const {
-  return std::max(1, (renderer.getScreenHeight() - kListTop - kBottomMargin) / kRowHeight);
+  return std::max(1, (renderer.getScreenHeight() - listTop(renderer) - kBottomMargin) / kRowHeight);
 }
 
 int BookDetailsActivity::maxMetadataScroll() const {
@@ -299,7 +309,7 @@ void BookDetailsActivity::renderMetadata() const {
   for (int visible = 0; visible < visibleRows; ++visible) {
     const size_t index = static_cast<size_t>(metadataScroll_ + visible);
     if (index >= rows_.size()) break;
-    const int itemY = kListTop + visible * kRowHeight;
+    const int itemY = listTop(renderer) + visible * kRowHeight;
     const int labelY = itemY + (kRowHeight - contentHeight) / 2;
     const int valueY = labelY + labelHeight + kSubtitleGap;
     const int valueMaxWidth = screenWidth - kSideMargin * 2;
@@ -334,7 +344,7 @@ void BookDetailsActivity::renderDescription() {
   lookupButtonH_ = 0;
   if (descriptionLines_.empty()) {
     selectedDescriptionWord_ = -1;
-    renderer.text.centered(systemFontId(), (kListTop + renderer.getScreenHeight()) / 2,
+    renderer.text.centered(systemFontId(), (listTop(renderer) + renderer.getScreenHeight()) / 2,
                            LanguageManager::translateText("No description available"));
     return;
   }

@@ -8,6 +8,7 @@
 
 #include "../../navigation/Menu.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 
 extern HalGPIO gpio;
 
@@ -75,10 +76,10 @@ void Calendar::render(const int x, const int y, const int width, const int heigh
   const int headerFont = systemFontIdForPointSize(14);
   renderer_.rectangle.fill(x, y, width, height, false);
 
-  const int paddingX = compact ? 20 : 0;
+  const int paddingX = compact ? UiLayout::PAGE_INSET : 0;
   const bool isBottomRow = y > navigation::Menu::height;
   const int paddingTop = compact ? 8 : (height < 300 ? 6 : 5) + (isBottomRow ? 10 : 0);
-  const int paddingBottom = compact ? 20 : (height < 300 ? 6 : 5);
+  const int paddingBottom = compact ? UiLayout::WIDGET_VERTICAL_INSET : (height < 300 ? 6 : 5);
   const int contentX = x + paddingX;
   const int contentWidth = std::max(1, width - paddingX * 2);
   int gridX = contentX;

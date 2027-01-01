@@ -10,7 +10,6 @@
 #include "activity/page/SubPage.h"
 #include "activity/page/components/global/Button.h"
 #include "activity/page/components/global/Toggle.h"
-#include "activity/page/components/widget/BaseCarousel.h"
 #include "activity/settings/ReaderFontSettingsDraw.h"
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
@@ -23,17 +22,24 @@
 namespace {
 constexpr int kOptionCount = 12;
 constexpr int kRowHeight = SettingsListLayout::kRowHeight;
-constexpr int kButtonWidth = 180;
-constexpr int kButtonSideMargin = 20;
+constexpr int kButtonSideMargin = UiLayout::PAGE_INSET;
 constexpr int kButtonBottomMargin = 20;
-constexpr int kCardPadding = 20;
+constexpr int kCardPadding = UiLayout::PAGE_INSET;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kBookCardPadding = 20;
+#else
+constexpr int kBookCardPadding = kCardPadding;
+#endif
 constexpr const char* kOptionLabels[kOptionCount] = {
     "Thumbnails", "Authors", "Series", "Tags", "Publisher", "Language", "Rating", "Publication date",
     "Identifiers", "Title sort", "Author sort", "Description, dates, UUID + custom fields"};
 
 ButtonBounds actionBounds(const GfxRenderer& renderer) {
-  return {renderer.getScreenWidth() - kButtonSideMargin - kButtonWidth,
-          renderer.getScreenHeight() - kButtonBottomMargin - Button::height, kButtonWidth, Button::height};
+  const int font = systemFontId();
+  const int englishTextWidth = renderer.text.getUntranslatedWidth(font, "Generate");
+  const int buttonWidth = englishTextWidth + Button::horizontalPadding * 2 + UiLayout::PAGE_INSET;
+  return {renderer.getScreenWidth() - kButtonSideMargin - buttonWidth,
+          renderer.getScreenHeight() - kButtonBottomMargin - Button::height, buttonWidth, Button::height};
 }
 
 bool contains(const ButtonBounds& bounds, const int x, const int y) {
@@ -68,6 +74,8 @@ void MetadataGeneratorActivity::onEnter() {
   processedCount = 0;
   totalCount = 0;
   failedBookCount = 0;
+  nextHalfRefreshBook = 5;
+  halfRefreshPending = false;
   currentStage[0] = '\0';
   currentBook[0] = '\0';
   completionSummary[0] = '\0';
@@ -108,6 +116,8 @@ void MetadataGeneratorActivity::startGeneration() {
   processedCount = 0;
   totalCount = 0;
   failedBookCount = 0;
+  nextHalfRefreshBook = 5;
+  halfRefreshPending = false;
   currentStage[0] = '\0';
   currentBook[0] = '\0';
   completionSummary[0] = '\0';
@@ -156,6 +166,10 @@ void MetadataGeneratorActivity::workerTaskLoop() {
               existing->failed = true;
               ++failedBookCount;
             }
+            if (static_cast<int>(processedBooks.size()) >= nextHalfRefreshBook) {
+              halfRefreshPending = true;
+              while (static_cast<int>(processedBooks.size()) >= nextHalfRefreshBook) nextHalfRefreshBook += 5;
+            }
           }
         }
         updateRequired = true;
@@ -199,9 +213,9 @@ void MetadataGeneratorActivity::render() {
   const int lineHeight = renderer.text.getLineHeight(font);
   constexpr int rowGap = 12;
   constexpr int barHeight = 8;
-  const int cardHeight = UiLayout::LIST_ITEM_HEIGHT;
-  const int cardX = kCardPadding;
-  const int cardWidth = screenWidth - 2 * kCardPadding;
+  const int cardHeight = lineHeight + 2 * kBookCardPadding;
+  const int cardX = kBookCardPadding;
+  const int cardWidth = screenWidth - 2 * kBookCardPadding;
   const bool rounded = SETTINGS.bitmapRoundedCorners != 0;
 
   auto renderBookCards = [&](const int listTop, const int listBottom) {
@@ -211,20 +225,18 @@ void MetadataGeneratorActivity::render() {
     auto drawBookCard = [&](const ProcessedBook& book) {
       if (cardRow >= visibleCards) return;
       const int cardY = listTop + cardRow * rowStep;
-      BaseCarousel::renderShadow(renderer, cardX + 4, cardY + 4, cardWidth, cardHeight,
-                                 HomeTheme::CarouselShadowStyle::Gray);
       renderer.rectangle.fill(cardX, cardY, cardWidth, cardHeight, false, rounded);
       renderer.rectangle.render(cardX, cardY, cardWidth, cardHeight, true, rounded);
       constexpr int statusWidth = 30;
-      const int maxBookWidth = std::max(1, cardWidth - 2 * kCardPadding - (book.failed ? statusWidth : 0));
+      const int maxBookWidth = std::max(1, cardWidth - 2 * kBookCardPadding - (book.failed ? statusWidth : 0));
       const std::string bookText = renderer.text.truncateUntranslated(font, book.path.c_str(), maxBookWidth,
                                                                        EpdFontFamily::REGULAR);
       const int bookTextY = cardY + (cardHeight - lineHeight) / 2;
-      renderer.text.renderUntranslated(font, cardX + kCardPadding, bookTextY, bookText.c_str(), true,
+      renderer.text.renderUntranslated(font, cardX + kBookCardPadding, bookTextY, bookText.c_str(), true,
                                        EpdFontFamily::REGULAR);
       if (book.failed) {
         renderer.text.renderUntranslated(font,
-                                         cardX + cardWidth - kCardPadding - renderer.text.getUntranslatedWidth(font, "X"),
+                                         cardX + cardWidth - kBookCardPadding - renderer.text.getUntranslatedWidth(font, "X"),
                                          bookTextY, "X", true, EpdFontFamily::BOLD);
       }
       ++cardRow;
@@ -250,9 +262,10 @@ void MetadataGeneratorActivity::render() {
 
   if (state == READY) {
     const ButtonBounds bounds = actionBounds(renderer);
-    const int listSpace = std::max(kRowHeight, bounds.y - contentTop - 8);
+    const int listTop = SettingsListLayout::centeredRowTop(renderer, kRowHeight, font);
+    const int listSpace = std::max(kRowHeight, bounds.y - listTop - 8);
     optionListRows = std::max(1, std::min(kOptionCount, listSpace / kRowHeight));
-    optionListTop = contentTop + std::max(0, (listSpace - optionListRows * kRowHeight) / 2);
+    optionListTop = listTop;
     scrollOffset = std::max(0, std::min(scrollOffset, kOptionCount - optionListRows));
     for (int row = 0; row < optionListRows && scrollOffset + row < kOptionCount; ++row) {
       const int index = scrollOffset + row;
@@ -263,7 +276,8 @@ void MetadataGeneratorActivity::render() {
       const int labelMaxWidth = std::max(8, toggleLeft - 20 - 20);
       const std::string shownLabel = renderer.text.truncate(font, translatedLabel ? translatedLabel : "",
                                                             labelMaxWidth, EpdFontFamily::REGULAR);
-      renderer.text.render(font, 20, textY, shownLabel.c_str(), true, EpdFontFamily::REGULAR);
+      renderer.text.render(font, SettingsListLayout::kDividerInset, textY, shownLabel.c_str(), true,
+                           EpdFontFamily::REGULAR);
       ReaderFontSettingsDraw::drawToggleCheckbox(renderer, screenWidth - 24, y, kRowHeight, false,
                                                  selectedOptions[index]);
       if (index + 1 < kOptionCount && row + 1 < optionListRows) {
@@ -345,7 +359,9 @@ void MetadataGeneratorActivity::render() {
     }
     mappedInput.mapLabels("\xC2\xAB Back", "", "", "");
   }
-  renderer.displayBuffer();
+  const bool halfRefresh = halfRefreshPending;
+  halfRefreshPending = false;
+  renderer.displayBuffer(halfRefresh ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   if (renderingMutex) xSemaphoreGive(renderingMutex);
 }
 

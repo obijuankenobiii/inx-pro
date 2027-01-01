@@ -1,5 +1,5 @@
-// slimmed down version of the Open Book IL0398 driver.
-// https://github.com/joeycastillo/The-Open-Book/blob/master/src/Grayscale_IL0398.cpp
+
+
 
 #include "Grayscale_IL0398.h"
 
@@ -46,7 +46,7 @@ Grayscale_IL0398::Grayscale_IL0398(int width, int height,
   }
 }
 
-// constructor for hardware SPI - we indicate DataCommand, ChipSelect, Reset
+
 /**************************************************************************/
 /*!
     @brief constructor if using on-chip RAM and hardware SPI
@@ -89,7 +89,7 @@ void Grayscale_IL0398::busy_wait(void)
     do {
       EPD_command(IL0398_GETSTATUS);
       delay(10);
-    } while (!digitalRead(_busy_pin)); //wait for busy high
+    } while (!digitalRead(_busy_pin));
     delay(200);
   } else {
     delay(BUSY_WAIT);
@@ -194,22 +194,22 @@ void Grayscale_IL0398::powerUp() {
 
   hardwareReset();
 
-  buf[0] = 0x03;    // Panel will generate VDH and VDL (1<<0) and VGH and VGL (1<<1)
-  buf[1] = 0x00;    // VCOMH=VDH+VCOMDC and VCOML=VDL+VCOMDC; VGH and VGL are 16v and -16v respectively
-  buf[2] = 0x2b;    // VDH= 11V
-  buf[3] = 0x2b;    // VDL=-11V
-  buf[4] = 0x13;    // VDHR=6.2V
+  buf[0] = 0x03;
+  buf[1] = 0x00;
+  buf[2] = 0x2b;
+  buf[3] = 0x2b;
+  buf[4] = 0x13;
   EPD_command(IL0398_POWER_SETTING, buf, 5);
 
-  buf[0] = 0x17;    // phase A: soft start 10ms, driving strength 3, off time 6.58us
-  buf[1] = 0x17;    // phase B: soft start 10ms, driving strength 3, off time 6.58us
-  buf[2] = 0x17;    // phase C: driving strength 3, off time 6.58us
+  buf[0] = 0x17;
+  buf[1] = 0x17;
+  buf[2] = 0x17;
   EPD_command(IL0398_BOOSTER_SOFT_START, buf, 3);
 
-  buf[0] = 0x3F; // (1<<4) sets display to monochrome and (1<<5) enables custom LUTs
+  buf[0] = 0x3F;
   EPD_command(IL0398_PANEL_SETTING, buf, 1);
   
-  buf[0] = 0x3C; // 50 Hz
+  buf[0] = 0x3C;
   EPD_command(IL0398_PLL, buf, 1);
 
   buf[0] = (HEIGHT >> 8) & 0xFF;
@@ -218,10 +218,10 @@ void Grayscale_IL0398::powerUp() {
   buf[3] = WIDTH & 0xFF;
   EPD_command(IL0398_RESOLUTION, buf, 4);
   
-  buf[0] = 0x12; // VCOM_DC = -1.5v
+  buf[0] = 0x12;
   EPD_command(IL0398_VCM_DC_SETTING, buf, 1);
   
-  buf[0] = 0xD7; // 0x57 for black border. 0x97 for white border. 0xD7 for floating border.
+  buf[0] = 0xD7;
   EPD_command(IL0398_VCOM, buf, 1);
   
   EPD_command(IL0398_LUT1, LUT_VCOM_GRAYSCALE, sizeof(LUT_VCOM_GRAYSCALE));
@@ -245,12 +245,12 @@ void Grayscale_IL0398::powerDown()
 {
   uint8_t buf[4];
 
-  // power off
-  buf[0] = 0xF7; // border floating
+
+  buf[0] = 0xF7;
   EPD_command(IL0398_VCOM, buf, 1);
   EPD_command(IL0398_POWER_OFF);
   busy_wait();
-  buf[0] = 0xA5; // deep sleep
+  buf[0] = 0xA5;
   EPD_command(IL0398_DEEP_SLEEP, buf, 1);
   delay(100);
 }
@@ -270,7 +270,7 @@ void Grayscale_IL0398::drawPixel(int16_t x, int16_t y, uint16_t color) {
   uint8_t *pByte1;
   uint8_t *pByte2;
 
-  // check rotation, move pixel around if necessary
+
   switch (getRotation()) {
     case 1:
     EPD_swap(x, y);
@@ -349,7 +349,7 @@ uint8_t Grayscale_IL0398::writeRAMCommand(uint8_t index) {
 */
 /**************************************************************************/
 void Grayscale_IL0398::setRAMAddress(uint16_t x, uint16_t y) {
-  // on this chip we do nothing
+
 }
 
 /*!

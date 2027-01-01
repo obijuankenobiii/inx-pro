@@ -43,6 +43,7 @@
 #include "state/Session.h"
 #include "state/SystemSetting.h"
 #include "system/LanguageManager.h"
+#include "activity/settings/SettingsListLayout.h"
 #include "views/Library/Thumb3x2Layout.h"
 #include "views/Library/ThumbLayout.h"
 #include "util/MetadataIndex.h"
@@ -54,6 +55,7 @@
 #include "util/SdIoMutex.h"
 
 extern void onGoToLibrary(const std::string& path);
+extern void onGoToMetadataGenerator();
 extern void openBookDetails(const std::string& bookPath, const std::string& cachePath,
                             const std::string& libraryPath);
 
@@ -62,13 +64,94 @@ std::map<std::string, int> gLibraryPage;
 
 constexpr int kFilterCategoryCount = 5;
 constexpr int kFilterMenuRowCount = kFilterCategoryCount + 1;
-constexpr int kRefreshIconSize = 40;
+constexpr int kRefreshIconSize = UiLayout::ICON_SIZE;
 constexpr int kCaretSourceWidth = 32;
 constexpr int kCaretSourceHeight = 30;
 constexpr int kCaretIconSize = 30;
-constexpr int kControlListItemHeight = UiLayout::LIST_ITEM_HEIGHT + 10;
+constexpr int kLibraryControlInset = UiLayout::PAGE_INSET;
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+constexpr int kLibraryControlListInset = 20;
+#else
+constexpr int kLibraryControlListInset = UiLayout::PAGE_INSET;
+#endif
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+constexpr int kControlTabPaddingHeight = 20 + 20;
+
+
+constexpr int kLibraryPopupRowHeight = 100;
+#else
+
+constexpr int kLibraryPopupRowHeight = 0;
+#endif
+
+constexpr bool audioLibrarySupported() {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return true;
+#else
+  return false;
+#endif
+}
 constexpr int kSortVisibleRows = 6;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kControlRadioRadius = 15;
+constexpr int kControlRadioInnerRadius = 11;
+constexpr int kControlRadioSelectedRadius = 6;
+#else
+constexpr int kControlRadioRadius = 10;
+constexpr int kControlRadioInnerRadius = 7;
+constexpr int kControlRadioSelectedRadius = 4;
+#endif
 bool gLibraryInitialLoadPending = true;
+
+bool libraryHamburgerHit(const GfxRenderer& renderer, const int x, const int y) {
+  constexpr int touchPadding = 10;
+  const int iconX = renderer.getScreenWidth() - UiLayout::PAGE_INSET - navigation::Menu::iconSize;
+  return x >= iconX - touchPadding && x < iconX + navigation::Menu::iconSize + touchPadding &&
+         y >= navigation::Menu::headerContentTop - touchPadding &&
+         y < navigation::Menu::headerContentTop + navigation::Menu::iconSize + touchPadding;
+}
+
+ButtonBounds buildLibraryButtonBounds(const GfxRenderer& renderer) {
+  const int font = systemFontId();
+  const int width = std::min(renderer.getScreenWidth() - UiLayout::PAGE_INSET * 2,
+                             Button::width(renderer, "Build Library", font));
+  constexpr int buttonGap = 28;
+  const int lineHeight = renderer.text.getLineHeight(font);
+  const int groupHeight = lineHeight * 2 + buttonGap + Button::height;
+  const int groupTop = navigation::Menu::height +
+                       std::max(12, (renderer.getScreenHeight() - navigation::Menu::height - groupHeight) / 2);
+  const int buttonY = groupTop + lineHeight * 2 + buttonGap;
+  return {(renderer.getScreenWidth() - width) / 2, buttonY, width, Button::height};
+}
+
+ButtonBounds metadataGeneratorButtonBounds(const GfxRenderer& renderer) {
+  const int font = systemFontId();
+  const char* label = LanguageManager::translateText("Generate Metadata");
+  const int width = std::min(renderer.getScreenWidth() - UiLayout::PAGE_INSET * 2,
+                             Button::width(renderer, label ? label : "Generate Metadata", font));
+  const int lineHeight = renderer.text.getLineHeight(font);
+  return {(renderer.getScreenWidth() - width) / 2, renderer.getScreenHeight() / 2 + lineHeight + 20, width,
+          Button::height};
+}
+
+int controlTabFontId() {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return systemFontIdForPointSize(20);
+#else
+  return systemFontId();
+#endif
+}
+
+int controlListItemHeight(const GfxRenderer& renderer) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return kControlTabPaddingHeight + renderer.text.getLineHeight(controlTabFontId());
+#else
+  (void)renderer;
+  return SettingsListLayout::kRowHeight;
+#endif
+}
 
 void logLibraryHeap(const char* phase, const LibraryIndex::BookVector& items,
                     const LibraryIndex::BookVector& books) {
@@ -116,16 +199,15 @@ struct ControlModalLayout {
 };
 
 ControlModalLayout controlModalLayout(const GfxRenderer& renderer) {
-  constexpr int horizontalScreenMargin = 20;
-  constexpr int bottomMargin = 20;
+  constexpr int horizontalScreenMargin = kLibraryControlInset;
+  constexpr int bottomMargin = UiLayout::PAGE_INSET;
   const int screenHeight = renderer.getScreenHeight();
   const int screenWidth = renderer.getScreenWidth();
   const int x = horizontalScreenMargin;
   const int width = std::max(1, screenWidth - horizontalScreenMargin * 2);
-  constexpr int tabPaddingHeight = 20 + 20;
   constexpr int sortRowCount = kSortVisibleRows;
-  const int tabHeight = tabPaddingHeight + renderer.text.getLineHeight(systemFontId());
-  const int contentHeight = tabHeight + sortRowCount * kControlListItemHeight;
+  const int tabHeight = controlListItemHeight(renderer);
+  const int contentHeight = tabHeight + sortRowCount * controlListItemHeight(renderer);
   const int y = std::max(navigation::Menu::height + 10, screenHeight - bottomMargin - contentHeight);
   const int height = std::max(1, screenHeight - bottomMargin - y);
   const int tabY = y;
@@ -137,8 +219,8 @@ FilterDrawerLayout filterDrawerLayout(const GfxRenderer& renderer, const int row
   constexpr int maxVisibleRows = 6;
   const ControlModalLayout modal = controlModalLayout(renderer);
   constexpr int headerHeight = 0;
-  const int doneHeight = kControlListItemHeight;
-  const int rowHeight = kControlListItemHeight;
+  const int doneHeight = controlListItemHeight(renderer);
+  const int rowHeight = controlListItemHeight(renderer);
   const int y = modal.contentY;
   const int availableRows = std::max(1, (modal.y + modal.height - y - headerHeight - doneHeight) / rowHeight);
   const int visibleRows = std::min({std::max(1, rowCount), availableRows, maxVisibleRows});
@@ -164,7 +246,7 @@ void renderFilterScrollbar(const GfxRenderer& renderer, const FilterDrawerLayout
 
 FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterDrawerLayout& drawer,
                                       const bool hasBack, const int font) {
-  constexpr int backLeftMargin = 20;
+  constexpr int backLeftMargin = kLibraryControlInset;
   constexpr int backButtonGap = 8;
   constexpr int backTouchWidth = 48;
   const int caretSize = 28;
@@ -183,12 +265,13 @@ FilterFooterLayout filterFooterLayout(const GfxRenderer& renderer, const FilterD
 }
 
 void renderControlTab(const GfxRenderer& renderer, const ControlModalLayout& modal, const int index,
+                      const int tabCount,
                       const char* label, const uint8_t* icon, const bool selected) {
-  const int font = systemFontId();
+  const int font = controlTabFontId();
   const EpdFontFamily::Style tabFont = EpdFontFamily::REGULAR;
   const char* translatedLabel = LanguageManager::translateText(label ? label : "");
-  const int x = modal.x + modal.width * index / 3;
-  const int nextX = modal.x + modal.width * (index + 1) / 3;
+  const int x = modal.x + modal.width * index / tabCount;
+  const int nextX = modal.x + modal.width * (index + 1) / tabCount;
   const int width = nextX - x;
   const int textWidth = renderer.text.getWidth(font, translatedLabel ? translatedLabel : "", tabFont);
   constexpr int iconSize = 24;
@@ -231,12 +314,20 @@ bool isChild(const std::string& value, const std::string& base) {
   return value.find('/', prefix.size()) == std::string::npos;
 }
 
+bool isDescendant(const std::string& value, const std::string& base) {
+  const std::string cleanBase = cleanPath(base);
+  if (value == cleanBase) return false;
+  const std::string prefix = cleanBase == "/" ? "/" : cleanBase + "/";
+  return value.compare(0, prefix.size(), prefix) == 0;
+}
+
 const LibraryIndex::Book* singleBookInFolder(const std::string& folder,
                                              const LibraryIndex::BookVector& books) {
   const std::string prefix = folder == "/" ? "/" : folder + "/";
   const LibraryIndex::Book* result = nullptr;
   for (const LibraryIndex::Book& book : books) {
-    if (book.type != LibraryIndex::Book::Type::BOOK || book.path.compare(0, prefix.size(), prefix) != 0) {
+    if (book.type != LibraryIndex::Book::Type::BOOK ||
+        LibraryIndex::toStdString(book.path).compare(0, prefix.size(), prefix) != 0) {
       continue;
     }
     if (result != nullptr) return nullptr;
@@ -336,6 +427,59 @@ bool matchesTypeFilter(const std::string& path, const std::string& category) {
   if (category == "pdf") return endsWith(value, ".pdf");
   if (category == "txt") return endsWith(value, ".txt") || endsWith(value, ".md");
   if (category == "xtc") return endsWith(value, ".xtc") || endsWith(value, ".xtch");
+  if (category == "mp3") return endsWith(value, ".mp3");
+  if (category == "m4b") return endsWith(value, ".m4b");
+  return true;
+}
+
+bool isAudioPath(const std::string& path) {
+  const std::string value = lower(path);
+  return endsWith(value, ".mp3") || endsWith(value, ".m4a") || endsWith(value, ".m4b");
+}
+
+std::string audioFileTitle(const std::string& path) {
+  const size_t slash = path.find_last_of('/');
+  const size_t start = slash == std::string::npos ? 0 : slash + 1;
+  const size_t dot = path.find_last_of('.');
+  const size_t end = dot == std::string::npos || dot < start ? path.size() : dot;
+  return path.substr(start, end - start);
+}
+
+bool loadAudioFromIndex(const std::string& directory, LibraryIndex::BookVector& results) {
+  const unsigned long startedAt = micros();
+  LibraryIndex::BookVector indexed;
+  if (!LibraryIndex::search("", indexed, LibraryIndex::all)) return false;
+
+  std::map<std::string, bool> audioFolders;
+  for (const LibraryIndex::Book& item : indexed) {
+    if (item.type != LibraryIndex::Book::Type::BOOK) continue;
+    const std::string itemPath = LibraryIndex::toStdString(item.path);
+    if (!isAudioPath(itemPath)) continue;
+
+    if (parent(itemPath) == directory) {
+      LibraryIndex::Book audio = item;
+      audio.title = audioFileTitle(itemPath).c_str();
+      audio.folder = directory.c_str();
+      results.push_back(std::move(audio));
+    }
+
+    std::string folder = parent(itemPath);
+    while (folder != directory && folder != "/") {
+      audioFolders[folder] = true;
+      folder = parent(folder);
+    }
+  }
+
+  for (const LibraryIndex::Book& item : indexed) {
+    if (item.type != LibraryIndex::Book::Type::FOLDER) continue;
+    const std::string folderPath = LibraryIndex::toStdString(item.path);
+    if (parent(folderPath) != directory || audioFolders.find(folderPath) == audioFolders.end()) continue;
+    results.push_back(item);
+  }
+
+  INX_SERIAL.printf("[%lu] [LIBRARY-INDEX] audio path=%s items=%d indexed=%d elapsed=%luus\n", millis(),
+                    directory.c_str(), static_cast<int>(results.size()), static_cast<int>(indexed.size()),
+                    micros() - startedAt);
   return true;
 }
 
@@ -440,8 +584,8 @@ void Library::onEnter() {
       view = View::Thumb3x2;
       break;
     default:
-      view = View::Grid;
-      SETTINGS.libraryMode = SystemSetting::LIBRARY_GRID;
+      view = View::ListThumb;
+      SETTINGS.libraryMode = SystemSetting::LIBRARY_LIST_THUMBNAIL;
       SETTINGS.saveToFile();
       break;
   }
@@ -498,9 +642,13 @@ void Library::onEnter() {
       SETTINGS.saveToFile();
     }
   } else if (path != "/") {
-    if (SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_FOLDERS) {
+    if (SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_FOLDERS &&
+        (!audioLibrarySupported() || SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_AUDIO)) {
       SETTINGS.libraryViewMode = SystemSetting::LIBRARY_VIEW_FOLDERS;
       SETTINGS.saveToFile();
+    }
+    if (audioLibrarySupported() && SETTINGS.libraryViewMode == SystemSetting::LIBRARY_VIEW_AUDIO) {
+      stateFilter = StateFilter::Audio;
     }
   } else {
     switch (SETTINGS.libraryViewMode) {
@@ -527,6 +675,14 @@ void Library::onEnter() {
       case SystemSetting::LIBRARY_VIEW_SERIES:
         stateFilter = StateFilter::Metadata;
         metadataKind_ = MetadataIndex::Kind::Series;
+        break;
+      case SystemSetting::LIBRARY_VIEW_AUDIO:
+        if (audioLibrarySupported()) {
+          stateFilter = StateFilter::Audio;
+        } else {
+          SETTINGS.libraryViewMode = SystemSetting::LIBRARY_VIEW_FOLDERS;
+          SETTINGS.saveToFile();
+        }
         break;
       default:
         if (SETTINGS.libraryViewMode != SystemSetting::LIBRARY_VIEW_FOLDERS) {
@@ -592,7 +748,7 @@ void Library::load() {
       const int groupSize = static_cast<int>(group.second.size());
       for (size_t index = 0; index < group.second.size(); ++index) {
         LibraryIndex::Book& book = group.second[index];
-        const auto order = pluginOrderByPath_.find(cleanPath(book.path));
+        const auto order = pluginOrderByPath_.find(cleanPath(LibraryIndex::toStdString(book.path)));
         const int position = order != pluginOrderByPath_.end() && order->second > 0
                                  ? order->second
                                  : static_cast<int>(index) + 1;
@@ -640,7 +796,7 @@ void Library::load() {
         folder.folder = "/";
         folder.bookCount = static_cast<uint16_t>(std::min<uint32_t>(group.count, 65535));
         folder.hasMetadata = true;
-        metadataKeyByGroup_[folder.path] = group.key;
+      metadataKeyByGroup_[LibraryIndex::toStdString(folder.path)] = group.key;
         items.push_back(std::move(folder));
       }
     } else {
@@ -655,7 +811,7 @@ void Library::load() {
           book.path = cleanPath(std::move(entry.path));
           book.title = std::move(entry.title);
           book.author = std::move(entry.author);
-          book.folder = parent(book.path);
+          book.folder = parent(LibraryIndex::toStdString(book.path));
           if (metadataKind_ == MetadataIndex::Kind::Series) {
             const std::string position = entry.order.empty() ? std::to_string(i + 1)
                                                              : formatSeriesPosition(entry.order);
@@ -665,6 +821,9 @@ void Library::load() {
         }
       }
     }
+    books.clear();
+  } else if (stateFilter == StateFilter::Audio) {
+    if (!loadAudioFromIndex(path, items)) return;
     books.clear();
   } else if (stateFilter != StateFilter::None) {
     if (!LibraryIndex::search("", items, LibraryIndex::all)) return;
@@ -683,7 +842,7 @@ void Library::load() {
 
     items.erase(std::remove_if(items.begin(), items.end(), [&matchingPaths](const LibraryIndex::Book& item) {
                   return item.type != LibraryIndex::Book::Type::BOOK ||
-                         matchingPaths.find(cleanPath(item.path)) == matchingPaths.end();
+                         matchingPaths.find(cleanPath(LibraryIndex::toStdString(item.path))) == matchingPaths.end();
                 }),
                 items.end());
     books.clear();
@@ -716,8 +875,8 @@ void Library::load() {
 
       for (const auto& item : books) {
         if (item.type == LibraryIndex::Book::Type::BOOK) {
-          if (parent(item.path) == path) items.push_back(item);
-        } else if (isChild(item.path, path)) {
+          if (parent(LibraryIndex::toStdString(item.path)) == path) items.push_back(item);
+        } else if (isChild(LibraryIndex::toStdString(item.path), path)) {
           items.push_back(item);
         }
       }
@@ -731,14 +890,14 @@ void Library::load() {
     }
     items.erase(std::remove_if(items.begin(), items.end(), [&finishedPaths](const LibraryIndex::Book& item) {
                   return item.type == LibraryIndex::Book::Type::BOOK &&
-                         finishedPaths.find(cleanPath(item.path)) != finishedPaths.end();
+                         finishedPaths.find(cleanPath(LibraryIndex::toStdString(item.path))) != finishedPaths.end();
                 }),
                 items.end());
   }
 
   if (titleFilters_.any()) {
     items.erase(std::remove_if(items.begin(), items.end(), [this](const LibraryIndex::Book& item) {
-                  const char initial = firstLetter(item.title);
+                  const char initial = firstLetter(LibraryIndex::toStdString(item.title));
                   return initial < 'A' || initial > 'Z' || !titleFilters_.test(initial - 'A');
                 }),
                 items.end());
@@ -748,7 +907,7 @@ void Library::load() {
     if (selection.selectedKeys.empty()) continue;
     items.erase(std::remove_if(items.begin(), items.end(), [&selection](const LibraryIndex::Book& item) {
                   if (item.type != LibraryIndex::Book::Type::BOOK) return true;
-                  const std::string path = cleanPath(item.path);
+                    const std::string path = cleanPath(LibraryIndex::toStdString(item.path));
                   return selection.pathMatchCounts.find(std::string_view(path)) == selection.pathMatchCounts.end();
                 }),
                 items.end());
@@ -757,8 +916,9 @@ void Library::load() {
   if (typeFilters_.any()) {
     items.erase(std::remove_if(items.begin(), items.end(), [this](const LibraryIndex::Book& item) {
                   if (item.type != LibraryIndex::Book::Type::BOOK) return false;
-                  for (int index = 0; index < 4; ++index) {
-                    if (typeFilters_.test(index) && matchesTypeFilter(item.path, typeFilterCategory(index))) {
+                  for (int index = 0; index < (audioLibrarySupported() ? 6 : 4); ++index) {
+                    if (typeFilters_.test(index) &&
+                        matchesTypeFilter(LibraryIndex::toStdString(item.path), typeFilterCategory(index))) {
                       return false;
                     }
                   }
@@ -776,8 +936,8 @@ void Library::load() {
   if (sort == Sort::RatingLowHigh || sort == Sort::RatingHighLow) {
     for (LibraryIndex::Book& item : items) {
       if (item.type != LibraryIndex::Book::Type::BOOK) continue;
-      BookMetadataCache metadata(dataPath(item.path));
-      if (metadata.load()) item.rating = metadata.coreMetadata.rating;
+      BookMetadataCache metadata(dataPath(LibraryIndex::toStdString(item.path)));
+      if (metadata.load()) item.rating = metadata.coreMetadata.rating.c_str();
     }
   }
 
@@ -785,8 +945,8 @@ void Library::load() {
     std::stable_sort(items.begin(), items.end(), [this](const LibraryIndex::Book& left,
                                                          const LibraryIndex::Book& right) {
     if (stateFilter == StateFilter::Plugin) {
-      const std::string leftPath = cleanPath(left.path);
-      const std::string rightPath = cleanPath(right.path);
+      const std::string leftPath = cleanPath(LibraryIndex::toStdString(left.path));
+      const std::string rightPath = cleanPath(LibraryIndex::toStdString(right.path));
       const auto leftGroup = pluginGroupByPath_.find(leftPath);
       const auto rightGroup = pluginGroupByPath_.find(rightPath);
       const std::string leftName = leftGroup == pluginGroupByPath_.end() ? "" : leftGroup->second;
@@ -798,13 +958,15 @@ void Library::load() {
         const float rightValue = rightOrder == pluginOrderByPath_.end() ? 0.0f : rightOrder->second;
       if (leftValue != rightValue) return leftValue < rightValue;
     }
-    const std::string leftTitle = lower(left.title);
-    const std::string rightTitle = lower(right.title);
-    const std::string leftFolder = lower(left.folder.empty() ? parent(left.path) : left.folder);
-    const std::string rightFolder = lower(right.folder.empty() ? parent(right.path) : right.folder);
+    const std::string leftTitle = lower(LibraryIndex::toStdString(left.title));
+    const std::string rightTitle = lower(LibraryIndex::toStdString(right.title));
+    const std::string leftFolder = lower(left.folder.empty() ? parent(LibraryIndex::toStdString(left.path))
+                                                              : LibraryIndex::toStdString(left.folder));
+    const std::string rightFolder = lower(right.folder.empty() ? parent(LibraryIndex::toStdString(right.path))
+                                                                : LibraryIndex::toStdString(right.folder));
     if (sort == Sort::AuthorAZ || sort == Sort::AuthorZA) {
-      const std::string leftAuthor = lower(left.author);
-      const std::string rightAuthor = lower(right.author);
+      const std::string leftAuthor = lower(LibraryIndex::toStdString(left.author));
+      const std::string rightAuthor = lower(LibraryIndex::toStdString(right.author));
       const int authorComparison = naturalCompare(leftAuthor, rightAuthor);
       if (authorComparison != 0) {
         return sort == Sort::AuthorAZ ? authorComparison < 0 : authorComparison > 0;
@@ -817,8 +979,8 @@ void Library::load() {
       }
     }
     if (sort == Sort::RatingLowHigh || sort == Sort::RatingHighLow) {
-      const float leftRating = ratingValue(left.rating);
-      const float rightRating = ratingValue(right.rating);
+      const float leftRating = ratingValue(LibraryIndex::toStdString(left.rating));
+      const float rightRating = ratingValue(LibraryIndex::toStdString(right.rating));
       if (leftRating != rightRating) {
         if (leftRating < 0.0f) return false;
         if (rightRating < 0.0f) return true;
@@ -851,16 +1013,16 @@ void Library::open(const int index) {
   const LibraryIndex::Book& item = items[static_cast<size_t>(index)];
   if (item.type == LibraryIndex::Book::Type::FOLDER) {
     if (stateFilter == StateFilter::Plugin && activePluginGroup_.empty() &&
-        (pluginBooksByGroup_.find(item.path) != pluginBooksByGroup_.end() ||
-         pluginNameByGroup_.find(item.path) != pluginNameByGroup_.end())) {
-      activePluginGroup_ = item.path;
+        (pluginBooksByGroup_.find(LibraryIndex::toStdString(item.path)) != pluginBooksByGroup_.end() ||
+         pluginNameByGroup_.find(LibraryIndex::toStdString(item.path)) != pluginNameByGroup_.end())) {
+      activePluginGroup_ = LibraryIndex::toStdString(item.path);
       thumb.setPage(0);
       load();
       updateRequired = true;
       return;
     }
     if (stateFilter == StateFilter::Metadata && metadataGroupKey_.empty()) {
-      const auto group = metadataKeyByGroup_.find(item.path);
+      const auto group = metadataKeyByGroup_.find(LibraryIndex::toStdString(item.path));
       if (group == metadataKeyByGroup_.end()) return;
       metadataGroupKey_ = group->second;
       thumb.setPage(0);
@@ -869,10 +1031,10 @@ void Library::open(const int index) {
       return;
     }
     rememberPage();
-    onGoToLibrary(item.path);
+    onGoToLibrary(LibraryIndex::toStdString(item.path));
   } else {
     const std::string libraryPath = path;
-    openReaderFromCallback(item.path, [libraryPath] { onGoToLibrary(libraryPath); });
+    openReaderFromCallback(LibraryIndex::toStdString(item.path), [libraryPath] { onGoToLibrary(libraryPath); });
   }
 }
 
@@ -954,6 +1116,41 @@ void Library::loop() {
 
 
 
+
+  if (items.empty() && !LibraryIndex::hasIndex() && stateFilter == StateFilter::None) {
+    float tapNx = 0.0f;
+    float tapNy = 0.0f;
+    if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
+      const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
+      const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
+      const ButtonBounds button = buildLibraryButtonBounds(renderer);
+      if (tapX >= button.x && tapX < button.x + button.width && tapY >= button.y &&
+          tapY < button.y + button.height) {
+        refreshing = true;
+        LibraryIndexRefresh::start(renderer, this, "Updating...");
+        updateRequired = true;
+        return;
+      }
+    }
+  }
+
+  if (items.empty() && stateFilter == StateFilter::Metadata && !metadataIndexAvailable_) {
+    float tapNx = 0.0f;
+    float tapNy = 0.0f;
+    if (mappedInput.wasTouchTapInScreen(renderer, tapNx, tapNy)) {
+      const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
+      const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
+      const ButtonBounds button = metadataGeneratorButtonBounds(renderer);
+      if (tapX >= button.x && tapX < button.x + button.width && tapY >= button.y &&
+          tapY < button.y + button.height) {
+        onGoToMetadataGenerator();
+        return;
+      }
+    }
+  }
+
+
+
   if ((listThumbWarmupPending_ || thumbWarmupPending_) && !mappedInput.wasTouchActivity()) {
     listThumbWarmupPending_ = false;
     thumbWarmupPending_ = false;
@@ -1020,7 +1217,10 @@ void Library::content() {
     return;
   }
   if (items.empty()) {
-    const char* message = stateFilter == StateFilter::Plugin
+    const bool needsBuild = stateFilter == StateFilter::None && !LibraryIndex::hasIndex();
+    const char* message = needsBuild
+                              ? "Build Library"
+                              : stateFilter == StateFilter::Plugin
                               ? "No items in this plugin view"
                               : (stateFilter == StateFilter::Metadata && !metadataIndexAvailable_
                                      ? "Generate Metadata in Settings first"
@@ -1028,7 +1228,38 @@ void Library::content() {
                                                                             : (LibraryIndex::hasIndex()
                                                                                    ? "No books in this folder"
                                                                                    : "Build the library index first")));
-    renderer.text.centered(systemFontId(), renderer.getScreenHeight() / 2, message);
+    const int font = systemFontId();
+    if (needsBuild) {
+      constexpr int buttonGap = 28;
+      const int lineHeight = renderer.text.getLineHeight(font);
+      const int groupHeight = lineHeight * 2 + buttonGap + Button::height;
+      const int groupTop = navigation::Menu::height +
+                           std::max(12, (renderer.getScreenHeight() - navigation::Menu::height - groupHeight) / 2);
+      const int subtitleY = groupTop;
+      const char* emptySubtitle = LanguageManager::translateText("Add books to your library");
+      const char* emptySubtitleContinuation = LanguageManager::translateText("to get started");
+      renderer.text.centered(font, subtitleY, emptySubtitle ? emptySubtitle : "Add books to your library");
+      renderer.text.centered(font, subtitleY + lineHeight,
+                            emptySubtitleContinuation ? emptySubtitleContinuation : "to get started");
+      Button::render(renderer, buildLibraryButtonBounds(renderer), "Build Library", false, font);
+    } else {
+      const char* translated = LanguageManager::translateText(message);
+      const char* shownMessage = translated ? translated : message;
+      if (stateFilter == StateFilter::Metadata && !metadataIndexAvailable_) {
+        const char* first = LanguageManager::translateText("Generate metadata");
+        const char* second = LanguageManager::translateText("in settings first");
+        const int lineHeight = renderer.text.getLineHeight(font);
+        const int firstY = renderer.getScreenHeight() / 2 - lineHeight;
+        renderer.text.centered(font, firstY, first ? first : "Generate metadata");
+        renderer.text.centered(font, firstY + lineHeight, second ? second : "in settings first");
+        const char* buttonLabel = LanguageManager::translateText("Generate Metadata");
+        Button::render(renderer, metadataGeneratorButtonBounds(renderer),
+                       buttonLabel ? buttonLabel : "Generate Metadata", false, font);
+      } else {
+        const int messageY = renderer.getScreenHeight() / 2 - renderer.text.getLineHeight(font) / 2;
+        renderer.text.centered(font, messageY, shownMessage);
+      }
+    }
     return;
   }
   const auto renderThumb = [this](const char* mode) {
@@ -1084,11 +1315,11 @@ std::vector<std::string> Library::groupCovers(const LibraryIndex::Book& group, c
   }
 
   if (stateFilter == StateFilter::Plugin) {
-    const auto booksForGroup = pluginBooksByGroup_.find(group.path);
+  const auto booksForGroup = pluginBooksByGroup_.find(LibraryIndex::toStdString(group.path));
     if (booksForGroup == pluginBooksByGroup_.end()) return covers;
     const char* names[] = {"cover.jpg", "cover.png", "thumb.jpg", "thumb.png", "thumb.bmp", "cover.bmp"};
     for (const LibraryIndex::Book& book : booksForGroup->second) {
-      const std::string directory = dataPath(book.path);
+      const std::string directory = dataPath(LibraryIndex::toStdString(book.path));
       for (const char* name : names) {
         const std::string coverPath = directory + "/" + name;
         if (!SdMan.exists(coverPath.c_str())) continue;
@@ -1105,7 +1336,7 @@ std::vector<std::string> Library::groupCovers(const LibraryIndex::Book& group, c
        metadataKind_ != MetadataIndex::Kind::Tags)) {
     return covers;
   }
-  const auto metadataKey = metadataKeyByGroup_.find(group.path);
+  const auto metadataKey = metadataKeyByGroup_.find(LibraryIndex::toStdString(group.path));
   if (metadataKey == metadataKeyByGroup_.end()) return covers;
 
   MetadataIndex::Group groupIndex;
@@ -1128,8 +1359,9 @@ std::vector<std::string> Library::groupCovers(const LibraryIndex::Book& group, c
 }
 
 void Library::title() const {
-  renderer.bitmap.icon(Hamburger, navigation::Menu::leftMargin, navigation::Menu::topPadding,
-                       navigation::Menu::iconSize, navigation::Menu::iconSize);
+  const int hamburgerX = renderer.getScreenWidth() - UiLayout::PAGE_INSET - navigation::Menu::iconSize;
+  renderer.bitmap.iconScaled(Hamburger, hamburgerX, navigation::Menu::headerContentTop,
+                             40, 40, navigation::Menu::iconSize, navigation::Menu::iconSize);
 
   const char* seriesLabel = LanguageManager::translateText("Series");
   const char* heading = "Library";
@@ -1151,15 +1383,23 @@ void Library::title() const {
     case StateFilter::Plugin:
       heading = pluginMenu_.label.empty() ? "Library" : pluginMenu_.label.c_str();
       break;
+    case StateFilter::Audio:
+      heading = "Audiobooks";
+      break;
     case StateFilter::None:
       if (allBooksMode) heading = "All books";
       break;
   }
 
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+  const int font = systemFontIdForPointSize(20);
+#else
   const int font = systemFontIdForPointSize(16);
-  const int textY = navigation::Menu::topPadding +
+#endif
+  const int textY = navigation::Menu::headerContentTop +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
-  const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
+  const int textX = navigation::Menu::leftMargin;
   const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);
   const char* translatedHeading = LanguageManager::translateText(heading);
   const std::string shown = renderer.text.truncate(font, translatedHeading ? translatedHeading : "", maxTextWidth,
@@ -1184,9 +1424,9 @@ void Library::select(const int index, const bool longPress) {
 void Library::popup() const {
   const LibraryIndex::Book& book = items[static_cast<size_t>(popupBook)];
   if (folderDeleteConfirm) {
-    const PopUpBounds box = PopUp::bounds(renderer, 1);
+    const PopUpBounds box = PopUp::bounds(renderer, 1, 0, kLibraryPopupRowHeight);
     PopUp::background(renderer, box);
-    PopUp::title(renderer, box, "Delete " + book.title + "?");
+    PopUp::title(renderer, box, "Delete " + LibraryIndex::toStdString(book.title) + "?");
 
     const int actionY = box.y + box.header;
     const int halfWidth = box.width / 2;
@@ -1210,9 +1450,9 @@ void Library::popup() const {
                                                    isFavorite(book) ? "Remove favorite" : "Mark as favorite",
                                                    "Mark as completed",
                                                    "Delete Book", "Reset"};
-  const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(actions.size()));
+  const PopUpBounds box = PopUp::bounds(renderer, static_cast<int>(actions.size()), 0, kLibraryPopupRowHeight);
   PopUp::background(renderer, box);
-  PopUp::title(renderer, box, book.title.empty() ? "Book" : book.title);
+  PopUp::title(renderer, box, book.title.empty() ? "Book" : LibraryIndex::toStdString(book.title));
   PopUp::list(renderer, box, actions, -1, 0);
   PopUp::border(renderer, box);
 }
@@ -1233,7 +1473,7 @@ bool Library::popupInput() {
 
   const LibraryIndex::Book book = items[static_cast<size_t>(popupBook)];
   if (folderDeleteConfirm) {
-    const PopUpBounds box = PopUp::bounds(renderer, 1);
+    const PopUpBounds box = PopUp::bounds(renderer, 1, 0, kLibraryPopupRowHeight);
     const int x = static_cast<int>(tapX * renderer.getScreenWidth());
     const int y = static_cast<int>(tapY * renderer.getScreenHeight());
     if (x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height) {
@@ -1258,7 +1498,7 @@ bool Library::popupInput() {
 
   const bool folder = book.type == LibraryIndex::Book::Type::FOLDER;
   const int actionCount = folder ? 1 : 5;
-  const PopUpBounds box = PopUp::bounds(renderer, actionCount);
+  const PopUpBounds box = PopUp::bounds(renderer, actionCount, 0, kLibraryPopupRowHeight);
   const int x = static_cast<int>(tapX * renderer.getScreenWidth());
   const int y = static_cast<int>(tapY * renderer.getScreenHeight());
   if (x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height) {
@@ -1282,7 +1522,8 @@ bool Library::popupInput() {
     popupBook = -1;
     folderDeleteConfirm = false;
     updateRequired = true;
-    openBookDetails(book.path, dataPath(book.path), libraryPath);
+    const std::string bookPath = LibraryIndex::toStdString(book.path);
+    openBookDetails(bookPath, dataPath(bookPath), libraryPath);
   } else if (action == 1) {
     markFavorite(book);
   } else if (action == 2) {
@@ -1296,24 +1537,27 @@ bool Library::popupInput() {
 }
 
 bool Library::isFavorite(const LibraryIndex::Book& book) const {
-  return book.type == LibraryIndex::Book::Type::BOOK && favorites.find(book.path) != favorites.end();
+  return book.type == LibraryIndex::Book::Type::BOOK &&
+         favorites.find(LibraryIndex::toStdString(book.path)) != favorites.end();
 }
 
 void Library::markFavorite(const LibraryIndex::Book& book) {
   const bool wasFavorite = isFavorite(book);
-  BOOK_STATE.toggleFavorite(book.path, book.title);
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  BOOK_STATE.toggleFavorite(bookPath, LibraryIndex::toStdString(book.title));
   if (wasFavorite) {
-    favorites.erase(book.path);
+    favorites.erase(bookPath);
   } else {
-    favorites.insert(book.path);
+    favorites.insert(bookPath);
   }
   popupBook = -1;
   updateRequired = true;
 }
 
 void Library::markCompleted(const LibraryIndex::Book& book) {
-  BOOK_STATE.setFinished(book.path, true, book.title);
-  RECENT_BOOKS.updateProgress(book.path, 1.0f);
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  BOOK_STATE.setFinished(bookPath, true, LibraryIndex::toStdString(book.title));
+  RECENT_BOOKS.updateProgress(bookPath, 1.0f);
   popupBook = -1;
   load();
   updateRequired = true;
@@ -1323,12 +1567,13 @@ void Library::reset(const LibraryIndex::Book& book) {
   int removed = 0;
   {
     SdIoMutex::Lock lock;
-    removeTree(dataPath(book.path), removed);
+    removeTree(dataPath(LibraryIndex::toStdString(book.path)), removed);
   }
-  RECENT_BOOKS.removeBook(book.path);
-  BOOK_STATE.setReading(book.path, false);
-  BOOK_STATE.setFinished(book.path, false);
-  if (APP_STATE.lastRead == book.path) {
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  RECENT_BOOKS.removeBook(bookPath);
+  BOOK_STATE.setReading(bookPath, false);
+  BOOK_STATE.setFinished(bookPath, false);
+  if (APP_STATE.lastRead == bookPath) {
     APP_STATE.lastRead.clear();
     APP_STATE.saveToFile();
   }
@@ -1342,7 +1587,8 @@ void Library::erase(const LibraryIndex::Book& book) {
   bool deleted = false;
   {
     SdIoMutex::Lock lock;
-    deleted = !SdMan.exists(book.path.c_str()) || SdMan.remove(book.path.c_str());
+    const std::string bookPath = LibraryIndex::toStdString(book.path);
+    deleted = !SdMan.exists(bookPath.c_str()) || SdMan.remove(bookPath.c_str());
   }
   if (!deleted) {
     popupBook = -1;
@@ -1351,16 +1597,17 @@ void Library::erase(const LibraryIndex::Book& book) {
   }
 
   reset(book);
-  BOOK_STATE.removeBook(book.path);
-  RECENT_BOOKS.removeBook(book.path);
-  favorites.erase(book.path);
+  const std::string bookPath = LibraryIndex::toStdString(book.path);
+  BOOK_STATE.removeBook(bookPath);
+  RECENT_BOOKS.removeBook(bookPath);
+  favorites.erase(bookPath);
 
-  items.erase(std::remove_if(items.begin(), items.end(), [&book](const LibraryIndex::Book& item) {
-                return item.path == book.path;
+  items.erase(std::remove_if(items.begin(), items.end(), [&bookPath](const LibraryIndex::Book& item) {
+                return LibraryIndex::toStdString(item.path) == bookPath;
               }),
               items.end());
-  books.erase(std::remove_if(books.begin(), books.end(), [&book](const LibraryIndex::Book& item) {
-                return item.path == book.path;
+  books.erase(std::remove_if(books.begin(), books.end(), [&bookPath](const LibraryIndex::Book& item) {
+                return LibraryIndex::toStdString(item.path) == bookPath;
               }),
               books.end());
   resetViews();
@@ -1381,9 +1628,10 @@ void Library::eraseFolder(const LibraryIndex::Book& folder) {
 
   bool deleted = false;
   int removed = 0;
+  const std::string folderPath = LibraryIndex::toStdString(folder.path);
   {
     SdIoMutex::Lock lock;
-    deleted = removeTree(folder.path, removed);
+    deleted = removeTree(folderPath, removed);
   }
   if (!deleted) {
     popupBook = -1;
@@ -1392,26 +1640,27 @@ void Library::eraseFolder(const LibraryIndex::Book& folder) {
     return;
   }
 
-  const std::string prefix = folder.path + "/";
+  const std::string prefix = folderPath + "/";
   for (const LibraryIndex::Book& item : books) {
     if (item.type != LibraryIndex::Book::Type::BOOK ||
-        item.path.compare(0, prefix.size(), prefix) != 0) {
+        LibraryIndex::toStdString(item.path).compare(0, prefix.size(), prefix) != 0) {
       continue;
     }
-    BOOK_STATE.removeBook(item.path);
-    RECENT_BOOKS.removeBook(item.path);
-    favorites.erase(item.path);
+    const std::string itemPath = LibraryIndex::toStdString(item.path);
+    BOOK_STATE.removeBook(itemPath);
+    RECENT_BOOKS.removeBook(itemPath);
+    favorites.erase(itemPath);
   }
   EpubNotesIndex::invalidate();
   for (int viewIndex = static_cast<int>(View::List); viewIndex <= static_cast<int>(View::Thumb3x2); ++viewIndex) {
-    gLibraryPage.erase(folder.path + "|view=" + std::to_string(viewIndex));
+    gLibraryPage.erase(folderPath + "|view=" + std::to_string(viewIndex));
   }
-  items.erase(std::remove_if(items.begin(), items.end(), [&folder](const LibraryIndex::Book& item) {
-                return item.path == folder.path;
+  items.erase(std::remove_if(items.begin(), items.end(), [&folderPath](const LibraryIndex::Book& item) {
+                return LibraryIndex::toStdString(item.path) == folderPath;
               }),
               items.end());
   books.erase(std::remove_if(books.begin(), books.end(), [&prefix](const LibraryIndex::Book& item) {
-                return item.path.compare(0, prefix.size(), prefix) == 0;
+                return LibraryIndex::toStdString(item.path).compare(0, prefix.size(), prefix) == 0;
               }),
               books.end());
 
@@ -1438,15 +1687,25 @@ void Library::refresh() {
 
 int Library::miniMenuX() const {
   if (SETTINGS.hiddenMenu != 0) {
-    constexpr int bottomBarRightMargin = 0;
     constexpr int bottomBarButtonCount = 3;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    return std::max(0, renderer.getScreenWidth() - bottomButtonSize * bottomBarButtonCount);
+#else
+    constexpr int bottomBarRightMargin = UiLayout::PAGE_INSET;
     return std::max(0, renderer.getScreenWidth() - bottomBarRightMargin - buttonSize * bottomBarButtonCount);
+#endif
   }
   return std::max(0, renderer.getScreenWidth() - buttonSize);
 }
 
 int Library::miniMenuY() const {
-  if (SETTINGS.hiddenMenu != 0) return renderer.getScreenHeight() - bottomBarHeight;
+  if (SETTINGS.hiddenMenu != 0) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    return renderer.getScreenHeight() - bottomBarHeight;
+#else
+    return renderer.getScreenHeight() - bottomBarHeight;
+#endif
+  }
   return (renderer.getScreenHeight() - (buttonSize * 2 + buttonGap)) / 2;
 }
 
@@ -1456,9 +1715,15 @@ void Library::center() const {
   const int screenWidth = renderer.getScreenWidth();
   const bool bottomBar = SETTINGS.hiddenMenu != 0;
   const int bottomBarButtonCount = 3;
-  const int containerWidth = std::min(screenWidth - x, bottomBar ? buttonSize * bottomBarButtonCount : buttonSize);
+  const int bottomBarWidth = bottomButtonSize * bottomBarButtonCount;
+  const int bottomBarCellWidth = bottomBarWidth / bottomBarButtonCount;
+  const int containerWidth = bottomBar ? bottomBarWidth : buttonSize;
   const int containerHeight = bottomBar ? bottomBarHeight : buttonSize * 2 + buttonGap;
-  if (bottomBar) renderer.rectangle.fill(x, y, containerWidth, containerHeight, false);
+  if (bottomBar) {
+
+
+
+  }
 
 
   if (!bottomBar) {
@@ -1467,8 +1732,8 @@ void Library::center() const {
     constexpr int controlIconSize = 30;
     const int searchCenterX = screenWidth - navigation::Menu::leftMargin - navigation::Menu::iconSize / 2;
     const int searchCenterY = renderer.getScreenHeight() - navigation::Menu::bottomPadding -
-                              navigation::Menu::bottomSize / 2 + 5;
-    const int searchRadius = navigation::Menu::bottomSize / 2;
+                              navigation::Menu::searchCircleSize / 2 + 5;
+    const int searchRadius = navigation::Menu::searchCircleSize / 2;
     const int refreshCenterY = searchCenterY - searchRadius - circleRadius - circleGap;
     const int caretCenterY = refreshCenterY - circleRadius * 2 - circleGap;
     const auto drawCircleOutline = [&](const int centerX, const int centerY) {
@@ -1482,25 +1747,29 @@ void Library::center() const {
       }
     };
 
-    renderer.circle.render(searchCenterX, caretCenterY, circleRadius, true);
-    renderer.circle.render(searchCenterX, caretCenterY, circleRadius - 2, false);
-    renderer.icon.render(LibraryFilterRight, searchCenterX - kCaretIconSize / 2,
-                         caretCenterY - kCaretIconSize / 2, kCaretSourceWidth, kCaretSourceHeight,
-                         IconRender::Orientation::Rotate180, true);
-    drawCircleOutline(searchCenterX, caretCenterY);
+    if (!audioFiltersHidden()) {
+      renderer.circle.render(searchCenterX, caretCenterY, circleRadius, true);
+      renderer.circle.render(searchCenterX, caretCenterY, circleRadius - 2, false);
+      renderer.icon.render(LibraryFilterRight, searchCenterX - kCaretIconSize / 2,
+                           caretCenterY - kCaretIconSize / 2, kCaretSourceWidth, kCaretSourceHeight,
+                           IconRender::Orientation::Rotate180, true);
+      drawCircleOutline(searchCenterX, caretCenterY);
+    }
 
     renderer.circle.render(searchCenterX, refreshCenterY, circleRadius, true);
     renderer.circle.render(searchCenterX, refreshCenterY, circleRadius - 2, false);
-    renderer.icon.render(Refresh, searchCenterX - kRefreshIconSize / 2, refreshCenterY - kRefreshIconSize / 2,
-                         kRefreshIconSize, kRefreshIconSize, IconRender::Orientation::None, true);
+    renderer.bitmap.iconScaled(Refresh, searchCenterX - kRefreshIconSize / 2,
+                               refreshCenterY - kRefreshIconSize / 2, 40, 40,
+                               kRefreshIconSize, kRefreshIconSize, BitmapRender::Orientation::None, false);
     drawCircleOutline(searchCenterX, refreshCenterY);
   } else {
     constexpr LineRender::Style borderStyle = LineRender::Style::Dotted;
-    renderer.line.render(x + buttonSize, y, x + buttonSize, y + containerHeight, true, borderStyle);
-    renderer.line.render(x + buttonSize * 2, y, x + buttonSize * 2, y + containerHeight, true, borderStyle);
+    renderer.line.render(x + bottomBarCellWidth, y, x + bottomBarCellWidth, y + containerHeight, true, borderStyle);
+    renderer.line.render(x + bottomBarCellWidth * 2, y, x + bottomBarCellWidth * 2, y + containerHeight, true,
+                         borderStyle);
     renderer.line.render(x, y + containerHeight - 1, x + containerWidth, y + containerHeight - 1, true,
                          borderStyle);
-    renderer.line.render(0, y, screenWidth, y, true, borderStyle);
+    renderer.line.render(0, y, screenWidth - 1, y, true, borderStyle);
 
     int currentPage = 0;
     int totalPages = 1;
@@ -1529,20 +1798,23 @@ void Library::center() const {
     currentPage = std::max(0, std::min(currentPage, totalPages - 1));
     const std::string pagination = std::to_string(currentPage + 1) + " - " + std::to_string(totalPages);
     const int paginationFont = systemFontId();
-    renderer.text.render(paginationFont, 20,
+    renderer.text.render(paginationFont, UiLayout::PAGE_INSET,
                          y + (containerHeight - renderer.text.getLineHeight(paginationFont)) / 2,
                          pagination.c_str(), true, EpdFontFamily::REGULAR);
   }
   if (bottomBar) {
-    const int caretX = x + (buttonSize - kCaretIconSize) / 2;
-    const int caretY = y + (containerHeight - kCaretIconSize) / 2;
-    renderer.bitmap.iconScaled(LibraryFilterRight, caretX, caretY, kCaretSourceWidth, kCaretSourceHeight,
-                               kCaretIconSize, kCaretIconSize, BitmapRender::Orientation::Rotate270CW);
-    renderer.bitmap.icon(Search, x + buttonSize + (buttonSize - kRefreshIconSize) / 2,
-                         y + (containerHeight - kRefreshIconSize) / 2, kRefreshIconSize, kRefreshIconSize);
-    const int refreshX = x + buttonSize * 2 + (buttonSize - kRefreshIconSize) / 2;
+    if (!audioFiltersHidden()) {
+      const int caretX = x + (bottomBarCellWidth - kCaretIconSize) / 2;
+      const int caretY = y + (containerHeight - kCaretIconSize) / 2;
+      renderer.bitmap.iconScaled(LibraryFilterRight, caretX, caretY, kCaretSourceWidth, kCaretSourceHeight,
+                                 kCaretIconSize, kCaretIconSize, BitmapRender::Orientation::Rotate270CW);
+    }
+    renderer.bitmap.iconScaled(Search, x + bottomBarCellWidth + (bottomBarCellWidth - kRefreshIconSize) / 2,
+                               y + (containerHeight - kRefreshIconSize) / 2, 40, 40,
+                               kRefreshIconSize, kRefreshIconSize);
+    const int refreshX = x + bottomBarCellWidth * 2 + (bottomBarCellWidth - kRefreshIconSize) / 2;
     const int refreshY = y + (containerHeight - kRefreshIconSize) / 2;
-    renderer.bitmap.icon(Refresh, refreshX, refreshY, kRefreshIconSize, kRefreshIconSize);
+    renderer.bitmap.iconScaled(Refresh, refreshX, refreshY, 40, 40, kRefreshIconSize, kRefreshIconSize);
   }
 }
 
@@ -1555,7 +1827,7 @@ bool Library::handleSidebarTap() {
 
   const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
   const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
-  if (navigation::Menu::hamburgerHit(tapX, tapY)) {
+  if (libraryHamburgerHit(renderer, tapX, tapY)) {
     storeOverlayFrame();
     sidebarOpen = true;
     sidebarScrollOffset_ = 0;
@@ -1569,7 +1841,7 @@ bool Library::handleSidebarTap() {
 }
 
 bool Library::handleSidebarInput() {
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasTouchSwipeRight()) {
+  if (mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasTouchSwipeLeft()) {
     restoreOverlayFrameOnClose();
     sidebarOpen = false;
     updateRequired = true;
@@ -1577,7 +1849,8 @@ bool Library::handleSidebarInput() {
   }
   PluginManager::LibraryMenuLink pluginMenu;
   const bool hasPluginMenu = PluginManager::findLibraryMenuPlugin(pluginMenu);
-  const size_t sidebarItemCount = hasPluginMenu ? 9 : 8;
+  const size_t sidebarItemCount = hasPluginMenu ? (audioLibrarySupported() ? 10 : 9)
+                                                : (audioLibrarySupported() ? 9 : 8);
   if (mappedInput.hasTouch() && (mappedInput.wasTouchSwipeUp() || mappedInput.wasTouchSwipeDown())) {
     const int maxOffset = std::max(0, static_cast<int>(sidebarItemCount) - Sidebar::visibleRows(renderer));
     const int step = std::max(1, Sidebar::visibleRows(renderer) - 1);
@@ -1598,20 +1871,37 @@ bool Library::handleSidebarInput() {
   const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
   const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
   const int drawerWidth = Sidebar::width(renderer);
-  if (Sidebar::closeHitTest(renderer, tapX, tapY)) {
+  const int drawerLeft = renderer.getScreenWidth() - drawerWidth;
+  if (Sidebar::closeHitTest(renderer, tapX, tapY, true)) {
     restoreOverlayFrameOnClose();
     sidebarOpen = false;
     updateRequired = true;
     return true;
   }
-  if (tapX >= drawerWidth) {
+  if (tapX < drawerLeft) {
     restoreOverlayFrameOnClose();
     sidebarOpen = false;
     updateRequired = true;
     return true;
   }
 
-  const int item = Sidebar::hitTest(renderer, tapX, tapY, sidebarItemCount, sidebarScrollOffset_);
+  const int item = Sidebar::hitTest(renderer, tapX, tapY, sidebarItemCount, sidebarScrollOffset_, true);
+  if (audioLibrarySupported() && item == 2) {
+    discardOverlayFrame();
+    stateFilter = StateFilter::Audio;
+    SETTINGS.libraryViewMode = SystemSetting::LIBRARY_VIEW_AUDIO;
+    SETTINGS.saveToFile();
+    pluginMode_ = false;
+    metadataGroupKey_.clear();
+    allBooksMode = false;
+    sortOpen = false;
+    filterOpen = false;
+    popupBook = -1;
+    thumb.setPage(0);
+    sidebarOpen = false;
+    load();
+    updateRequired = true;
+  } else
   if (item == 0 || item == 1) {
     discardOverlayFrame();
     stateFilter = StateFilter::None;
@@ -1635,13 +1925,15 @@ bool Library::handleSidebarInput() {
       load();
     }
     updateRequired = true;
-  } else if (item >= 2 && item <= 4) {
+  } else if (item >= (audioLibrarySupported() ? 3 : 2) &&
+             item <= (audioLibrarySupported() ? 5 : 4)) {
     discardOverlayFrame();
-    stateFilter = item == 2 ? StateFilter::Favorites
-                            : (item == 3 ? StateFilter::Reading : StateFilter::Finished);
-    SETTINGS.libraryViewMode = item == 2 ? SystemSetting::LIBRARY_VIEW_FAVORITES
-                                         : (item == 3 ? SystemSetting::LIBRARY_VIEW_READING
-                                                      : SystemSetting::LIBRARY_VIEW_FINISHED);
+    const int offset = item - (audioLibrarySupported() ? 3 : 2);
+    stateFilter = offset == 0 ? StateFilter::Favorites
+                              : (offset == 1 ? StateFilter::Reading : StateFilter::Finished);
+    SETTINGS.libraryViewMode = offset == 0 ? SystemSetting::LIBRARY_VIEW_FAVORITES
+                                           : (offset == 1 ? SystemSetting::LIBRARY_VIEW_READING
+                                                          : SystemSetting::LIBRARY_VIEW_FINISHED);
     SETTINGS.saveToFile();
     pluginMode_ = false;
     metadataGroupKey_.clear();
@@ -1653,13 +1945,15 @@ bool Library::handleSidebarInput() {
     sidebarOpen = false;
     load();
     updateRequired = true;
-  } else if (item >= 5 && item <= 7) {
+  } else if (item >= (audioLibrarySupported() ? 6 : 5) &&
+             item <= (audioLibrarySupported() ? 8 : 7)) {
     discardOverlayFrame();
-    metadataKind_ = item == 5 ? MetadataIndex::Kind::Authors
-                              : (item == 6 ? MetadataIndex::Kind::Tags : MetadataIndex::Kind::Series);
-    SETTINGS.libraryViewMode = item == 5 ? SystemSetting::LIBRARY_VIEW_AUTHORS
-                                         : (item == 6 ? SystemSetting::LIBRARY_VIEW_TAGS
-                                                      : SystemSetting::LIBRARY_VIEW_SERIES);
+    const int offset = item - (audioLibrarySupported() ? 6 : 5);
+    metadataKind_ = offset == 0 ? MetadataIndex::Kind::Authors
+                                : (offset == 1 ? MetadataIndex::Kind::Tags : MetadataIndex::Kind::Series);
+    SETTINGS.libraryViewMode = offset == 0 ? SystemSetting::LIBRARY_VIEW_AUTHORS
+                                           : (offset == 1 ? SystemSetting::LIBRARY_VIEW_TAGS
+                                                          : SystemSetting::LIBRARY_VIEW_SERIES);
     SETTINGS.saveToFile();
     metadataGroupKey_.clear();
     metadataIndexAvailable_ = false;
@@ -1679,7 +1973,7 @@ bool Library::handleSidebarInput() {
     sidebarScrollOffset_ = 0;
     load();
     updateRequired = true;
-  } else if (hasPluginMenu && item == 8) {
+  } else if (hasPluginMenu && item == (audioLibrarySupported() ? 9 : 8)) {
     discardOverlayFrame();
     pluginMenu_ = pluginMenu;
     pluginMode_ = true;
@@ -1705,11 +1999,23 @@ void Library::drawSidebar() const {
   PluginManager::LibraryMenuLink pluginMenu;
   const bool hasPluginMenu = PluginManager::findLibraryMenuPlugin(pluginMenu);
   const char* seriesLabel = LanguageManager::translateText("Series");
-  const char* labels[9] = {"All books", "Folders", "Favorites", "Reading", "Finished",
-                           "Authors", "Tags", seriesLabel, nullptr};
-  if (hasPluginMenu) labels[8] = pluginMenu.label.c_str();
-  Sidebar::renderFrame(renderer, "Library");
-  Sidebar::renderTextList(renderer, labels, hasPluginMenu ? 9 : 8, sidebarScrollOffset_);
+  const char* labels[11] = {"All books", "Folders", nullptr, "Favorites", "Reading", "Finished",
+                            "Authors", "Tags", seriesLabel, nullptr, nullptr};
+  if (audioLibrarySupported()) {
+    labels[2] = "Audiobooks";
+  } else {
+    labels[2] = labels[3];
+    labels[3] = labels[4];
+    labels[4] = labels[5];
+    labels[5] = labels[6];
+    labels[6] = labels[7];
+    labels[7] = labels[8];
+  }
+  const size_t baseCount = audioLibrarySupported() ? 9 : 8;
+  const size_t pluginIndex = baseCount;
+  if (hasPluginMenu) labels[pluginIndex] = pluginMenu.label.c_str();
+  Sidebar::renderFrame(renderer, "View", true);
+  Sidebar::renderTextList(renderer, labels, hasPluginMenu ? baseCount + 1 : baseCount, sidebarScrollOffset_, true);
 }
 
 navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) const {
@@ -1717,14 +2023,15 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
   const int y = miniMenuY();
   const int touchPadding = refreshTouchPadding;
   if (SETTINGS.hiddenMenu != 0) {
+    const int buttonWidth = bottomButtonSize;
     if (tapY >= y - touchPadding && tapY < y + bottomBarHeight + touchPadding) {
-      if (tapX >= x - touchPadding && tapX < x + buttonSize + touchPadding) {
-        return navigation::Menu::Action::Filter;
+      if (tapX >= x - touchPadding && tapX < x + buttonWidth + touchPadding) {
+        return audioFiltersHidden() ? navigation::Menu::Action::None : navigation::Menu::Action::Filter;
       }
-      if (tapX >= x + buttonSize - touchPadding && tapX < x + buttonSize * 2 + touchPadding) {
+      if (tapX >= x + buttonWidth - touchPadding && tapX < x + buttonWidth * 2 + touchPadding) {
         return navigation::Menu::Action::Search;
       }
-      if (tapX >= x + buttonSize * 2 - touchPadding && tapX < x + buttonSize * 3 + touchPadding) {
+      if (tapX >= x + buttonWidth * 2 - touchPadding && tapX < x + buttonWidth * 3 + touchPadding) {
         return navigation::Menu::Action::Refresh;
       }
     }
@@ -1734,8 +2041,8 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
   constexpr int circleGap = 20;
   const int searchCenterX = renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize / 2;
   const int searchCenterY = renderer.getScreenHeight() - navigation::Menu::bottomPadding -
-                            navigation::Menu::bottomSize / 2 + 5;
-  const int searchRadius = navigation::Menu::bottomSize / 2;
+                            navigation::Menu::searchCircleSize / 2 + 5;
+  const int searchRadius = navigation::Menu::searchCircleSize / 2;
   const int refreshCenterY = searchCenterY - searchRadius - circleRadius - circleGap;
   const int caretCenterY = refreshCenterY - circleRadius * 2 - circleGap;
   const int hitRadius = circleRadius + touchPadding;
@@ -1745,7 +2052,7 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
     return dx * dx + dy * dy <= hitRadius * hitRadius;
   };
   if (circleHit(caretCenterY)) {
-    return navigation::Menu::Action::Filter;
+    return audioFiltersHidden() ? navigation::Menu::Action::None : navigation::Menu::Action::Filter;
   }
   if (circleHit(refreshCenterY)) {
     return navigation::Menu::Action::Refresh;
@@ -1753,9 +2060,18 @@ navigation::Menu::Action Library::centerTap(const int tapX, const int tapY) cons
   return navigation::Menu::Action::None;
 }
 
+bool Library::audioFiltersHidden() const {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return false;
+#else
+  return stateFilter == StateFilter::Audio;
+#endif
+}
+
 bool Library::menuAction(const navigation::Menu::Action action) {
   if (action == navigation::Menu::Action::View || action == navigation::Menu::Action::Sort ||
       action == navigation::Menu::Action::Filter) {
+    if (action == navigation::Menu::Action::Filter && audioFiltersHidden()) return true;
 
 
     storeOverlayFrame();
@@ -1792,7 +2108,7 @@ void Library::menu() {
 
 void Library::controlModal() const {
   const ControlModalLayout modal = controlModalLayout(renderer);
-  ScreenComponents::drawWhiteOverlay(renderer, modal.y);
+  ScreenComponents::drawWhiteOverlay(renderer);
   renderer.rectangle.fill(modal.x, modal.y, modal.width, modal.height, false);
   const int tabDividerY = modal.tabY + modal.tabHeight;
   renderer.rectangle.fill(modal.x, tabDividerY, modal.width, 1,
@@ -1801,9 +2117,12 @@ void Library::controlModal() const {
                                      sort == Sort::RatingHighLow
                                  ? SortDesc
                                  : SortAsc;
-  renderControlTab(renderer, modal, 0, "View", viewIcon(), controlTab == ControlTab::View);
-  renderControlTab(renderer, modal, 1, "Sort", sortIcon, controlTab == ControlTab::Sort);
-  renderControlTab(renderer, modal, 2, "Filter", Filter, controlTab == ControlTab::Filter);
+  const int tabCount = audioFiltersHidden() ? 2 : 3;
+  renderControlTab(renderer, modal, 0, tabCount, "View", viewIcon(), controlTab == ControlTab::View);
+  renderControlTab(renderer, modal, 1, tabCount, "Sort", sortIcon, controlTab == ControlTab::Sort);
+  if (!audioFiltersHidden()) {
+    renderControlTab(renderer, modal, 2, tabCount, "Filter", Filter, controlTab == ControlTab::Filter);
+  }
 
   switch (controlTab) {
     case ControlTab::View:
@@ -1884,7 +2203,8 @@ bool Library::controlModalInput() {
         return true;
       }
       if (tapY >= modal.tabY && tapY < modal.tabY + modal.tabHeight) {
-        const int tab = std::min(2, std::max(0, (tapX - modal.x) * 3 / modal.width));
+        const int tabCount = audioFiltersHidden() ? 2 : 3;
+        const int tab = std::min(tabCount - 1, std::max(0, (tapX - modal.x) * tabCount / modal.width));
         controlTab = tab == 0 ? ControlTab::View : (tab == 1 ? ControlTab::Sort : ControlTab::Filter);
         if (controlTab == ControlTab::Sort) {
           const int maxScroll = std::max(0, sortCount() - kSortVisibleRows);
@@ -1896,7 +2216,7 @@ bool Library::controlModalInput() {
       }
 
       if (controlTab == ControlTab::View) {
-        constexpr int rowHeight = kControlListItemHeight;
+        const int rowHeight = controlListItemHeight(renderer);
         const int listY = modal.contentY;
         const int listX = modal.x;
         const int listWidth = modal.width;
@@ -1996,14 +2316,14 @@ void Library::resetViews() {
 
 void Library::sortDropdown() const {
   const ControlModalLayout modal = controlModalLayout(renderer);
-  constexpr int leftPadding = 24;
-  constexpr int rightPadding = 30;
-  constexpr int radioRadius = 10;
+  constexpr int leftPadding = kLibraryControlListInset;
+  constexpr int rightPadding = kLibraryControlListInset;
+  constexpr int radioRadius = kControlRadioRadius;
   const int font = systemFontId();
   const int x = modal.x;
   const int y = modal.contentY;
   const int width = modal.width;
-  constexpr int rowHeight = kControlListItemHeight;
+  const int rowHeight = controlListItemHeight(renderer);
   const char* names[] = {"Title", "Title", "Folder", "Folder", "Author", "Author", "Rating", "Rating"};
   const char* directions[] = {"A-Z", "Z-A", "A-Z", "Z-A", "A-Z", "Z-A", "1-10", "10-1"};
   for (int row = 0; row < kSortVisibleRows; ++row) {
@@ -2021,10 +2341,11 @@ void Library::sortDropdown() const {
     const int radioX = x + width - rightPadding - radioRadius;
     const int radioY = rowY + rowHeight / 2;
     renderer.circle.render(radioX, radioY, radioRadius, true);
-    renderer.circle.render(radioX, radioY, radioRadius - 3, false);
-    if (selected) renderer.circle.render(radioX, radioY, radioRadius - 6, true);
+    renderer.circle.render(radioX, radioY, kControlRadioInnerRadius, false);
+    if (selected) renderer.circle.render(radioX, radioY, kControlRadioSelectedRadius, true);
     if (row + 1 < kSortVisibleRows && index + 1 < sortCount()) {
-      renderer.line.render(x + 10, rowY + rowHeight, x + width - 10, rowY + rowHeight, true,
+      renderer.line.render(x + kLibraryControlListInset, rowY + rowHeight,
+                           x + width - kLibraryControlListInset, rowY + rowHeight, true,
                            LineRender::Style::Dotted);
     }
   }
@@ -2035,7 +2356,7 @@ void Library::handleSortTap(const int tapX, const int tapY) {
   const int x = modal.x;
   const int y = modal.contentY;
   const int width = modal.width;
-  constexpr int rowHeight = kControlListItemHeight;
+  const int rowHeight = controlListItemHeight(renderer);
   if (tapX >= x && tapX < x + width && tapY >= y && tapY < y + kSortVisibleRows * rowHeight) {
     applySort(sortScrollOffset_ + (tapY - y) / rowHeight);
     return;
@@ -2045,7 +2366,7 @@ void Library::handleSortTap(const int tapX, const int tapY) {
 
 void Library::viewDropdown() const {
   const ControlModalLayout modal = controlModalLayout(renderer);
-  constexpr int rowHeight = kControlListItemHeight;
+  const int rowHeight = controlListItemHeight(renderer);
   const int font = systemFontId();
   const int x = modal.x;
   const int y = modal.contentY;
@@ -2054,21 +2375,23 @@ void Library::viewDropdown() const {
   for (int index = 0; index < 5; ++index) {
     const int rowY = y + index * rowHeight;
     const bool selected = static_cast<int>(view) == index;
-    const int iconSize = 40;
+    const int iconSize = UiLayout::ICON_SIZE;
     const uint8_t* icon = index == 0 ? LibraryViewList
                                      : (index == 1 ? LibraryViewGrid
                                      : (index == 2 || index == 4 ? LibraryViewThumb : LibraryViewList));
-    renderer.bitmap.icon(icon,
-                         x + 18, rowY + (rowHeight - iconSize) / 2, iconSize, iconSize);
+    renderer.bitmap.iconScaled(icon, x + kLibraryControlListInset, rowY + (rowHeight - iconSize) / 2,
+                               40, 40, iconSize, iconSize);
     const int textY = rowY + (rowHeight - renderer.text.getLineHeight(font)) / 2;
-    renderer.text.render(font, x + 18 + iconSize + 18, textY, labels[index], true, EpdFontFamily::REGULAR);
-    const int radioX = x + width - 32;
+    renderer.text.render(font, x + kLibraryControlListInset + iconSize + 18, textY, labels[index], true,
+                         EpdFontFamily::REGULAR);
+    const int radioX = x + width - kLibraryControlListInset - kControlRadioRadius;
     const int radioY = rowY + rowHeight / 2;
-    renderer.circle.render(radioX, radioY, 10, true);
-    renderer.circle.render(radioX, radioY, 7, false);
-    if (selected) renderer.circle.render(radioX, radioY, 4, true);
+    renderer.circle.render(radioX, radioY, kControlRadioRadius, true);
+    renderer.circle.render(radioX, radioY, kControlRadioInnerRadius, false);
+    if (selected) renderer.circle.render(radioX, radioY, kControlRadioSelectedRadius, true);
     if (index < 4) {
-      renderer.line.render(x + 12, rowY + rowHeight, x + width - 12, rowY + rowHeight, true,
+      renderer.line.render(x + kLibraryControlListInset, rowY + rowHeight,
+                           x + width - kLibraryControlListInset, rowY + rowHeight, true,
                            LineRender::Style::Dotted);
     }
   }
@@ -2131,6 +2454,10 @@ const char* Library::typeFilterLabel(const int index) {
       return "TXT";
     case 3:
       return "XTC";
+    case 4:
+      return "MP3";
+    case 5:
+      return "M4B";
     default:
       return "";
   }
@@ -2146,6 +2473,10 @@ const char* Library::typeFilterCategory(const int index) {
       return "txt";
     case 3:
       return "xtc";
+    case 4:
+      return "mp3";
+    case 5:
+      return "m4b";
     default:
       return "";
   }
@@ -2165,7 +2496,7 @@ const char* Library::filterCategoryLabel(const FilterCategory category) {
 }
 
 void Library::applyTypeFilter(const int index) {
-  if (index < 0 || index >= 4) return;
+  if (index < 0 || index >= (audioLibrarySupported() ? 6 : 4)) return;
   typeFilters_.flip(index);
   discardOverlayFrame();
   load();
@@ -2185,7 +2516,7 @@ int Library::filterRowCount() const {
   switch (filterCategory_) {
     case FilterCategory::Categories: return kFilterMenuRowCount;
     case FilterCategory::Title: return 26;
-    case FilterCategory::Type: return 4;
+    case FilterCategory::Type: return audioLibrarySupported() ? 6 : 4;
     case FilterCategory::Options: return 1;
     case FilterCategory::Author:
     case FilterCategory::Series:
@@ -2290,7 +2621,7 @@ void Library::filterPopup() const {
   const FilterDrawerLayout drawer = filterDrawerLayout(renderer, rowCount);
   const int maxScroll = std::max(0, rowCount - drawer.visibleRows);
   const int scroll = std::clamp(filterScrollOffset_, 0, maxScroll);
-  constexpr int horizontalPadding = 24;
+  constexpr int horizontalPadding = kLibraryControlListInset;
   const int font = systemFontId();
 
   const int lineHeight = renderer.text.getLineHeight(font);

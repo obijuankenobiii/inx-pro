@@ -8,7 +8,9 @@
 class GfxRenderer;
 #include "system/MappedInputManager.h"
 #include "state/SystemSetting.h"
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#include "system/UiLayout.h"
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
 #include "LightDrawer.h"
 #endif
 
@@ -34,13 +36,22 @@ class Menu {
     Apps,
   };
 
-  static constexpr int topPadding = (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 20 : 15;
-  static constexpr int iconSize = 40;
-  static constexpr int leftMargin = 20;
-  static constexpr int bottomPadding = (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 10 : 15;
+  static constexpr int topPadding = FREEINK_DEVICE_METALIO_EINK4_PLUS
+                                        ? UiLayout::PAGE_INSET
+                                        : (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 20 : 15;
+  static constexpr int iconSize = UiLayout::ICON_SIZE;
+
+  static constexpr int headerContentTop = topPadding + UiLayout::HEADER_EXTRA_HEIGHT / 2;
+  static constexpr int leftMargin = UiLayout::PAGE_INSET;
+  static constexpr int bottomPadding = FREEINK_DEVICE_METALIO_EINK4_PLUS
+                                           ? UiLayout::PAGE_INSET
+                                           : (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4) ? 10 : 15;
   static constexpr int bottomSize = 70;
+
+
+  static constexpr int searchCircleSize = FREEINK_DEVICE_METALIO_EINK4_PLUS ? bottomSize + 10 : bottomSize - 10;
   static constexpr int bottomHeight = bottomSize + bottomPadding;
-  static constexpr int height = topPadding + iconSize + bottomPadding;
+  static constexpr int height = topPadding + iconSize + bottomPadding + UiLayout::HEADER_EXTRA_HEIGHT;
 
   /** Bottom space reserved by the tab bar, or zero when the hidden menu replaces it. */
   static int bottomInset() { return SETTINGS.hiddenMenu != 0 ? 0 : bottomHeight; }
@@ -53,7 +64,7 @@ class Menu {
     constexpr int touchPadding = 10;
 #endif
     return x >= leftMargin - touchPadding && x < leftMargin + iconSize + touchPadding &&
-           y >= topPadding - touchPadding && y < topPadding + iconSize + touchPadding;
+           y >= headerContentTop - touchPadding && y < headerContentTop + iconSize + touchPadding;
   }
 
   explicit Menu(GfxRenderer& renderer);
@@ -69,7 +80,8 @@ class Menu {
     open = false;
     selectedVisible = false;
   }
-#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO
+#if INX_HAS_FRONTLIGHT || FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || \
+    FREEINK_DEVICE_EEGO_A4
   bool isLightDrawerOpen() const { return globalLightDrawer(menuRenderer).isOpen(); }
   bool isLightDrawerSliderDragging() const { return globalLightDrawer(menuRenderer).isSliderDragging(); }
 #endif
@@ -86,8 +98,8 @@ class Menu {
   MappedInputManager::Button itemPrevButton() const;
   MappedInputManager::Button itemNextButton() const;
   void drawBattery(const GfxRenderer& renderer) const;
-  void drawHeaderStatus(int rightMargin = 20) const;
-  int headerStatusLeft(int rightMargin = 20) const;
+  void drawHeaderStatus(int rightMargin = UiLayout::PAGE_INSET) const;
+  int headerStatusLeft(int rightMargin = UiLayout::PAGE_INSET) const;
   virtual void navigateToSelectedMenu() {}
   void handleTabNavigation(bool leftPressed, bool rightPressed);
   bool handleTabBarTouch(MappedInputManager& mappedInput, const GfxRenderer& renderer);

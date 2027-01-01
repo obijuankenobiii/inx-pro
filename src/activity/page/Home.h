@@ -7,6 +7,7 @@
 
 #include "Page.h"
 #include "components/home/HomeWidgetLayout.h"
+#include "components/home/ThemeHold.h"
 #include "state/HomeTheme.h"
 
 #include <string>
@@ -29,6 +30,7 @@ class Home final : public UiPage {
   bool handlePopup();
   bool handleSwipe();
   bool handleTap();
+  bool handleThemeHold();
   bool handleShortcut(int item);
   void advanceCarousel(int delta);
   void advanceFlow(int delta);
@@ -53,6 +55,7 @@ class Home final : public UiPage {
   bool statisticsPopupOpen = false;
   bool heatmapPopupOpen = false;
   bool tapRejectLogged_ = false;
+  home::ThemeHold themeHold_;
   HomeTheme::HeatmapView heatmapPopupView = HomeTheme::HeatmapView::Weekly;
   std::string popupFavoritePath;
 };

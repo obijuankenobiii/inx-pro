@@ -102,7 +102,16 @@ void ImageViewerActivity::loadImages() {
 }
 
 void ImageViewerActivity::render() {
-  renderer.clearScreen();
+
+
+
+
+  renderer.syncWriteBufferFromActive();
+  renderer.clearScreen(0xFF);
+  renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+
+  renderer.syncWriteBufferFromActive();
+  renderer.clearScreen(0xFF);
   if (images_.empty() || currentIndex_ < 0 || currentIndex_ >= static_cast<int>(images_.size())) {
     renderer.text.centered(systemFontIdForPointSize(10), renderer.getScreenHeight() / 2, "Image unavailable");
     renderer.displayBuffer();
@@ -114,14 +123,12 @@ void ImageViewerActivity::render() {
   options.cropToFill = false;
   options.useDisplayCache = true;
   options.quality = true;
-  options.fastQuality = true;
+
+
+  options.fastQuality = false;
 
   const std::string& imagePath = images_[static_cast<size_t>(currentIndex_)];
   const ImageRender image = ImageRender::create(renderer, imagePath);
-  if (!image.hasCachedGrayscale(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options,
-                                /*quality=*/true)) {
-    renderPlaceholder(imagePath);
-  }
 
   const bool rendered =
       image.displayGrayscale(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight(), options, /*quality=*/true);

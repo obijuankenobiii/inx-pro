@@ -13,6 +13,7 @@
 #include "SdIoMutex.h"
 #include "state/BookProgress.h"
 #include "state/RecentBooks.h"
+#include "util/AudioFolderCover.h"
 
 namespace {
 
@@ -23,7 +24,9 @@ constexpr char searchPath[] = "/.metadata/library/search";
 constexpr char searchMagic[] = "LIXS";
 constexpr char folderIndexMagic[] = "FLDX";
 constexpr char thumbnailIndexMagic[] = "T3IX";
-constexpr uint8_t indexVersion = 2;
+
+
+constexpr uint8_t indexVersion = 3;
 constexpr uint8_t legacyIndexVersion = 1;
 constexpr uint8_t searchVersion = 1;
 constexpr uint8_t folderIndexVersion = 3;
@@ -34,11 +37,12 @@ constexpr int bucketCount = 26;
 uint32_t cachedThumbnailSourceSize = 0;
 LibraryIndex::BookVector cachedThumbnailBooks;
 
-bool readText(FsFile& file, const size_t length, std::string& value) {
+template <typename StringT>
+bool readText(FsFile& file, const size_t length, StringT& value) {
   value.clear();
   if (length == 0) return true;
 
-  std::vector<char> buffer(length + 1, '\0');
+  std::vector<char, EpubPsramAllocator<char>> buffer(length + 1, '\0');
   if (file.read(buffer.data(), length) != length) return false;
   value.assign(buffer.data(), length);
   return true;
@@ -54,6 +58,27 @@ std::string lower(const std::string& value) {
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
   return out;
+}
+
+bool isIndexedFileExtension(const char* name) {
+  if (!name) return false;
+  const char* extension = strrchr(name, '.');
+  if (!extension) return false;
+  return strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
+         strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
+         strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0 ||
+         strcasecmp(extension, ".mp3") == 0 || strcasecmp(extension, ".m4a") == 0 ||
+         strcasecmp(extension, ".m4b") == 0 || strcasecmp(extension, ".jpg") == 0 ||
+         strcasecmp(extension, ".jpeg") == 0 || strcasecmp(extension, ".png") == 0 ||
+         strcasecmp(extension, ".bmp") == 0;
+}
+
+bool isStandaloneImagePath(const std::string& path) {
+  const std::string value = lower(path);
+  return (value.size() >= 4 && (value.compare(value.size() - 4, 4, ".jpg") == 0 ||
+                               value.compare(value.size() - 4, 4, ".png") == 0 ||
+                               value.compare(value.size() - 4, 4, ".bmp") == 0)) ||
+         (value.size() >= 5 && value.compare(value.size() - 5, 5, ".jpeg") == 0);
 }
 
 uint32_t folderHash(const std::string& value) {
@@ -72,13 +97,15 @@ std::string parentPath(const std::string& path) {
   return path.substr(0, slash);
 }
 
-bool writeSizedText(FsFile& file, const std::string& value) {
+template <typename StringT>
+bool writeSizedText(FsFile& file, const StringT& value) {
   const uint16_t length = static_cast<uint16_t>(std::min<size_t>(value.size(), UINT16_MAX));
   return file.write(&length, sizeof(length)) == sizeof(length) &&
          (length == 0 || file.write(value.data(), length) == length);
 }
 
-bool readSizedText(FsFile& file, std::string& value) {
+template <typename StringT>
+bool readSizedText(FsFile& file, StringT& value) {
   uint16_t length = 0;
   if (file.read(&length, sizeof(length)) != sizeof(length)) return false;
   return readText(file, length, value);
@@ -88,9 +115,9 @@ int matchScore(const std::string& query, const LibraryIndex::Book& book) {
   if (query.empty()) return 0;
 
   const std::string needle = lower(query);
-  const std::string title = lower(book.title);
-  const std::string folder = lower(book.folder);
-  const std::string path = lower(book.path);
+  const std::string title = lower(LibraryIndex::toStdString(book.title));
+  const std::string folder = lower(LibraryIndex::toStdString(book.folder));
+  const std::string path = lower(LibraryIndex::toStdString(book.path));
 
   if (title == needle) return 0;
   if (title.rfind(needle, 0) == 0) return 10;
@@ -204,7 +231,7 @@ bool writeFolderBook(FsFile& file, const LibraryIndex::Book& book) {
       !writeSizedText(file, book.firstBookPath) || !writeSizedText(file, book.singleBookTitle)) {
     return false;
   }
-  for (const std::string& coverBookPath : book.coverBookPaths) {
+  for (const LibraryIndex::String& coverBookPath : book.coverBookPaths) {
     if (!writeSizedText(file, coverBookPath)) return false;
   }
   return true;
@@ -238,7 +265,7 @@ bool readFolderBook(FsFile& file, LibraryIndex::Book& book) {
       !readSizedText(file, book.firstBookPath) || !readSizedText(file, book.singleBookTitle)) {
     return false;
   }
-  for (std::string& coverBookPath : book.coverBookPaths) {
+  for (LibraryIndex::String& coverBookPath : book.coverBookPaths) {
     if (!readSizedText(file, coverBookPath)) return false;
   }
   return true;
@@ -286,6 +313,10 @@ struct FolderSummary {
 };
 
 std::string indexedThumbnailPath(const std::string& bookPath) {
+  if (isStandaloneImagePath(bookPath)) return bookPath;
+  const std::string folderCover = AudioFolderCover::find(bookPath);
+  if (!folderCover.empty()) return folderCover;
+
   std::string extension = bookPath;
   std::transform(extension.begin(), extension.end(), extension.begin(), [](const unsigned char character) {
     return static_cast<char>(std::tolower(character));
@@ -351,12 +382,13 @@ bool buildFolderIndex() {
     }
     if (!found) continue;
     if (entry.type == LibraryIndex::Book::Type::FOLDER) {
-      children[parentPath(entry.path)].push_back(std::move(entry));
+      children[parentPath(LibraryIndex::toStdString(entry.path))].push_back(std::move(entry));
     } else {
-      entry.thumbnailPath = indexedThumbnailPath(entry.path);
-      entry.progressPercent = indexedProgressPercent(entry.path, entry.progressCached);
-      books[entry.path] = entry;
-      children[parentPath(entry.path)].push_back(std::move(entry));
+      const std::string entryPath = LibraryIndex::toStdString(entry.path);
+      entry.thumbnailPath = indexedThumbnailPath(entryPath).c_str();
+      entry.progressPercent = indexedProgressPercent(entryPath, entry.progressCached);
+      books[entryPath] = entry;
+      children[parentPath(entryPath)].push_back(std::move(entry));
     }
   }
   source.close();
@@ -368,19 +400,19 @@ bool buildFolderIndex() {
   std::unordered_map<std::string, FolderSummary> summaries;
   for (const auto& pair : books) {
     const LibraryIndex::Book& book = pair.second;
-    std::string folder = parentPath(book.path);
+    std::string folder = parentPath(LibraryIndex::toStdString(book.path));
     while (true) {
       FolderSummary& summary = summaries[folder];
       ++summary.bookCount;
-      if (summary.firstBookPath.empty()) summary.firstBookPath = book.path;
+      if (summary.firstBookPath.empty()) summary.firstBookPath = LibraryIndex::toStdString(book.path);
       if (summary.bookCount == 1) {
-        summary.singleBookTitle = book.title;
+        summary.singleBookTitle = LibraryIndex::toStdString(book.title);
       } else if (summary.bookCount == 2) {
         summary.singleBookTitle.clear();
       }
       for (std::string& coverBookPath : summary.coverBookPaths) {
         if (coverBookPath.empty()) {
-          coverBookPath = book.path;
+          coverBookPath = LibraryIndex::toStdString(book.path);
           break;
         }
       }
@@ -392,13 +424,15 @@ bool buildFolderIndex() {
   for (auto& pair : children) {
     for (LibraryIndex::Book& child : pair.second) {
       if (child.type != LibraryIndex::Book::Type::FOLDER) continue;
-      const auto summary = summaries.find(child.path);
+      const auto summary = summaries.find(LibraryIndex::toStdString(child.path));
       if (summary == summaries.end()) continue;
       child.firstBookPath = summary->second.firstBookPath;
       child.singleBookTitle = summary->second.singleBookTitle;
-      child.coverBookPaths = summary->second.coverBookPaths;
+      for (size_t coverIndex = 0; coverIndex < child.coverBookPaths.size(); ++coverIndex) {
+        child.coverBookPaths[coverIndex] = summary->second.coverBookPaths[coverIndex].c_str();
+      }
       const auto firstBook = books.find(summary->second.firstBookPath);
-      child.thumbnailPath = firstBook == books.end() ? std::string() : firstBook->second.thumbnailPath;
+      child.thumbnailPath = firstBook == books.end() ? "" : firstBook->second.thumbnailPath.c_str();
       child.bookCount = static_cast<uint16_t>(std::min<uint32_t>(summary->second.bookCount, UINT16_MAX));
       child.hasMetadata = true;
     }
@@ -524,9 +558,9 @@ void addOffset(const LibraryIndex::Book& book, const uint32_t offset,
       if (index >= 0) used[static_cast<size_t>(index)] = true;
     }
   };
-  addText(book.title);
-  addText(book.folder);
-  addText(book.path);
+  addText(LibraryIndex::toStdString(book.title));
+  addText(LibraryIndex::toStdString(book.folder));
+  addText(LibraryIndex::toStdString(book.path));
   for (int index = 0; index < bucketCount; ++index) {
     if (used[static_cast<size_t>(index)]) offsets[static_cast<size_t>(index)].push_back(offset);
   }
@@ -676,10 +710,7 @@ int LibraryIndex::countBooks(FsFile& dir, const int depth) {
     if (file.isDirectory()) {
       count += countBooks(file, depth + 1);
     } else {
-      const char* extension = strrchr(name, '.');
-      if (extension && (strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
-                        strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
-                        strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0)) {
+      if (isIndexedFileExtension(name)) {
         ++count;
       }
     }
@@ -792,7 +823,7 @@ bool LibraryIndex::search(const std::string& query, BookVector& results, const s
     file.close();
 
     std::sort(results.begin(), results.end(), [](const Book& left, const Book& right) {
-      return lower(left.title) < lower(right.title);
+      return lower(LibraryIndex::toStdString(left.title)) < lower(LibraryIndex::toStdString(right.title));
     });
     if (results.size() > limit) {
       results.resize(limit);
@@ -837,7 +868,8 @@ bool LibraryIndex::search(const std::string& query, BookVector& results, const s
 
   std::sort(matches.begin(), matches.end(), [](const Match& left, const Match& right) {
     if (left.score != right.score) return left.score < right.score;
-    return lower(left.book.title) < lower(right.book.title);
+    return lower(LibraryIndex::toStdString(left.book.title)) <
+           lower(LibraryIndex::toStdString(right.book.title));
   });
 
   const size_t count = std::min(limit, matches.size());
@@ -1037,10 +1069,7 @@ void LibraryIndex::indexDirectory(FsFile& dir, FsFile& index, int& currentBook, 
       ++entryCount;
       ++folderCount;
     } else {
-      const char* extension = strrchr(name, '.');
-      if (extension && (strcasecmp(extension, ".epub") == 0 || strcasecmp(extension, ".txt") == 0 ||
-                        strcasecmp(extension, ".md") == 0 || strcasecmp(extension, ".xtc") == 0 ||
-                        strcasecmp(extension, ".xtch") == 0 || strcasecmp(extension, ".pdf") == 0)) {
+      if (isIndexedFileExtension(name)) {
         uint8_t bookMarker = 0x01;
         index.write(&bookMarker, 1);
 

@@ -8,3 +8,9 @@
  * the flashing port may remain unavailable until a physical reset.
  */
 void handoffUsbOtgToSerialJtag();
+
+/** Release Arduino's USB device personality so the ESP32-S3 OTG host can claim the PHY. */
+void handoffUsbDeviceToUsbHost();
+
+/** Restore the normal Serial/JTAG personality after an OTG host session. */
+void handoffUsbHostToSerialJtag();

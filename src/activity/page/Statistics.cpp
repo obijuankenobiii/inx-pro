@@ -65,21 +65,45 @@ constexpr float kPi = 3.14159265f;
 
 constexpr int kCalendarGap = 5;
 
-constexpr int kStatsHeaderBottom = (FREEINK_DEVICE_X4PRO ? 20 : 15) + 40 + 20;
+constexpr int kStatsHeaderBottom = (FREEINK_DEVICE_X4PRO ? UiLayout::PAGE_INSET : 15) + 40 + UiLayout::PAGE_INSET;
 constexpr int kStatsContentTop = kStatsHeaderBottom + 10;
 constexpr int kCalendarContentTop = kStatsHeaderBottom;
 constexpr int kWeeklyChartTop = kStatsHeaderBottom + 2;
 constexpr int kStatsContentBottomPadding = 12;
 constexpr int kBooksRowHeight = 132;
 constexpr int kMonthlyMaxBarWidth = 28;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr int kBooksThumbnailWidth = 125;
+constexpr int kBooksThumbnailHeight = 172;
+constexpr int kBooksTextGap = 30;
+constexpr int kBooksNormalRowHeight = kBooksThumbnailHeight + 30 * 2;
+#else
+constexpr int kBooksThumbnailWidth = 74;
+constexpr int kBooksThumbnailHeight = 104;
+constexpr int kBooksTextGap = 14;
+constexpr int kBooksNormalRowHeight = kBooksRowHeight;
+#endif
 
 int mondayBasedWeekday(const int64_t day) {
   const int value = static_cast<int>((day + 3) % 7);
   return value < 0 ? value + 7 : value;
 }
 
-int booksPerPage(const int contentTop, const int contentBottom) {
-  return std::max(1, (contentBottom - contentTop) / kBooksRowHeight);
+int booksRowHeight(const GfxRenderer& renderer, const int contentTop, const int contentBottom) {
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int available = std::max(1, contentBottom - contentTop);
+  const int fiveRowHeight = available / 5;
+  return std::max(kBooksThumbnailHeight + 10, std::min(kBooksNormalRowHeight, fiveRowHeight));
+#else
+  (void)renderer;
+  (void)contentTop;
+  (void)contentBottom;
+  return kBooksNormalRowHeight;
+#endif
+}
+
+int booksPerPage(const GfxRenderer& renderer, const int contentTop, const int contentBottom) {
+  return std::max(1, (contentBottom - contentTop) / booksRowHeight(renderer, contentTop, contentBottom));
 }
 
 uint32_t readingTimeForDate(const std::vector<ReadingHistoryEntry>& history, const uint32_t dateKey) {
@@ -93,13 +117,14 @@ std::string formatReadingDuration(const uint32_t readingTimeMs) {
   const uint32_t totalMinutes = (readingTimeMs + 30000UL) / 60000UL;
   const uint32_t hours = totalMinutes / 60U;
   const uint32_t minutes = totalMinutes % 60U;
-  char text[24];
+  char text[64];
   if (hours > 0 && minutes > 0) {
-    std::snprintf(text, sizeof(text), "%uh %um", static_cast<unsigned>(hours), static_cast<unsigned>(minutes));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%uh %um"), static_cast<unsigned>(hours),
+                  static_cast<unsigned>(minutes));
   } else if (hours > 0) {
-    std::snprintf(text, sizeof(text), "%uh", static_cast<unsigned>(hours));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%uh"), static_cast<unsigned>(hours));
   } else {
-    std::snprintf(text, sizeof(text), "%um", static_cast<unsigned>(minutes));
+    std::snprintf(text, sizeof(text), LanguageManager::translateText("%um"), static_cast<unsigned>(minutes));
   }
   return text;
 }
@@ -130,9 +155,9 @@ std::string formatBookHistoryDate(const uint32_t dateKey) {
                                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
   const unsigned month = static_cast<unsigned>((dateKey / 100U) % 100U);
   const unsigned day = static_cast<unsigned>(dateKey % 100U);
-  char text[16];
+  char text[64];
   if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-    std::snprintf(text, sizeof(text), "%s %u", kMonths[month], day);
+    std::snprintf(text, sizeof(text), "%s %u", LanguageManager::translateText(kMonths[month]), day);
   } else {
     std::snprintf(text, sizeof(text), "--");
   }
@@ -176,7 +201,8 @@ int64_t yearStartDay(const int64_t day) {
 }
 
 ButtonBounds nextButton(const GfxRenderer& renderer) {
-  return {renderer.getScreenWidth() - 80, renderer.getScreenHeight() - 20 - Button::height, 60, Button::height};
+  return {renderer.getScreenWidth() - 80, renderer.getScreenHeight() - UiLayout::PAGE_INSET - Button::height, 60,
+          Button::height};
 }
 
 ButtonBounds statisticsRefreshButton(const GfxRenderer& renderer) {
@@ -716,7 +742,7 @@ int drawFourColumnStats2x2(const GfxRenderer& renderer, int innerLeft, int y, in
   const char* labs[] = {l0, l1, l2, l3};
 
 
-  constexpr int kVerticalGap = 20;
+  constexpr int kVerticalGap = UiLayout::PAGE_INSET;
   return drawFourColumnStatsNx2(renderer, innerLeft, y, innerW, vals, labs, 2, cellH, row0LiftPx, kVerticalGap);
 }
 
@@ -851,8 +877,8 @@ bool Statistics::scrollMonthlyChart(const int direction) {
     if (monthlyReadingTimeMs_[static_cast<size_t>(index)] > 0) ++plottedCount;
   }
 
-  constexpr int left = 24;
-  const int right = renderer.getScreenWidth() - 24;
+  constexpr int left = UiLayout::PAGE_INSET;
+  const int right = renderer.getScreenWidth() - UiLayout::PAGE_INSET;
   const int gridWidth = std::max(1, (right - 8) - (left + 8));
   const int barGap = plottedCount > 20 ? 3 : 6;
   const int maxVisible = std::max(1, (gridWidth + barGap) / (kMonthlyMaxBarWidth + barGap));
@@ -974,12 +1000,12 @@ void Statistics::loadIndexedBooks() {
   for (LibraryIndex::Book& book : indexedBooks_) {
     if (book.type != LibraryIndex::Book::Type::BOOK) continue;
 
-    const std::string cachePath = epubCachePathForBookPath(book.path);
+    const std::string cachePath = epubCachePathForBookPath(LibraryIndex::toStdString(book.path));
     const std::string thumbnailPath = thumbnailPathForBookCache(cachePath);
     const auto metadata = std::find_if(
         bookListMetadata_.begin(), bookListMetadata_.end(), [&book, &thumbnailPath](const BookListMetadata& item) {
           if (!thumbnailPath.empty() && item.thumbnailPath == thumbnailPath) return true;
-          return !book.title.empty() && item.title == book.title;
+          return !book.title.empty() && item.title == LibraryIndex::toStdString(book.title);
         });
     if (metadata != bookListMetadata_.end()) {
       book.progressPercent = metadata->progressPercent;
@@ -1252,15 +1278,18 @@ void Statistics::menu() {
   }
   title();
   drawStatisticsRefreshButton(renderer);
-  renderer.bitmap.icon(Close, renderer.getScreenWidth() - 60, navigation::Menu::topPadding, 40, 40);
+  renderer.bitmap.iconScaled(Close,
+                             renderer.getScreenWidth() - navigation::Menu::leftMargin - navigation::Menu::iconSize,
+                             navigation::Menu::headerContentTop, 40, 40, navigation::Menu::iconSize,
+                             navigation::Menu::iconSize);
   if (controlDrawerOpen_) drawControlDrawer();
 }
 
 void Statistics::title() const {
-  renderer.bitmap.icon(Hamburger, navigation::Menu::leftMargin, navigation::Menu::topPadding,
+  renderer.bitmap.icon(Hamburger, navigation::Menu::leftMargin, navigation::Menu::headerContentTop,
                        navigation::Menu::iconSize, navigation::Menu::iconSize);
   const int font = systemFontIdForPointSize(16);
-  const int textY = navigation::Menu::topPadding +
+  const int textY = navigation::Menu::headerContentTop +
                     (navigation::Menu::iconSize - renderer.text.getLineHeight(font)) / 2;
   const int textX = navigation::Menu::leftMargin + navigation::Menu::iconSize + 12;
   const int maxTextWidth = std::max(8, headerStatusLeft() - 20 - textX);
@@ -1389,7 +1418,7 @@ bool Statistics::handleControlDrawerInput() {
   const int tapX = static_cast<int>(tapNx * renderer.getScreenWidth());
   const int tapY = static_cast<int>(tapNy * renderer.getScreenHeight());
   const int drawerWidth = Sidebar::width(renderer);
-  if (tapX >= drawerWidth) {
+  if (tapX >= drawerWidth || Sidebar::closeHitTest(renderer, tapX, tapY)) {
     controlDrawerOpen_ = false;
     updateRequired = true;
     renderPage();
@@ -1423,8 +1452,8 @@ bool Statistics::handleBooksInput() {
   }
 
   const int contentTop = kStatsContentTop;
-  const int contentBottom = renderer.getScreenHeight() - 12;
-  const int booksOnPage = booksPerPage(contentTop, contentBottom);
+  const int contentBottom = renderer.getScreenHeight() - UiLayout::PAGE_INSET;
+  const int booksOnPage = booksPerPage(renderer, contentTop, contentBottom);
   const auto pageCount = [this, booksOnPage] {
     const int bookCount = static_cast<int>(indexedBooks_.size());
     return std::max(1, (bookCount + booksOnPage - 1) / booksOnPage);
@@ -1445,7 +1474,7 @@ bool Statistics::handleBooksInput() {
     return false;
   }
 
-  constexpr int rowHeight = kBooksRowHeight;
+  const int rowHeight = booksRowHeight(renderer, contentTop, contentBottom);
   if (mappedInput.wasTouchSwipeUp()) {
     booksPage_ = std::min(pageCount() - 1, booksPage_ + 1);
     updateRequired = true;
@@ -1472,14 +1501,15 @@ bool Statistics::handleBooksInput() {
     const int bookCount = static_cast<int>(indexedBooks_.size());
     if (index >= 0 && index < bookCount && rowY >= contentTop &&
         rowY + rowHeight <= contentBottom) {
-      const std::string cachePath = epubCachePathForBookPath(indexedBooks_[static_cast<size_t>(index)].path);
+      const std::string cachePath = epubCachePathForBookPath(
+          LibraryIndex::toStdString(indexedBooks_[static_cast<size_t>(index)].path));
       auto existing = std::find_if(allBooksStats.begin(), allBooksStats.end(), [&cachePath](const BookReadingStats& book) {
         return book.path == cachePath;
       });
       if (existing == allBooksStats.end()) {
         BookReadingStats loaded;
         loaded.path = cachePath;
-        loaded.title = indexedBooks_[static_cast<size_t>(index)].title;
+            loaded.title = LibraryIndex::toStdString(indexedBooks_[static_cast<size_t>(index)].title);
         allBooksStats.push_back(std::move(loaded));
         loadedBookStatsFlags_.push_back(0);
         selectedBookIndex_ = static_cast<int>(allBooksStats.size()) - 1;
@@ -1586,7 +1616,7 @@ int Statistics::renderCalendar(const int y, const int innerLeft, const int inner
 
     char dayLabel[24];
     const uint32_t dateKey = readingDayToDate(calendarWeekStartDay_ + day);
-    snprintf(dayLabel, sizeof(dayLabel), "%s %02lu", weekdays[day],
+    snprintf(dayLabel, sizeof(dayLabel), "%s %02lu", LanguageManager::translateText(weekdays[day]),
              static_cast<unsigned long>(dateKey % 100UL));
     const int dayLabelY = cellY + (cellHeight - smallLine) / 2;
     renderer.text.render(smallFont, innerLeft + 4, dayLabelY, dayLabel, true, EpdFontFamily::BOLD);
@@ -1645,7 +1675,7 @@ int Statistics::renderFirstGrid(int y, int innerLeft, int innerW, int Margin) co
 
   drawFourColumnStats2x2(renderer, innerLeft, y, innerW, v0, "Total hours", v1, "Avg. min/session", v2,
                          "Pages read", v3, "Pages per min", kStatsRowH, 0);
-  return y + kStatsRowH * 2 + 20 + Margin;
+  return y + kStatsRowH * 2 + UiLayout::PAGE_INSET + Margin;
 }
 
 int Statistics::renderGuage(int y, int innerLeft, int innerRight, int Margin) const {
@@ -1690,7 +1720,7 @@ void Statistics::renderSingleBookView(int bookIdx, int contentTop, int contentBo
   constexpr int gapCoverTitle = 6;
   constexpr int gapMetaStats = 12;
   const int hStats = kSingleBookStatsRowH * 3 + kSingleBookStatsLastRowExtraPx;
-  constexpr int kSingleBookStatsGridLiftPx = 20;
+  constexpr int kSingleBookStatsGridLiftPx = UiLayout::PAGE_INSET;
   const int yStatsTop = yEnd - hStats - kSingleBookStatsGridLiftPx;
   const int maxTitleY = yStatsTop - gapMetaStats - metaSpan;
 
@@ -1769,7 +1799,7 @@ void Statistics::renderSingleBookTopSection(const int bookIdx) const {
   }
 
   const BookReadingStats& book = allBooksStats[static_cast<size_t>(bookIdx)];
-  constexpr int kPanelPaddingX = 12;
+  constexpr int kPanelPaddingX = UiLayout::PAGE_INSET;
   constexpr int kPanelPaddingTop = 0;
   constexpr int kPanelPaddingBottom = 12;
   const SingleBookLayout layout = singleBookLayout(renderer);
@@ -1851,11 +1881,11 @@ void Statistics::renderSingleBookMiddleChart(const int bookIdx) const {
   }
 
   const BookReadingStats& book = allBooksStats[static_cast<size_t>(bookIdx)];
-  constexpr int kPanelPaddingX = 20;
+  constexpr int kPanelPaddingX = UiLayout::PAGE_INSET;
   constexpr int kSummaryTopPadding = 6;
   constexpr int kSummaryChartGap = 6;
   constexpr int kChartBottomLabelHeight = 52;
-  constexpr int kMiddleBottomPadding = 20;
+  constexpr int kMiddleBottomPadding = UiLayout::PAGE_INSET;
   const SingleBookLayout layout = singleBookLayout(renderer);
   const int panelX = 0;
   const int panelW = renderer.getScreenWidth();
@@ -1995,7 +2025,7 @@ void Statistics::renderSingleBookBottomGrid(const int bookIdx) const {
   }
   const BookReadingStats& book = allBooksStats[static_cast<size_t>(bookIdx)];
   const SingleBookLayout layout = singleBookLayout(renderer);
-  constexpr int kPanelPadX = 20;
+  constexpr int kPanelPadX = UiLayout::PAGE_INSET;
   constexpr int kPanelPadY = 10;
   constexpr int kCardGap = 12;
   const int panelX = 0;
@@ -2139,21 +2169,22 @@ void Statistics::renderWeeklyChart(const int chartTop, const int chartBottom) co
   if (screenWidth <= 0 || chartBottom <= chartTop + 160) return;
 
   constexpr const char* kWeekdays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-  const int left = 24;
-  const int right = screenWidth - 24;
+  const int left = UiLayout::PAGE_INSET;
+  const int right = screenWidth - UiLayout::PAGE_INSET;
   const int headerFont = systemFontIdForPointSize(10);
   const int valueFont = systemFontIdForPointSize(18);
   const int smallFont = systemFontIdForPointSize(10);
   const int headerLine = renderer.text.getLineHeight(headerFont);
   const int valueLine = renderer.text.getLineHeight(valueFont);
   const int smallLine = renderer.text.getLineHeight(smallFont);
-  constexpr int kChartBottomPadding = 20;
+  constexpr int kChartBottomPadding = UiLayout::PAGE_INSET;
   const int chartContentBottom = chartBottom - kChartBottomPadding;
   if (chartContentBottom <= chartTop + 160) return;
 
   renderer.text.renderGray(headerFont, left, chartTop, "This week", true, EpdFontFamily::REGULAR);
   drawStatisticsChartPeriodButton(renderer, chartTop);
-  const std::string goalText = "Goal · " + formatReadingDuration(weeklyGoalTimeMs_);
+  const std::string goalText =
+      std::string(LanguageManager::translateText("Goal")) + " · " + formatReadingDuration(weeklyGoalTimeMs_);
   const int goalWidth = renderer.text.getWidth(headerFont, goalText.c_str(), EpdFontFamily::REGULAR);
   renderer.text.renderGray(headerFont, right - goalWidth, chartTop, goalText.c_str(), true,
                            EpdFontFamily::REGULAR);
@@ -2217,11 +2248,13 @@ void Statistics::renderWeeklyChart(const int chartTop, const int chartBottom) co
   }
 
   const uint32_t averageMinutes = (weeklyTotalReadingTimeMs_ + 210000UL) / (7UL * 60000UL);
-  char averageText[32];
-  std::snprintf(averageText, sizeof(averageText), "Avg · %um/day", static_cast<unsigned>(averageMinutes));
+  char averageText[96];
+  std::snprintf(averageText, sizeof(averageText), LanguageManager::translateText("Avg · %um/day"),
+                static_cast<unsigned>(averageMinutes));
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
-  const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " + kWeekdays[peakIndex];
+  const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " +
+                               LanguageManager::translateText(kWeekdays[peakIndex]);
   const int peakWidth = renderer.text.getWidth(smallFont, peakText.c_str());
   renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText.c_str(), true);
 }
@@ -2230,21 +2263,22 @@ void Statistics::renderMonthlyChart(const int chartTop, const int chartBottom) c
   const int screenWidth = renderer.getScreenWidth();
   if (screenWidth <= 0 || chartBottom <= chartTop + 160 || monthlyChartDays_ <= 0) return;
 
-  const int left = 24;
-  const int right = screenWidth - 24;
+  const int left = UiLayout::PAGE_INSET;
+  const int right = screenWidth - UiLayout::PAGE_INSET;
   const int headerFont = systemFontIdForPointSize(10);
   const int valueFont = systemFontIdForPointSize(18);
   const int smallFont = systemFontIdForPointSize(8);
   const int headerLine = renderer.text.getLineHeight(headerFont);
   const int valueLine = renderer.text.getLineHeight(valueFont);
   const int smallLine = renderer.text.getLineHeight(smallFont);
-  constexpr int kChartBottomPadding = 20;
+  constexpr int kChartBottomPadding = UiLayout::PAGE_INSET;
   const int chartContentBottom = chartBottom - kChartBottomPadding;
   if (chartContentBottom <= chartTop + 160) return;
 
   renderer.text.renderGray(headerFont, left, chartTop, "This month", true, EpdFontFamily::REGULAR);
   drawStatisticsChartPeriodButton(renderer, chartTop);
-  const std::string goalText = "Goal · " + formatReadingDuration(monthlyGoalTimeMs_);
+  const std::string goalText =
+      std::string(LanguageManager::translateText("Goal")) + " · " + formatReadingDuration(monthlyGoalTimeMs_);
   const int goalWidth = renderer.text.getWidth(headerFont, goalText.c_str(), EpdFontFamily::REGULAR);
   renderer.text.renderGray(headerFont, right - goalWidth, chartTop, goalText.c_str(), true,
                            EpdFontFamily::REGULAR);
@@ -2335,8 +2369,9 @@ void Statistics::renderMonthlyChart(const int chartTop, const int chartBottom) c
                                       ? 0
                                       : (monthlyTotalReadingTimeMs_ + static_cast<uint32_t>(plottedCount) * 30000UL) /
                                             (static_cast<uint32_t>(plottedCount) * 60000UL);
-  char averageText[32];
-  std::snprintf(averageText, sizeof(averageText), "Avg · %um/day", static_cast<unsigned>(averageMinutes));
+  char averageText[96];
+  std::snprintf(averageText, sizeof(averageText), LanguageManager::translateText("Avg · %um/day"),
+                static_cast<unsigned>(averageMinutes));
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
   if (!plottedDays.empty()) {
@@ -2354,22 +2389,23 @@ void Statistics::renderYearlyChart(const int chartTop, const int chartBottom) co
 
   constexpr const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-  const int left = 24;
-  const int right = screenWidth - 24;
+  const int left = UiLayout::PAGE_INSET;
+  const int right = screenWidth - UiLayout::PAGE_INSET;
   const int headerFont = systemFontIdForPointSize(10);
   const int valueFont = systemFontIdForPointSize(18);
   const int smallFont = systemFontIdForPointSize(8);
   const int headerLine = renderer.text.getLineHeight(headerFont);
   const int valueLine = renderer.text.getLineHeight(valueFont);
   const int smallLine = renderer.text.getLineHeight(smallFont);
-  constexpr int kChartBottomPadding = 20;
+  constexpr int kChartBottomPadding = UiLayout::PAGE_INSET;
   constexpr int kMonthLabelOffset = 45;
   const int chartContentBottom = chartBottom - kChartBottomPadding;
   if (chartContentBottom <= chartTop + 160) return;
 
   renderer.text.renderGray(headerFont, left, chartTop, "This year", true, EpdFontFamily::REGULAR);
   drawStatisticsChartPeriodButton(renderer, chartTop);
-  const std::string goalText = "Goal · " + formatReadingDuration(yearlyGoalTimeMs_);
+  const std::string goalText =
+      std::string(LanguageManager::translateText("Goal")) + " · " + formatReadingDuration(yearlyGoalTimeMs_);
   const int goalWidth = renderer.text.getWidth(headerFont, goalText.c_str(), EpdFontFamily::REGULAR);
   renderer.text.renderGray(headerFont, right - goalWidth, chartTop, goalText.c_str(), true,
                            EpdFontFamily::REGULAR);
@@ -2442,12 +2478,14 @@ void Statistics::renderYearlyChart(const int chartTop, const int chartBottom) co
   }
 
   const uint32_t averageMinutes = (yearlyTotalReadingTimeMs_ + 6UL * 30000UL) / (12UL * 60000UL);
-  char averageText[32];
-  std::snprintf(averageText, sizeof(averageText), "Avg · %um/month", static_cast<unsigned>(averageMinutes));
+  char averageText[96];
+  std::snprintf(averageText, sizeof(averageText), LanguageManager::translateText("Avg · %um/month"),
+                static_cast<unsigned>(averageMinutes));
   renderer.text.render(smallFont, left, chartContentBottom - smallLine, averageText, true);
 
   if (hasReading) {
-    const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " + kMonths[peakMonth];
+    const std::string peakText = std::string(LanguageManager::translateText("Peak")) + " · " +
+                                 LanguageManager::translateText(kMonths[peakMonth]);
     const int peakWidth = renderer.text.getWidth(smallFont, peakText.c_str());
     renderer.text.render(smallFont, right - peakWidth, chartContentBottom - smallLine, peakText.c_str(), true);
   }
@@ -2469,7 +2507,7 @@ void Statistics::renderRadialChart(const int chartTop, const int chartBottom, co
 
 void Statistics::content() {
   const ButtonBounds next = nextButton(renderer);
-  const int contentBottom = next.y - 20;
+  const int contentBottom = next.y - UiLayout::PAGE_INSET;
   const int contentTopSingle = kStatsContentTop;
 
   if (statsTab_ == 0) {
@@ -2485,7 +2523,7 @@ void Statistics::content() {
     const int split = sectionTop + weeklyHeight;
     const int radialTop = split + kPanelGap;
     const int radialHeight = std::max(0, sectionBottom - split);
-    constexpr int kContentInset = 20;
+    constexpr int kContentInset = UiLayout::PAGE_INSET;
     const int grayLeft = 0;
     const int grayWidth = renderer.getScreenWidth();
     if (radialHeight > 0 && grayWidth > 0) {
@@ -2557,7 +2595,7 @@ void Statistics::content() {
   }
 
   if (statsTab_ == 1) {
-    constexpr int kWeekSideMargin = 20;
+    constexpr int kWeekSideMargin = UiLayout::PAGE_INSET;
     const int innerLeft = kWeekSideMargin;
     const int innerW = renderer.getScreenWidth() - (kWeekSideMargin * 2);
     renderCalendar(kCalendarContentTop, innerLeft, innerW, renderer.getScreenHeight() - 12);
@@ -2565,7 +2603,7 @@ void Statistics::content() {
   }
 
   if (statsTab_ == 2) {
-    renderBooksView(contentTopSingle, renderer.getScreenHeight() - 12);
+    renderBooksView(contentTopSingle, renderer.getScreenHeight() - UiLayout::PAGE_INSET);
     return;
   }
 
@@ -2588,7 +2626,7 @@ void Statistics::content() {
     if (!allBooksStats.empty()) {
       ensureBookStatsLoaded(0);
     }
-    constexpr int Margin = 20;
+    constexpr int Margin = UiLayout::PAGE_INSET;
     constexpr int kMarginX = 30;
     const int innerLeft = kMarginX;
     const int innerRight = renderer.getScreenWidth() - kMarginX;
@@ -2629,21 +2667,27 @@ void Statistics::renderBookListThumbnail(const BookListMetadata& book, const int
 }
 
 void Statistics::renderBooksView(const int contentTop, const int contentBottom) {
-  constexpr int rowHeight = kBooksRowHeight;
-  constexpr int sideMargin = 20;
-  constexpr int thumbnailWidth = 74;
-  constexpr int thumbnailHeight = 104;
-  constexpr int textGap = 14;
+  const int rowHeight = booksRowHeight(renderer, contentTop, contentBottom);
+  constexpr int sideMargin = UiLayout::PAGE_INSET;
+  constexpr int thumbnailWidth = kBooksThumbnailWidth;
+  constexpr int thumbnailHeight = kBooksThumbnailHeight;
+  constexpr int textGap = kBooksTextGap;
   constexpr int caretSize = 30;
   const int width = renderer.getScreenWidth();
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const int titleFont = systemFontId();
+  constexpr EpdFontFamily::Style titleStyle = EpdFontFamily::REGULAR;
+#else
   const int titleFont = systemFontIdForPointSize(14);
+  constexpr EpdFontFamily::Style titleStyle = EpdFontFamily::BOLD;
+#endif
   const int descriptionFont = systemFontIdForPointSize(10);
   const int progressFont = systemFontIdForPointSize(18);
   const int caretX = width - sideMargin - caretSize;
   const int progressWidth = 74;
   const int visibleHeight = std::max(0, contentBottom - contentTop);
   const int bookCount = static_cast<int>(indexedBooks_.size());
-  const int booksOnPage = booksPerPage(contentTop, contentBottom);
+  const int booksOnPage = booksPerPage(renderer, contentTop, contentBottom);
   const int pageCount = std::max(1, (bookCount + booksOnPage - 1) / booksOnPage);
   const int indexedPageStart = std::min(bookCount, booksPage_ * booksOnPage);
   const int visiblePageStart = indexedPageStart;
@@ -2663,9 +2707,10 @@ void Statistics::renderBooksView(const int contentTop, const int contentBottom) 
 
     const LibraryIndex::Book& indexedBook = indexedBooks_[static_cast<size_t>(index)];
     BookListMetadata indexedMetadata;
-    indexedMetadata.title = indexedBook.title.empty() ? "Untitled" : indexedBook.title;
-    indexedMetadata.description = indexedBook.folder;
-    indexedMetadata.thumbnailPath = thumbnailPathForBookCache(epubCachePathForBookPath(indexedBook.path));
+    indexedMetadata.title = indexedBook.title.empty() ? "Untitled" : LibraryIndex::toStdString(indexedBook.title);
+    indexedMetadata.description = LibraryIndex::toStdString(indexedBook.folder);
+    indexedMetadata.thumbnailPath = thumbnailPathForBookCache(
+        epubCachePathForBookPath(LibraryIndex::toStdString(indexedBook.path)));
     indexedMetadata.progressPercent = indexedBook.progressPercent;
 
 
@@ -2678,10 +2723,15 @@ void Statistics::renderBooksView(const int contentTop, const int contentBottom) 
     const int textX = sideMargin + thumbnailWidth + textGap;
     const int progressX = caretX - 12 - progressWidth;
     const int textWidth = std::max(40, progressX - textX - textGap);
-    const int titleY = rowY + 18;
     const int titleLine = renderer.text.getLineHeight(titleFont);
-    const std::string title = renderer.text.truncate(titleFont, book->title.c_str(), textWidth, EpdFontFamily::BOLD);
-    renderer.text.render(titleFont, textX, titleY, title.c_str(), true, EpdFontFamily::BOLD);
+    int titleY = rowY + 18;
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    const int descriptionLineHeight = renderer.text.getLineHeight(descriptionFont);
+    const int textBlockHeight = titleLine + 12 + descriptionLineHeight;
+    titleY = rowY + std::max(0, (rowHeight - textBlockHeight) / 2);
+#endif
+    const std::string title = renderer.text.truncate(titleFont, book->title.c_str(), textWidth, titleStyle);
+    renderer.text.render(titleFont, textX, titleY, title.c_str(), true, titleStyle);
 
     const std::string& description = book->description;
     const int descriptionY = titleY + titleLine + 12;
@@ -2696,7 +2746,7 @@ void Statistics::renderBooksView(const int contentTop, const int contentBottom) 
                              progressText.c_str(), true, EpdFontFamily::REGULAR);
 
     const int caretY = rowY + (rowHeight - caretSize) / 2;
-    renderer.bitmap.icon(LibraryFilterRight, caretX, caretY, caretSize, caretSize);
+    renderer.bitmap.iconScaled(LibraryFilterRight, caretX, caretY, 32, 30, caretSize, caretSize);
     if (index + 1 < pageEnd) {
       renderer.line.render(sideMargin, rowY + rowHeight - 1, width - sideMargin, rowY + rowHeight - 1, true,
                            LineRender::Style::Dotted);
@@ -2753,7 +2803,7 @@ void Statistics::loop() {
       closeStatsTab();
       return;
     }
-  } else if (closeInput()) {
+  } else if (SubPage::closeInput(renderer, mappedInput, [this] { dismiss(); })) {
     return;
   } else if (mappedInput.hasTouch() && mappedInput.wasTouchSwipeUpForRenderer(renderer)) {
     dismiss();

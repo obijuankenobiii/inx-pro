@@ -283,6 +283,7 @@ bool ExternalFont::load(const char* path, const bool enableGlyphBitmapCache, con
   m_fontData->ascender = ascender;
   m_fontData->descender = descender;
   m_fontData->is2Bit = (is2Bit != 0);
+  m_fontData->is4Bit = false;
   m_fontData->bitmap = nullptr;
   m_fontData->bitmapSize = 0;
   m_fontData->glyph = nullptr;
@@ -463,7 +464,13 @@ bool ExternalFont::loadTtf(const char* path, const uint16_t pointSize) {
   m_fontData->advanceY = static_cast<uint8_t>(lineHeight);
   m_fontData->ascender = roundedMetric(unitsAscent * scale);
   m_fontData->descender = roundedMetric(unitsDescent * scale);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  m_fontData->is2Bit = false;
+  m_fontData->is4Bit = true;
+#else
   m_fontData->is2Bit = true;
+  m_fontData->is4Bit = false;
+#endif
 
   m_isTtf = true;
   m_ttfPointSize = pointSize;
@@ -791,7 +798,12 @@ bool ExternalFont::getTtfGlyphMetadata(const uint32_t cp, EpdGlyph& out) {
   if (width < 0 || height < 0 || width > 255 || height > 255) return false;
 
   const uint64_t pixelCount = static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
-  const uint64_t packedLength = (pixelCount + 3u) / 4u;
+  // 4-bit glyph rows are independently nibble-packed.  Padding each odd
+  // width row is required; packing the whole glyph as one stream shifts every
+  // following row by half a pixel.
+  const uint64_t packedLength = m_fontData->is4Bit
+                                    ? static_cast<uint64_t>((width + 1) / 2) * static_cast<uint64_t>(height)
+                                    : (pixelCount + 3u) / 4u;
   if (packedLength > UINT16_MAX) return false;
 
   int advance = 0;
@@ -844,16 +856,34 @@ bool ExternalFont::ensureTtfBitmap(const size_t metaSlot) {
   const float scale = ttfScaleForPointSize(font, m_ttfPointSize);
   stbtt_MakeGlyphBitmap(font, m_ttfBitmapBuffer, glyph.width, glyph.height, glyph.width, scale, scale, glyphIndex);
 
-  for (size_t pixel = 0; pixel < pixelCount; pixel += 4) {
-    uint8_t packed = 0;
-    const size_t count = std::min<size_t>(4, pixelCount - pixel);
-    for (size_t i = 0; i < count; ++i) {
-      const uint8_t coverage = m_ttfBitmapBuffer[pixel + i];
-      const uint8_t level = quantizeReaderTextCoverage(coverage);
-      packed = static_cast<uint8_t>((packed << 2) | level);
+  if (m_fontData->is4Bit) {
+    const size_t packedRowBytes = (static_cast<size_t>(glyph.width) + 1u) / 2u;
+    for (size_t row = 0; row < glyph.height; ++row) {
+      const size_t sourceRow = row * glyph.width;
+      const size_t targetRow = row * packedRowBytes;
+      for (size_t x = 0; x < glyph.width; x += 2) {
+        const uint8_t left = static_cast<uint8_t>(
+            (static_cast<uint16_t>(m_ttfBitmapBuffer[sourceRow + x]) * 15u + 127u) / 255u);
+        const uint8_t right = x + 1 < glyph.width
+                                  ? static_cast<uint8_t>(
+                                        (static_cast<uint16_t>(m_ttfBitmapBuffer[sourceRow + x + 1]) * 15u + 127u) /
+                                        255u)
+                                  : 0u;
+        m_ttfBitmapBuffer[targetRow + x / 2u] = static_cast<uint8_t>((left << 4) | right);
+      }
     }
-    if (count < 4) packed = static_cast<uint8_t>(packed << ((4 - count) * 2));
-    m_ttfBitmapBuffer[pixel / 4] = packed;
+  } else {
+    for (size_t pixel = 0; pixel < pixelCount; pixel += 4) {
+      uint8_t packed = 0;
+      const size_t count = std::min<size_t>(4, pixelCount - pixel);
+      for (size_t i = 0; i < count; ++i) {
+        const uint8_t coverage = m_ttfBitmapBuffer[pixel + i];
+        const uint8_t level = quantizeReaderTextCoverage(coverage);
+        packed = static_cast<uint8_t>((packed << 2) | level);
+      }
+      if (count < 4) packed = static_cast<uint8_t>(packed << ((4 - count) * 2));
+      m_ttfBitmapBuffer[pixel / 4] = packed;
+    }
   }
   m_ttfBitmapToken = token;
   m_ttfBitmapLength = glyph.dataLength;

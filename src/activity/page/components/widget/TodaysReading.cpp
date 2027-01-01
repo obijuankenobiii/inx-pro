@@ -12,6 +12,7 @@
 #include "images/LibraryFilterRight.h"
 #include "system/Fonts.h"
 #include "system/LanguageManager.h"
+#include "system/UiLayout.h"
 
 namespace {
 
@@ -226,28 +227,28 @@ void renderReadingDuration(const GfxRenderer& renderer, const int fontId, const 
 }
 
 void TodaysReading::render(const int x, const int y, const int width, const int height, const bool compact,
-                           const bool compact20, const bool compact30) const {
-  renderContent(x, y, width, height, false, compact, compact20, compact30);
+                           const bool compact20, const bool compact30, const int verticalInset) const {
+  renderContent(x, y, width, height, false, compact, compact20, compact30, verticalInset);
 }
 
 void TodaysReading::preview(const int x, const int y, const int width, const int height, const bool compact,
-                            const bool compact20, const bool compact30) const {
-  renderContent(x, y, width, height, true, compact, compact20, compact30);
+                            const bool compact20, const bool compact30, const int verticalInset) const {
+  renderContent(x, y, width, height, true, compact, compact20, compact30, verticalInset);
 }
 
 bool TodaysReading::buttonHitTest(const int tapX, const int tapY, const int areaX, const int areaY,
                                   const int areaWidth, const int areaHeight, const bool compact,
-                                  const bool compact20) const {
+                                  const bool compact20, const int verticalInset) const {
   if (areaWidth <= 0 || areaHeight <= 0) return false;
   if (compact20) return false;
   if (compact) {
-    constexpr int inset = 20;
+    constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, areaWidth / 2);
-    const int verticalInset = std::min(inset, areaHeight / 2);
+    const int contentInsetY = std::min(verticalInset >= 0 ? verticalInset : UiLayout::WIDGET_VERTICAL_INSET, areaHeight / 2);
     const int contentX = areaX + horizontalInset;
-    const int contentY = areaY + verticalInset;
+    const int contentY = areaY + contentInsetY;
     const int contentWidth = std::max(1, areaWidth - horizontalInset * 2);
-    const int contentHeight = std::max(1, areaHeight - verticalInset * 2);
+    const int contentHeight = std::max(1, areaHeight - contentInsetY * 2);
     const int leftWidth = std::max(1, contentWidth * 44 / 100);
     const int detailX = contentX + leftWidth + 6;
     const int detailWidth = std::max(1, contentX + contentWidth - detailX);
@@ -265,7 +266,7 @@ bool TodaysReading::buttonHitTest(const int tapX, const int tapY, const int area
 }
 
 void TodaysReading::renderContent(const int x, const int y, const int width, const int height, const bool sample,
-                                  const bool compact, const bool compact20, const bool compact30) const {
+                                  const bool compact, const bool compact20, const bool compact30, const int verticalInset) const {
   if (width <= 0 || height <= 0) return;
   renderer_.rectangle.fill(x, y, width, height, false);
 
@@ -312,15 +313,17 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
   }
 
   if (compact) {
-    constexpr int inset = 20;
+    constexpr int inset = UiLayout::PAGE_INSET;
     const int horizontalInset = std::min(inset, width / 2);
-    const int verticalInset = std::min(compact20 ? 10 : inset, height / 2);
+    const int contentInsetY = std::min(compact30 ? 20
+                                                 : (verticalInset >= 0 ? verticalInset : UiLayout::WIDGET_VERTICAL_INSET),
+                                       height / 2);
     const int contentX = x + horizontalInset;
-    const int contentY = y + verticalInset;
+    const int contentY = y + contentInsetY;
     const int contentWidth = std::max(1, width - horizontalInset * 2);
-    const int contentHeight = std::max(1, height - verticalInset * 2);
+    const int contentHeight = std::max(1, height - contentInsetY * 2);
     const int leftWidth = std::max(1, contentWidth * (compact20 ? 40 : 44) / 100);
-    const int detailX = contentX + leftWidth + (compact20 ? 12 : 6);
+    const int detailX = contentX + leftWidth + (compact30 ? horizontalInset : (compact20 ? 12 : 6));
     constexpr int caretSize = 30;
     constexpr int caretGap = 8;
     const int detailWidth = std::max(1, contentX + contentWidth - detailX - (compact20 ? caretSize + caretGap : 0));
@@ -332,19 +335,37 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
     const int centerY = contentY + contentHeight / 2;
     drawReadingGauge(renderer_, centerX, centerY, outerRadius, std::max(8, outerRadius / 8), progress, true);
 
-    const int compactTimeFont = systemFontIdForPointSize(18);
+
+
+#if defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
+    constexpr bool eegoCompactFont = true;
+#else
+    constexpr bool eegoCompactFont = false;
+#endif
+#if defined(FREEINK_DEVICE_METALIO_EINK4) && FREEINK_DEVICE_METALIO_EINK4
+    constexpr bool keepMetalioCompactFont = true;
+#elif defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+    constexpr bool keepMetalioCompactFont = true;
+#else
+    constexpr bool keepMetalioCompactFont = false;
+#endif
+    const int compactTimeFont = systemFontIdForPointSize(eegoCompactFont && compact20 ? 14
+                                                                                       : (keepMetalioCompactFont ? 18 : 16));
     const int compactTimeLine = renderer_.text.getLineHeight(compactTimeFont);
     renderReadingDuration(renderer_, compactTimeFont, centerX, centerY - compactTimeLine / 2, elapsedSeconds);
 
-    const int compactTitleFont = systemFontIdForPointSize(12);
-    const int compactGoalFont = systemFontIdForPointSize(10);
+    const int compactTitleFont = systemFontIdForPointSize(keepMetalioCompactFont ? 12 : 10);
+    const int compactGoalFont = systemFontIdForPointSize(keepMetalioCompactFont ? 10 : 8);
     const int compactTitleLine = renderer_.text.getLineHeight(compactTitleFont);
     const int compactGoalLine = renderer_.text.getLineHeight(compactGoalFont);
     const int detailButtonHeight = compact20 ? 0 : readingButtonHeight(renderer_);
-    const int detailStackHeight = compactTitleLine + 8 + compactGoalLine + (compact20 ? 0 : 12 + detailButtonHeight);
+    const int titleGoalGap = compact30 ? 4 : 8;
+    const int goalButtonGap = compact30 ? UiLayout::PAGE_INSET : 12;
+    const int detailStackHeight = compactTitleLine + titleGoalGap + compactGoalLine +
+                                  (compact20 ? 0 : goalButtonGap + detailButtonHeight);
     const int detailTop = contentY + std::max(0, (contentHeight - detailStackHeight) / 2);
     renderer_.text.render(compactTitleFont, detailX, detailTop, "Today's Reading", true, EpdFontFamily::BOLD);
-    const int goalY = detailTop + compactTitleLine + 8;
+    const int goalY = detailTop + compactTitleLine + titleGoalGap;
     const std::string goalDisplay = renderer_.text.truncate(compactGoalFont, goalText, detailWidth);
     renderer_.text.renderGray(compactGoalFont, detailX, goalY, goalDisplay.c_str(), true,
                               EpdFontFamily::REGULAR);
@@ -357,7 +378,8 @@ void TodaysReading::renderContent(const int x, const int y, const int width, con
 
     if (!compact20) {
       const std::string bookTitle = sample ? std::string{} : recentBookTitle();
-      const int buttonY = contentY + contentHeight - detailButtonHeight;
+      const int buttonY = compact30 ? goalY + compactGoalLine + goalButtonGap
+                                    : contentY + contentHeight - detailButtonHeight;
       drawReadingButton(renderer_, detailX, buttonY, detailWidth, detailButtonHeight, bookTitle);
     }
     renderedKey_ = static_cast<uint64_t>(status.dateKey) * 100000ULL +

@@ -15,8 +15,6 @@ class StoreActivity final : public ActivityWithSubactivity {
   void loop() override;
 
  private:
-  static constexpr int kRowHeight = 100;
-  static constexpr int kListPadding = 30;
   static constexpr int kMenuItemCount = 4;
 
   std::function<void()> onBack_;
@@ -24,7 +22,7 @@ class StoreActivity final : public ActivityWithSubactivity {
   bool subActivityFinished_ = false;
   bool comingSoonPopup_ = false;
 
-  static int bodyTop();
+  int bodyTop() const;
   void openSelected();
   void renderComingSoon();
   void render();

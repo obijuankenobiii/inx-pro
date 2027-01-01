@@ -15,6 +15,16 @@
 #include <SPI.h>
 #ifndef SIMULATOR
 #include <esp_system.h>
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <esp_heap_caps.h>
+#endif
+#endif
+
+// Library/audio indexing and the renderer can nest deeper than Arduino's
+// default 8 KB loopTask stack on Metalio.  Keep this scoped to Metalio so the
+// other boards retain their existing task-stack footprint.
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 #endif
 
 #include <cstring>
@@ -32,6 +42,7 @@
 #include "activity/page/BookDetailsActivity.h"
 #include "activity/page/Home.h"
 #include "activity/page/HomeSubPage.h"
+#include "activity/settings/ThemePickerActivity.h"
 #include "activity/page/Search.h"
 #include "activity/page/Settings.h"
 #include "activity/page/Statistics.h"
@@ -39,6 +50,7 @@
 #include "activity/page/SyncActivity.h"
 #include "activity/settings/StoreActivity.h"
 #include "activity/settings/AppsActivity.h"
+#include "activity/settings/MetadataGeneratorActivity.h"
 #include "activity/reader/ImageViewerActivity.h"
 #include "activity/reader/ReaderActivity.h"
 #include "activity/system/BootActivity.h"
@@ -51,16 +63,21 @@
 #include "system/FontManager.h"
 #include "system/Fonts.h"
 #include "system/Frontlight.h"
+#include "system/BackgroundAudio.h"
 #include "system/ScreenComponents.h"
 #include "system/GlobalGestureHandler.h"
 #include "system/MappedInputManager.h"
 #if FREEINK_CAP_BLE_HID_HOST
 #include "system/BleMapping.h"
 #include "system/Bluetooth.h"
+#include "system/MetalioBluetoothAudio.h"
 #endif
 #include "system/PluginManager.h"
 #include "util/LibraryIndexRefresh.h"
 #include "util/StringUtils.h"
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <HapticManager.h>
+#endif
 
 #ifdef SIMULATOR
 extern HalDisplay display;
@@ -90,13 +107,11 @@ bool isBookReaderActivity(const Activity* activity) {
   return activity && std::strcmp(activity->getName(), "Reader") == 0;
 }
 
-bool isSettingsActivity(const Activity* activity) {
-  return activity && std::strcmp(activity->getName(), "Settings") == 0;
-}
 }
 
 unsigned long t1 = 0;
 unsigned long t2 = 0;
+unsigned long gReaderOpenStartedAt = 0;
 
 void waitForPowerRelease();
 void enterDeepSleep();
@@ -114,6 +129,7 @@ void openDictionaryLookupFromDetails(const std::string& word, const std::string&
                                      const std::string& cachePath, std::function<void()> returnToCaller);
 void onGoToFileTransfer();
 void onGoToSettings();
+void onGoToMetadataGenerator();
 void onGoToStore();
 void onGoToApps();
 void onGoToLibrary(const std::string& path = "/");
@@ -130,30 +146,53 @@ constexpr unsigned long kPowerDownRestartHoldMs = 2000;
 constexpr unsigned long kPowerLongPressMs = 400;
 
 const char* buttonName(const uint8_t button) {
-  static constexpr const char* kNames[] = {"Back", "Confirm", "Left", "Right", "Up", "Down", "Power"};
+  static constexpr const char* kNames[] = {"Back", "Confirm", "Left", "Right", "Up", "Down", "Power", "Ai", "Side"};
   return button < (sizeof(kNames) / sizeof(kNames[0])) ? kNames[button] : "Unknown";
 }
 
 void logButtonEdges() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  auto& haptic = HapticManager::getInstance();
+  if (haptic.present() && haptic.enabled() != (SETTINGS.metalioHapticFeedback != 0)) {
+    haptic.setEnabled(SETTINGS.metalioHapticFeedback != 0);
+  }
+#endif
   for (uint8_t button = HalGPIO::BTN_BACK; button <= HalGPIO::BTN_POWER; ++button) {
     if (gpio.wasPressed(button)) {
       INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) pressed\n", buttonName(button), button);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      HapticManager::getInstance().pulse();
+#endif
     }
     if (gpio.wasReleased(button)) {
       INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) released held_ms=%lu\n", buttonName(button), button,
                         gpio.getHeldTime());
     }
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (gpio.wasPressed(HalGPIO::BTN_SIDE)) {
+    INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) pressed\n", buttonName(HalGPIO::BTN_SIDE), HalGPIO::BTN_SIDE);
+    HapticManager::getInstance().pulse();
+  }
+  if (gpio.wasReleased(HalGPIO::BTN_SIDE)) {
+    INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) released held_ms=%lu\n", buttonName(HalGPIO::BTN_SIDE),
+                      HalGPIO::BTN_SIDE, gpio.getHeldTime());
+  }
+  if (gpio.wasPressed(HalGPIO::BTN_AI)) {
+    INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) pressed\n", buttonName(HalGPIO::BTN_AI), HalGPIO::BTN_AI);
+    HapticManager::getInstance().pulse();
+  }
+  if (gpio.wasReleased(HalGPIO::BTN_AI)) {
+    INX_SERIAL.printf("[INPUT][BUTTON] %s(index=%u) released held_ms=%lu\n", buttonName(HalGPIO::BTN_AI),
+                      HalGPIO::BTN_AI, gpio.getHeldTime());
+  }
+#endif
 }
 
 #if FREEINK_CAP_BLE_HID_HOST
 bool pollBluetoothInput() {
   if (!bluetoothEnabled()) return false;
   BleHid.poll();
-
-
-
-
 
   constexpr unsigned long kPageTurnDebounceMs = 250;
   static uint8_t lastRoutedAction = 0;
@@ -289,6 +328,9 @@ void startBluetoothAfterFirstFrame(Activity* activityBeforeLoop) {
 
 
   startupAttempted = true;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bluetooth_audio::begin();
+#endif
   startBluetooth();
 }
 #endif
@@ -336,6 +378,7 @@ void switchTo(Args&&... args) {
     return;
   }
 
+  BackgroundAudio::instance().beforeNavigation();
   ScreenComponents::resetPageHeaderBackButton();
   DeviceRuntime::beforeActivitySwitch(display, renderer, input);
   if (currentActivity) {
@@ -365,6 +408,7 @@ void switchTo(Args&&... args) {
 #ifdef SIMULATOR
   INX_SERIAL.printf("[%lu] [SIM] Activity: %s\n", millis(), currentActivity->getName());
 #endif
+  BackgroundAudio::instance().setReadingContext(isBookReaderActivity(currentActivity));
   currentActivity->onEnter();
 }
 
@@ -373,16 +417,17 @@ void onGoToHome() {
   switchTo<Home>(render, input);
 }
 
+void openQuickThemeSwitcher() {
+  switchTo<ThemePickerActivity>(render, input, [] { onGoToHome(); }, false, true);
+}
+
 void openSearchFromCallback(std::function<void()> returnToCaller) {
   switchTo<Search>(render, input, std::move(returnToCaller));
 }
 
-bool isExportedNoteImage(const std::string& path) {
-  constexpr const char* root = "/Bookmarks & Annotations";
-  const size_t rootLen = strlen(root);
-  const bool inRoot = path.compare(0, rootLen, root) == 0 && (path.size() == rootLen || path[rootLen] == '/');
-  return inRoot && (StringUtils::checkFileExtension(path, ".bmp") || StringUtils::checkFileExtension(path, ".jpg") ||
-                    StringUtils::checkFileExtension(path, ".jpeg") || StringUtils::checkFileExtension(path, ".png"));
+bool isStandaloneImagePath(const std::string& path) {
+  return StringUtils::checkFileExtension(path, ".bmp") || StringUtils::checkFileExtension(path, ".jpg") ||
+         StringUtils::checkFileExtension(path, ".jpeg") || StringUtils::checkFileExtension(path, ".png");
 }
 
 /**
@@ -395,9 +440,10 @@ void openReaderFromCallback(const std::string& path, std::function<void()> retur
 void openReaderFromCallback(const std::string& path, std::function<void()> returnToCaller, const int spineIndex,
                             const int pageNumber) {
   const std::string pathCopy = path;
+  gReaderOpenStartedAt = millis();
   INX_SERIAL.printf("[%lu] [READER-OPEN] request path=%s spine=%d page=%d\n", millis(), pathCopy.c_str(), spineIndex,
                     pageNumber);
-  if (isExportedNoteImage(pathCopy)) {
+  if (isStandaloneImagePath(pathCopy)) {
     switchTo<ImageViewerActivity>(render, input, pathCopy, std::move(returnToCaller));
     return;
   }
@@ -501,6 +547,10 @@ void onGoToSettings() {
   switchTo<Settings>(render, input);
 }
 
+void onGoToMetadataGenerator() {
+  switchTo<MetadataGeneratorActivity>(render, input, [] { onGoToLibrary("/"); });
+}
+
 /** @brief Opens the Home drawer's software store page. */
 void onGoToStore() {
   switchTo<StoreActivity>(render, input, [] { onGoToHome(); });
@@ -546,13 +596,34 @@ void waitForPowerRelease() {
 }
 
 void enterDeepSleep() {
+  if (BackgroundAudio::instance().interceptSleep()) return;
+  BackgroundAudio::instance().stop();
 #if FREEINK_CAP_BLE_HID_HOST
   stopBluetooth();
 #endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+
+  frontlight.off();
+  if (currentActivity) currentActivity->prepareForSleep();
+#endif
   switchTo<SleepActivity>(render, input);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  gpio.prepareForSleep();
+  SdMan.shutdown();
+  display.deepSleep();
+#else
   display.deepSleep();
   SdMan.shutdown();
-  DeviceRuntime::startDeepSleep(gpio);
+#endif
+  if (SETTINGS.powerOffMode == SystemSetting::POWER_OFF_DEEP_SLEEP) {
+    INX_SERIAL.println("[INPUT][POWER] mode=deep-sleep");
+    DeviceRuntime::startPowerOff(gpio);
+  } else {
+    INX_SERIAL.println("[INPUT][POWER] mode=quick-wake");
+    DeviceRuntime::startDeepSleep(gpio);
+  }
 }
 
 void setupDisplayAndFonts() {
@@ -593,23 +664,104 @@ bool handleGlobalPowerRefresh() {
   return true;
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool dispatchMetalioMappedButtonAction(const uint8_t action, const char* source) {
+  if (action >= SystemSetting::METALIO_AI_BUTTON_ACTION_COUNT) return false;
+  switch (action) {
+    case SystemSetting::METALIO_AI_BUTTON_HOME:
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Home\n", millis(), source);
+      onGoToHome();
+      break;
+    case SystemSetting::METALIO_AI_BUTTON_BACK:
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Back\n", millis(), source);
+      input.injectButtonEdge(MappedInputManager::Button::Back);
+      break;
+    case SystemSetting::METALIO_AI_BUTTON_TOGGLE_LIGHT:
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Toggle Light\n", millis(), source);
+      frontlight_ui::toggle();
+      frontlight_ui::persist();
+      break;
+    case SystemSetting::METALIO_AI_BUTTON_REFRESH:
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Refresh\n", millis(), source);
+      DeviceRuntime::refreshAfterPowerButton(display, renderer);
+      break;
+    case SystemSetting::METALIO_AI_BUTTON_DARK_MODE:
+      INX_SERIAL.printf("[%lu] [INPUT][%s] -> Dark Mode\n", millis(), source);
+      renderer.setDarkMode(!renderer.isDarkMode());
+      SETTINGS.darkMode = renderer.isDarkMode() ? 1 : 0;
+      SETTINGS.saveToFile();
+      renderer.invertScreen();
+      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+      break;
+    default:
+      break;
+  }
+  return true;
+}
+
+bool handleMetalioAiButton() {
+  if (!gpio.wasReleased(HalGPIO::BTN_AI)) return false;
+
+
+
+  if (isBookReaderActivity(currentActivity) && READER_SETTINGS.btnAiAction != SystemSetting::BTN_ACTION_NONE) {
+    return false;
+  }
+  return dispatchMetalioMappedButtonAction(SETTINGS.metalioAiButtonAction, "AI");
+}
+
+bool handleMetalioSideButton() {
+  if (!gpio.wasReleased(HalGPIO::BTN_SIDE)) return false;
+
+
+  if (isBookReaderActivity(currentActivity) && READER_SETTINGS.btnSideAction != SystemSetting::BTN_ACTION_NONE) {
+    return false;
+  }
+  return dispatchMetalioMappedButtonAction(SETTINGS.metalioSideButtonAction, "SIDE");
+}
+#endif
+
 /**
  * @brief Set up application.
  */
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+static void logMetalioHeap(const char* stage) {
+  INX_SERIAL.printf("[METALIO-HEAP] stage=%s internal=%u largest=%u psram=%u\n",stage,
+      unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
+      unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
+      unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
+}
+#else
+static void logMetalioHeap(const char*) {}
+#endif
+
 void setup() {
   DeviceRuntime::earlyBoot();
+  logMetalioHeap("setup");
   t1 = millis();
   gpio.begin();
   DeviceRuntime::initialize(gpio);
+  logMetalioHeap("hardware");
 
   sdCardAvailable = SdMan.begin();
+  logMetalioHeap("sd");
 
   setupDisplayAndFonts();
+  logMetalioHeap("display-fonts");
+#if FREEINK_DEVICE_MURPHY_M4
+  gpio.finishTouchInitialization();
+#endif
 
   switch (gpio.getWakeupReason()) {
     case HalGPIO::WakeupReason::AfterUSBPower:
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      gpio.prepareForSleep();
+      SdMan.shutdown();
+      display.deepSleep();
+#else
       display.deepSleep();
       SdMan.shutdown();
+#endif
       gpio.startDeepSleep();
       break;
     default:
@@ -626,22 +778,65 @@ void setup() {
 void loop() {
   syncStickyPowerButtonMode();
   gpio.update();
-  logButtonEdges();
+  auto& backgroundAudio = BackgroundAudio::instance();
+  backgroundAudio.bind(renderer, input);
+  static bool audioUiCallbacksSet = false;
+  if (!audioUiCallbacksSet) {
+    backgroundAudio.setUiCallbacks(
+        [] { return currentActivity && currentActivity->redrawAfterOverlay(); },
+        [](const bool paused) { if (currentActivity) currentActivity->suspendForOverlay(paused); },
+        [](const std::function<void()>& draw) {
+          return currentActivity ? currentActivity->withStableFrame(draw) : (draw(), true);
+        },
+        [] { if (currentActivity) currentActivity->onContentViewportChanged(); });
+    audioUiCallbacksSet = true;
+  }
+  static unsigned long lastActivityTime = millis();
+  backgroundAudio.tick();
+  if (backgroundAudio.handleInput()) {
+
+
+
+    lastActivityTime = millis();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    bluetooth_audio::poll();
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
+    display.serviceIdle();
+#endif
+    delay(10);
+    return;
+  }
+  const bool inputSoftLocked = backgroundAudio.isSoftLocked() || (currentActivity && currentActivity->isSoftLocked());
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+
+
+
+  if (!inputSoftLocked && handleMetalioAiButton()) {
+    delay(10);
+    return;
+  }
+  if (!inputSoftLocked && handleMetalioSideButton()) {
+    delay(10);
+    return;
+  }
+#endif
+  if (!inputSoftLocked) logButtonEdges();
 #if FREEINK_CAP_BLE_HID_HOST
   const bool bleActivity = pollBluetoothInput();
 #else
   constexpr bool bleActivity = false;
 #endif
-#if FREEINK_DEVICE_X4PRO
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_EEGO_A4
 #ifndef SIMULATOR
-  if (gpio.wasHomeKeyDoubleTapped()) {
+  if (!inputSoftLocked && gpio.wasHomeKeyDoubleTapped()) {
     switch (SETTINGS.x4proHomeDoubleTap) {
       case SystemSetting::X4PRO_HOME_DOUBLE_TAP_PAGE_REFRESH:
-        INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro double tap -> Page Refresh\n", millis());
+        INX_SERIAL.printf("[%lu] [INPUT][HOME] double tap -> Page Refresh\n", millis());
         DeviceRuntime::refreshAfterPowerButton(display, renderer);
         break;
       case SystemSetting::X4PRO_HOME_DOUBLE_TAP_TOGGLE_LIGHT:
-        INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro double tap -> Toggle Light\n", millis());
+        INX_SERIAL.printf("[%lu] [INPUT][HOME] double tap -> Toggle Light\n", millis());
         frontlight_ui::toggle();
         frontlight_ui::persist();
         break;
@@ -653,9 +848,9 @@ void loop() {
     return;
   }
 #endif
-  if (SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_HOME &&
+  if (!inputSoftLocked && SETTINGS.x4proHomeButton == SystemSetting::X4PRO_HOME_BUTTON_HOME &&
       gpio.touchSwipe() == HalGPIO::TouchSwipe::None && gpio.wasHomeKeyTapped()) {
-    INX_SERIAL.printf("[%lu] [INPUT][HOME] X4 Pro Home button -> Home\n", millis());
+    INX_SERIAL.printf("[%lu] [INPUT][HOME] Home button -> Home\n", millis());
     onGoToHome();
     delay(10);
     return;
@@ -666,7 +861,7 @@ void loop() {
   static bool powerDownComboTracking = false;
   static unsigned long powerDownComboStartedAt = 0;
 
-  const bool powerDownComboHeld = powerHeld && downHeld;
+  const bool powerDownComboHeld = !inputSoftLocked && powerHeld && downHeld;
   if (powerDownComboHeld) {
     if (!powerDownComboTracking) {
       powerDownComboTracking = true;
@@ -689,10 +884,9 @@ void loop() {
 
   LibraryIndexRefresh::render(renderer);
   LibraryIndexRefresh::finish(renderer, currentActivity);
-  static unsigned long lastActivityTime = millis();
 
   const bool inputActivity = bleActivity || gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity();
-  if (inputActivity || (currentActivity && currentActivity->preventAutoSleep())) {
+  if (inputActivity || backgroundAudio.keepsAwake() || (currentActivity && currentActivity->preventAutoSleep())) {
     lastActivityTime = millis();
   }
 
@@ -705,7 +899,23 @@ void loop() {
   const bool readerPowerAction = currentActivity && currentActivity->handlesReaderPowerButton() &&
                                  READER_SETTINGS.btnPowerShortAction != SystemSetting::BTN_ACTION_NONE;
   const unsigned long powerSleepThreshold = readerPowerAction ? kPowerLongPressMs : SETTINGS.getPowerButtonDuration();
-  if (powerHeld && gpio.getHeldTime() > powerSleepThreshold) {
+
+
+
+
+
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool powerSleepClick = !readerPowerAction &&
+                               SETTINGS.shortPwrBtn == SystemSetting::SHORT_PWRBTN::SLEEP &&
+                               gpio.wasReleased(HalGPIO::BTN_POWER) &&
+                               gpio.getHeldTime() < kPowerLongPressMs;
+#else
+  const bool powerSleepClick = false;
+#endif
+  const bool activityOwnsPower = backgroundAudio.hasModal() || (currentActivity && currentActivity->ownsPowerButton());
+  if (!activityOwnsPower && (powerSleepClick || (powerHeld && gpio.getHeldTime() > powerSleepThreshold))) {
+    INX_SERIAL.printf("[%lu] [INPUT][POWER] %s -> sleep\n", millis(), powerSleepClick ? "short-click" : "hold");
     enterDeepSleep();
     return;
   }
@@ -722,11 +932,10 @@ void loop() {
 
 
 
-  const bool allowGlobalExitGesture = !isHomeActivity(currentActivity) && !isBookReaderActivity(currentActivity) &&
-                                      !isSettingsActivity(currentActivity);
+  const bool allowGlobalExitGesture = !isHomeActivity(currentActivity) && !isBookReaderActivity(currentActivity);
 
 
-  if (globalGestureHandler.handleInput(input, allowGlobalExitGesture, !isBookReaderActivity(currentActivity),
+  if (!inputSoftLocked && globalGestureHandler.handleInput(input, allowGlobalExitGesture, !isBookReaderActivity(currentActivity),
                                        [] { input.injectButtonEdge(MappedInputManager::Button::Back); },
                                        [] { onGoToHome(); })) {
     delay(10);
@@ -748,11 +957,12 @@ void loop() {
 
 
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bluetooth_audio::poll();
+#endif
   DeviceRuntime::poll(gpio, display, renderer, enterDeepSleep);
 
-#if FREEINK_DEVICE_MURPHY_M4
-  display.serviceIdle();
-#elif FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_MURPHY_M4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_EEGO_A4
   display.serviceIdle();
 #endif
 

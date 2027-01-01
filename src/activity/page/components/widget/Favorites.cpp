@@ -1,5 +1,6 @@
 #include "Favorites.h"
 #include "FourBookCarouselLayout.h"
+#include "SlideCarousel.h"
 
 #include <BitmapRender.h>
 #include <GfxRenderer.h>
@@ -14,12 +15,13 @@
 
 #include "state/SystemSetting.h"
 #include "system/Fonts.h"
+#include "system/UiLayout.h"
 #include "util/SdIoMutex.h"
 
 namespace {
-constexpr int kHorizontalPadding = 20;
-constexpr int kTopPadding = 20;
-constexpr int kBottomPadding = 20;
+constexpr int kHorizontalPadding = UiLayout::PAGE_INSET;
+constexpr int kTopPadding = UiLayout::WIDGET_VERTICAL_INSET;
+constexpr int kBottomPadding = UiLayout::WIDGET_VERTICAL_INSET;
 constexpr int kCardGap = 20;
 constexpr int kFallbackSourceWidth = 2;
 constexpr int kFallbackSourceHeight = 3;
@@ -62,7 +64,7 @@ CenteredCarouselLayout centeredBounds(const int areaX, const int areaY, const in
 
 CenteredCarouselLayout twoBookBounds(const int areaX, const int areaY, const int areaW, const int areaH,
                                      const bool fullHeight) {
-  constexpr int leftMargin = 20;
+  constexpr int leftMargin = UiLayout::PAGE_INSET;
   const int gap = 20;
   const auto center = carouselCoverSize(std::min(204, std::max(40, areaW * 3 / 5)),
                                         std::min(312, std::max(50, areaH - (fullHeight ? 10 : 28))));
@@ -236,12 +238,22 @@ void Favorites::render(const int index, const int x, const int y, const int widt
                        const bool background, const HomeTheme::CarouselStyle style, const bool showLabel,
                        const HomeTheme::CarouselLabelColor labelColor,
                        const HomeTheme::CarouselShadowStyle shadowStyle, const bool fullHeight,
-                       const bool fourBooks) const {
+                       const bool fourBooks, const int slideCards) const {
   if (width <= 0 || height <= 0) return;
   load();
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
   if (showLabel) renderLabel(x, y, "Favorites", labelColor);
+  if (HomeTheme::isProjectedCarouselStyle(style) && !books_.empty()) {
+    const int count = static_cast<int>(books_.size());
+    SlideCarousel::render(renderer_, projectedCarouselLayout(x, content.y, width, content.height, count, fullHeight, slideCards, style),
+                          shadowStyle, [&](int offset, int cardX, int cardY, int cardW, int cardH) {
+      const int selected = ((index + offset) % count + count) % count;
+      renderCover(books_[selected], {cardX, cardY, cardW, cardH}, true, HomeTheme::CarouselShadowStyle::None,
+                  0.5f, true);
+    });
+    return;
+  }
   if (style == HomeTheme::CarouselStyle::Centered) {
     if (fourBooks && books_.size() >= 4) {
       const int count = static_cast<int>(books_.size());
@@ -286,10 +298,16 @@ void Favorites::preview(const int x, const int y, const int width, const int hei
                         const HomeTheme::CarouselStyle style, const bool showLabel,
                         const HomeTheme::CarouselLabelColor labelColor,
                         const HomeTheme::CarouselShadowStyle shadowStyle, const bool fullHeight,
-                        const bool fourBooks) const {
+                        const bool fourBooks, const int slideCards) const {
   renderBackground(x, y, width, height, background);
   const ContentArea content = contentArea(y, height, showLabel);
   if (showLabel) renderLabel(x, y, "Favorites", labelColor);
+  if (HomeTheme::isProjectedCarouselStyle(style)) {
+    SlideCarousel::preview(renderer_, projectedCarouselLayout(
+        x, content.y, width, content.height, style == HomeTheme::CarouselStyle::Stack ? 6 : 5,
+        fullHeight, slideCards, style), shadowStyle);
+    return;
+  }
   if (style == HomeTheme::CarouselStyle::Centered) {
     if (fourBooks) {
       for (const auto& card : fourBookCarouselLayout(x, content.y, width, content.height, fullHeight,
@@ -327,10 +345,17 @@ void Favorites::preview(const int x, const int y, const int width, const int hei
 int Favorites::hitTest(const int index, const int x, const int y, const int areaX, const int areaY, const int areaW,
                        const int areaH, const HomeTheme::CarouselStyle style, const bool showLabel,
                        const HomeTheme::CarouselLabelColor /*labelColor*/, const bool fullHeight,
-                       const bool fourBooks) const {
+                       const bool fourBooks, const int slideCards) const {
   if (!loaded_) load();
   if (books_.empty() || x < areaX || x >= areaX + areaW || y < areaY || y >= areaY + areaH) return -1;
   const ContentArea content = contentArea(areaY, areaH, showLabel);
+  if (HomeTheme::isProjectedCarouselStyle(style)) {
+    const int count = static_cast<int>(books_.size());
+    const int offset = SlideCarousel::hitTest(
+        projectedCarouselLayout(areaX, content.y, areaW, content.height, count, fullHeight, slideCards, style),
+        x, y, SETTINGS.bitmapRoundedCorners);
+    return offset == 100 ? -1 : ((index + offset) % count + count) % count;
+  }
   if (style == HomeTheme::CarouselStyle::Centered) {
     if (fourBooks && books_.size() >= 4) {
       const int count = static_cast<int>(books_.size());

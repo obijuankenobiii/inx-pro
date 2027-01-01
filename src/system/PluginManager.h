@@ -38,13 +38,6 @@ class PluginManager {
     std::string orderField = "order";
   };
 
-  struct ReaderSuggestionLink {
-    std::string id;
-    std::string label;
-    std::string function;
-    std::string groupField = "group";
-  };
-
   using ProgressCallback = std::function<void(size_t downloaded, size_t total)>;
   using LuaArgumentPusher = std::function<void(lua_State* state)>;
 
@@ -77,9 +70,6 @@ class PluginManager {
 
   /** Find an installed plugin that contributes a reader-selection action. */
   static bool findReaderSelectionPlugin(std::string& id, std::string& label, std::string& function);
-
-  /** Find an installed plugin that contributes a next-book reader suggestion. */
-  static bool findReaderSuggestionPlugin(ReaderSuggestionLink& link);
 
   /** Find an installed plugin that contributes an item to the library sidebar. */
   static bool findLibraryMenuPlugin(LibraryMenuLink& link);

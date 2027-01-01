@@ -1,12 +1,12 @@
-// Created with image_to_c
-// https://github.com/bitbank2/image_to_c
-//
-// FPE1
-// Data size = 54099 bytes
-//
-// JFIF, Compression=JPEG, Size: 530 x 352, 24-Bpp
-//
-// for non-Arduino builds...
+
+
+
+
+
+
+
+
+
 #ifndef PROGMEM
 #define PROGMEM
 #endif

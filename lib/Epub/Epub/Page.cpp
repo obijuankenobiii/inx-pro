@@ -39,7 +39,7 @@ uint8_t* allocatePagePsram(const size_t bytes) {
   if (auto* psram = static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {
     return psram;
   }
-  return static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_8BIT));
+  return nullptr;
 #else
   return new (std::nothrow) uint8_t[bytes];
 #endif
@@ -287,9 +287,34 @@ void Page::operator delete(void* pointer) noexcept {
 }
 
 bool PageImage::ensureSourceCached() const {
+  bool cacheExists = false;
   {
     EpubImagePrefetch::IoLock ioLock;
-    if (SdMan.exists(cachePath.c_str())) return true;
+    cacheExists = SdMan.exists(cachePath.c_str());
+  }
+  if (cacheExists) {
+    bool validCache = true;
+    const bool jpeg = StringUtils::checkFileExtension(cachePath, ".jpg") ||
+                      StringUtils::checkFileExtension(cachePath, ".jpeg");
+    const std::shared_ptr<Epub> cachedBook = epub.lock();
+    if (jpeg && cachedBook) {
+      size_t expectedSize = 0;
+      FsFile cached;
+      if (cachedBook->getItemSize(sourcePath, &expectedSize) && expectedSize > 0 &&
+          SdMan.openFileForRead("EPUBIMG", cachePath, cached)) {
+        validCache = cached.fileSize() == expectedSize;
+        if (validCache && cached.fileSize() >= 2) {
+          uint8_t tail[2] = {};
+          cached.seek(cached.fileSize() - 2);
+          validCache = cached.read(tail, sizeof(tail)) == sizeof(tail) && tail[0] == 0xFF && tail[1] == 0xD9;
+        }
+        cached.close();
+      }
+    }
+    if (validCache) return true;
+      INX_SERIAL.printf("[%lu] [PAGEIMG] invalid cached JPEG; re-extracting source=%s cache=%s\n", millis(),
+                        sourcePath.c_str(), cachePath.c_str());
+      SdMan.remove(cachePath.c_str());
   }
   const std::shared_ptr<Epub> book = epub.lock();
   if (!book || sourcePath.empty()) return false;
@@ -299,6 +324,33 @@ bool PageImage::ensureSourceCached() const {
                       : book->extractAndConvertImage(sourcePath, cachePath, width, height);
   EPUB_PERF_LOG("[%lu] [PERF] visible image prepare source=%s ok=%d\n", millis(), sourcePath.c_str(), ok ? 1 : 0);
   return ok;
+}
+
+bool PageImage::isSlowForDeferredRender(const GfxRenderer& renderer) const {
+  // The EPUB item size is available from the central directory without
+  // extracting or decoding the image.  Keep the threshold conservative so
+  // normal illustrations stay on the existing synchronous path.
+  constexpr size_t kSlowImageBytes = 2u * 1024u * 1024u;
+  const std::shared_ptr<Epub> book = epub.lock();
+  size_t sourceSize = 0;
+  if (book && !sourcePath.empty() && book->getItemSize(sourcePath, &sourceSize) && sourceSize >= kSlowImageBytes) {
+    return true;
+  }
+
+  // Some converted images do not have a matching EPUB item size.  A nearly
+  // full-page image is still deferred when its cached raster is large; this
+  // avoids changing the behavior of small inline images.
+  const bool largePlacement = width >= (renderer.getScreenWidth() * 9) / 10 &&
+                              height >= (renderer.getScreenHeight() * 3) / 5;
+  if (!largePlacement) return false;
+
+  FsFile cached;
+  if (SdMan.openFileForRead("EPUBIMG", cachePath, cached)) {
+    const size_t cachedSize = cached.fileSize();
+    cached.close();
+    return cachedSize >= kSlowImageBytes;
+  }
+  return false;
 }
 
 /**
@@ -448,6 +500,12 @@ void PageDropCap::render(GfxRenderer& renderer, const int fontId, const int xOff
   } else {
     renderer.text.renderUntranslated(renderDropCapFontId, xPos + xOffset, alignY, text.c_str(), textTone != 0, style);
   }
+  if (underlined) {
+    const int startX = xPos + xOffset;
+    const int endX = startX + renderer.text.getUntranslatedWidth(renderDropCapFontId, text.c_str(), style);
+    renderer.line.render(startX, alignY + renderer.text.getFontAscenderSize(renderDropCapFontId) + 1, endX - 1,
+                         alignY + renderer.text.getFontAscenderSize(renderDropCapFontId) + 1, true);
+  }
 }
 
 /**
@@ -462,7 +520,8 @@ bool PageDropCap::serialize(FsFile& file) {
   serialization::writePod(file, dropCapFontId);
   serialization::writePod(file, inlineFirstLine);
   serialization::writePod(file, static_cast<uint8_t>(style));
-  serialization::writePod(file, textTone);
+  const uint8_t serializedTone = static_cast<uint8_t>((textTone & 0x03) | (underlined ? 0x80 : 0));
+  serialization::writePod(file, serializedTone);
   serialization::writeString(file, text);
   return true;
 }
@@ -487,11 +546,12 @@ std::unique_ptr<PageDropCap> PageDropCap::deserialize(FsFile& file) {
   uint8_t textTone = 1;
   serialization::readPod(file, textTone);
   serialization::readString(file, text);
+  const bool underlined = (textTone & 0x80) != 0;
   const auto style = styleValue <= static_cast<uint8_t>(EpdFontFamily::BOLD_ITALIC)
                          ? static_cast<EpdFontFamily::Style>(styleValue)
                          : EpdFontFamily::BOLD;
   return std::unique_ptr<PageDropCap>(new PageDropCap(text, x, y, dcFontId, inlineFirstLine, style,
-                                                       textTone <= 2 ? textTone : 1));
+                                                       (textTone & 0x03) <= 2 ? (textTone & 0x03) : 1, underlined));
 }
 
 void PageListMarker::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
@@ -544,7 +604,7 @@ void PageImage::render(GfxRenderer& renderer, const int fontId, const int xOffse
 }
 
 void PageImage::renderImage(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                            const ImageRenderMode imageMode, const bool quality) {
+                            const ImageRenderMode imageMode, const bool quality, const bool fastQuality) {
   ImageRenderScope imageScope(renderer);
   const ImageRenderMode effectiveImageMode =
       StringUtils::checkFileExtension(cachePath, ".png") ? ImageRenderMode::OneBit : imageMode;
@@ -565,7 +625,11 @@ void PageImage::renderImage(GfxRenderer& renderer, const int fontId, const int x
   ImageRender::Options options;
   options.mode = effectiveImageMode;
   options.quality = quality;
-  options.fastQuality = quality;
+  options.fastQuality = quality && fastQuality;
+
+
+
+  options.cacheVariant = options.quality && !options.fastQuality ? 1 : 0;
   options.asyncDisplayCache = true;
   options.cacheNamespace = ImageDisplayCacheNamespace::Book;
   const ImageRender image = ImageRender::create(renderer, cachePath);
@@ -630,6 +694,33 @@ void PageImage::renderImage(GfxRenderer& renderer, const int fontId, const int x
   EPUB_PERF_LOG("[%lu] [IMG-TIMING] renderImage(%s) plain-path: %lums\n", millis(), cachePath.c_str(),
                 static_cast<unsigned long>(millis() - tImageStart));
 }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool PageImage::renderNativeQualityWindow(GfxRenderer& renderer, const int fontId, const int xOffset,
+                                           const int yOffset, const bool fastQuality, const bool quality) const {
+  (void)fontId;
+  (void)xOffset;
+  const int screenW = renderer.getScreenWidth();
+  int renderX = (screenW - width) / 2;
+  int renderY = yPos + yOffset;
+  if (renderX < 0) renderX = 0;
+  if (renderY < 0) renderY = 0;
+  if (!ensureSourceCached()) return false;
+
+  ImageRender::Options options;
+  options.mode = ImageRenderMode::TwoBit;
+  options.quality = quality;
+  options.fastQuality = fastQuality;
+  options.cacheVariant = quality && !fastQuality ? 1 : 0;
+  options.cacheNamespace = ImageDisplayCacheNamespace::Book;
+  const bool shown = ImageRender::create(renderer, cachePath).displayGrayscale(
+      renderX, renderY, width, height, options, quality);
+  INX_SERIAL.printf("[%lu] [IMAGE][GRAY16] native-%s path=%s rect=%d,%d %dx%d fast=%d shown=%d\n", millis(),
+                    renderer.getRenderMode() == GfxRenderer::NATIVE_GRAY16 ? "compose" : "window",
+                    cachePath.c_str(), renderX, renderY, width, height, fastQuality ? 1 : 0, shown ? 1 : 0);
+  return shown;
+}
+#endif
 
 bool PageImage::hasCachedTwoBitImage(GfxRenderer& renderer, const int xOffset, const int yOffset,
                                      const bool quality) const {
@@ -778,6 +869,7 @@ bool PageImage::serialize(FsFile& file) {
   serialization::writePod(file, width);
   serialization::writePod(file, height);
   serialization::writePod(file, static_cast<uint8_t>(grayscale ? 1 : 0));
+  serialization::writePod(file, static_cast<uint8_t>(topAligned ? 1 : 0));
   serialization::writeString(file, cachePath);
   serialization::writeString(file, sourcePath);
   return true;
@@ -796,12 +888,14 @@ std::unique_ptr<PageImage> PageImage::deserialize(FsFile& file) {
   serialization::readPod(file, w);
   serialization::readPod(file, h);
   uint8_t grayscale = 1;
+  uint8_t topAligned = 0;
   serialization::readPod(file, grayscale);
+  serialization::readPod(file, topAligned);
   std::string path;
   serialization::readString(file, path);
   std::string source;
   serialization::readString(file, source);
-  return std::unique_ptr<PageImage>(new PageImage(path, source, w, h, x, y, grayscale != 0));
+  return std::unique_ptr<PageImage>(new PageImage(path, source, w, h, x, y, grayscale != 0, topAligned != 0));
 }
 
 bool PageTable::serialize(FsFile& file) {
@@ -966,8 +1060,29 @@ void PageCssBorderBox::render(GfxRenderer& renderer, const int fontId, const int
   const bool hasBackground = backgroundTone != 0;
   const uint8_t effectiveBorderTone = hasBackground ? 0 : borderTone;
   if (hasBackground) {
-    renderer.rectangle.fill(left, top, boxWidth, boxHeight, static_cast<int>(GfxRenderer::FillTone::Ink), radius > 0,
-                            true);
+    if (backgroundTone == 2) {
+
+
+      constexpr int kDitherSpacing = 3;
+      const int rr = std::max(0, static_cast<int>(radius));
+      for (int py = top; py < top + boxHeight; ++py) {
+        for (int px = left; px < left + boxWidth; ++px) {
+          if (rr > 0) {
+            const int cx = px < left + rr ? left + rr : (px >= right - rr + 1 ? right - rr : px);
+            const int cy = py < top + rr ? top + rr : (py >= bottom - rr + 1 ? bottom - rr : py);
+            const int dx = px - cx;
+            const int dy = py - cy;
+            if (dx * dx + dy * dy > rr * rr) continue;
+          }
+          if ((px - left) % kDitherSpacing == 0 && (py - top) % kDitherSpacing == 0) {
+            renderer.drawPixel(px, py, true);
+          }
+        }
+      }
+    } else {
+      renderer.rectangle.fill(left, top, boxWidth, boxHeight, static_cast<int>(GfxRenderer::FillTone::Ink), radius > 0,
+                              true);
+    }
   }
   if (radius > 0 && borderTop == borderRight && borderTop == borderBottom && borderTop == borderLeft &&
       styleTop == PageCssBorderLine::SOLID && styleRight == PageCssBorderLine::SOLID &&
@@ -1033,6 +1148,13 @@ std::unique_ptr<PageCssBorderBox> PageCssBorderBox::deserialize(FsFile& file) {
                                                                 backgroundTone));
 }
 
+bool Page::hasSlowImages(const GfxRenderer& renderer) const {
+  return std::any_of(elements.begin(), elements.end(), [&renderer](const std::unique_ptr<PageElement>& element) {
+    return element->getTag() == TAG_PageImage &&
+           static_cast<const PageImage&>(*element).isSlowForDeferredRender(renderer);
+  });
+}
+
 bool Page::anyImageNeedsGrayscale() const {
   return std::any_of(elements.begin(), elements.end(), [](const std::unique_ptr<PageElement>& element) {
     return element->getTag() == TAG_PageImage && needsGrayscalePass(static_cast<const PageImage&>(*element));
@@ -1060,7 +1182,7 @@ bool Page::hasNonPngImages() const {
  * @param skipImages If true, images are not rendered
  */
 void Page::fillImageRects(GfxRenderer& renderer, const int xOffset, const int yOffset, const bool value,
-                          const bool onlyGrayscale) const {
+                          const bool onlyGrayscale, const bool onlySlow) const {
   (void)xOffset;
   const int screenW = renderer.getScreenWidth();
   for (const auto& element : elements) {
@@ -1069,6 +1191,9 @@ void Page::fillImageRects(GfxRenderer& renderer, const int xOffset, const int yO
     }
     const auto& img = static_cast<const PageImage&>(*element);
     if (onlyGrayscale && !needsGrayscalePass(img)) {
+      continue;
+    }
+    if (onlySlow && !img.isSlowForDeferredRender(renderer)) {
       continue;
     }
     const int rx = std::max(0, (screenW - img.getWidth()) / 2);
@@ -1145,12 +1270,14 @@ bool Page::imageAt(const GfxRenderer& renderer, const int x, const int y, const 
 }
 
 void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontId, const int xOffset, const int yOffset,
-                  bool skipImages, const ImageRenderMode imageMode, const bool skipOnlyGrayscaleImages) const {
+                  bool skipImages, const ImageRenderMode imageMode, const bool skipOnlyGrayscaleImages,
+                  const bool skipSlowImages) const {
   struct InvertedTextRegion {
     int16_t x;
     int16_t y;
     int16_t w;
     int16_t h;
+    uint8_t backgroundTone;
   };
   std::vector<InvertedTextRegion> invertedTextRegions;
   auto isInvertedText = [&](const int textX, const int textY, const int textFontId) {
@@ -1159,7 +1286,10 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
     for (const auto& region : invertedTextRegions) {
       const int regionRight = region.x + region.w;
       const int regionBottom = region.y + region.h;
-      if (textX >= region.x && textX < regionRight && textBottom >= region.y && textY < regionBottom) {
+
+
+      if (region.backgroundTone == 1 && textX >= region.x && textX < regionRight &&
+          textBottom >= region.y && textY < regionBottom) {
         return true;
       }
     }
@@ -1176,6 +1306,10 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
       if (!skipOnlyGrayscaleImages || needsGrayscalePass(*image)) {
         continue;
       }
+    }
+    if (skipSlowImages && element->getTag() == TAG_PageImage &&
+        static_cast<const PageImage&>(*element).isSlowForDeferredRender(renderer)) {
+      continue;
     }
 
     uint8_t tag = element->getTag();
@@ -1208,7 +1342,7 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
         if (box->hasBackground()) {
           invertedTextRegions.push_back(
               {static_cast<int16_t>(box->xPos + xOffset), static_cast<int16_t>(box->yPos + yOffset), box->getWidth(),
-               box->getHeight()});
+               box->getHeight(), box->getBackgroundTone()});
         }
       }
     }
@@ -1216,7 +1350,8 @@ void Page::render(GfxRenderer& renderer, const int fontId, const int headerFontI
 }
 
 void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                        const ImageRenderMode imageMode, const bool quality, const bool onlyGrayscale) const {
+                        const ImageRenderMode imageMode, const bool quality, const bool onlyGrayscale,
+                        const bool fastQuality, const bool onlySlow) const {
   for (auto& element : elements) {
     if (element->getTag() != TAG_PageImage) {
       continue;
@@ -1228,9 +1363,32 @@ void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffs
     if (onlyGrayscale && !needsGrayscalePass(*image)) {
       continue;
     }
-    image->renderImage(renderer, fontId, xOffset, yOffset, imageMode, quality);
+    if (onlySlow && !image->isSlowForDeferredRender(renderer)) {
+      continue;
+    }
+    image->renderImage(renderer, fontId, xOffset, yOffset, imageMode, quality, fastQuality);
   }
 }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool Page::renderNativeQualityImages(GfxRenderer& renderer, const int fontId, const int xOffset,
+                                     const int yOffset, const bool onlyGrayscale, const bool fastQuality,
+                                     const bool quality) const {
+  bool rendered = false;
+  bool allRendered = true;
+  for (const auto& element : elements) {
+    if (element->getTag() != TAG_PageImage) continue;
+    const auto* image = static_cast<const PageImage*>(element.get());
+    // PNGs, tiny separators and B/W artwork already live on the base frame.
+    // Their presence must not force native-AA text into the two-plane path.
+    if ((onlyGrayscale || !quality) && !needsGrayscalePass(*image)) continue;
+    const bool shown = image->renderNativeQualityWindow(renderer, fontId, xOffset, yOffset, fastQuality, quality);
+    rendered = rendered || shown;
+    allRendered = allRendered && shown;
+  }
+  return allRendered && (rendered || !quality);
+}
+#endif
 
 int Page::warmImageDisplayCache(GfxRenderer& renderer, const int xOffset, const int yOffset,
                                 const ImageRenderMode imageMode, const bool quality) const {
@@ -1342,11 +1500,22 @@ bool Page::serialize(FsFile& file) const {
 std::unique_ptr<Page> Page::deserialize(FsFile& file) {
   auto page = std::unique_ptr<Page>(new Page());
   uint16_t count;
+  const uint32_t start = file.position();
   serialization::readPod(file, count);
 
 
 
-  if (count == 0) return nullptr;
+  if (count == 0) {
+    INX_SERIAL.printf("[%lu] [PAGE-READ] empty record pos=%lu size=%lu\n", millis(), static_cast<unsigned long>(start),
+                      static_cast<unsigned long>(file.size()));
+    return nullptr;
+  }
+  if (count > 512) {
+    INX_SERIAL.printf("[%lu] [PAGE-READ] invalid element count=%u pos=%lu size=%lu\n", millis(),
+                      static_cast<unsigned>(count), static_cast<unsigned long>(start),
+                      static_cast<unsigned long>(file.size()));
+    return nullptr;
+  }
   for (uint16_t i = 0; i < count; i++) {
     uint8_t tag;
     serialization::readPod(file, tag);
@@ -1372,9 +1541,19 @@ std::unique_ptr<Page> Page::deserialize(FsFile& file) {
     } else if (tag == TAG_PageListMarker) {
       element = PageListMarker::deserialize(file);
     } else {
+      INX_SERIAL.printf("[%lu] [PAGE-READ] unknown tag=%u element=%u/%u pos=%lu start=%lu size=%lu\n", millis(),
+                        static_cast<unsigned>(tag), static_cast<unsigned>(i), static_cast<unsigned>(count),
+                        static_cast<unsigned long>(file.position()), static_cast<unsigned long>(start),
+                        static_cast<unsigned long>(file.size()));
       return nullptr;
     }
-    if (!element) return nullptr;
+    if (!element) {
+      INX_SERIAL.printf("[%lu] [PAGE-READ] element decode failed tag=%u element=%u/%u pos=%lu start=%lu size=%lu\n",
+                        millis(), static_cast<unsigned>(tag), static_cast<unsigned>(i), static_cast<unsigned>(count),
+                        static_cast<unsigned long>(file.position()), static_cast<unsigned long>(start),
+                        static_cast<unsigned long>(file.size()));
+      return nullptr;
+    }
     page->elements.push_back(std::move(element));
   }
   return page;

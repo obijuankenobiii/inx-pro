@@ -8,6 +8,8 @@
 #include <ImageRenderMode.h>
 
 #include <array>
+#include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -38,16 +40,39 @@ class Section {
   uint32_t lutOffset = 0;
   std::vector<uint32_t> pageOffsets;
   std::unique_ptr<ChapterHtmlSlimParser> progressiveParser_;
+  std::unique_ptr<Epub::ItemStream> progressiveItemStream_;
   using ProgressiveXmlBuffer = std::vector<uint8_t, EpubPsramAllocator<uint8_t>>;
   std::unique_ptr<ProgressiveXmlBuffer> progressiveXml_;
+  bool progressiveXmlLoaded_ = false;
   std::string progressiveSourcePath_;
   size_t progressiveXmlOffset_ = 0;
   std::vector<uint32_t> progressivePageOffsets_;
+  std::vector<std::string> progressivePageFiles_;
+  std::vector<std::unique_ptr<Page>, EpubPsramAllocator<std::unique_ptr<Page>>> progressivePages_;
+  uint8_t progressiveSegmentIndex_ = 0;
+  size_t progressiveSegmentTargetBytes_ = 0;
+  size_t progressiveNextSegmentBoundary_ = 0;
   uint32_t progressiveBytesRead_ = 0;
   uint32_t progressiveParseMs_ = 0;
   uint32_t progressiveSerializeMs_ = 0;
+  uint8_t progressivePagesSinceSync_ = 0;
+  bool progressiveFileDirty_ = false;
   bool progressiveActive_ = false;
+  bool progressivePartial_ = false;
+  bool progressivePsramMode_ = false;
   bool progressiveWriteFailed_ = false;
+  std::atomic<bool> progressivePumpInFlight_{false};
+  int progressiveFontId_ = 0;
+  float progressiveLineCompression_ = 1.0f;
+  float progressiveWordSpacing_ = 1.0f;
+  bool progressiveExtraParagraphSpacing_ = false;
+  uint8_t progressiveParagraphAlignment_ = 0;
+  uint16_t progressiveViewportWidth_ = 0;
+  uint16_t progressiveViewportHeight_ = 0;
+  bool progressiveHyphenationEnabled_ = false;
+  bool progressiveRespectCssIndent_ = false;
+  bool progressiveBionicReadingEnabled_ = false;
+  bool progressiveHideWatermark_ = false;
 
   struct CachedPage {
     int pageIndex = -1;
@@ -72,7 +97,8 @@ class Section {
    */
   void writeSectionFileHeader(int fontId, float lineCompression, float wordSpacing, bool extraParagraphSpacing,
                               uint8_t paragraphAlignment, uint16_t viewportWidth, uint16_t viewportHeight,
-                              bool hyphenationEnabled, bool respectCssParagraphIndent, bool bionicReadingEnabled);
+                              bool hyphenationEnabled, bool respectCssParagraphIndent, bool bionicReadingEnabled,
+                              bool hideWatermark);
 
   /**
    * Handles completion of a page during section creation.
@@ -81,11 +107,15 @@ class Section {
    * @return The file position where the page was written
    */
   uint32_t onPageComplete(std::unique_ptr<Page> page, const std::function<void(Page&, uint16_t)>& pageBuiltFn);
+  bool startProgressiveSegment(uint8_t segmentIndex);
 
  public:
 
   uint16_t pageCount = 0;
+  uint16_t knownPageCount = 0;
   int currentPage = 0;
+
+  uint16_t reportedPageCount() const { return std::max(pageCount, knownPageCount); }
 
   /**
    * Constructs a new Section.
@@ -113,7 +143,8 @@ class Section {
    */
   bool loadSectionFile(int fontId, float lineCompression, float wordSpacing, bool extraParagraphSpacing,
                        uint8_t paragraphAlignment, uint16_t viewportWidth, uint16_t viewportHeight,
-                       bool hyphenationEnabled, bool respectCssParagraphIndent, bool bionicReadingEnabled);
+                       bool hyphenationEnabled, bool respectCssParagraphIndent, bool bionicReadingEnabled,
+                       bool hideWatermark = false);
   bool loadSectionFileForPreview(int* outFontId = nullptr);
   static std::unique_ptr<Page> loadCachedPage(const std::string& cachePath, int spineIndex, int pageNumber);
 
@@ -148,16 +179,21 @@ class Section {
                          bool skipImages = false, const std::function<void(Page&, uint16_t)>& pageBuiltFn = nullptr,
                          bool warmImageDisplayCache = false,
                          ImageRenderMode warmImageRenderMode = ImageRenderMode::OneBit, bool warmImageQuality = false,
-                         int warmImageYOffset = 0);
+                         int warmImageYOffset = 0, bool hideWatermark = false);
 
   /** Starts a cooperative background build without blocking the active reader page. */
   bool beginProgressiveSectionFile(int fontId, int headerFontId, int maxFontId, float lineCompression,
                                    float wordSpacing, bool extraParagraphSpacing, uint8_t paragraphAlignment,
                                    uint16_t viewportWidth, uint16_t viewportHeight, bool hyphenationEnabled,
-                                   bool respectCssParagraphIndent, bool bionicReadingEnabled, bool skipImages = false);
+                                   bool respectCssParagraphIndent, bool bionicReadingEnabled, bool skipImages = false,
+                                   bool hideWatermark = false);
+  /** Flushes and closes the active progressive file for the first-page handoff. */
+  bool closeProgressiveFile();
+  bool persistProgressivePages();
   /** Advances the background build for at most budgetMs. */
   bool pumpProgressive(uint32_t budgetMs = 1);
   bool progressiveActive() const { return progressiveActive_; }
+  bool progressivePartial() const { return progressivePartial_; }
   bool progressiveSourceReady() const { return progressiveXml_ != nullptr; }
 
   /**

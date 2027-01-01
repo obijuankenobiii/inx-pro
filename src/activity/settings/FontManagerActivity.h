@@ -31,7 +31,6 @@ class FontManagerActivity final : public ActivityWithSubactivity {
   enum class CategoryFilter : uint8_t { All, SansSerif, Serif };
 
   static constexpr int kRowHeight = SettingsListLayout::kRowHeight;
-  static constexpr int kFilterHeight = Button::height - 10;
 
   const std::function<void()> goBack_;
   std::vector<FontPackageManager::Package> packages_;
@@ -40,7 +39,6 @@ class FontManagerActivity final : public ActivityWithSubactivity {
   int scrollOffset_ = 0;
   int paginatorPage_ = 0;
   bool selectedVisible_ = false;
-  bool categoryFilterOpen_ = false;
   CategoryFilter categoryFilter_ = CategoryFilter::All;
   int installingPackageIndex_ = -1;
   volatile size_t progressDownloaded_ = 0;
@@ -74,14 +72,13 @@ class FontManagerActivity final : public ActivityWithSubactivity {
   void render();
   void updateDisplay();
   int visibleRowCount(int bodyTop) const;
-  int listTop(int bodyTop) const { return bodyTop + kFilterHeight + 20; }
+  int listTop(int bodyTop) const { return bodyTop + SettingsListLayout::kPanelTabHeight + 5; }
   int visiblePackageCount() const;
   int packageIndexAt(int visibleIndex) const;
   int categoryFilterCount() const;
   const char* categoryFilterLabel() const;
   bool matchesCategory(const FontPackageManager::Package& package) const;
-  ButtonBounds categoryFilterBounds() const;
-  void categoryFilterDropdown() const;
+  void renderCategoryTabs() const;
   void handleCategoryFilterTap(int tapX, int tapY);
   void applyCategoryFilter(int index);
 };
