@@ -30,6 +30,11 @@ jobs:
       - name: Test carousel cache reuse
         run: python test/carousel/warm_cache.py
 
+      - name: Test Metalio audio settings and PSRAM
+        run: |
+          python test/metalio_bluetooth_audio/run.py
+          python test/metalio_heap/run.py
+
       - name: Install clang-format-21
         run: |
           wget https://apt.llvm.org/llvm.sh

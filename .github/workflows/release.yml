@@ -44,9 +44,12 @@ jobs:
       - name: Build firmware
         run: pio run -e "${{ matrix.environment }}"
 
-      - name: Test audiobook parser memory and cleanup
+      - name: Test Metalio audio and memory
         if: matrix.environment == 'metalio'
-        run: python test/m4b_metadata/open_memory.py
+        run: |
+          python test/m4b_metadata/open_memory.py
+          python test/metalio_bluetooth_audio/run.py
+          python test/metalio_heap/run.py
 
       - name: Verify resolved display libraries
         run: python scripts/verify_build_sources.py --environment "${{ matrix.environment }}" --resolved

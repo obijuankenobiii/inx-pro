@@ -74,32 +74,29 @@ int main() {
     }
   }
   assert(!p.ready && p.work == Protocol::Work::Idle);
-  // Match vendor startup: settle, optional version response, local mode ack,
-  // then TX preparation and its own mode ack. Prefix/suffix reports are valid.
+  // Discovery startup goes directly to TX, without resetting speaker mode.
+  // Prefix/suffix reports are valid and readiness requires its own mode ack.
   sendOk = true;
   Protocol boot(send);
   boot.boot(true, 0);
   boot.tick(700); assert(commands.back() == "AT+GVER=1\r\n");
   receive(boot, "AT+GVER=V1.08\r\n"); boot.tick(701);
-  assert(commands.back() == "AT+RX=2\r\n");
-  boot.tick(1401); receive(boot, "BT: SET MODE 1 OK\r\n");
-  assert(!boot.ready); boot.tick(1402);
   assert(commands.back() == "AT+TX=1\r\n");
-  boot.tick(2102); receive(boot, "SET MODE 20\n"); assert(!boot.ready);
+  boot.tick(1401); receive(boot, "SET MODE 20\n"); assert(!boot.ready);
   receive(boot, "BT: SET MODE 2 OK\n"); assert(boot.ready && boot.external);
-  // Captured V1.00 transcript: the first local and TX attempts produce no
-  // mode acknowledgement. Only the second attempt acknowledges each mode.
+  // Older modules can miss the first TX acknowledgement; retry TX directly.
   Protocol v100(send);
   v100.boot(true, 0); v100.tick(700);
   receive(v100, "AT+GVER=V1.00\r\n"); v100.tick(701);
-  receive(v100, "AT+RX=1\r\n"); v100.tick(1401); v100.tick(2401);
+  receive(v100, "AT+TX=1\r\n"); v100.tick(1401); v100.tick(6401);
   assert(v100.work == Protocol::Work::Retry && !v100.ready);
-  v100.tick(3401); receive(v100, "AT+RX=0\r\n"); v100.tick(4101);
-  receive(v100, "SET MODE 1\r\n"); v100.tick(4102);
-  receive(v100, "AT+TX=1\r\n"); v100.tick(4802); v100.tick(9802);
-  assert(v100.work == Protocol::Work::Retry && !v100.ready);
-  v100.tick(10802); receive(v100, "AT+TX=0\r\n"); v100.tick(11502);
+  v100.tick(7401); receive(v100, "AT+TX=0\r\n"); v100.tick(8101);
   receive(v100, "SET MODE 2\r\n"); assert(v100.ready && v100.external);
+  Protocol speaker(send);
+  speaker.boot(false, 0); speaker.tick(700); speaker.tick(1700);
+  assert(commands.back() == "AT+RX=2\r\n");
+  speaker.tick(2400); receive(speaker, "SET MODE 1\r\n");
+  assert(speaker.ready && !speaker.external);
   sendOk = false; p.mode(true, 7000); assert(!p.ready && p.work == Protocol::Work::Idle);
   puts("Audio UART mode timing, fragmented lines, bounded discovery, connection acknowledgement and timeouts passed");
 }

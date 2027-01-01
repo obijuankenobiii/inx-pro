@@ -70,13 +70,24 @@ Metalio Bluetooth audio (vendor UART protocol and real SDK audio ownership):
 
     python3 test/metalio_bluetooth_audio/run.py
 
-Checks vendor local-mode-first startup, native UART configuration, the captured
-V1.00 retry transcript, delayed acknowledgement, fragmented/overlong UART lines, bounded and
+Audio settings now use the atomic SD file `/.system/bluetooth-audio.bin`.
+Legacy NVS settings are read once on Arduino's existing startup stack before
+creating the PSRAM-backed application loop; UI actions never access NVS.
+The tests reject flash access after startup and cover saved-device migration,
+SD restore/validation, failed writes/sync/publication and preservation of the
+previous settings. No additional internal-RAM task or stack is allocated.
+
+Checks direct TX startup and automatic queued discovery without a speaker-mode
+reset, scan availability after completion/startup failure/timeout, native UART
+configuration, Bluetooth mode retained while browsing online, offline saved-device
+removal without starting the radio, removal while scanning/connecting/connected,
+failed-removal rollback, and preventing late connections from restoring removed records,
+TX retries, delayed acknowledgement, fragmented/overlong UART lines, bounded and
 deduplicated discovery, confirmed connection before saving, timeouts, stored
 device validation and reconnection, local-speaker isolation, and repeated I2S
 start/stop without resetting Bluetooth mode or closing its UART. Runs with ASan
-and UBSan. Metalio V1.00 hardware confirmed mode-1/mode-2 startup, discovery,
-and an AirPods connection (CONNECT SUCCESS). Audible playback remains unverified.
+and UBSan. Earlier Metalio V1.00 hardware confirmed discovery and an AirPods
+connection (CONNECT SUCCESS); direct TX startup and audible playback need a device check.
 
 Audiobook automatic output tests are included in the Bluetooth audio suite.
 They cover a confirmed peer with no mode reset, Bluetooth disabled, Bluetooth

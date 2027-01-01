@@ -9,7 +9,7 @@ namespace bluetooth_audio {
 class Protocol {
  public:
   static constexpr unsigned capacity = 12;
-  enum class Work { Idle, BootSettle, Identity, BootReady, Retry, Prepare, ModeAck, Scan, Connect };
+  enum class Work { Idle, BootSettle, Identity, Retry, Prepare, ModeAck, Scan, Connect };
   using Send = bool (*)(const char*);
   explicit Protocol(Send send) : send_(send) {}
   Device devices[capacity]{};
@@ -26,8 +26,8 @@ class Protocol {
     return address[12] == 0;
   }
   void boot(bool audio, uint32_t now) {
-    booting_ = true;
     requestedAudio_ = audio;
+    versionReceived_ = false;
     retries_ = 0;
     ready = false;
     external = false;
@@ -36,7 +36,6 @@ class Protocol {
     setStatus("Starting audio...");
   }
   void mode(bool audio, uint32_t now) {
-    booting_ = false;
     retries_ = 0;
     prepareMode(audio, now);
   }
@@ -62,9 +61,7 @@ class Protocol {
       started_ = now;
     } else if (work == Work::Identity && (versionReceived_ || uint32_t(now - started_) >= 1000)) {
 
-      prepareMode(false, now);
-    } else if (work == Work::BootReady) {
-      mode(true, now);
+      prepareMode(requestedAudio_, now);
     } else if (work == Work::Retry && uint32_t(now - started_) >= 1000) {
       prepareMode(external, now);
     } else if (work == Work::Prepare && uint32_t(now - started_) >= 700) {
@@ -120,7 +117,7 @@ class Protocol {
   char line_[192] = {};
   unsigned length_ = 0;
   bool overflow_ = false;
-  bool booting_ = false, requestedAudio_ = false, versionReceived_ = false;
+  bool requestedAudio_ = false, versionReceived_ = false;
   unsigned retries_ = 0;
   void setStatus(const char* value) { status = value; ++revision; }
   void fail(const char* value) { work = Work::Idle; setStatus(value); }
@@ -147,14 +144,9 @@ class Protocol {
 
     const char* modeReply = std::strstr(text, external ? "SET MODE 2" : "SET MODE 1");
     if (work == Work::ModeAck && modeReply && (modeReply[10] == 0 || modeReply[10] == ' ')) {
-      if (booting_ && requestedAudio_) {
-        work = Work::BootReady;
-      } else {
-        booting_ = false;
-        ready = true;
-        work = Work::Idle;
-        setStatus(external ? "Not connected" : "Off");
-      }
+      ready = true;
+      work = Work::Idle;
+      setStatus(external ? "Not connected" : "Off");
     } else if (external && work == Work::Scan && std::strncmp(text, "AT+BT:", 6) == 0) {
       if (std::strlen(text + 6) < 12) return;
       Device device{};

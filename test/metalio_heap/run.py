@@ -13,6 +13,8 @@ code=r'''
 using BaseType_t=int;using UBaseType_t=unsigned;using TaskHandle_t=void*;using TaskFunction_t=void(*)(void*);
 constexpr int pdPASS=1,MALLOC_CAP_SPIRAM=4,MALLOC_CAP_8BIT=8;
 static bool hasPsram=true,fail=false;static int externalCalls,normalCalls;
+static int legacyLoads;
+namespace bluetooth_audio {void loadLegacyPreferencesAtBoot(){++legacyLoads;}}
 static void entry(void*){}
 static int context;static TaskHandle_t task;
 bool psramFound(){return hasPsram;}
@@ -35,6 +37,7 @@ int main(){
  assert(call("driverTask")==pdPASS && externalCalls==1 && normalCalls==1);
  hasPsram=false;assert(call("loopTask")==pdPASS && externalCalls==1 && normalCalls==2);
  hasPsram=true;fail=true;assert(call("loopTask")==pdPASS && externalCalls==2 && normalCalls==3);
+ assert(legacyLoads==3);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='metalio-heap-') as d:

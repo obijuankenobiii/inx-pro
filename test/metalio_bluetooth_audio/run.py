@@ -58,18 +58,67 @@ class HardwareSerial {
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include <cassert>
 inline std::vector<uint8_t> storedDevices;
 inline bool storedEnabled=false;
+inline bool bootFlashAllowed=false, legacyNamespacePresent=true;
+inline unsigned nvsOpens=0, nvsWrites=0;
 class Preferences {
  public:
-  bool begin(const char*, bool) { return true; }
-  void end() {}
-  bool getBool(const char*, bool) { return storedEnabled; }
-  size_t putBool(const char*, bool enabled) { storedEnabled=enabled; return sizeof(bool); }
-  size_t getBytesLength(const char*) { return storedDevices.size(); }
-  size_t getBytes(const char*, void* data, size_t size) { size=std::min(size,storedDevices.size()); if (size) memcpy(data,storedDevices.data(),size); return size; }
-  size_t putBytes(const char*, const void* data, size_t size) { const auto* p=static_cast<const uint8_t*>(data); storedDevices.assign(p,p+size); return size; }
+  bool begin(const char*, bool readOnly) { assert(bootFlashAllowed && readOnly);++nvsOpens;return legacyNamespacePresent; }
+  void end() { assert(bootFlashAllowed); }
+  bool getBool(const char*, bool) { assert(bootFlashAllowed);return storedEnabled; }
+  size_t putBool(const char*, bool) { ++nvsWrites;assert(false);return 0; }
+  size_t getBytesLength(const char*) { assert(bootFlashAllowed);return storedDevices.size(); }
+  size_t getBytes(const char*, void* data, size_t size) { assert(bootFlashAllowed);size=std::min(size,storedDevices.size()); if (size) memcpy(data,storedDevices.data(),size); return size; }
+  size_t putBytes(const char*, const void*, size_t) { ++nvsWrites;assert(false);return 0; }
 };
+''')
+    (stub / 'SDCardManager.h').write_text('''#pragma once
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+inline std::map<std::string,std::vector<uint8_t>> sdFiles;
+inline unsigned sdLockDepth=0;
+inline bool failOpen=false,failSync=false,failClose=false,failPublish=false,shortRead=false;
+inline size_t writableBytes=SIZE_MAX;
+class FsFile {
+ public:
+  std::string path;size_t cursor=0;
+  size_t size(){assert(sdLockDepth);return sdFiles.at(path).size();}
+  size_t read(void* data,size_t bytes){
+   assert(sdLockDepth);auto& content=sdFiles.at(path);size_t n=std::min(bytes,content.size()-cursor);
+   if(shortRead&&n) { --n; }
+   if(n) { memcpy(data,content.data()+cursor,n); }
+   cursor+=n;return n;
+  }
+  size_t write(const void* data,size_t bytes){
+   assert(sdLockDepth);size_t n=std::min(bytes,writableBytes);writableBytes-=n;
+   const auto* p=static_cast<const uint8_t*>(data);sdFiles[path].insert(sdFiles[path].end(),p,p+n);return n;
+  }
+  bool sync(){assert(sdLockDepth);return !failSync;}
+  bool close(){assert(sdLockDepth);return !failClose;}
+};
+struct SdManager {
+ bool exists(const char* p){assert(sdLockDepth);return std::string(p)=="/.system"||sdFiles.count(p);}
+ bool mkdir(const char*){assert(sdLockDepth);return true;}
+ bool recoverWrittenFile(const char* p){assert(sdLockDepth);const std::string backup=std::string(p)+".bak";if(sdFiles.count(backup)){sdFiles[p]=sdFiles.at(backup);sdFiles.erase(backup);}return true;}
+ bool remove(const char* p){assert(sdLockDepth);return sdFiles.erase(p);}
+ bool openFileForRead(const char*,const char* p,FsFile& file){assert(sdLockDepth);if(!sdFiles.count(p))return false;file.path=p;file.cursor=0;return true;}
+ bool openFileForWrite(const char*,const char* p,FsFile& file){assert(sdLockDepth);if(failOpen)return false;sdFiles[p]={};file.path=p;return true;}
+};inline SdManager SdMan;
+''')
+    (stub / 'util').mkdir()
+    (stub / 'util/SdIoMutex.h').write_text('''#pragma once
+#include <SDCardManager.h>
+namespace SdIoMutex {
+class Lock {public:Lock(){++sdLockDepth;}~Lock(){--sdLockDepth;}};
+inline bool publishFile(const char* from,const char* to){assert(sdLockDepth);if(failPublish)return false;sdFiles[to]=sdFiles.at(from);sdFiles.erase(from);return true;}
+}
 ''')
     i2s = (root / 'freeink-sdk/libs/hardware/AudioManager/test/host/stubs/driver/i2s_std.h').read_text()
     i2s = i2s.replace('bool auto_clear = false;', '''bool auto_clear = false;
@@ -141,5 +190,14 @@ inline int esp_task_wdt_reset() { return ESP_OK; }
                     '-I' + str(root / 'freeink-sdk/libs/hardware/BoardConfig/include'),
                     '-I' + str(root / 'src'), str(Path(__file__).with_name('test_controller.cpp')),
                     str(root / 'src/system/MetalioBluetoothAudio.cpp'), '-o', controller], check=True)
-    for arguments in ([], ["restore"], ["invalid"], ["speaker"], ["enabled-unconnected"]):
+    for arguments in ([], ["restore"], ["invalid"], ["speaker"], ["enabled-unconnected"],
+                      ["device-page-mode"],
+                      ["manage-offline"], ["manage-write-failure"], ["manage-scan"],
+                      ["manage-connect"], ["manage-queued-connect"],
+                      ["scan-on-open"], ["scan-during-startup"], ["scan-during-speaker-startup"],
+                      ["scan-startup-timeout"],
+                      ["sd-restore"], ["sd-disabled"], ["sd-corrupt"], ["sd-overflow"], ["sd-invalid-address"],
+                      ["sd-newer"], ["sd-short-read"],
+                      ["sd-backup"], ["sd-backup-with-destination"],
+                      ["fail-open"], ["fail-write"], ["fail-sync"], ["fail-close"], ["fail-publish"]):
         subprocess.run([controller, *arguments], check=True)

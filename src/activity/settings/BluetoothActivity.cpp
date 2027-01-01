@@ -134,6 +134,7 @@ void BluetoothActivity::onEnter() {
 
 void BluetoothActivity::onExit() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bluetooth_audio::setDevicePageActive(false);
   pendingRemoteScan_ = false;
 #endif
   ble_mapping::setLearningActive(false);
@@ -171,6 +172,10 @@ const char* BluetoothActivity::detailTitle() const {
 }
 
 void BluetoothActivity::render() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool audioPage = view_ == View::Audio || view_ == View::AudioScan || view_ == View::AudioDevice;
+  bluetooth_audio::setDevicePageActive(audioPage && bluetoothEnabled());
+#endif
   renderer.clearScreen();
   const char* title = "Bluetooth";
   if (view_ == View::Devices) title = "Devices";
@@ -435,7 +440,10 @@ bool BluetoothActivity::handleTouchInput() {
         if (!bluetoothEnabled()) { setBluetoothEnabled(true); startBluetooth(); }
         startScan();
       }
-    } else if (row == 1) { view_ = View::Audio; render(); }
+    } else if (row == 1) {
+      if (choosingDevices_) { view_ = View::Audio; render(); }
+      else startAudioScan();
+    }
     return true;
   }
   if (view_ == View::Audio || view_ == View::AudioScan || view_ == View::AudioDevice) return handleAudioInput(row);
@@ -514,39 +522,35 @@ bool BluetoothActivity::handleTouchInput() {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
 int BluetoothActivity::audioRows() const {
   const int available = renderer.getScreenHeight() - navigation::Menu::bottomInset() - bodyTop_;
-  return std::max(1, available / kRowHeight - (view_ == View::Audio ? 4 : 3));
+  return std::max(1, available / kRowHeight - 2);
 }
 
 void BluetoothActivity::renderAudio(int y) {
   namespace audio = bluetooth_audio;
-  drawRow(renderer, y, "Status", audio::status(), false);
-  y += kRowHeight;
   if (view_ == View::AudioDevice) {
     const bool connected = std::strcmp(audioAddr_, audio::connectedAddress()) == 0;
     drawRow(renderer, y, connected ? "Connected" : "Connect", "", !connected,
-            !audio::enabled() || audio::busy() || connected);
-    drawRow(renderer, y + kRowHeight, "Remove saved device", "", true, connected || audio::busy());
+            audio::busy() || connected);
+    drawRow(renderer, y + kRowHeight, "Remove saved device", audioRemovalFailed_ ? "Try again" : "", true,
+            !audio::isSaved(audioAddr_));
     return;
   }
   const bool scan = view_ == View::AudioScan;
-  if (!scan) {
-    drawToggleRow(renderer, y, "Audio", audio::enabled());
-    y += kRowHeight;
-  }
-  drawRow(renderer, y, scan ? "Scan again" : "Scan", "", true, !bluetoothEnabled() || audio::busy());
+  drawRow(renderer, y, scan ? "Scan again" : "Scan", "", true, !audio::canScan());
   y += kRowHeight;
   const int classicCount = scan ? audio::foundCount() : audio::savedCount();
   const int bleCount = scan && BleHid.isRunning() ? BleHid.deviceCount() : 0;
   const int count = classicCount + bleCount;
   const int rows = audioRows();
   if (audioOffset_ >= count) audioOffset_ = 0;
-  if (count == 0) drawRow(renderer, y, scan ? "No audio devices found" : "No saved audio devices", "", false);
+  if (count == 0) drawRow(renderer, y, scan ? (audio::busy() ? "Looking for audio devices..." : "No audio devices found")
+                                         : "No saved audio devices", "", false);
   for (int i = audioOffset_; i < count && i < audioOffset_ + rows; ++i) {
     if (i < classicCount) {
       const auto& device = scan ? audio::found(i) : audio::saved(i);
       const bool connected = std::strcmp(device.address, audio::connectedAddress()) == 0;
       drawRow(renderer, y, device.name[0] ? device.name : device.address, connected ? "Connected" : "", true,
-              audio::busy());
+              scan && audio::busy());
     } else {
       const auto& device = BleHid.device(static_cast<uint8_t>(i - classicCount));
       char value[20] = {};
@@ -558,37 +562,51 @@ void BluetoothActivity::renderAudio(int y) {
   if (count > rows) drawRow(renderer, y, "Next page", "", true);
 }
 
+void BluetoothActivity::startAudioScan() {
+  if (!bluetooth_audio::canScan()) {
+    view_ = View::AudioScan;
+    audioOffset_ = 0;
+    render();
+    return;
+  }
+  if (!bluetoothEnabled()) { setBluetoothEnabled(true); startBluetooth(); }
+  const bool audioScanStarted = bluetooth_audio::scan();
+  bool bleScanStarted = false;
+  if (!BleHid.isRunning()) {
+    startBluetooth();
+    pendingRemoteScan_ = true;
+  } else {
+    BleHid.startScan(kScanDurationMs);
+    bleScanStarted = true;
+  }
+  if (audioScanStarted || bleScanStarted || pendingRemoteScan_) {
+    view_ = View::AudioScan;
+    audioOffset_ = 0;
+  }
+  render();
+}
+
 bool BluetoothActivity::handleAudioInput(int row) {
   namespace audio = bluetooth_audio;
   if (view_ == View::AudioDevice) {
     audio::Device device{};
     std::snprintf(device.address, sizeof(device.address), "%s", audioAddr_);
     std::snprintf(device.name, sizeof(device.name), "%s", audioName_);
-    if (row == 1 && std::strcmp(audioAddr_, audio::connectedAddress()) != 0) audio::connect(device);
-    if (row == 2 && !audio::busy() && audio::forget(audioAddr_)) { view_ = View::Audio; audioOffset_ = 0; }
+    if (row == 0 && !audio::busy() && std::strcmp(audioAddr_, audio::connectedAddress()) != 0) {
+      if (!bluetoothEnabled()) { setBluetoothEnabled(true); startBluetooth(); }
+      audio::connect(device);
+    }
+    if (row == 1 && audio::isSaved(audioAddr_)) {
+      audioRemovalFailed_ = !audio::forget(audioAddr_);
+      if (!audioRemovalFailed_) { view_ = View::Audio; audioOffset_ = 0; }
+    }
     render();
     return true;
   }
   const bool scan = view_ == View::AudioScan;
-  if (!scan && row == 1) { audio::setEnabled(!audio::enabled()); render(); return true; }
-  const int scanRow = scan ? 1 : 2;
+  const int scanRow = 0;
   if (row == scanRow) {
-    const bool audioScanStarted = audio::scan();
-    bool bleScanStarted = false;
-    if (bluetoothEnabled()) {
-      if (!BleHid.isRunning()) {
-        startBluetooth();
-        pendingRemoteScan_ = true;
-      } else {
-        BleHid.startScan(kScanDurationMs);
-        bleScanStarted = true;
-      }
-    }
-    if (audioScanStarted || bleScanStarted || pendingRemoteScan_) {
-      view_ = View::AudioScan;
-      audioOffset_ = 0;
-    }
-    render();
+    startAudioScan();
     return true;
   }
   const int firstDeviceRow = scanRow + 1;
@@ -599,13 +617,14 @@ bool BluetoothActivity::handleAudioInput(int row) {
   if (count > audioRows() && row == firstDeviceRow + visible) {
     audioOffset_ = audioOffset_ + audioRows() < count ? audioOffset_ + audioRows() : 0;
     render();
-  } else if (!audio::busy() && row >= firstDeviceRow && row < firstDeviceRow + visible &&
+  } else if ((!scan || !audio::busy()) && row >= firstDeviceRow && row < firstDeviceRow + visible &&
              audioOffset_ + row - firstDeviceRow < classicCount) {
     const auto device = scan ? audio::found(audioOffset_ + row - firstDeviceRow)
                              : audio::saved(audioOffset_ + row - firstDeviceRow);
     std::snprintf(audioAddr_, sizeof(audioAddr_), "%s", device.address);
     std::snprintf(audioName_, sizeof(audioName_), "%s", device.name);
-    if (std::strcmp(device.address, audio::connectedAddress()) != 0) audio::connect(device);
+    audioRemovalFailed_ = false;
+    if (scan && std::strcmp(device.address, audio::connectedAddress()) != 0) audio::connect(device);
     view_ = View::AudioDevice;
     render();
   }

@@ -38,10 +38,12 @@ class BluetoothActivity final : public Activity {
   };
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   void renderAudio(int y);
+  void startAudioScan();
   bool handleAudioInput(int row);
   int audioRows() const;
   bool choosingDevices_ = false;
   bool pendingRemoteScan_ = false;
+  bool audioRemovalFailed_ = false;
   int audioOffset_ = 0;
   char audioAddr_[13] = {};
   char audioName_[64] = {};
